@@ -19,7 +19,8 @@ packages:
   - grading
   - ferpa-deid
   - voicing
-  tool_count: 50
+  - printing
+  tool_count: 51
 - id: student-support
   version: 2.0.0
   name: Student Support

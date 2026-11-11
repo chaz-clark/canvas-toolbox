@@ -114,6 +114,13 @@ def test_a_tool_that_writes_into_other_course_folders_gets_no_rule():
     assert _rule("sync_grading_protocol.py") not in ar.recommended_rules(ROOT, FLAT)
 
 
+def test_printing_keeps_asking_every_time():
+    """Printing student work can't be undone, so it is never offered a rule."""
+    assert _rule("grader_print.py") not in ar.recommended_rules(ROOT, FLAT)
+    import allow_learning
+    assert "grader_print.py" in allow_learning._ALWAYS_ASK
+
+
 def test_the_readme_lists_every_tool_that_keeps_asking():
     text = (TOOLS / "README.md").read_text()
     section = text[text.index("## Tools that always ask first"):text.index("## Related Agents")]
