@@ -132,6 +132,9 @@ CONTENT = {
         ("Add the course's outcomes from the catalog to ABC 101.", "Students don't see outcomes on their own."),
     "export_imscc.py --output x.imscc":
         ("Export ABC 101 from Canvas as a package file.", "Nothing in the course changes."),
+    "cb_snapshot.py":
+        ("Save a snapshot of ABC 101: Canvas exports the course, and the zip stays in the course "
+         "folder.", "Nothing in the course changes."),
 }
 
 

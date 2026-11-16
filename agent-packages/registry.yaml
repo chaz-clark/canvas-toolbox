@@ -10,7 +10,7 @@ packages:
   - course-build
   - improve
   - scheduled-peer-review
-  tool_count: 46
+  tool_count: 47
 - id: grading
   version: 2.0.0
   name: Grading
