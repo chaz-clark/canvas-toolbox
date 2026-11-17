@@ -95,3 +95,116 @@ def test_multiple_flags_needs_revision():
         f"Expected needs_revision for 2+ flags, got: {result['verdict']}"
     assert len(result["hard_flags"]) >= 2, \
         f"Expected at least 2 hard flags, got: {result['hard_flags']}"
+
+
+# --- Beyond Bloom advisories (outcomes_quality_knowledge.md "Beyond Bloom") ---
+
+from clo_quality_audit import audit_clos
+
+
+def test_ai_automatable_advisory_on_leading_verb():
+    """A CLO led by a step AI performs gets the advisory — and no hard flag."""
+    r = score_clo("Calculate how much of each material to order, and when.")
+    assert "ai_automatable" in r["advisory"]
+    assert r["verdict"] == "meets_criteria"
+
+
+def test_ai_automatable_not_fired_by_incidental_verb():
+    """'calculate' later in the sentence is a means, not the outcome's verb."""
+    r = score_clo("Recommend an order plan to a manager, using calculated shadow prices.")
+    assert "ai_automatable" not in r["advisory"]
+
+
+def test_translate_is_not_ai_automatable():
+    """'translate a problem into a model' is formulation — must not fire."""
+    r = score_clo("Translate a supply chain decision into an optimization model.")
+    assert "ai_automatable" not in r["advisory"]
+
+
+# Outcome kinds come from the course folder (outcome_kinds.json), never built in:
+# which kinds a course must name is the institution's call, not the toolkit's.
+import json  # noqa: E402
+
+import pytest  # noqa: E402
+
+from clo_quality_audit import load_outcome_kinds, _render  # noqa: E402
+
+KINDS = [
+    {"name": "character_values", "keywords": ["ethic", "integrity", "disciple", "act with"]},
+    {"name": "learning_to_learn", "keywords": ["reflect", "own learning"]},
+]
+
+
+def test_kinds_gaps_reports_kinds_no_clo_names():
+    res = audit_clos(["Formulate an optimization model.", "Evaluate inventory policies."], KINDS)
+    assert res["kinds_gaps"] == ["character_values", "learning_to_learn"]
+    assert "kinds_gaps" not in res["course_flags"]  # review signal, not a flag
+
+
+def test_kinds_gaps_cleared_by_matching_clo():
+    res = audit_clos(["Formulate an optimization model.",
+                      "Recognize and deal with ethical issues as a disciple of Christ.",
+                      "Reflect on how their own learning process changed over the course."], KINDS)
+    assert res["kinds_gaps"] == []
+
+
+def test_keyword_matches_whole_words_and_endings_only():
+    """'ethic' matches 'ethical', never the middle of a word ('unethically' aside)."""
+    res = audit_clos(["Apply a metaethic framework.", "Model the data."],
+                     [{"name": "character_values", "keywords": ["ethic"]}])
+    assert res["kinds_gaps"] == ["character_values"]
+
+
+def test_kinds_gaps_does_not_change_verdict():
+    """Same CLOs with and without a gap → same verdict."""
+    base = ["Formulate an optimization model.", "Evaluate inventory policies.",
+            "Recommend a course of action to a manager."]
+    with_gap = audit_clos(base, KINDS)
+    no_gap = audit_clos(base + ["Act with integrity when reporting model limits."], KINDS)
+    assert "character_values" in with_gap["kinds_gaps"]
+    assert "character_values" not in no_gap["kinds_gaps"]
+    assert with_gap["verdict"] == no_gap["verdict"] == "meets_criteria"
+
+
+def test_no_kinds_file_means_no_kinds_check(tmp_path):
+    assert load_outcome_kinds(tmp_path) is None
+    res = audit_clos(["Formulate an optimization model."], None)
+    assert res["kinds_gaps"] is None
+
+
+def test_kinds_file_is_read_from_the_course_folder(tmp_path):
+    (tmp_path / "outcome_kinds.json").write_text(json.dumps({"kinds": KINDS}))
+    assert load_outcome_kinds(tmp_path) == KINDS
+
+
+@pytest.mark.parametrize("body", ["not json", json.dumps({"kinds": "x"}),
+                                  json.dumps({"kinds": [{"name": "a"}]}),
+                                  json.dumps({"kinds": [{"name": "a", "keywords": []}]})])
+def test_a_kinds_file_that_cant_be_used_stops_with_a_plain_message(tmp_path, body):
+    (tmp_path / "outcome_kinds.json").write_text(body)
+    with pytest.raises(ValueError, match="outcome_kinds.json"):
+        load_outcome_kinds(tmp_path)
+
+
+def test_report_says_how_to_turn_on_the_kinds_check():
+    res = audit_clos(["Formulate an optimization model."], None)
+    text = "\n".join(_render("1", "Course", res, False, "now"))
+    assert "outcome_kinds.json" in text
+
+
+def test_the_example_file_in_the_knowledge_doc_works(tmp_path):
+    """The BYU-I example in outcomes_quality_knowledge.md loads and catches the
+    cases the built-in patterns used to (#465)."""
+    doc = (Path(__file__).resolve().parents[1] / "agents" / "knowledge"
+           / "outcomes_quality_knowledge.md").read_text(encoding="utf-8")
+    block = doc.split("Example `outcome_kinds.json`", 1)[1].split("```json", 1)[1].split("```", 1)[0]
+    (tmp_path / "outcome_kinds.json").write_text(block)
+    kinds = load_outcome_kinds(tmp_path)
+    assert audit_clos(["Formulate an optimization model.", "Evaluate inventory policies."],
+                      kinds)["kinds_gaps"] == ["character_values", "learning_to_learn"]
+    assert audit_clos(["Recognize and deal with ethical issues as a disciple of Christ.",
+                       "Reflect on how their own learning process changed."],
+                      kinds)["kinds_gaps"] == []
+    # narrow on purpose: "values of a variable" is not a character outcome
+    assert "character_values" in audit_clos(["Compute the values of a variable."],
+                                            kinds)["kinds_gaps"]
