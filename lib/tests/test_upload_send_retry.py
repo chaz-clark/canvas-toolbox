@@ -37,11 +37,12 @@ class _Client:
     exceptions = requests.exceptions
 
     def __init__(self, outcomes):
-        self.outcomes, self.slots, self.sent = list(outcomes), 0, []
+        self.outcomes, self.slots, self.sent, self.slot_asks = list(outcomes), 0, [], []
 
     def post(self, url, **kw):
         if "files" not in kw:                         # step 1: the slot
             self.slots += 1
+            self.slot_asks.append(kw.get("json") or kw.get("data"))
             return _Resp(200, {"upload_url": f"https://up/{self.slots}",
                                "upload_params": {"slot": self.slots}})
         name, fh, _ = kw["files"]["file"]
@@ -110,6 +111,8 @@ def test_canvas_sync_upload_survives_a_dropped_send(doc, monkeypatch):
     monkeypatch.setattr(cr.time, "sleep", lambda s: None)
     meta = canvas_sync._upload_file_to_canvas(doc, "course_assets", "1")
     assert meta["canvas_file_id"] == 7 and c.slots == 2
+    # a resend is safe only because every slot asks Canvas to overwrite
+    assert all(a["on_duplicate"] == "overwrite" for a in c.slot_asks)
     assert all(body == b"%PDF-1.4 the whole file" for _, _, body in c.sent)
 
 
@@ -120,4 +123,29 @@ def test_sync_to_new_upload_survives_a_dropped_send(doc, monkeypatch):
     monkeypatch.setattr(cr.time, "sleep", lambda s: None)
     f = sync_to_new.upload_file_local("https://x", "1", doc, doc.name, "tok")
     assert f == {"id": 7} and c.slots == 2
+    assert all(a["on_duplicate"] == "overwrite" for a in c.slot_asks)
     assert all(body == b"%PDF-1.4 the whole file" for _, _, body in c.sent)
+
+
+def test_canvas_sync_says_not_done_and_safe_to_repeat_when_canvas_never_answers(doc, monkeypatch, capsys):
+    import canvas_sync
+    c = _Client([requests.exceptions.ConnectionError("Connection aborted.")] * 4)
+    monkeypatch.setattr(canvas_sync, "requests", c)
+    monkeypatch.setattr(cr.time, "sleep", lambda s: None)
+    monkeypatch.setattr(canvas_sync, "_load_index", lambda: {})
+    monkeypatch.setattr(canvas_sync, "_save_index", lambda i: None)
+    canvas_sync.cmd_upload(str(doc))
+    out = capsys.readouterr().out
+    assert "Not done: syllabus.pdf" in out and "running the upload again is safe" in out
+    assert "0 uploaded, 1 failed" in out
+
+
+def test_canvas_sync_says_not_done_when_canvas_stays_busy(doc, monkeypatch, capsys):
+    import canvas_sync
+    c = _Client([_Resp(502)] * 4)
+    monkeypatch.setattr(canvas_sync, "requests", c)
+    monkeypatch.setattr(cr.time, "sleep", lambda s: None)
+    monkeypatch.setattr(canvas_sync, "_load_index", lambda: {})
+    monkeypatch.setattr(canvas_sync, "_save_index", lambda i: None)
+    canvas_sync.cmd_upload(str(doc))
+    assert "Not done: syllabus.pdf" in capsys.readouterr().out

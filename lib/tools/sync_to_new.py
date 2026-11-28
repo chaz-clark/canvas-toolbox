@@ -1043,7 +1043,8 @@ def copy_files(
                 file_mapping[old_file_id] = str(new_file["id"])
                 print(f"  ✓ Uploaded {filename} (local)")
             else:
-                print(f"  ✗ Failed to upload {filename}")
+                print(f"  ✗ Failed to upload {filename} (it may be in Canvas already; "
+                      f"uploading it again replaces that copy)")
 
     return file_mapping
 

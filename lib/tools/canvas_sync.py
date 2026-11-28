@@ -2475,6 +2475,8 @@ def _upload_file_to_canvas(local_path: Path, canvas_folder: str, course_id: str)
     upload_resp = _cr.send_file(start, local_path, filename, content_type,
                                 client=requests, timeout=60)
 
+    if upload_resp.status_code in _cr._RETRY_STATUS:
+        raise _cr.requests.RequestException(f"HTTP {upload_resp.status_code} after 4 attempts")
     if upload_resp.status_code not in (200, 201, 301, 302):
         raise RuntimeError(f"Upload POST failed ({upload_resp.status_code}): {upload_resp.text[:300]}")
 
@@ -2540,7 +2542,12 @@ def cmd_upload(target: str, folder: str = "course_assets") -> None:
             index["files_uploaded"][str(local_path)] = meta
             _vprint(f"    ✓ canvas_file_id={meta['canvas_file_id']}  url={meta['url']}")
             uploaded += 1
-        except (RuntimeError, _cr.requests.RequestException) as exc:
+        except _cr.requests.RequestException as exc:
+            print(f"  Not done: {local_path.name}. Canvas didn't answer ({type(exc).__name__}). "
+                  f"It may be in Canvas already; uploading it again replaces that copy, "
+                  f"so running the upload again is safe.")
+            failed += 1
+        except RuntimeError as exc:
             print(f"  ERROR uploading {local_path.name}: {exc}")
             failed += 1
 

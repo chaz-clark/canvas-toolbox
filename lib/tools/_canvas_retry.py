@@ -1,6 +1,6 @@
 """Canvas calls that survive a dropped connection without duplicating work (#445).
 
-Instructors report the Canvas connection dropping during long tasks. Two rules:
+Instructors report the Canvas connection dropping during long tasks. Three rules:
 
   * A read or an update (every method but POST: GET, PUT, PATCH, DELETE, HEAD)
     gives the same result however
