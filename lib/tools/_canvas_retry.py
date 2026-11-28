@@ -22,6 +22,10 @@ Instructors report the Canvas connection dropping during long tasks. Two rules:
     Pass safe_to_repeat=True for a POST that creates nothing new (an upload
     token request, a search).
 
+  * A file upload's file send (send_file) is retried like an update: the slot
+    is asked for with on_duplicate=overwrite, so a send that had landed is
+    replaced, not doubled. Each retry asks for a new slot and reopens the file.
+
 Each retry prints one plain line to stderr, so a long run shows why it paused.
 """
 from __future__ import annotations
@@ -111,5 +115,42 @@ def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
                 _note(why, wait, attempt)
                 sleep(wait)
                 continue
+        return resp
+    return resp  # pragma: no cover - the loop always returns or raises
+
+
+def send_file(start, local_path, filename: str, content_type: str, *,
+              sleep=None, client=None, timeout=60):
+    """Step 2 of a Canvas file upload (the file itself), retried like an update.
+
+    `start()` asks Canvas for an upload slot and returns (upload_url,
+    upload_params); it must ask with on_duplicate=overwrite, so a send that had
+    already landed is replaced by the next one, not doubled. Each attempt starts
+    again from a new slot and reopens the file, so a retry sends the whole file,
+    not whatever a used-up file handle has left. Returns the last send's response."""
+    http = client or requests
+    sleep = sleep or time.sleep
+    last = len(_WAITS)
+    for attempt in range(last + 1):
+        upload_url, upload_params = start()
+        try:
+            with open(local_path, "rb") as fh:
+                resp = http.post(upload_url, data=upload_params,
+                                 files={"file": (filename, fh, content_type)},
+                                 allow_redirects=True, timeout=timeout)
+        except _DROPPED as exc:
+            if attempt == last:
+                raise
+            _note(f"connection dropped while sending {filename} ({type(exc).__name__})",
+                  _WAITS[attempt], attempt)
+            sleep(_WAITS[attempt])
+            continue
+        if resp.status_code in _RETRY_STATUS and attempt < last:
+            wait = _retry_after(resp) or _WAITS[attempt]
+            why = ("asked to slow down (HTTP 429)" if resp.status_code == 429
+                   else f"was busy (HTTP {resp.status_code})")
+            _note(f"{why} while receiving {filename}", wait, attempt)
+            sleep(wait)
+            continue
         return resp
     return resp  # pragma: no cover - the loop always returns or raises

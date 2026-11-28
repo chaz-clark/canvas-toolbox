@@ -78,6 +78,10 @@ never re-sends a create that may have reached Canvas. Its closing lines tell you
 - **"Unsure: N create(s)"**: Canvas may have made them before the connection dropped.
   Check Canvas (match by title) before running them again, or they may be duplicated.
 
+Since 2.15.4, a file upload (`canvas_sync --upload`, and `sync_to_new` when it uploads
+from local files) also sends the file again after a dropped connection. Canvas replaces
+the earlier copy (same name, same folder), so a file never appears twice.
+
 ## The multi-course model
 
 | Term | What | `.env` id | Folder |

@@ -937,7 +937,7 @@ def upload_file_local(base_url: str, course_id: str, local_path: Path, filename:
         "on_duplicate": "overwrite"
     }
 
-    try:
+    def start():
         token_resp = _cr.request(  # asks for an upload slot; creates no file
             "POST", token_url, safe_to_repeat=True, client=requests,
             headers=_headers(token),
@@ -945,21 +945,15 @@ def upload_file_local(base_url: str, course_id: str, local_path: Path, filename:
             timeout=_TIMEOUT
         )
         if token_resp.status_code >= 400:
-            return None
-
+            raise RuntimeError(f"upload slot refused (HTTP {token_resp.status_code})")
         token_data = token_resp.json()
-        upload_url = token_data["upload_url"]
-        upload_params = token_data.get("upload_params", {})
+        return token_data["upload_url"], token_data.get("upload_params", {})
 
-        # Step 2: Upload file
-        with local_path.open("rb") as fh:
-            upload_resp = requests.post(
-                upload_url,
-                data=upload_params,
-                files={"file": (filename, fh, content_type)},
-                allow_redirects=True,
-                timeout=60
-            )
+    try:
+        # Step 2: Upload file; a dropped send starts again from a new slot with
+        # the file reopened (#445)
+        upload_resp = _cr.send_file(start, local_path, filename, content_type,
+                                    client=requests, timeout=60)
 
         if upload_resp.status_code not in (200, 201, 301, 302):
             return None

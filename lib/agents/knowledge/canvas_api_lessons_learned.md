@@ -679,6 +679,14 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **Provenance:** local Canvas, 2026-11-27; issue #456.
 
+### L42 — An upload's file is real only after its redirect; resending it with overwrite replaces it
+
+**What Canvas does:** a file upload has three steps. First, `POST /courses/:id/files` asks for an upload slot. Second, the file is sent to the slot's `upload_url`. Canvas (or S3 on hosted Canvas) answers that send with a redirect to `/api/v1/files/:id/create_success`, and the file appears in the course only once that redirect is followed. A slot asked for with `on_duplicate=overwrite` replaces a file of the same name in the same folder instead of adding `name-1`.
+
+**Why it matters:** a connection that drops during the send can leave either nothing or a finished file, and the tool can't tell which. Before 2.15.4, `canvas_sync --upload` reported "failed" in both cases, even when the file was in Canvas. Sending again with the same file handle would send an empty file, because the handle had already been read. `_canvas_retry.send_file` asks for a new slot and reopens the file for each attempt. Because the slot says overwrite, a resend after a send that landed leaves one file.
+
+**Provenance:** local Canvas, 2026-11-28; issue #445.
+
 ---
 
 ## References

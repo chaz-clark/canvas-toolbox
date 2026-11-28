@@ -2449,36 +2449,31 @@ def _upload_file_to_canvas(local_path: Path, canvas_folder: str, course_id: str)
 
     # Step 1: request an upload token
     token_url = f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/files"
-    token_resp = _http(
-        "POST",
-        token_url,
-        safe_to_repeat=True,  # asks for an upload slot; creates no file
-        headers={"Authorization": f"Bearer {CANVAS_API_TOKEN}"},
-        json={
-            "name": filename,
-            "size": file_size,
-            "content_type": content_type,
-            "parent_folder_path": canvas_folder,
-            "on_duplicate": "overwrite",
-        },
-        timeout=20,
-    )
-    if token_resp.status_code >= 400:
-        raise RuntimeError(f"Upload token request failed ({token_resp.status_code}): {token_resp.text[:300]}")
 
-    token_data = token_resp.json()
-    upload_url = token_data["upload_url"]
-    upload_params = token_data.get("upload_params", {})
-
-    # Step 2: multipart POST to the pre-signed URL
-    with local_path.open("rb") as fh:
-        upload_resp = requests.post(
-            upload_url,
-            data=upload_params,
-            files={"file": (filename, fh, content_type)},
-            allow_redirects=True,
-            timeout=60,
+    def start():
+        token_resp = _http(
+            "POST",
+            token_url,
+            safe_to_repeat=True,  # asks for an upload slot; creates no file
+            headers={"Authorization": f"Bearer {CANVAS_API_TOKEN}"},
+            json={
+                "name": filename,
+                "size": file_size,
+                "content_type": content_type,
+                "parent_folder_path": canvas_folder,
+                "on_duplicate": "overwrite",
+            },
+            timeout=20,
         )
+        if token_resp.status_code >= 400:
+            raise RuntimeError(f"Upload token request failed ({token_resp.status_code}): {token_resp.text[:300]}")
+        token_data = token_resp.json()
+        return token_data["upload_url"], token_data.get("upload_params", {})
+
+    # Step 2: multipart POST to the pre-signed URL; a dropped send starts again
+    # from a new slot with the file reopened (#445)
+    upload_resp = _cr.send_file(start, local_path, filename, content_type,
+                                client=requests, timeout=60)
 
     if upload_resp.status_code not in (200, 201, 301, 302):
         raise RuntimeError(f"Upload POST failed ({upload_resp.status_code}): {upload_resp.text[:300]}")
