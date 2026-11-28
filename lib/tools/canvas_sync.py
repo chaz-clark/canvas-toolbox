@@ -2449,37 +2449,34 @@ def _upload_file_to_canvas(local_path: Path, canvas_folder: str, course_id: str)
 
     # Step 1: request an upload token
     token_url = f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/files"
-    token_resp = _http(
-        "POST",
-        token_url,
-        safe_to_repeat=True,  # asks for an upload slot; creates no file
-        headers={"Authorization": f"Bearer {CANVAS_API_TOKEN}"},
-        json={
-            "name": filename,
-            "size": file_size,
-            "content_type": content_type,
-            "parent_folder_path": canvas_folder,
-            "on_duplicate": "overwrite",
-        },
-        timeout=20,
-    )
-    if token_resp.status_code >= 400:
-        raise RuntimeError(f"Upload token request failed ({token_resp.status_code}): {token_resp.text[:300]}")
 
-    token_data = token_resp.json()
-    upload_url = token_data["upload_url"]
-    upload_params = token_data.get("upload_params", {})
-
-    # Step 2: multipart POST to the pre-signed URL
-    with local_path.open("rb") as fh:
-        upload_resp = requests.post(
-            upload_url,
-            data=upload_params,
-            files={"file": (filename, fh, content_type)},
-            allow_redirects=True,
-            timeout=60,
+    def start():
+        token_resp = _http(
+            "POST",
+            token_url,
+            safe_to_repeat=True,  # asks for an upload slot; creates no file
+            headers={"Authorization": f"Bearer {CANVAS_API_TOKEN}"},
+            json={
+                "name": filename,
+                "size": file_size,
+                "content_type": content_type,
+                "parent_folder_path": canvas_folder,
+                "on_duplicate": "overwrite",
+            },
+            timeout=20,
         )
+        if token_resp.status_code >= 400:
+            raise RuntimeError(f"Upload token request failed ({token_resp.status_code}): {token_resp.text[:300]}")
+        token_data = token_resp.json()
+        return token_data["upload_url"], token_data.get("upload_params", {})
 
+    # Step 2: multipart POST to the pre-signed URL; a dropped send starts again
+    # from a new slot with the file reopened (#445)
+    upload_resp = _cr.send_file(start, local_path, filename, content_type,
+                                client=requests, timeout=60)
+
+    if upload_resp.status_code in _cr._RETRY_STATUS:
+        raise _cr.requests.RequestException(f"HTTP {upload_resp.status_code} after 4 attempts")
     if upload_resp.status_code not in (200, 201, 301, 302):
         raise RuntimeError(f"Upload POST failed ({upload_resp.status_code}): {upload_resp.text[:300]}")
 
@@ -2545,7 +2542,12 @@ def cmd_upload(target: str, folder: str = "course_assets") -> None:
             index["files_uploaded"][str(local_path)] = meta
             _vprint(f"    ✓ canvas_file_id={meta['canvas_file_id']}  url={meta['url']}")
             uploaded += 1
-        except (RuntimeError, _cr.requests.RequestException) as exc:
+        except _cr.requests.RequestException as exc:
+            print(f"  Not done: {local_path.name}. Canvas didn't answer ({type(exc).__name__}). "
+                  f"It may be in Canvas already; uploading it again replaces that copy, "
+                  f"so running the upload again is safe.")
+            failed += 1
+        except RuntimeError as exc:
             print(f"  ERROR uploading {local_path.name}: {exc}")
             failed += 1
 
