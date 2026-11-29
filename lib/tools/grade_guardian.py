@@ -91,7 +91,7 @@ _WRITE_VERB = re.compile(
 # {q: {"score": 0}}}]}. Found by a cross-check that every sanctioned grade/comment
 # writer's actual payload matches what this pattern would flag (#317 Phase 9) — a
 # hand-written bypass mimicking that exact shape would have gone undetected.
-# Its New Quiz path (#427) re-posts entered_score via posted_grade on the
+# Its New Quiz path (#427) sends entered_score again via posted_grade on the
 # /assignments/.../submissions URL, which the first pattern already covers.
 _CANVAS_CTX = re.compile(
     r"/api/v1/courses/\d+/assignments/\d+/submissions"
