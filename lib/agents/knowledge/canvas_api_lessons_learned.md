@@ -695,6 +695,14 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **Provenance:** local Canvas (entered 8, 3 off: sending 8 again stayed 5, sending 5 dropped to 2) and the DS 250 sandbox (a New Quiz with a 0-point essay), 2026-11-28 to 2026-11-29; Canvas source `app/models/late_policy.rb` and `app/controllers/late_policy_controller.rb`; issue #427.
 
+### L44 — A new grading rubric association replaces an assignment's old one
+
+**What Canvas does:** an assignment has one grading rubric. Creating a rubric with a grading association to an assignment (`POST /courses/:id/rubrics` with `rubric_association[...]`), or adding a grading association to an existing rubric (`POST /courses/:id/rubric_associations`), moves the assignment onto the new rubric: the old rubric's association for that assignment is gone, and the old rubric stays on its other assignments unchanged. A rubric left with no associations is deleted: it disappears from the course's rubric list and `GET /rubrics/:id` answers 404.
+
+**Why it matters:** moving some assignments off a shared rubric needs no separate detach step. `rubric_clone_without_criterion` creates the copy on the first assignment, associates the rest, then reads every assignment back to confirm which rubric each shows. Running it again looks for its copy by title and reuses it; if Canvas has deleted the copy because nothing used it any more, a new one is made, so there is never a second live copy.
+
+**Provenance:** DS 250 sandbox, 2026-11-29: three fixture assignments sharing one rubric; after the two writes above, the original rubric listed only the assignment that wasn't moved. Issue #425.
+
 ---
 
 ## References

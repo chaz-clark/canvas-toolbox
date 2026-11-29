@@ -66,6 +66,11 @@ tools:
   effect: canvas_content_write
   data_class: course_content
   approval: always
+- id: rubric-clone-without-criterion
+  command: lib/tools/rubric_clone_without_criterion.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
 - id: sandbox-rubric-fixtures
   command: lib/tools/sandbox_rubric_fixtures.py
   effect: canvas_content_write
