@@ -433,6 +433,102 @@ _METADATA_ONLY = re.compile(r"^\s*(wc|ls|stat|file|du)\b")
 _CONTENT_FILTER = re.compile(r"\b(grep|egrep|fgrep|rg|ag|awk|sed|cut|tr|xargs)\b")
 
 
+# The token file and its folder in the HOME directory. Not a course folder's own
+# `.canvas/` (audit records, gradebook mirrors), which carries no credential.
+_HOME_DIR = (r"(?:~|\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE|/(?:Users|home)/[^/\s'\"]+"
+             r"|[A-Za-z]:/Users/[^/\s'\"]+)")
+_TOKEN_DIR = re.compile(_HOME_DIR + r"/+\.canvas(?=/|[\s'\";|&)<>]|$)", re.IGNORECASE)
+_TOKEN_FILE = re.compile(r"\.canvas/+(?:\./)*(?:config\b|[^\s/'\"]*[*?\[])", re.IGNORECASE)
+_HOME_GLOB = re.compile(_HOME_DIR + r"/\.[^/\s'\"]*[*?\[]", re.IGNORECASE)
+# The two names as separate pieces: Path.home() / ".canvas" / "config", Join-Path.
+_SPLIT_NAME = re.compile(r"""\.canvas['"\s,)]""" + r"""[\s\S]*?['"\s,(/]config['"\s,)]""",
+                         re.IGNORECASE)
+_HOME_ROOT = re.compile(r"(?:^|\s)['\"]?" + _HOME_DIR + r"/?['\"]?(?=\s|$)", re.IGNORECASE)
+_CD = re.compile(r"^\s*(?:cd|pushd|Set-Location|sl|chdir)\b\s*(?P<to>\S*)", re.IGNORECASE)
+# Running a toolkit script with an interpreter (or directly). Only that part of a
+# command is exempt: tools load the token in-process and never print it.
+_RUNS_TOOL = re.compile(r"(?:\b(?:python3?|py)\b[^;|&]*?|^\s*\.?/?)(?:[\w./\\-]*/)?lib/tools/[\w.-]+\.py\b")
+# The documented key-name check, exactly: names only, never values.
+_KEYNAMES_EXACT = re.compile(r"""^\s*grep\s+-o\s+(['"])\^\[A-Z_\]\*=\1\s+\S+\s*$""")
+# Anything that shows, copies, links, loads or opens a file's contents.
+_TOKEN_READ = re.compile(
+    r"\b(type|Get-Content|gc|Select-String|sls|findstr|cp|copy|Copy-Item|mv|move|"
+    r"Move-Item|rsync|scp|tar|zip|base64|dd|sort|uniq|diff|cmp|paste|tac|rev|vi|vim|"
+    r"nano|emacs|code|source|iconv|hexdump|column|fold|pr|tee|envsubst|curl|wget|ln|"
+    r"python3?|py|node|perl|ruby|ReadAllText|ReadAllLines|OpenText|while)\b"
+    r"|(?:^|\s)\.\s|<", re.IGNORECASE)
+# Printing the token after something loaded it into the environment.
+_ENV_TOKEN = re.compile(
+    r"\becho\b[^;|&\n]*\$\{?CANVAS_API_TOKEN\b|\$env:CANVAS_API_TOKEN"
+    r"|\bprintenv\b\s*(?:$|[|;&]|CANVAS_API_TOKEN)|^\s*env\s*(?:$|\|)"
+    r"|print\s*\([^)\n]*(?:os\.environ\s*(?:\)|\[\s*['\"]CANVAS_API_TOKEN|\.get\s*\(\s*['\"]CANVAS_API_TOKEN)"
+    r"|getenv\s*\(\s*['\"]CANVAS_API_TOKEN|dict\s*\(\s*os\.environ)",
+    re.IGNORECASE)
+_SEARCH_CMD = re.compile(r"^\s*(?:grep|egrep|fgrep|rg|ag|findstr|Select-String|sls)\b", re.IGNORECASE)
+
+
+def _strip_search_pattern(seg: str) -> str:
+    """For grep and friends, drop the search pattern so a search FOR the words
+    "~/.canvas" in docs isn't mistaken for reading the file."""
+    if not _SEARCH_CMD.search(seg):
+        return seg
+    return re.sub(r"""(\s)(['"])(?:(?!\2).)*\2""", r"\1", seg, count=1)
+
+
+def _names_token(seg: str, in_dir: bool) -> bool:
+    return bool(_TOKEN_FILE.search(seg) or _TOKEN_DIR.search(seg) or _HOME_GLOB.search(seg)
+                or _SPLIT_NAME.search(seg)
+                or (in_dir and re.search(r"(?<![\w-])(?:\./)?config\b|\*", seg)))
+
+
+def token_file_read(cmd: str) -> bool:
+    """True if some part of a shell command reads the Canvas token file
+    (~/.canvas/config) or prints the token. Checked one part at a time, before any
+    other exemption; only a part that runs a toolkit script is exempt, and only
+    when it doesn't itself name the token file."""
+    cmd = cmd.replace("\\", "/")
+    if re.search(r"(?:^|\s)#", cmd):
+        cmd = re.sub(r"(?:^|\s)#[^\n]*", "", cmd)           # a shell comment runs nothing
+    in_dir = at_home = upstream = False
+    named_var = None
+    for seg in _SEGMENTS.split(cmd):
+        if _ENV_TOKEN.search(seg):
+            return True
+        cd = _CD.search(seg)
+        if cd:
+            to = cd.group("to").strip("'\"").rstrip("/")
+            if _TOKEN_DIR.search(to) or (at_home and to in (".canvas", "./.canvas")):
+                in_dir, at_home = True, False
+            else:
+                in_dir = False
+                at_home = to in ("", "~") or bool(re.fullmatch(_HOME_DIR, to, re.IGNORECASE))
+            continue
+        body = _strip_search_pattern(seg)
+        names = _names_token(body, in_dir)
+        if _RUNS_TOOL.search(body) and not names:
+            continue
+        if _SEARCH_CMD.search(seg) and re.search(r"\s-\w*[rR]\b|--recursive|^\s*(?:rg|ag)\b", seg) \
+                and _HOME_ROOT.search(body):
+            return True                                       # searching all of home
+        m = re.match(r"^\s*(?:export\s+)?([A-Za-z_]\w*)=", seg)
+        if m and names:
+            named_var = m.group(1)
+            continue
+        if named_var and re.search(rf"\$\{{?{named_var}\b", seg) and \
+                (_RAW_READ.search(seg) or _CONTENT_FILTER.search(seg) or _TOKEN_READ.search(seg)):
+            return True
+        if upstream and re.search(r"\bxargs\b", seg):
+            return True
+        if not names:
+            continue
+        upstream = True
+        if _KEYNAMES_EXACT.search(seg) or _METADATA_ONLY.search(seg):
+            continue
+        if _RAW_READ.search(body) or _CONTENT_FILTER.search(body) or _TOKEN_READ.search(body):
+            return True
+    return False
+
+
 def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     """True if any single pipeline/command segment BOTH names a credential file AND
     reads its contents rawly. Segment-scoped so downstream `| head` on already-safe
@@ -689,6 +785,16 @@ def _redirect(what: str) -> str:
     )
 
 
+_TOKEN_FILE_DENIAL = (
+    "⛔ The token file (~/.canvas/config) — never read, copy, search or open it. It "
+    "holds the Canvas token for every course folder, and anything shown here stays in "
+    "the transcript. "
+    "Tools load it in-process (_env_loader.load_env()) and never show the value. To check it works: "
+    "uv run python lib/tools/cb_enter_token.py --check. To see which keys are set: "
+    "grep -o '^[A-Z_]*=' ~/.canvas/config"
+)
+
+
 def evaluate(tool_name: str, tool_input: dict) -> str | None:
     """Return a denial reason if the tool call must be blocked, else None.
 
@@ -698,6 +804,9 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
 
     if tool_name == "Bash":
         cmd = tool_input.get("command", "") or ""
+        # The token file is checked first, part by part, before the toolkit exemption.
+        if token_file_read(cmd):
+            return _TOKEN_FILE_DENIAL
         if _TOOLS_PATH.search(cmd):
             return None  # invoking the sanctioned tools is the safe path
         if _WRITE_VERB.search(cmd) and _CANVAS_CTX.search(cmd):
@@ -779,16 +888,21 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
             return _redirect(f"Canvas grade-write code being written into {target}")
         return None
 
+    if tool_name in ("Grep", "Glob"):
+        where = " ".join(str(tool_input.get(k) or "") for k in ("path", "glob"))
+        if tool_name == "Glob":
+            where += " " + str(tool_input.get("pattern") or "")
+        where = where.replace("\\", "/")
+        if (_TOKEN_DIR.search(where) or _TOKEN_FILE.search(where)
+                or (tool_name == "Grep" and _HOME_ROOT.search(" " + where.strip()))):
+            return _TOKEN_FILE_DENIAL
+        return None
+
     if tool_name == "Read":
-        path = tool_input.get("file_path", "") or ""
+        path = re.sub(r"/(?:\./)+", "/", re.sub(r"/{2,}", "/",
+                      (tool_input.get("file_path", "") or "").replace("\\", "/")))
         if _CRED_READ.search(path):
-            return (
-                "⛔ Global Canvas credential file — do not Read it. It holds ONE API "
-                "token used by every course folder, and a Read puts it in the transcript "
-                "permanently. Tools load it in-process (_env_loader.load_env()) and "
-                "never surface the value; you don't need to see it. To check it's "
-                "configured: grep -o '^[A-Z_]*=' ~/.canvas/config"
-            )
+            return _TOKEN_FILE_DENIAL
         if _FERPA_PATH.search(path):
             return (
                 "⛔ FERPA local-only file — do not Read it (AGENTS.md → FERPA discipline). "
@@ -883,7 +997,9 @@ def ask_reason(tool_name: str, tool_input: dict) -> str | None:
 # Single-sourced here so the matcher/command never drift from the hook itself.
 # ---------------------------------------------------------------------------
 
-HOOK_MATCHER = "Bash|Write|Edit|Read"
+HOOK_MATCHER = "Bash|Write|Edit|Read|Grep|Glob"
+# Earlier matchers, upgraded in place by ensure_hook so existing installs get the new tools.
+_OLD_MATCHERS = ("Bash|Write|Edit|Read",)
 
 
 def hook_command(toolkit_subdir: str = "canvas-toolbox") -> str:
@@ -961,6 +1077,9 @@ def ensure_hook(settings: dict, toolkit_subdir: str = "canvas-toolbox") -> tuple
                 h["command"] = hook_command(toolkit_subdir)
                 return settings, True
             if "grade_guardian" in (h.get("command") or ""):
+                if entry.get("matcher") in _OLD_MATCHERS:
+                    entry["matcher"] = HOOK_MATCHER
+                    return settings, True
                 return settings, False
     pre.append({
         "matcher": HOOK_MATCHER,
