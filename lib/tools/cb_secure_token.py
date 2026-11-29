@@ -59,12 +59,14 @@ def _values(path: Path) -> dict[str, str]:
 
 
 def verify_token(token: str, base_url: str) -> bool:
-    """Read-only check that the token authenticates. Never reports the token."""
-    req = urllib.request.Request(
-        base_url.rstrip("/") + "/api/v1/users/self",
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    """Read-only check that the token authenticates. Never reports the token.
+    The base URL may be written without https:// (the documented .env form)."""
+    base = base_url.strip().rstrip("/")
+    if not base.startswith(("http://", "https://")):
+        base = "https://" + base
     try:
+        req = urllib.request.Request(base + "/api/v1/users/self",
+                                     headers={"Authorization": f"Bearer {token}"})
         with urllib.request.urlopen(req, timeout=15) as resp:
             return resp.status == 200
     except (urllib.error.URLError, OSError, ValueError):

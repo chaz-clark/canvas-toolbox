@@ -97,7 +97,7 @@ Use the subscription you **already have** so you don't pay twice. In your IDE, o
 That's it. `cb-init` is our one-command bootstrap — it installs `uv` and Python, writes a `.env` stub, syncs dependencies, smoke-tests your Canvas API token, and is **idempotent** (safe to re-run). You'll just need to provide three pieces of information when it asks:
 
 - **Course ID** — the number after `/courses/` in your Canvas course URL
-- **API token** — Canvas → Account → Settings → Approved Integrations → New Access Token (requires instructor or admin role)
+- **API token** — Canvas → Account → Settings → Approved Integrations → New Access Token (requires instructor or admin role). The assistant opens a small file for you to paste it into; never paste a token into the chat.
 - **Institution URL** — your Canvas login address (e.g., `https://your-institution.instructure.com`)
 
 Total time on a fresh machine: ~5 minutes (most of it is the agent installing dependencies in the background).
@@ -114,15 +114,7 @@ Total time on a fresh machine: ~5 minutes (most of it is the agent installing de
 
 ### If a colleague is setting it up for you
 
-Just hand them those three pieces of information in this format:
-
-```
-CANVAS_API_TOKEN=your_token_here
-CANVAS_BASE_URL=https://your-institution.instructure.com
-CANVAS_COURSE_ID=123456
-```
-
-They'll handle the rest.
+Hand them your course ID and Canvas address. Don't send your token: when setup reaches that step, the assistant opens the token file on your computer for you to paste it into.
 
 ---
 

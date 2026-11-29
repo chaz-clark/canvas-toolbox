@@ -29,7 +29,7 @@ Codespaces is free for ~60 hours/month on the personal plan; institutional accou
 
 ## What's NOT in the container
 
-- **Your Canvas API credentials.** Drop a `.env` at the repo root with `CANVAS_API_TOKEN`, `CANVAS_BASE_URL`, `CANVAS_COURSE_ID` (see `.env.example`). The `.env` file is gitignored and stays inside the container's workspace.
+- **Your Canvas API credentials.** Put `CANVAS_COURSE_ID` in a `.env` at the repo root (see `.env.example`), and the token and Canvas address in the token file, `~/.canvas/config`, which `cb_enter_token.py --open` opens for you to paste into. A token in `.env` also works, but the AI can read that file.
 - **An LLM key.** The toolkit's keyless-default path uses your existing agent runtime (Claude Code, Cursor, etc.). If you want to run `grader_grade.py`'s LLM-driven orchestrator directly, set `ANTHROPIC_API_KEY` in the same `.env`.
 - **Student submission data.** The container's filesystem is yours; FERPA discipline still applies. Don't push `submissions_raw/` to git (the toolkit's `.gitignore` handles this by default).
 
