@@ -47,6 +47,7 @@ vocabulary — it lives in the **`title-iv`** skill, not here. Load that skill f
 | Ask | Command |
 |---|---|
 | "Audit the course" / "health check" | `course_audit.py --course-id <id>` |
+| "That check doesn't apply to this course" | add `--skip syllabus,workload` (names: rubric_coverage, rubric_quality, syllabus, clo_quality, and with `--full` course_alignment, learning_model, formative_variety, grading_structure, grading_load, workload). Accessibility can't be skipped. Say which checks were skipped whenever you report the verdict. |
 | "Check quality after a push" | `course_quality_check.py` |
 | "Check the rubrics" | `rubric_quality_audit.py` / `rubric_coverage_audit.py` |
 
