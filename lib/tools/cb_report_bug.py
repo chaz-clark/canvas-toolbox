@@ -35,6 +35,15 @@ FERPA
     rendered body. Stack-trace paths under `/Users/<name>/` or
     `/home/<name>/` are auto-redacted.
 
+CREDENTIALS (#462)
+  - Canvas tokens, Authorization / Bearer values, API keys, private keys and
+    `…TOKEN=`-style values are replaced with [REDACTED-CREDENTIAL] in the
+    title, the body and any --from log (_secret_scan.py). A separate, looser
+    check then runs; anything it still finds means nothing is sent.
+  - The cleaned report is printed before it is sent; in a terminal it asks
+    y/N first. A removed credential is named by kind only, with advice to
+    revoke it, and a pointer to .github/SECURITY.md if the report is about one.
+
 USAGE
   # Interactive — opens $EDITOR for the description, prompts for title
   uv run python lib/tools/cb_report_bug.py
@@ -117,6 +126,9 @@ try:
     from __toolbox_version__ import __version__
 except ImportError:
     __version__ = "0.0.0+unknown"
+
+from _secret_scan import REVOKE_KINDS, find_secrets, redact_secrets  # credentials never leave (#462)
+from _secret_scan import _MARK as CREDENTIAL_MARK  # noqa: E402
 
 # Reuse the canonical scrub helpers — single source of truth.
 try:
@@ -336,8 +348,8 @@ that's fine. Save and close this editor to submit.)
 
 (Optional — feature ask, related issue, the assignment id you were
 working on, etc. Nothing student-identifying. The toolkit scrubs
-emails / paths / known names locally before sending; redact anything
-else manually before saving.)
+emails / paths / known names / credentials (tokens, keys) locally before
+sending; redact anything else manually before saving.)
 """
 
 
@@ -464,6 +476,26 @@ def main() -> int:
     roster = _load_local_roster()
     scrubbed, n_scrubs = _scrub_body(rendered, roster)
     scrubbed_title, _ = _scrub_body(title, roster)
+    # Credentials (#462): removed from the title, the body and any attached log,
+    # then checked again by a separate, looser test before anything is sent.
+    scrubbed, kinds = redact_secrets(scrubbed)
+    scrubbed_title, kinds_t = redact_secrets(scrubbed_title)
+    kinds = list(dict.fromkeys(kinds + kinds_t))
+    n_scrubs += scrubbed.count(CREDENTIAL_MARK) + scrubbed_title.count(CREDENTIAL_MARK)
+    left = find_secrets(scrubbed) + find_secrets(scrubbed_title)
+    if left:
+        print(f"⛔ Something in the report still looks like a credential "
+              f"({', '.join(dict.fromkeys(left))}), so nothing was sent. Take it out of "
+              "the text or the attached log and try again.", file=sys.stderr)
+        return 2
+    if kinds:
+        print(f"  Removed from the report: {', '.join(kinds)}. The report doesn't "
+              "include it.", file=sys.stderr)
+        if any(k in REVOKE_KINDS for k in kinds):
+            print("  If that was a real credential, revoke it and make a new one (a "
+                  "Canvas token: Account → Settings → Approved Integrations). If this "
+                  "report is about a credential being exposed, don't send it here: "
+                  "see .github/SECURITY.md for the private route.", file=sys.stderr)
 
     if args.dry_run:
         print("=== DRY RUN — not posting ===")
@@ -486,7 +518,22 @@ def main() -> int:
         return 2
 
     verb = "comment" if commenting else "bug"
-    print(f"  scrubbed {n_scrubs} sensitive token(s) from the {verb} body. Posting...")
+    # The local preview (#462): what is about to leave, after every scrub.
+    print("=== What will be sent ===")
+    if not commenting:
+        print(f"title: {scrubbed_title}")
+    print(scrubbed)
+    print("=== end ===")
+    if sys.stdin.isatty():
+        try:
+            go = input(f"Send this {verb}? [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            go = ""
+        if go not in ("y", "yes"):
+            print("Not sent.", file=sys.stderr)
+            return 1
+    print(f"  scrubbed {n_scrubs} item(s) (names, emails, paths, credentials) from the "
+          f"{verb} body. Posting...")
     t0 = time.monotonic()
     payload = (_comment_payload(args.issue, scrubbed) if commenting
                else _bug_payload(scrubbed_title, scrubbed))
