@@ -211,6 +211,10 @@ surface the blocker to the instructor. Do **not** route around it.
 A course that grades one way every time can set `CANVAS_DISCLOSURE_DEFAULT=hybrid`
 in its `.env` and skip the flag; an explicit `--disclosure` still wins. The chosen
 tag prints in the pre-push banner. It won't stack if you switch graders mid-stream.
+`grader_push`, `grader_push_comments` and `grader_correct` all take `--disclosure` and
+the course setting (`grader_push_comments` since 2.16.1, #453). A course whose TA
+reviews every time sets `CANVAS_DISCLOSURE_DEFAULT=ai-ta` (or `hybrid-ta`, `script-ta`),
+only when the instructor has authorized TA review.
 
 ## grader_correct — instructor-directed corrections (#434)
 

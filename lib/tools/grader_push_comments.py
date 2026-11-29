@@ -30,8 +30,11 @@ WHAT IT DOES
          warn before posting on a thread with recent non-self activity.
        - Availability awareness (issue #63) — warn if the assignment is
          locked AND any comment contains resubmit-style language.
-       - Idempotency: skip a uid whose latest non-self comment matches
-         the stage block exactly (no double-post on re-run).
+       - Idempotency: skip a uid whose thread already holds the staged
+         words, ignoring the disclosure tag (no double-post on re-run, or
+         when the tag switches between instructor and TA, #453).
+  5. Append the disclosure tag: --disclosure, else $CANVAS_DISCLOSURE_DEFAULT,
+     else 'ai'. Use a -ta kind when a TA the instructor authorized reviewed.
 
 FERPA
   - Tool reads ONLY `_pass1/uid-<N>.md` (already FERPA-safe — names
@@ -100,7 +103,10 @@ except ImportError:
 # Reuse the existing write-path guards rather than reimplementing them
 # (issues #61 / #62 / #63 / #65).
 from grader_push import (  # noqa: E402
+    DISCLOSURE_TAGS,
     append_disclosure_tag,
+    resolve_disclosure_kind,
+    strip_disclosure_tag,
     fetch_active_filter,
     fetch_assignment_lock_state,
     comment_has_resubmit_language,
@@ -217,6 +223,10 @@ def main() -> int:
                     help="Actually post (default: dry-run preview).")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="Bypass canvas_course_guard for enrolled-course writes.")
+    ap.add_argument("--disclosure", default=None, choices=sorted(DISCLOSURE_TAGS),
+                    help="disclosure tag appended to each comment (default: "
+                         "$CANVAS_DISCLOSURE_DEFAULT, else 'ai'). Use a -ta kind when a TA "
+                         "the instructor authorized did the review (#453).")
     ap.add_argument("--yes", action="store_true", help="Skip interactive confirmations.")
     ap.add_argument("--include-inactive", action="store_true",
                     help="Issue #61: include Test Student + inactive enrollments (off by default).")
@@ -232,6 +242,7 @@ def main() -> int:
                     help="Issue #63: bypass the 'type locked to confirm' interactive step.")
     args = ap.parse_args()
     note_old_flag()
+    disclosure_kind = resolve_disclosure_kind(args.disclosure)
 
     tok, cid, base = _env_canvas(args.course_id)
     for var, val in (("CANVAS_API_TOKEN", tok), ("CANVAS_BASE_URL", base), ("CANVAS_COURSE_ID", cid)):
@@ -304,8 +315,11 @@ def main() -> int:
         # Cheap exact-text idempotency: don't even need the deid layer
         # for this check (we're just comparing what's about to be posted
         # against what's already there — the comparison is internal to
-        # the operator's own machine).
-        if any((c.get("comment") or "").strip() == row["comment"] for c in existing_raw):
+        # the operator's own machine). Compared without the disclosure tag:
+        # Canvas holds the comment with its tag, and a switch between an
+        # instructor and a TA tag must not send the same words twice (#453).
+        words = strip_disclosure_tag(row["comment"])
+        if any(strip_disclosure_tag(c.get("comment") or "") == words for c in existing_raw):
             duplicates.append(row["uid"])
             row["status"] = "duplicate"
             continue
@@ -354,6 +368,8 @@ def main() -> int:
     # FERPA-safe plan print: per uid, chars only — never the comment text.
     print(f"\nPlan: {len(pushable)} comment(s) ready to send to assignment "
           f"{args.assignment_id} (course {cid})")
+    print(f"  Disclosure tag on each comment: {DISCLOSURE_TAGS[disclosure_kind]!r} "
+          f"(--disclosure {disclosure_kind})")
     for row in pushable:
         marks = []
         if row["uid"] in collisions:
@@ -409,7 +425,7 @@ def main() -> int:
     failed: list[int] = []
     with log.open("a", encoding="utf-8") as lg:
         for row in pushable:
-            data = {"comment[text_comment]": append_disclosure_tag(row["comment"])}
+            data = {"comment[text_comment]": append_disclosure_tag(row["comment"], disclosure_kind)}
             resp = requests.put(
                 f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}"
                 f"/submissions/{row['uid']}",
