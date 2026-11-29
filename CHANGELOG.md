@@ -13,6 +13,9 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **`grader_fetch --no-chain` still follows ChatGPT and Gemini share links (2.17.4, #537).** Following share links (`--follow-share-urls`, #51) ran only inside the de-id chain, after the `--no-chain` check. So `--no-chain --follow-share-urls always` did nothing and said nothing, and a submission that was only a link went on to be de-identified and graded as a bare URL. Following a link only adds a `*_external.md` file to `submissions_raw/`, so it now runs right after the download, whether or not the chain runs. `--follow-share-urls never` still turns it off. The default chain is unchanged: follow links, de-identify, then check for leaked names. Only the de-id chain applies to discussion and quiz fetches, as before.
+
 ### Added
 - **`course_audit` can skip chosen checks, and says which (2.17.3, #536).** Every run ran every check, so a check that doesn't apply to a course made it roll up to REVIEW or NEEDS_ATTENTION every time. `--skip syllabus,workload` leaves named checks out. The overall verdict comes from the checks that ran, and the report, the `--json` output (`skipped`) and the saved audit record in `.canvas/audit/` all list what was skipped; the report says it is not a full audit. Accessibility can't be skipped, since every course has to meet it. An unknown name, a `--full`-only check without `--full`, or skipping every check is refused with the reason, and nothing is audited. Checked on the sandbox course: `--skip syllabus` left the syllabus check out and said so, and `--full --skip accessibility` was refused.
 
