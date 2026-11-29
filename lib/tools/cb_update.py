@@ -49,6 +49,7 @@ except ImportError:
 
 from cb_init import detect_course_context, REPO_ROOT
 from clone_health import clone_health
+from _allow_rules import ensure_allow_rules, explain as explain_allow_rules
 from glossary_map import ensure_glossary_map
 from sync_grading_protocol import inject_grading_pointer
 
@@ -733,6 +734,10 @@ def main() -> int:
     creds.add_argument("--single-course", action="store_true",
                        help="never touch the global credentials file; keep the token "
                             "in this repo's .env.")
+    ap.add_argument("--allow-rules", action="store_true",
+                    help="add the recommended allow rules to .claude/settings.json, so "
+                         "toolkit tools that only read or write files here run without a "
+                         "permission prompt (#397). Ask the instructor first.")
     ap.add_argument("--no-token-check", action="store_true",
                     help="skip the read-only GET /users/self that verifies the Canvas "
                          "token still works (the only network call cb_update makes).")
@@ -758,6 +763,8 @@ def main() -> int:
             argv.append("--pull")
         if args.apply:
             argv.append("--apply")
+        if args.allow_rules:
+            argv.append("--allow-rules")
         old_argv, sys.argv = sys.argv, [sys.argv[0], *argv]
         try:
             return _cb_flatten.main()
@@ -824,6 +831,12 @@ def main() -> int:
         print("  ↳ this repo's guardian was missing or out of date (an old launch "
               "line could leave it off on Windows) — agents could hand-write "
               "Canvas writes / bypass gates. Now enforced at create/edit/run.")
+    rules_status, rules_n = ensure_allow_rules(
+        course_root, course_root / toolkit_subdir,
+        f"uv run python {toolkit_subdir}/lib/tools/", args.apply, args.allow_rules)
+    print(f"recommended allow rules (.claude/settings.json): {rules_status}")
+    for line in explain_allow_rules(rules_status, rules_n, "--allow-rules"):
+        print(line)
     print_local_only_migration(migrate_local_only_file(course_root, args.apply))
     print_zone2_coverage(course_root)
 
