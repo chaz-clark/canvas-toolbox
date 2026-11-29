@@ -389,6 +389,10 @@ _Avoid_: Adapter (unqualified), parser
 **Name leak**:
 A real name that survived de-identification.
 
+**Token file**:
+`~/.canvas/config` in the instructor's user profile: the Canvas token and Canvas address, shared by every course folder, owner-only, and never read by the AI. Tools load it in-process.
+_Avoid_: Global file, global config, credential file, settings file (that's the course's `.env`)
+
 **Credential**:
 Anything that grants access: a Canvas token, an API key, a password or a private key. Never sent in a bug report or share; shown as `[REDACTED-CREDENTIAL]`.
 _Avoid_: Secret, token (alone, for any credential)
