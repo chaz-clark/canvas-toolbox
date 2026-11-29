@@ -61,7 +61,7 @@ def test_free_form_is_set_aside_when_there_is_no_roster(monkeypatch, tmp_path, a
 
 @BOTH
 def test_free_form_is_set_aside_when_the_roster_is_short(monkeypatch, tmp_path, adapter):
-    # 1 name for 2 submissions is under the 80% the adapters treat as complete.
+    # 1 name for 2 submissions: fewer names than submissions.
     rc, out, review = _run(monkeypatch, tmp_path, adapter, FREE_FORM, ["Fakey Fakerson"])
     assert rc == 2 and len(review) == 2
 
@@ -72,3 +72,27 @@ def test_a_name_line_is_scrubbed_in_both_formats_even_without_a_roster(monkeypat
     rc, out, review = _run(monkeypatch, tmp_path, adapter, STRUCTURED, None)
     assert rc == 0 and len(out) == 2 and review == []
     assert all("Notonroster" not in f.read_text() for f in out)
+
+
+def test_a_real_word_file_follows_the_rule(monkeypatch, tmp_path):
+    # The same check on a real .docx (python-docx), not the stubbed reader.
+    docx = pytest.importorskip("docx")
+    for roster, where in ((ROSTER, "deid"), (None, "review")):
+        cd = tmp_path / where / "grading" / "fake_task"
+        raw = cd / "submissions_raw"
+        raw.mkdir(parents=True)
+        d = docx.Document()
+        for line in FREE_FORM:
+            d.add_paragraph(line)
+        d.save(raw / "fake_101.docx")
+        if roster:
+            (cd / ".known_names.txt").write_text("\n".join(roster) + "\n")
+        monkeypatch.setattr(gdx, "resolve_challenge_dir", lambda p, **k: Path(p))
+        monkeypatch.setattr(sys, "argv", ["deid", "--challenge-dir", str(cd), "--prefix", "FAKE"])
+        rc = gdx.main()
+        deid = cd / "submissions_deid"
+        if where == "deid":
+            out = list(deid.glob("*.md"))
+            assert rc == 0 and len(out) == 1 and "Fakerson" not in out[0].read_text()
+        else:
+            assert rc == 2 and len(list((deid / "_REVIEW").glob("*.md"))) == 1

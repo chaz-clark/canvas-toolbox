@@ -178,9 +178,9 @@ def extract_sign_off_names(lines: list[str]) -> list[str]:
 
 def collect_structural_names(lines: list[str]) -> list[str]:
     """Union of all structural name-detection paths. Used by main() to (a) feed
-    the scrub-term list AND (b) decide whether to quarantine the file: if NO
-    structural path catches a name, confidence is too low to ship without
-    operator review (issue #50 quarantine trigger)."""
+    the scrub-term list AND (b) decide where the file goes: with NO structural
+    name and an incomplete known-names list, it goes to the set-aside folder for
+    review (issues #50, #538)."""
     out: list[str] = []
     header = extract_name(lines)
     if header:
@@ -268,10 +268,11 @@ def main() -> int:
 
     # Issue #54 sub-D: refuse to write a second prefix family into this dir.
     check_stale_prefix_files(outdir, args.prefix, cleanup=args.cleanup_legacy)
-    # issue #50 — quarantine directory for files with no structural name detected.
-    # The agent's pipeline reads submissions_deid/<KEY>.md; quarantined files land
-    # in submissions_deid/_REVIEW/<KEY>.md so they're isolated from the agent's
-    # read path until the operator hand-clears them.
+    # issues #50, #538 — the set-aside folder, for a file with no structural name
+    # when the known-names list is incomplete. The agent's pipeline reads
+    # submissions_deid/<KEY>.md; set-aside files land in
+    # submissions_deid/_REVIEW/<KEY>.md, off that read path, until the instructor
+    # clears them.
     review_dir = outdir / "_REVIEW"
 
     files = sorted(indir.glob("*.docx"))
@@ -291,8 +292,9 @@ def main() -> int:
     weak = roster_weakness(extra, len(files))
     if weak:
         print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "
-              f"will wait in _REVIEW for a person. Run grader_fetch.py with the roster "
-              f"pre-fetch (default ON) or fill {nf} to let them through.", file=sys.stderr)
+              f"goes to the set-aside folder (_REVIEW/) for you to check. Run "
+              f"grader_fetch.py with the class list pre-fetch (default ON) or fill {nf} "
+              f"to let them through.", file=sys.stderr)
 
     keymap = json.loads(mapfile.read_text(encoding="utf-8")).get("map", {}) if mapfile.exists() else {}
     ok = fail = quarantined = 0
@@ -324,7 +326,7 @@ def main() -> int:
             out = outdir / f"{key}.md"
             ok += 1
             status = (f"name found ({len(structural_names)} structural)" if structural_names
-                      else "no name line, scrubbed with the class roster")
+                      else "no name line, scrubbed with the known-names list")
         else:
             review_dir.mkdir(parents=True, exist_ok=True)
             out = review_dir / f"{key}.md"
@@ -348,9 +350,9 @@ def main() -> int:
         print(f"\n⛔ {quarantined} file(s) lack any structural name pattern "
               f"(Name:/From:/sign-off). They have been written to:", file=sys.stderr)
         print(f"     {review_dir}", file=sys.stderr)
-        print(f"   The class roster is incomplete ({weak}), so these may still "
-              f"carry the author's name. A person MUST review each before moving "
-              f"it to {outdir} for grading. The agent pipeline (grader_fetch.py "
+        print(f"   The known-names list is incomplete ({weak}), so these may still "
+              f"carry the author's name. You (the instructor or TA) must check each "
+              f"before moving it to {outdir} for grading. The agent pipeline (grader_fetch.py "
               f"chain) will STOP here because this exit is non-zero.",
               file=sys.stderr)
         return 2

@@ -180,13 +180,16 @@ def extract_cells(model: dict) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def roster_weakness(roster: list, n_files: int) -> str | None:
-    """Why the class roster (.known_names.txt) can't be relied on to scrub a
+    """Why the known-names list (.known_names.txt) can't be relied on to scrub a
     submission with no Name: / From: / sign-off line, or None when it can (#538).
-    One rule for every de-id adapter: a free-form file goes through when the roster
-    is complete, and waits in _REVIEW for a person only when this returns a reason."""
+    The rule the Word and PDF format adapters share: a free-form file goes through
+    when the list has at least one name per submission, and goes to the set-aside
+    folder (submissions_deid/_REVIEW/) only when this returns a reason. The list
+    holds Canvas names only: a nickname or preferred name the student signs with
+    isn't on it, a risk the maintainer accepted for #538."""
     if not roster:
         return ".known_names.txt is empty or missing"
-    if len(roster) < n_files * 0.8:
+    if len(roster) < n_files:
         return (f".known_names.txt has {len(roster)} name(s) for {n_files} submission(s), "
                 "so it may be incomplete")
     return None

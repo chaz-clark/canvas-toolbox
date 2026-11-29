@@ -14,6 +14,11 @@ WHAT IT DOES
   identity), runs the standard secret/email/name scrub, and writes a keyed
   markdown file with one page per section.
 
+  A name on a Name: / From: / sign-off line is scrubbed as in the Word format
+  adapter. A file with no such line goes to the set-aside folder
+  (submissions_deid/_REVIEW/, exit 2) when the known-names list has fewer names
+  than there are submissions (#538), the same rule as Word.
+
   Image-only PDFs (scanned-then-not-OCR'd) have no text layer; this tool
   loudly warns and writes a placeholder. Operator decides whether to OCR
   manually or skip the submission.
@@ -221,8 +226,9 @@ def main() -> int:
     review_dir = outdir / "_REVIEW"
     if weak:
         print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "
-              f"will wait in _REVIEW for a person. Run grader_fetch.py with the roster "
-              f"pre-fetch (default ON) or fill {nf} to let them through.", file=sys.stderr)
+              f"goes to the set-aside folder (_REVIEW/) for you to check. Run "
+              f"grader_fetch.py with the class list pre-fetch (default ON) or fill {nf} "
+              f"to let them through.", file=sys.stderr)
 
     keymap: dict[str, str] = {}
     if mapfile.exists():
@@ -303,9 +309,10 @@ def main() -> int:
               f"placeholder files in {outdir}/ before grading.", file=sys.stderr)
     if quarantined:
         print(f"\n⛔ {quarantined} file(s) have no Name:/From:/sign-off line and the "
-              f"class roster is incomplete ({weak}), so they may still carry the "
-              f"author's name. They were written to:\n     {review_dir}\n   A person "
-              f"MUST review each before moving it to {outdir} for grading.",
+              f"known-names list is incomplete ({weak}), so they may still carry the "
+              f"author's name. They were written to the set-aside folder:\n     "
+              f"{review_dir}\n   You (the instructor or TA) must check each before "
+              f"moving it to {outdir} for grading.",
               file=sys.stderr)
         return 2
     return 0 if fail == 0 else 2

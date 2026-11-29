@@ -131,13 +131,14 @@ grader_fetch.py --challenge-dir grading/<asg> --assignment-id <aid>
   │     jupyter from file extensions in submissions_raw/
   │     → writes submissions_deid/<KEY>.md + .keymap.json (gitignored)
   │
-  │     QUARANTINE PATH (issue #50, v0.34.4 — grader_deidentify_docx):
+  │     SET-ASIDE PATH (issues #50, #538 — Word and PDF format adapters):
   │     If a letter has no Name: header, no From: letterhead, and no
-  │     recognized sign-off-then-name pattern, the file is written to
-  │     submissions_deid/_REVIEW/ instead of submissions_deid/. The
-  │     agent chain stops (non-zero exit) until the operator hand-clears.
-  │     Roster-completeness warning also fires when .known_names.txt
-  │     is empty or short (<80% of submission count).
+  │     recognized sign-off-then-name pattern, AND .known_names.txt has
+  │     fewer names than submissions, the file is written to the
+  │     set-aside folder submissions_deid/_REVIEW/ instead. The agent
+  │     chain stops (non-zero exit) until the instructor clears it. With
+  │     a full known-names list it goes through, scrubbed with the list
+  │     (a nickname the student signs with isn't on it).
   │
   └─ STEP D: Name-leak check (auto-chain; same opt-out as Step C)
         grader_name_leak_check.py against submissions_deid/
