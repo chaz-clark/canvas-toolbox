@@ -340,6 +340,16 @@ def append_disclosure_tag(comment: str, kind: str = DEFAULT_DISCLOSURE) -> str:
     return f"{stripped}\n\n{tag}"
 
 
+def strip_disclosure_tag(comment: str) -> str:
+    """The comment without a trailing vetted disclosure tag (whichever kind), so the
+    same words sent with an instructor tag and a TA tag compare equal (#453)."""
+    text = (comment or "").rstrip()
+    for t in _ALL_DISCLOSURE_TAGS:
+        if text.endswith(t):
+            return text[: -len(t)].rstrip()
+    return text
+
+
 # Deprecated disclosure-tag formats that predate the canonical DISCLOSURE_TAG.
 # A feedback file carrying one of these was drafted/edited under an older
 # convention; because it doesn't end with the canonical tag, append_disclosure_tag
