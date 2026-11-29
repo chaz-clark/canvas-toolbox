@@ -315,13 +315,34 @@ def _headline(key: str, d: dict | None) -> tuple[int, str, list[str]]:
 
 _COMBINED = {2: "NEEDS_ATTENTION", 1: "REVIEW", 0: "HEALTHY", -1: "INCOMPLETE"}
 
+# --skip (#536). Accessibility is a legal duty for every course, so it always runs.
+NEVER_SKIPPED = {"accessibility"}
+
+
+def parse_skip(value: str | None, full: bool) -> tuple[list[str], str | None]:
+    """(keys to skip, in the order given) or ([], why it's refused)."""
+    keys = [k.strip() for k in (value or "").split(",") if k.strip()]
+    quick = [s[0] for s in QUICK_SPECIALISTS]
+    every = quick + [s[0] for s in FULL_EXTRA_SPECIALISTS]
+    for k in keys:
+        if k in NEVER_SKIPPED:
+            return [], f"{k} can't be skipped: every course has to meet it."
+        if k not in every:
+            return [], f"there's no check called {k!r}. Checks: {', '.join(every)}."
+        if k not in quick and not full:
+            return [], f"{k} runs only with --full, so there's nothing to skip."
+    roster = every if full else quick
+    if keys and set(roster) <= set(keys):
+        return [], "that skips every check, so there would be nothing to audit."
+    return list(dict.fromkeys(keys)), None
+
 
 # ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
 
 def _render(course_id: str, course_name: str, rows: list[dict], combined: int, ts: str,
-            detailed: bool, tier: str) -> list[str]:
+            detailed: bool, tier: str, skipped: tuple = ()) -> list[str]:
     if tier == "full":
         composed = ("Composed (read-only): rubric coverage · rubric quality · syllabus · "
                     "CLO quality · alignment chain · learning model · formative variety · "
@@ -345,6 +366,11 @@ def _render(course_id: str, course_name: str, rows: list[dict], combined: int, t
     ]
     for r in rows:
         lines.append(f"  {_GLYPH[r['severity']]} {r['label']:<16} {r['headline']}")
+    if skipped:
+        labels = {s[0]: s[2] for s in QUICK_SPECIALISTS + FULL_EXTRA_SPECIALISTS}
+        lines += ["", f"Skipped ({len(skipped)}): {', '.join(labels[k] for k in skipped)}. "
+                      "The overall verdict covers only the checks that ran: "
+                      "this is not a full audit."]
     fixes = [f for r in rows for f in r["fixes"]]
     if fixes:
         lines += ["", "─" * 62, "Top things to fix:"]
@@ -383,7 +409,8 @@ def _write_report(path: Path, body: str) -> None:
 
 
 def _write_artifact(course_id: str, course_name: str, tier: str, ts: str,
-                    combined: int, rows: list[dict], raw: dict[str, dict | None]) -> None:
+                    combined: int, rows: list[dict], raw: dict[str, dict | None],
+                    skipped: tuple = ()) -> None:
     """Write structured audit findings to .canvas/audit/<course_id>.json for iterative
     improvement tracking across semesters (enables comparing findings: missing: 32 → 22)."""
     # .canvas/ is already gitignored runtime dir; artifact is machine-readable only
@@ -450,6 +477,7 @@ def _write_artifact(course_id: str, course_name: str, tier: str, ts: str,
         "run_at": ts,
         "tier": tier,
         "verdict": _COMBINED[combined],
+        "skipped": list(skipped),
         "areas": areas,
         "top_fixes": top_fixes,
     }
@@ -491,7 +519,15 @@ def main() -> None:
     ap.add_argument("--json", action="store_true", dest="emit_json", help="Machine-readable JSON")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="Forwarded to each specialist (read-only; advisory guard).")
+    ap.add_argument("--skip", default=None, metavar="CHECKS",
+                    help="Comma-separated checks to leave out, e.g. syllabus,workload "
+                         "(#536). The verdict covers only the checks that ran, and the "
+                         "output lists what was skipped. Accessibility can't be skipped.")
     args = ap.parse_args()
+    skipped, why = parse_skip(args.skip, args.full)
+    if why:
+        print(f"ERROR: --skip refused: {why} Nothing was audited.", file=sys.stderr)
+        sys.exit(2)
 
     course_id, source = _resolve_course_id(args.target, args.course_id)
     if not course_id:
@@ -500,7 +536,8 @@ def main() -> None:
 
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     tier = "full" if args.full else "quick"
-    roster = QUICK_SPECIALISTS + (FULL_EXTRA_SPECIALISTS if args.full else [])
+    roster = [s for s in QUICK_SPECIALISTS + (FULL_EXTRA_SPECIALISTS if args.full else [])
+              if s[0] not in skipped]
 
     raw: dict[str, dict | None] = {}
     rows: list[dict] = []
@@ -533,6 +570,7 @@ def main() -> None:
             "tier": tier,
             "course": {"id": course_id, "name": course_name},
             "overall": _COMBINED[combined],
+            "skipped": skipped,
             "specialists": {
                 r["key"]: {"severity": _GLYPH[r["severity"]], "headline": r["headline"],
                            "fixes": r["fixes"], "raw": raw[r["key"]]}
@@ -544,7 +582,8 @@ def main() -> None:
         if args.report:
             _write_report(Path(args.report), out)
     else:
-        lines = _render(course_id, course_name, rows, combined, ts, args.detailed, tier)
+        lines = _render(course_id, course_name, rows, combined, ts, args.detailed, tier,
+                        tuple(skipped))
         print("\n".join(lines))
         if args.report:
             _write_report(Path(args.report), "\n".join(lines))
@@ -552,7 +591,7 @@ def main() -> None:
     # Write structured audit artifact for iterative improvement tracking (enables
     # progress comparison across semesters: missing rubrics 32 → 22 → 12).
     # Based on research from @matjmiles (PR #125) — semester-scale iteration pattern.
-    _write_artifact(course_id, course_name, tier, ts, combined, rows, raw)
+    _write_artifact(course_id, course_name, tier, ts, combined, rows, raw, tuple(skipped))
 
     sys.exit(0 if combined == 0 else 1)
 

@@ -14,6 +14,9 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **`course_audit` can skip chosen checks, and says which (2.17.3, #536).** Every run ran every check, so a check that doesn't apply to a course made it roll up to REVIEW or NEEDS_ATTENTION every time. `--skip syllabus,workload` leaves named checks out. The overall verdict comes from the checks that ran, and the report, the `--json` output (`skipped`) and the saved audit record in `.canvas/audit/` all list what was skipped; the report says it is not a full audit. Accessibility can't be skipped, since every course has to meet it. An unknown name, a `--full`-only check without `--full`, or skipping every check is refused with the reason, and nothing is audited. Checked on the sandbox course: `--skip syllabus` left the syllabus check out and said so, and `--full --skip accessibility` was refused.
+
+### Added
 - **`grader_rubric_fetch` brings an assignment's Canvas rubric into `RUBRIC.md` (2.17.2, #534).** The grading setup told the agent to use `--rubric-from-canvas` for a rubric attached in Canvas, but no tool had that flag, so the instructor copied the rubric by hand. The new tool reads the assignment's rubric from Canvas and writes `grading/<assignment>/RUBRIC.md`: a criteria table, then each criterion's ratings with their points and descriptions. Each criterion's Checkability is left as `?` for the instructor to tag (setup Step 2.5), so `grader_rubric.py` won't freeze it untagged. It previews by default and writes with `--apply`. It never replaces an existing `RUBRIC.md`, and says so. An assignment with no rubric writes nothing. The setup guide and the grading skill now name it. Checked on the sandbox course: a 5-criterion Canvas rubric came through with its points and ratings; untagged, `grader_rubric.py` listed all 5 criteria to tag; tagged, it froze them.
 
 ### Fixed
