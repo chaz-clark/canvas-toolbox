@@ -179,6 +179,19 @@ def extract_cells(model: dict) -> list[dict]:
 #   Case-insensitive (matches title/upper/lower-case variants in prose).
 # ---------------------------------------------------------------------------
 
+def roster_weakness(roster: list, n_files: int) -> str | None:
+    """Why the class roster (.known_names.txt) can't be relied on to scrub a
+    submission with no Name: / From: / sign-off line, or None when it can (#538).
+    One rule for every de-id adapter: a free-form file goes through when the roster
+    is complete, and waits in _REVIEW for a person only when this returns a reason."""
+    if not roster:
+        return ".known_names.txt is empty or missing"
+    if len(roster) < n_files * 0.8:
+        return (f".known_names.txt has {len(roster)} name(s) for {n_files} submission(s), "
+                "so it may be incomplete")
+    return None
+
+
 def expand_name_terms(extra_names) -> list[str]:
     """Decompose roster names into [full name + each part ≥3 chars]. For
     free-form prose where a student signs 'Best, Sarah' but the roster has

@@ -72,6 +72,7 @@ from grader_deidentify_databricks import (  # noqa: E402
     key_for,
     check_stale_prefix_files,
     expand_name_terms,  # issue #47 — decompose roster names into parts
+    roster_weakness,    # issue #538 — one free-form rule for every adapter
 )
 
 NAME_RE = re.compile(r"^\s*name\s*[:\-]\s*(.+?)\s*$", re.I | re.M)
@@ -284,21 +285,14 @@ def main() -> int:
         extra = [ln.strip() for ln in nf.read_text(encoding="utf-8").splitlines()
                  if ln.strip() and not ln.lstrip().startswith("#")]
 
-    # issue #50 — roster-completeness warning. The .known_names.txt roster is the
-    # safety net for the no-structural-name case; if it's missing or short
-    # relative to submission count, names will leak through for unlisted students.
-    if not extra:
-        print(f"  ⚠  WARNING: .known_names.txt is empty or missing. The "
-              f"roster-based peer-mention scrub is OFF. If any submission lacks "
-              f"a structural name (Name:/From:/sign-off), names of unlisted "
-              f"students WILL leak. Run grader_fetch.py with roster pre-fetch "
-              f"(default ON) or populate {nf} manually.", file=sys.stderr)
-    elif len(extra) < len(files) * 0.8:
-        print(f"  ⚠  WARNING: .known_names.txt has {len(extra)} name(s) but "
-              f"{len(files)} submission(s) — roster may be incomplete. Names of "
-              f"unlisted students will leak through if their submissions lack a "
-              f"structural name header. Consider re-running grader_fetch.py with "
-              f"--no-roster removed (default ON).", file=sys.stderr)
+    # issue #50 / #538 — the .known_names.txt roster is the safety net for the
+    # no-structural-name case. When it's missing or short, a file with no
+    # structural name waits in _REVIEW; when it's complete, the file goes through.
+    weak = roster_weakness(extra, len(files))
+    if weak:
+        print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "
+              f"will wait in _REVIEW for a person. Run grader_fetch.py with the roster "
+              f"pre-fetch (default ON) or fill {nf} to let them through.", file=sys.stderr)
 
     keymap = json.loads(mapfile.read_text(encoding="utf-8")).get("map", {}) if mapfile.exists() else {}
     ok = fail = quarantined = 0
@@ -325,11 +319,12 @@ def main() -> int:
         body = SIG_RE.sub(r"\1[REDACTED]", body)  # blank any signature value
         scrubbed, redactions = scrub(body, structural_names, extra)
 
-        # Decide output path: normal vs. quarantine
-        if structural_names:
+        # Decide output path: normal vs. quarantine (#538: only when the roster is weak)
+        if structural_names or not weak:
             out = outdir / f"{key}.md"
             ok += 1
-            status = f"name found ({len(structural_names)} structural)"
+            status = (f"name found ({len(structural_names)} structural)" if structural_names
+                      else "no name line, scrubbed with the class roster")
         else:
             review_dir.mkdir(parents=True, exist_ok=True)
             out = review_dir / f"{key}.md"
@@ -353,10 +348,9 @@ def main() -> int:
         print(f"\n⛔ {quarantined} file(s) lack any structural name pattern "
               f"(Name:/From:/sign-off). They have been written to:", file=sys.stderr)
         print(f"     {review_dir}", file=sys.stderr)
-        print(f"   These files HAVE been scrubbed against the roster but might "
-              f"still contain inline name mentions the roster missed. The "
-              f"operator MUST manually review each before moving it to "
-              f"{outdir} for grading. The agent pipeline (grader_fetch.py "
+        print(f"   The class roster is incomplete ({weak}), so these may still "
+              f"carry the author's name. A person MUST review each before moving "
+              f"it to {outdir} for grading. The agent pipeline (grader_fetch.py "
               f"chain) will STOP here because this exit is non-zero.",
               file=sys.stderr)
         return 2

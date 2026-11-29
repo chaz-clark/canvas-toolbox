@@ -78,7 +78,9 @@ from grader_deidentify_databricks import (  # noqa: E402
     check_stale_prefix_files,
     expand_name_terms,  # issue #47 — decompose roster names into parts
     name_aware_subn,    # issue #47 — word-boundary scrub
+    roster_weakness,    # issue #538 — one free-form rule for every adapter
 )
+from grader_deidentify_docx import collect_structural_names  # noqa: E402  (#538)
 
 _MAX_PAGES = 200  # safety cap — a 200pp student submission is already extreme
 _TRUNCATE_PAGE_AT = 50_000  # per-page character cap (huge pages → giant prompts)
@@ -212,6 +214,16 @@ def main() -> int:
         print(f"No .pdf files in {indir}/ — nothing to do.", file=sys.stderr)
         return 1
 
+    # issue #538 — the same rule as the Word adapter: a submission with no
+    # Name:/From:/sign-off line goes through when the class roster is complete,
+    # and waits in _REVIEW for a person when it isn't.
+    weak = roster_weakness(extra_names, len(files))
+    review_dir = outdir / "_REVIEW"
+    if weak:
+        print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "
+              f"will wait in _REVIEW for a person. Run grader_fetch.py with the roster "
+              f"pre-fetch (default ON) or fill {nf} to let them through.", file=sys.stderr)
+
     keymap: dict[str, str] = {}
     if mapfile.exists():
         try:
@@ -219,7 +231,7 @@ def main() -> int:
         except Exception:
             pass
 
-    ok = fail = image_only = 0
+    ok = fail = image_only = quarantined = 0
     for f in files:
         key = key_for(f.name, args.prefix)
         try:
@@ -245,7 +257,12 @@ def main() -> int:
 
             # Combine pages into one body for scrub-term harvesting
             body = "\n\n".join(pages)
+            structural = collect_structural_names([ln for ln in body.splitlines() if ln.strip()])
             terms = build_scrub_terms(f.stem, body, metadata, extra_names)
+            # A Name:/From:/sign-off name is scrubbed here as in Word, with its parts (#538).
+            for n in structural:
+                terms += [n, *(p for p in re.split(r"[^A-Za-z]+", n) if len(p) >= 3)]
+            terms = sorted(set(terms), key=len, reverse=True)
 
             # Scrub per-page and write with page markers preserved
             page_blocks = []
@@ -257,13 +274,19 @@ def main() -> int:
                 total_redactions += n
                 page_blocks.append(f"## Page {i}\n\n{scrubbed}")
 
-            out = outdir / f"{key}.md"
+            if structural or not weak:
+                out = outdir / f"{key}.md"
+                ok += 1
+            else:
+                review_dir.mkdir(parents=True, exist_ok=True)
+                out = review_dir / f"{key}.md"
+                quarantined += 1
             header = f"# Submission {key}\n\n_Source: PDF ({len(pages)} pages, metadata scrubbed)_\n\n"
             out.write_text(header + "\n\n".join(page_blocks) + "\n", encoding="utf-8")
             keymap[key] = f.name
-            ok += 1
             # FERPA: print KEY + counts only
-            print(f"  {key}: {len(pages)} pages, {total_redactions} redactions -> {out.name}")
+            where = "_REVIEW/" if out.parent == review_dir else ""
+            print(f"  {key}: {len(pages)} pages, {total_redactions} redactions -> {where}{out.name}")
         except Exception as e:
             print(f"  {key}: SKIP — error ({type(e).__name__})")
             fail += 1
@@ -278,6 +301,13 @@ def main() -> int:
     if image_only:
         print(f"\n⚠ {image_only} PDF(s) had no text layer. Investigate the "
               f"placeholder files in {outdir}/ before grading.", file=sys.stderr)
+    if quarantined:
+        print(f"\n⛔ {quarantined} file(s) have no Name:/From:/sign-off line and the "
+              f"class roster is incomplete ({weak}), so they may still carry the "
+              f"author's name. They were written to:\n     {review_dir}\n   A person "
+              f"MUST review each before moving it to {outdir} for grading.",
+              file=sys.stderr)
+        return 2
     return 0 if fail == 0 else 2
 
 
