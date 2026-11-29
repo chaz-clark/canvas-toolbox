@@ -118,6 +118,11 @@ tools:
   effect: read
   data_class: course_content
   approval: none
+- id: grader-rubric-fetch
+  command: lib/tools/grader_rubric_fetch.py
+  effect: local_write
+  data_class: course_content
+  approval: none
 - id: grader-setup
   command: lib/tools/grader_setup.py
   effect: local_write
