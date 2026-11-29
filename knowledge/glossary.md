@@ -389,6 +389,10 @@ _Avoid_: Adapter (unqualified), parser
 **Name leak**:
 A real name that survived de-identification.
 
+**Credential**:
+Anything that grants access: a Canvas token, an API key, a password or a private key. Never sent in a bug report or share; shown as `[REDACTED-CREDENTIAL]`.
+_Avoid_: Secret, token (alone, for any credential)
+
 **Known-names list**:
 `.known_names.txt` in a grading folder: the students' Canvas names that de-identification removes. It is local only. It holds Canvas names, not the nicknames students may sign with.
 _Avoid_: Roster (for this file), names file

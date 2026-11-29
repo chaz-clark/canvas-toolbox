@@ -22,10 +22,16 @@ SAMPLES = {
     "GitHub token": "gh" + "p_" + "F" * 36,
     "AWS key": "AK" + "IA" + "FAKEFAKEFAKEFAKE",
     "Anthropic key": "sk-" + "ant-" + "fake" * 10,
-    "OpenAI key": "sk-" + "proj-" + "fake" * 10,
+    "OpenAI key": "sk-" + "proj-" + "Fake1" * 8,
     "Google key": "AI" + "za" + "F" * 35,
     "token assignment": "CANVAS_API_TOKEN=" + FAKE,
-    "quoted secret": 'api_key = "' + "fake" * 4 + '"',
+    "quoted secret": 'api_key = "' + "Fake1" * 4 + '"',
+    "JSON key": '{"access_token": "' + "Fake1" * 6 + '"}',
+    "Python dict": "{'CANVAS_API_TOKEN': '" + "Fake1" * 6 + "'}",
+    "short Canvas token": "x" + "12" + "~" + "Fk" * 15,
+    "Authorization Token": "Authorization: Token " + "fakeFAKE1" * 2,
+    "Authorization Basic": "authorization: basic " + "ZmFrZTpmYWtl" * 2,
+    "private key": "-----BEGIN " + "RSA PRIVATE KEY-----\n" + "Fk" * 30 + "\n-----END RSA PRIVATE KEY-----",
 }
 
 
@@ -34,15 +40,34 @@ def test_each_kind_is_found_and_removed(kind, text):
     clean, found = ss.redact_secrets(text)
     assert found, kind
     assert ss.find_secrets(clean) == []
-    for piece in (FAKE, "FAKEFAKEFAKEFAKE", "F" * 35, "fake" * 10, "fakeFAKE" * 5, "fake" * 4):
+    for piece in (FAKE, "FAKEFAKEFAKEFAKE", "F" * 35, "fake" * 10, "fakeFAKE" * 5, "Fake1" * 4, "Fake1" * 8,
+                  "Fk" * 15, "fakeFAKE1", "ZmFrZTpmYWtl", "Fk" * 30):
         if piece in text:
             assert piece not in clean, kind
 
 
-def test_ordinary_text_is_left_alone():
-    text = ("grader_push --update failed with HTTP 403 on assignment 17870099; "
-            "the token check said Invalid access token. See sk-learn docs. ~/course")
+@pytest.mark.parametrize("text", [
+    "grader_push --update failed with HTTP 403 on assignment 17870099; "
+    "the token check said Invalid access token. See sk-learn docs. ~/course",
+    "max_tokens=1000000000 and input_tokens: 12345678",
+    "token: expired, please refresh. password: incorrect",
+    "TOKENIZER_PATH=/opt/models/tok",
+    "    token = get_token(course_id)",
+    "CANVAS_API_TOKEN=your_token_here",
+    "sk-learnsomethinglongaboutmachinelearningtoday",
+    "commit 3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345, uuid 123e4567-e89b-12d3-a456-426614174000",
+    "payload: eyJhbGciOiJIUzI1NiJ9 in a base64 trace",
+])
+def test_ordinary_text_is_left_alone_and_sent(text):
     assert ss.redact_secrets(text) == (text, [])
+    assert ss.find_secrets(text) == []
+
+
+def test_the_final_check_catches_what_the_redactor_doesnt_know():
+    # Shapes the redactor has no rule for are still stopped by the independent check.
+    for text in ("my key 99~" + "Fk" * 9 + "!!", "auth secret " + "Fk1" * 10,
+                 "Basic " + "fakefake"):
+        assert ss.find_secrets(text), text
 
 
 def test_found_names_the_kind_never_the_value():
@@ -84,10 +109,39 @@ def test_a_token_in_an_attached_log_is_removed(monkeypatch, capsys, tmp_path):
     assert rc == 0 and FAKE not in str(sent[0])
 
 
+def test_a_comment_on_an_issue_is_scrubbed_too(monkeypatch, capsys):
+    rc, sent, out = _run(monkeypatch, capsys, "--issue", "7", "--body", f"again: {CANVAS}")
+    assert rc == 0 and FAKE not in str(sent[0]) and sent[0]["issue"] == 7
+
+
+def test_text_typed_in_the_editor_is_scrubbed_too(monkeypatch, capsys):
+    monkeypatch.setattr(crb, "_open_in_editor", lambda: f"typed: {CANVAS}")
+    rc, sent, out = _run(monkeypatch, capsys, "--title", "bug: x")
+    assert rc == 0 and FAKE not in str(sent[0])
+
+
+def test_the_cleaned_report_is_shown_before_it_is_sent(monkeypatch, capsys):
+    rc, sent, out = _run(monkeypatch, capsys, "--title", "bug: x", "--body", f"token {CANVAS}")
+    assert "[REDACTED-CREDENTIAL]" in out and out.index("[REDACTED-CREDENTIAL]") < out.index("filed")
+
+
+def test_in_a_terminal_a_no_sends_nothing(monkeypatch, capsys):
+    monkeypatch.setattr(crb.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    rc, sent, out = _run(monkeypatch, capsys, "--title", "bug: x", "--body", "plain")
+    assert rc == 1 and sent == []
+
+
+def test_a_placeholder_is_not_called_a_credential(monkeypatch, capsys):
+    rc, sent, out = _run(monkeypatch, capsys, "--title", "bug: x", "--body",
+                         "my .env says CANVAS_API_TOKEN=your_token_here")
+    assert rc == 0 and "revoke" not in out.lower()
+
+
 def test_the_dry_run_preview_shows_no_token(monkeypatch, capsys):
     rc, sent, out = _run(monkeypatch, capsys, "--dry-run", "--title", "bug: x", "--body",
                          f"token {CANVAS}")
-    assert rc == 0 and sent == [] and FAKE not in out and "[REDACTED-SECRET]" in out
+    assert rc == 0 and sent == [] and FAKE not in out and "[REDACTED-CREDENTIAL]" in out
 
 
 def test_anything_still_looking_like_a_secret_blocks_the_send(monkeypatch, capsys):
