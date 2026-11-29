@@ -34,7 +34,8 @@ WHAT IT DOES (default chain — opt out with --no-chain)
      (GET /courses/:id/users?enrollment_type[]=student). This catches
      peer mentions of students who didn't submit too — round-1 KC1
      surfaced cases where a submitter named a non-submitting peer; the
-     submitter-only roster missed them. --no-roster opts out.
+     submitter-only roster missed them. Always on: a failed pull stops the fetch.
+     Each student's Canvas display name (often a preferred name) is added too.
   2. Lists the assignment's submissions via
      GET /courses/:id/assignments/:aid/submissions?include[]=user
         &include[]=submission_history
@@ -214,10 +215,22 @@ def fetch_roster(base: str, cid: str, headers: dict) -> list[dict]:
         batch = r.json()
         if not batch:
             break
+        if not isinstance(batch, list):
+            raise requests.RequestException("Canvas didn't answer with a list of students")
         for u in batch:
             name = (u.get("name") or u.get("display_name") or "").strip()
             if name and name != _TEST_STUDENT_NAME:
                 roster.append({"user_id": u.get("id"), "display_name": name})
+                # The name the student goes by in Canvas (their display name, often a
+                # preferred name or nickname) is scrubbed too.
+                # A one-word name under 3 letters ("Al", "Ai") is skipped: scrubbing it would
+                # also remove ordinary words ("et al.", "AI"), the same minimum the scrub
+                # uses for the parts of a full name.
+                preferred = (u.get("short_name") or "").strip()
+                too_short = " " not in preferred and len(preferred) < 3
+                if (preferred and not too_short and preferred.lower() != name.lower()
+                        and preferred != _TEST_STUDENT_NAME):
+                    roster.append({"user_id": u.get("id"), "display_name": preferred})
         page += 1
     return roster
 
@@ -1281,9 +1294,8 @@ def main() -> int:
                          "name is 'Test Student'. Run this FIRST on every new "
                          "assignment to validate the path before fetching cohort data.")
     ap.add_argument("--no-roster", action="store_true",
-                    help="Skip the default course-roster pre-fetch that populates "
-                         ".known_names.txt with ALL enrolled students (peer-mention "
-                         "scrub for non-submitters too). Default: roster fetch ON.")
+                    help="No longer skips anything: the course's students are always added to "
+                         ".known_names.txt before grading. Kept so older commands still run.")
     ap.add_argument("--no-sibling-pages", action="store_true",
                     help="Do not also capture the other pages in the task page's "
                          "module directory (project / discussion / intro) into "
@@ -1333,24 +1345,32 @@ def main() -> int:
     # whose name is MENTIONED inside another student's submission would miss
     # peer-mention scrubbing if we only had submitters. Fetch the full roster
     # FIRST so the scrub roster is comprehensive before deid runs.
+    # The course's students always go into the known-names list before grading: it
+    # is what scrubs a submission with no Name: line, so a fetch never goes on without it.
     roster_added = 0
-    if not args.no_roster and not args.test_student_only:
-        try:
-            roster = fetch_roster(base, cid, headers)
-            roster_names = [r["display_name"] for r in roster]
-            roster_added = update_known_names(names_file, roster_names) if roster_names else 0
-            # FERPA: count only — no names in stdout. Roster size is operator-facing
-            # but not student-identifying on its own (it's a course enrollment count).
-            print(f"Roster pre-fetch: {len(roster)} enrolled students; "
-                  f"{roster_added} new name(s) added to {names_file.name} "
-                  f"(gitignored, never read by AI).")
-        except requests.HTTPError as e:
-            print(f"WARNING: roster pre-fetch failed (HTTP {e.response.status_code}); "
-                  "peer-mention scrub may be incomplete. "
-                  "Continuing with submitter-only roster.", file=sys.stderr)
+    if args.no_roster:
+        print("Note: --no-roster no longer skips anything; the course's students are always "
+              "added to the known-names list.")
+    try:
+        roster = fetch_roster(base, cid, headers)
+    except requests.RequestException as e:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        why = f"Canvas answered HTTP {status}" if status else "no connection to Canvas"
+        print(f"⛔ Couldn't get the course's students from Canvas ({why}). Nothing was "
+              "fetched: their names are what de-identification removes, so grading doesn't "
+              "go on without them. Try again in a few minutes.", file=sys.stderr)
+        return 2
+    roster_names = [r["display_name"] for r in roster]
+    roster_added = update_known_names(names_file, roster_names) if roster_names else 0
+    # FERPA: count only — no names in stdout. Roster size is operator-facing
+    # but not student-identifying on its own (it's a course enrollment count).
+    print(f"Students: {len({r['user_id'] for r in roster})} in the course "
+          f"({len(roster)} names, including preferred names); "
+          f"{roster_added} new name(s) added to {names_file.name} "
+          f"(gitignored, never read by AI).")
 
     master = cd.parent / ".deid_master.csv"
-    master_status = ("present" if args.no_roster or args.test_student_only
+    master_status = ("present" if args.test_student_only
                      else ensure_deid_master(master, tok, cid, base))
     if master_status == "built":
         print(f"Built {master} (course-wide roster map; gitignored, never read by AI).")

@@ -183,15 +183,13 @@ def roster_weakness(roster: list, n_files: int) -> str | None:
     """Why the known-names list (.known_names.txt) can't be relied on to scrub a
     submission with no Name: / From: / sign-off line, or None when it can (#538).
     The rule the Word and PDF format adapters share: a free-form file goes through
-    when the list has at least one name per submission, and goes to the set-aside
-    folder (submissions_deid/_REVIEW/) only when this returns a reason. The list
-    holds Canvas names only: a nickname or preferred name the student signs with
-    isn't on it, a risk the maintainer accepted for #538."""
+    to the AI whenever the list exists and isn't empty (grader_fetch always fills it
+    from the whole class, with preferred names), and goes to the set-aside folder
+    (submissions_deid/_REVIEW/) only when it's missing or empty. A nickname the
+    student signs with that isn't on the list can reach the AI; the maintainer
+    accepted that, and instructors can add nicknames to the list by hand."""
     if not roster:
         return ".known_names.txt is empty or missing"
-    if len(roster) < n_files:
-        return (f".known_names.txt has {len(roster)} name(s) for {n_files} submission(s), "
-                "so it may be incomplete")
     return None
 
 

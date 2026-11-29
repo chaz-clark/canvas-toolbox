@@ -287,8 +287,8 @@ def main() -> int:
                  if ln.strip() and not ln.lstrip().startswith("#")]
 
     # issue #50 / #538 — the .known_names.txt roster is the safety net for the
-    # no-structural-name case. When it's missing or short, a file with no
-    # structural name waits in _REVIEW; when it's complete, the file goes through.
+    # no-structural-name case. When it is missing or empty, a file with no
+    # structural name waits in _REVIEW; otherwise the file goes through.
     weak = roster_weakness(extra, len(files))
     if weak:
         print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "

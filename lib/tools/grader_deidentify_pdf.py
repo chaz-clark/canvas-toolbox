@@ -16,8 +16,8 @@ WHAT IT DOES
 
   A name on a Name: / From: / sign-off line is scrubbed as in the Word format
   adapter. A file with no such line goes to the set-aside folder
-  (submissions_deid/_REVIEW/, exit 2) when the known-names list has fewer names
-  than there are submissions (#538), the same rule as Word.
+  (submissions_deid/_REVIEW/, exit 2) when the known-names list is missing or
+  empty (#538), the same rule as Word.
 
   Image-only PDFs (scanned-then-not-OCR'd) have no text layer; this tool
   loudly warns and writes a placeholder. Operator decides whether to OCR

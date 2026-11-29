@@ -101,9 +101,10 @@ manual control of each step.
    - **`online_quiz`** — pulls quiz questions once + submissions w/
      `submission_history`, joins question_id to question text, renders
      each student's Q+A as Markdown per student.
-   - **Default ON** — pre-populates `.known_names.txt` from the FULL
-     enrolled roster (catches peer mentions of non-submitters too).
-     `--no-roster` opts out.
+   - **Always on** — fills `.known_names.txt` with every student in the
+     course, by full name and Canvas display name (catches peer mentions of
+     non-submitters too). A failure to get them stops the fetch;
+     `--no-roster` no longer skips it.
 0.5. **Follow share URLs** (`grader_follow_share_url.py`) — between fetch
    and deid, the chain detects ChatGPT/Gemini/Gemini-AI-Mode share URLs in
    `submissions_raw/` and renders them via headless Chromium (Playwright).
@@ -126,7 +127,7 @@ manual control of each step.
    structural name (no `Name:` header, no `From:` letterhead, no
    recognized sign-off-then-name) to the set-aside folder
    `submissions_deid/_REVIEW/` + exit non-zero **only when the
-   known-names list has fewer names than there are submissions**
+   known-names list is missing or empty**
    (#50, #538). Otherwise it is scrubbed with the list and goes
    through; a nickname the student signs with isn't on the list. The
    agent chain STOPS until the instructor clears each set-aside file.
@@ -363,7 +364,7 @@ Pipeline-run-order steps above.
 | Adapter | Handles | Path | When auto-detect picks it |
 |---|---|---|---|
 | `grader_deidentify_databricks.py` | Databricks HTML notebook exports (cell-aware extraction via base64-encoded notebook model) | `lib/tools/grader_deidentify_databricks.py` | All `.html` files have `__DATABRICKS_NOTEBOOK_MODEL` marker |
-| `grader_deidentify_docx.py` | Word documents (paragraphs + table cells in document order; `Name:` / `Signature:` form fields stripped). **v0.34.4 (#50):** also detects sign-offs (`Sincerely,\n<name>`), letterheads (`From: <name>`). A letter with no structural name goes to the set-aside folder `submissions_deid/_REVIEW/` (non-zero exit, so the agent chain stops) only when `.known_names.txt` has fewer names than submissions; the PDF format adapter follows the same rule (#538). | `lib/tools/grader_deidentify_docx.py` | All files are `.docx` |
+| `grader_deidentify_docx.py` | Word documents (paragraphs + table cells in document order; `Name:` / `Signature:` form fields stripped). **v0.34.4 (#50):** also detects sign-offs (`Sincerely,\n<name>`), letterheads (`From: <name>`). A letter with no structural name goes to the set-aside folder `submissions_deid/_REVIEW/` (non-zero exit, so the agent chain stops) only when `.known_names.txt` is missing or empty; the PDF format adapter follows the same rule (#538). | `lib/tools/grader_deidentify_docx.py` | All files are `.docx` |
 | `grader_deidentify_text.py` | Plain text / Markdown / online_text_entry (HTML-wrapped) / generic bare HTML. UTF-8 → CP1252 → Latin-1 encoding fallback. | `lib/tools/grader_deidentify_text.py` | All files are `.txt` / `.md` (or mix) OR all `.html` WITHOUT Databricks marker |
 | `grader_deidentify_pdf.py` | PDF submissions via pdfplumber text-layer extraction. Image-only PDFs: warn + write placeholder explaining operator must OCR. PDF metadata (Author / Title / Creator / Producer) scrubbed. | `lib/tools/grader_deidentify_pdf.py` | All files are `.pdf` |
 | `grader_deidentify_xlsx.py` | Excel via the workbook-audit pattern: sheets / freeze-panes / column formatting / cell details (first 10 rows × 20 cols) / formulas grouped by column-run / charts / named tables. File properties NEVER in output. | `lib/tools/grader_deidentify_xlsx.py` | All files are `.xlsx` |
