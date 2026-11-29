@@ -338,12 +338,14 @@ def test_credential_next_step_is_addressed_to_the_agent(capsys):
     """AGENTS.md: never hand an instructor a terminal command, an editor, or a
     file to fill in. cb_init is run BY an agent on their behalf, so the halt
     message has to tell the AGENT what to do — it used to say 'edit it —
-    VS Code / vim / nano', which the agent relayed verbatim."""
+    VS Code / vim / nano', which the agent relayed verbatim.
+    #462: the one thing the instructor does by hand is paste the token into its
+    own file, which the agent opens for them; the token never goes through chat."""
     cb_init._print_credential_next_step()
     out = capsys.readouterr().out
     assert "FOR THE AGENT" in out
-    assert "ASK the instructor IN CHAT" in out
-    assert "WRITE those values into the .env yourself" in out
+    assert "cb_enter_token.py --open" in out
+    assert "NEVER ask for the token itself" in out
     for banned in ("vim", "nano", "open a terminal", "copy-paste"):
         assert banned not in out.lower(), f"still tells the human to {banned!r}"
 

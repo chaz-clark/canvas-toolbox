@@ -279,14 +279,19 @@ the `course-build` skill.
   on one command overrides it for that id; set it only on the instructor's explicit,
   specific say-so, like `--allow-enrolled`. If the folder seems to hold more than one course, say so; one
   course per folder is the supported setup.
-- **Multiple courses → recommend `~/.canvas/config`.** If the instructor works more
-  than one course, offer to set up `~/.canvas/config` in their user profile holding
-  only `CANVAS_API_TOKEN` and `CANVAS_BASE_URL` (`chmod 600`), so each course's `.env`
-  needs just its own `CANVAS_COURSE_ID`. Never put a course ID in the global file
-  (the loader ignores it by design).
-  Set it up by running `uv run python lib/tools/cb_secure_token.py` (dry run first, then
-  `--apply`). It is the **one sanctioned reader** of the token: never open `.env` or
-  the global file yourself to move a secret.
+- **The token lives in the token file, `~/.canvas/config`** (since 2.18.0, #462), in
+  the instructor's user profile, holding only `CANVAS_API_TOKEN` and `CANVAS_BASE_URL`
+  (owner-only), so each course's `.env` needs just its own `CANVAS_COURSE_ID`. Never
+  put a course ID in the token file (the loader ignores it by design). Two sanctioned
+  tools touch it, and you never read it yourself: `cb_enter_token.py` opens it for the
+  instructor to paste into and checks the token works; `cb_secure_token.py` (dry run
+  first, then `--apply`) moves a token already in a `.env` into it.
+- **A Canvas token is never asked for in chat** (#462). The instructor pastes it into
+  `~/.canvas/config` themselves: run `uv run python lib/tools/cb_enter_token.py --open`
+  (it opens that file in the plain system editor), tell them to paste after
+  `CANVAS_API_TOKEN=` and save, then run `--check`. That file is owner-only and you
+  can't read it; a course's `.env` holds only that course's settings, and you can.
+  If a token is pasted in chat anyway, tell them to revoke it and make a new one.
 - **Changes go through the toolbox**: edit local files, then push. If the instructor
   says they edited in Canvas directly, `--pull` first, since a push from stale local
   files overwrites those edits (local wins). When a course is finished, recommend

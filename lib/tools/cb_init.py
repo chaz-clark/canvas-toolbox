@@ -506,16 +506,42 @@ def _print_credential_next_step() -> None:
     agent relayed that faithfully and the instructor got sent to a terminal.
     The message was for the wrong reader."""
     print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
-    print("      1. ASK the instructor IN CHAT for their Canvas token")
-    print("         (Canvas → Account → Settings → New Access Token) and their")
-    print("         Canvas URL (e.g. https://school.instructure.com).")
-    print("      2. WRITE those values into the .env yourself.")
-    print(f"      3. Better for a multi-course machine: put them in "
-          f"{Path.home() / '.canvas' / 'config'} instead —")
-    print("         one file, every course, one edit per token rotation (#288).")
-    print("      4. Re-run cb-init yourself to continue.")
-    print("    Do NOT hand the instructor a terminal command, an editor, or a")
-    print("    file to fill in. Complete the action for them.")
+    print("      1. Ask the instructor for their Canvas address (e.g.")
+    print("         https://school.instructure.com). It isn't secret.")
+    print("      2. Run cb_enter_token.py --open --base-url <that address>. It opens")
+    print(f"         the token file ({Path.home() / '.canvas' / 'config'}, owner-only, which")
+    print("         you never read) in a plain system editor.")
+    print("      3. Tell the instructor to paste their Canvas token (Canvas → Account →")
+    print('         Settings → New Access Token) after CANVAS_API_TOKEN=, save, and say "done".')
+    print("      4. Run cb_enter_token.py --check, then re-run cb-init yourself.")
+    print("    NEVER ask for the token itself: it goes in that file, not in chat (#462).")
+    print("    If one is pasted in chat anyway, tell them to revoke it in Canvas and")
+    print("    make a new one. A course's .env holds only that course's settings.")
+
+
+def env_is_git_ignored(env_path: Path) -> bool | None:
+    """True/False from `git check-ignore`; None when the folder isn't a git repo."""
+    try:
+        r = subprocess.run(["git", "-C", str(env_path.parent), "check-ignore", "-q",
+                            env_path.name], capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode in (0, 1):
+        return r.returncode == 0
+    return None  # 128: not a repository
+
+
+def ensure_env_ignored(env_path: Path) -> str:
+    """Make sure git won't publish .env before anything is written to it (#462).
+    Returns already / added / no-git."""
+    state = env_is_git_ignored(env_path)
+    if state:
+        return "already"
+    gi = env_path.parent / ".gitignore"
+    text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
+    gi.write_text(text + ("" if not text or text.endswith("\n") else "\n") + ".env\n",
+                  encoding="utf-8")
+    return "added"
 
 
 def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> bool:
@@ -541,6 +567,7 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> b
             auto_yes=auto_yes,
         ):
             import shutil
+            ensure_env_ignored(env_path)   # before a file that may hold a token lands (#462)
             shutil.move(str(old_env_path), str(env_path))
             print(f"  ✓ Migrated .env to {env_path}")
             # Check if migrated .env is filled
@@ -568,6 +595,9 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> b
     ):
         print("  ⚠ Skipped.")
         return False
+    ignored = ensure_env_ignored(env_path)
+    if ignored == "added":
+        print("  ✓ Added .env to .gitignore first, so git never publishes it.")
     env_path.write_text(env_stub_content(), encoding="utf-8")
     print(f"  ✓ Wrote stub to {env_path}.")
     _print_credential_next_step()

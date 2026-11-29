@@ -41,14 +41,14 @@ in Canvas by hand break the chain. The rule for the instructor, in plain languag
   other course.
 - A folder that appears to hold several courses' config: tell the instructor it is
   unsupported and that each course needs its own folder and window.
-- If the instructor teaches more than one course, **recommend `~/.canvas/config`** in
-  their user profile with `CANVAS_API_TOKEN` and `CANVAS_BASE_URL` only (`chmod 600`;
-  `_env_loader` reads it as a fallback). Each course keeps its own `CANVAS_COURSE_ID`
-  in that folder's `.env`. A course ID in the global file is ignored on purpose, so
-  a repo with a missing `.env` can't inherit the last-configured course.
-  `cb_secure_token.py` does the move (dry run, then `--apply`): it verifies the token,
-  writes the global file, and deletes the token and base URL from `.env`. It is the
-  only sanctioned reader of the secret; never read or paste the token yourself.
+- The Canvas token lives in the **token file**, `~/.canvas/config`, in the user
+  profile with `CANVAS_API_TOKEN` and `CANVAS_BASE_URL` only (owner-only; `_env_loader`
+  reads it as a fallback). Each course keeps its own `CANVAS_COURSE_ID` in that
+  folder's `.env`. A course ID in the token file is ignored on purpose, so a repo with
+  a missing `.env` can't inherit the last-configured course. To enter a token, run
+  `cb_enter_token.py --open` (the instructor pastes it into the file that opens), then
+  `--check`. To move one already in a `.env`, `cb_secure_token.py` (dry run, then
+  `--apply`). Never read the token file, and never ask for a token in chat.
 - Opened from a folder that contains several courses: stop and tell the instructor to open one course folder per window. `enforce()` refuses writes from there.
 - Enforced: a write to a course id not declared in this folder's `.env` exits 2
   (reads only warn). `CB_COURSE_SWITCH=<id>` overrides it for one command; use it only
