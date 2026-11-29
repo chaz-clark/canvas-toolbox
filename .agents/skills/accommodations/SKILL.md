@@ -48,8 +48,9 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
   the normal target, so it
   proceeds with no `--allow-enrolled`. When the course has students it prints one
   line naming the course and its enrollment: read it before you report the change. No
-  line means the course has no students (likely the wrong course: stop and ask) or the
-  guard couldn't reach Canvas ("could not verify"). It **refuses** `--apply` from a
+  line means the course has no students (likely the wrong course: stop and ask). If
+  the guard couldn't check the course with Canvas, it refuses and nothing is changed
+  (since 2.17.1, #535): try again in a few minutes. It **refuses** `--apply` from a
   folder opened above several courses. These tools write to `CANVAS_COURSE_ID`; never
   set it on the command line to reach another course.
   `fix_group_override_recalc` runs it too (#502), for a student or a group. It

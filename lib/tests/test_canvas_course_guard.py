@@ -167,10 +167,69 @@ def test_enforce_read_mode_is_advisory_never_blocks(monkeypatch, capsys):
     assert "advisory" in capsys.readouterr().err.lower()
 
 
-def test_enforce_guard_error_never_blocks(monkeypatch, capsys):
+# #535: a write the guard can't check is refused (it used to go ahead unchecked,
+# exactly when Canvas was flaky). Reads still warn and continue.
+
+def test_enforce_guard_error_refuses_a_write(monkeypatch, capsys):
     _mock(monkeypatch, course_status=500)
-    enforce(_BASE, _HEADERS, _CID, mode="write")
-    assert "Proceeding without the check" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as exc:
+        enforce(_BASE, _HEADERS, _CID, mode="write")
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "couldn't check" in err and "nothing was changed" in err.lower()
+    assert "Canvas didn't answer: try again" in err
+
+
+@pytest.mark.parametrize("status,text,refused", [
+    (401, "Invalid access token.", True), (404, "not found", True),
+    (403, "user not authorized", True), (403, "403 Forbidden (Rate Limit Exceeded)", False),
+    (429, "Too many requests", False), (500, "oops", False)])
+def test_refused_or_busy(status, text, refused):
+    assert guard._refused(f"GET /courses/1 returned {status}: {text}") is refused
+    assert guard._refused("GET /courses/1: ConnectionError") is False
+
+
+def test_enforce_refused_check_points_at_the_settings(monkeypatch, capsys):
+    _mock(monkeypatch, course_status=401)
+    with pytest.raises(SystemExit):
+        enforce(_BASE, _HEADERS, _CID, mode="write")
+    err = capsys.readouterr().err
+    assert "token or the course ID" in err and "try again" not in err
+
+
+def test_enforce_guard_error_on_a_read_warns_and_continues(monkeypatch, capsys):
+    _mock(monkeypatch, course_status=500)
+    enforce(_BASE, _HEADERS, _CID, mode="read")
+    assert "couldn't check" in capsys.readouterr().err
+
+
+def test_enforce_guard_error_write_goes_ahead_with_allow_enrolled(monkeypatch, capsys):
+    _mock(monkeypatch, course_status=500)
+    enforce(_BASE, _HEADERS, _CID, mode="write", allow_override=True)
+    assert "--allow-enrolled passed" in capsys.readouterr().err
+
+
+def test_enforce_guard_error_refuses_a_one_student_write_too(monkeypatch):
+    _mock(monkeypatch, course_status=500)
+    with pytest.raises(SystemExit) as exc:
+        enforce(_BASE, _HEADERS, _CID, mode="write", per_student=True)
+    assert exc.value.code == 2
+
+
+def test_a_failed_blueprint_call_is_an_error(monkeypatch):
+    # #535: whether the course is a Blueprint child is unknown, so a write must not
+    # go ahead (it used to read as "not a child").
+    _mock(monkeypatch, total_students=0, subs_status=503)
+    assert check_course_safety(_BASE, _HEADERS, _CID)[0] == ERROR
+
+
+def test_a_dropped_blueprint_call_is_an_error(monkeypatch):
+    def fake_get(url, **kw):
+        if url.endswith("/blueprint_subscriptions"):
+            raise RuntimeError("connection dropped")
+        return _Resp({"name": "Fake", "total_students": 0, "workflow_state": "available"})
+    monkeypatch.setattr(guard.requests, "get", fake_get)
+    assert check_course_safety(_BASE, _HEADERS, _CID)[0] == ERROR
 
 
 def test_enforce_rejects_bad_mode(monkeypatch):

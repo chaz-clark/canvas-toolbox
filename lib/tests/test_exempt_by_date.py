@@ -62,6 +62,9 @@ def env(monkeypatch):
     monkeypatch.setenv("CANVAS_BASE_URL", "https://x")
     monkeypatch.setenv("CANVAS_COURSE_ID", "1")
     monkeypatch.setattr(ebd, "load_env", lambda: None)
+    # The course guard has its own tests; these used to reach it for real (a call to
+    # https://x that failed, which the guard let through until #535).
+    monkeypatch.setattr(ebd, "_course_guard", lambda *a, **k: None)
     monkeypatch.setattr(ebd, "fetch_published_assignments", lambda *a: ASSIGNMENTS)
     # The students these tests use are active (#443 checks who it is first).
     monkeypatch.setattr(ebd, "fetch_active_filter", lambda *a, **k: ({5, 900001}, {}, 999))
