@@ -312,6 +312,10 @@ _Avoid_: Plugin, module
 The instructor's explicit approval of an agent package's capabilities, asked again whenever a new version can do more.
 _Avoid_: Permission, opt-in
 
+**Allow rules**:
+Entries in a course folder's `.claude/settings.json` that let toolkit tools which never change Canvas run without a permission prompt. Added only on the instructor's yes; never for a tool that changes Canvas, for the update itself, or for a tool that writes into another course folder.
+_Avoid_: Whitelist, auto-approve
+
 **Course glossary**:
 A course's own words, kept in `GLOSSARY.md` at its course folder's root, apart from the toolkit's glossary.
 _Avoid_: Local glossary, custom glossary

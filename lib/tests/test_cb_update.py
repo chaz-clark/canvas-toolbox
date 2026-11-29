@@ -669,6 +669,24 @@ def test_flat_consumer_is_delegated_to_cb_flatten(tmp_path, monkeypatch):
                              "--pull", "--apply"]
 
 
+
+def test_the_instructors_yes_to_allow_rules_reaches_cb_flatten(tmp_path, monkeypatch):
+    # #397: the agent asks the instructor first; --allow-rules records the yes.
+    import types
+    root = tmp_path / "course"
+    (root / ".canvas-toolbox").mkdir(parents=True)
+    monkeypatch.setattr(_cbu, "detect_course_context", lambda: (root, False))
+    calls = {}
+    fake = types.ModuleType("cb_flatten")
+    fake.CLONE_DIR = ".canvas-toolbox"
+    fake.main = lambda: calls.setdefault("argv", list(sys.argv)) and 0
+    monkeypatch.setitem(sys.modules, "cb_flatten", fake)
+    monkeypatch.setattr(sys, "argv", ["cb_update.py", "--apply", "--allow-rules"])
+    _cbu.main()
+    assert calls["argv"] == ["cb_update.py", "--course-root", str(root), "--apply",
+                             "--allow-rules"]
+
+
 def test_flat_detection_does_not_fire_for_a_nested_consumer(tmp_path, monkeypatch, capsys):
     """A real nested consumer (no .canvas-toolbox/) must still hit the ordinary
     'standalone' short-circuit unchanged — this only redirects flat repos."""

@@ -138,6 +138,7 @@ from cb_init import env_stub_content, smoke_test_canvas
 # not just missing course content, the WHOLE constitution invisible at session
 # start. No circular import: cb_update.py does not import this module.
 from clone_health import clone_health
+from _allow_rules import ensure_allow_rules, explain as explain_allow_rules
 from glossary_map import ensure_glossary_map
 from cb_update import (CLAUDE_SHIM, install_claude_shim, migrate_local_only_file,
                        plan_claude_shim, print_local_only_migration,
@@ -1031,6 +1032,12 @@ def main() -> int:
         "--approve-all", action="store_true",
         help="approve capability growth for every package this run touches.",
     )
+    ap.add_argument(
+        "--allow-rules", action="store_true",
+        help="add the recommended allow rules to .claude/settings.json, so toolkit "
+             "tools that never change Canvas run without a permission "
+             "prompt (#397). Ask the instructor first; this flag records their yes.",
+    )
     args = ap.parse_args()
 
     root: Path = args.course_root
@@ -1177,6 +1184,11 @@ def main() -> int:
     if hook_status == "installed":
         print("    ↳ Canvas grade/comment writes must now go through "
               "grader_push.py / grader_standing.py — enforced at the harness.")
+    rules_status, rules_n = ensure_allow_rules(root, root, "uv run python lib/tools/",
+                                               args.apply, args.allow_rules)
+    print(f"  recommended allow rules (.claude/settings.json): {rules_status}")
+    for line in explain_allow_rules(rules_status, rules_n, "--allow-rules"):
+        print("  " + line)
     pp_status = ensure_pre_push_hook(root, args.apply)
     print(f"  FERPA pre-push hook (.git/hooks/pre-push): {pp_status}")
     if pp_status == "installed":
