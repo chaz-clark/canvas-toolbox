@@ -1,11 +1,11 @@
 """Tests — grader_push_comments says who reviewed, and never sends a comment twice (#453).
 
-A TA the instructor authorized can be the reviewer (2.10.0, #463), and the comment's
+A TA the instructor authorized can do the review (2.10.0, #463), and the comment's
 disclosure tag must say so. grader_push and grader_correct take --disclosure (or the
 course's CANVAS_DISCLOSURE_DEFAULT); grader_push_comments always used the default
 instructor tag. Its "already sent" check also compared the staged text, without the
-tag, to the comment Canvas holds, with the tag, so a re-run sent it again (seen in the
-DS 250 sandbox: two identical comments on the Test Student).
+tag, to the comment Canvas holds, with the tag, so a re-run sent it again (seen in a
+sandbox course: two identical comments on the Test Student).
 """
 import sys
 from pathlib import Path
@@ -92,3 +92,11 @@ def test_a_different_comment_is_still_sent(canvas):
     canvas["existing"] = ["Something else.\n\n— AI drafted, instructor reviewed"]
     assert canvas["run"]() == 0
     assert len(canvas["puts"]) == 1
+
+
+def test_the_chosen_tag_replaces_a_tag_typed_into_the_staged_block(canvas, tmp_path):
+    staged = next((tmp_path / "grading").rglob(f"uid-{UID}.md"))
+    staged.write_text("## Suggested Canvas Comment\n\n> Nice work on the fake task.\n>\n"
+                      "> — AI drafted, instructor reviewed\n")
+    assert canvas["run"]("--disclosure", "ai-ta") == 0
+    assert canvas["puts"] == ["Nice work on the fake task.\n\n— AI drafted, TA reviewed"]

@@ -214,7 +214,9 @@ tag prints in the pre-push banner. It won't stack if you switch graders mid-stre
 `grader_push`, `grader_push_comments` and `grader_correct` all take `--disclosure` and
 the course setting (`grader_push_comments` since 2.16.1, #453). A course whose TA
 reviews every time sets `CANVAS_DISCLOSURE_DEFAULT=ai-ta` (or `hybrid-ta`, `script-ta`),
-only when the instructor has authorized TA review.
+only when the instructor has authorized TA review. Words already in Canvas aren't sent
+again under a different tag; to fix a wrong tag, remove that comment first
+(`grader_push --retract`), then send it again.
 
 ## grader_correct — instructor-directed corrections (#434)
 
