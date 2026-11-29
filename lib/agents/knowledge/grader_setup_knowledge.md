@@ -117,7 +117,7 @@ If `assignment_spec.md` is missing (because the operator hasn't run `grader_fetc
 
 **Ask:** "Where does it live?"
 
-- In Canvas attached to the assignment → `--rubric-from-canvas <assignment_id>` — the grader pulls it via `GET /assignments/:aid?include[]=rubric`.
+- In Canvas attached to the assignment → `uv run python lib/tools/grader_rubric_fetch.py --assignment-id <id> --challenge-dir grading/<assignment>` (preview), then `--apply` writes `RUBRIC.md` from Canvas: criteria, points and ratings, with each Checkability left as `?` for Step 2.5. It never replaces an existing `RUBRIC.md`.
 - In the course repo as `RUBRIC.md` → `--rubric ./grading/<assignment>/RUBRIC.md`.
 - In a Google Doc / Word file → "Please paste the rubric text into `./grading/<assignment>/RUBRIC.md` — the grader reads from there." (Don't paste into the interview.)
 
