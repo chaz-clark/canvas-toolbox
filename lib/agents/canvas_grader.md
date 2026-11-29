@@ -122,11 +122,14 @@ manual control of each step.
    `submissions_deid/` + update `.keymap.json`. Strips names/emails/
    userpaths + format-specific identity (PDF metadata, xlsx file
    properties, ipynb notebook metadata, Databricks identity keys).
-   **`grader_deidentify_docx` (v0.34.4) quarantines** any letter
-   with no structural name (no `Name:` header, no `From:` letterhead,
-   no recognized sign-off-then-name) into `submissions_deid/_REVIEW/`
-   + exits non-zero. The agent chain STOPS until the operator
-   hand-clears each quarantined file (issue #50).
+   **The Word and PDF format adapters** send a letter with no
+   structural name (no `Name:` header, no `From:` letterhead, no
+   recognized sign-off-then-name) to the set-aside folder
+   `submissions_deid/_REVIEW/` + exit non-zero **only when the
+   known-names list has fewer names than there are submissions**
+   (#50, #538). Otherwise it is scrubbed with the list and goes
+   through; a nickname the student signs with isn't on the list. The
+   agent chain STOPS until the instructor clears each set-aside file.
    `--no-chain` skips this and the next step.
 2. **Name-leak check** — `grader_name_leak_check.py` runs against
    `submissions_deid/`. **FAILS NON-ZERO** if any name from
@@ -312,7 +315,7 @@ This grader pipeline has many guardrails, and the bias is correct: when a guardr
 See the [`Continuous improvement` section of AGENTS.md](../../AGENTS.md#continuous-improvement--bugs--enhancements) for the calibrated DO / DO-NOT list. The grader-scoped condensation:
 
 - **DO surface for:** wrong band call that survives re-reading the rubric; deid scrub that over-removed (Sam in "Samsung"); a 4xx that isn't auth / not `--allow-enrolled`; `_signals.json` flagged something obviously not in the submission; consensus picked a band you can't justify; an operator workflow that would benefit from a flag the tool doesn't have.
-- **DO NOT surface for:** `grader_name_leak_check.py` correctly catching a leak; deid quarantining a docx for missing structural name (issue #50 — the tool is doing its job); `grader_push` refusing without `--mark-reviewed` / `--allow-enrolled`; collision / lock / hold guards blocking a push (#62 / #63 / #72) — those are the design.
+- **DO NOT surface for:** `grader_name_leak_check.py` correctly catching a leak; deid setting aside a Word or PDF file with no name line while the known-names list is incomplete (#50, #538 — the tool is doing its job); `grader_push` refusing without `--mark-reviewed` / `--allow-enrolled`; collision / lock / hold guards blocking a push (#62 / #63 / #72) — those are the design.
 - **The Hermes promotion bridge:** if a friction shows up TWICE across sessions (captured first in `lib/agents/knowledge/learned/<date>_<topic>.md`), that's the agent's signal to surface filing it as an enhancement — even if neither single instance felt strong enough on its own.
 
 The CLI scrubs PII locally before posting; the maintainer triages by `agent-submitted` label. Operator never needs a GitHub account.
@@ -360,7 +363,7 @@ Pipeline-run-order steps above.
 | Adapter | Handles | Path | When auto-detect picks it |
 |---|---|---|---|
 | `grader_deidentify_databricks.py` | Databricks HTML notebook exports (cell-aware extraction via base64-encoded notebook model) | `lib/tools/grader_deidentify_databricks.py` | All `.html` files have `__DATABRICKS_NOTEBOOK_MODEL` marker |
-| `grader_deidentify_docx.py` | Word documents (paragraphs + table cells in document order; `Name:` / `Signature:` form fields stripped). **v0.34.4 (#50):** also detects sign-offs (`Sincerely,\n<name>`), letterheads (`From: <name>`), and quarantines letters with no structural name into `submissions_deid/_REVIEW/` (non-zero exit so the agent chain stops). Also warns when `.known_names.txt` roster is empty or short relative to submission count. | `lib/tools/grader_deidentify_docx.py` | All files are `.docx` |
+| `grader_deidentify_docx.py` | Word documents (paragraphs + table cells in document order; `Name:` / `Signature:` form fields stripped). **v0.34.4 (#50):** also detects sign-offs (`Sincerely,\n<name>`), letterheads (`From: <name>`). A letter with no structural name goes to the set-aside folder `submissions_deid/_REVIEW/` (non-zero exit, so the agent chain stops) only when `.known_names.txt` has fewer names than submissions; the PDF format adapter follows the same rule (#538). | `lib/tools/grader_deidentify_docx.py` | All files are `.docx` |
 | `grader_deidentify_text.py` | Plain text / Markdown / online_text_entry (HTML-wrapped) / generic bare HTML. UTF-8 → CP1252 → Latin-1 encoding fallback. | `lib/tools/grader_deidentify_text.py` | All files are `.txt` / `.md` (or mix) OR all `.html` WITHOUT Databricks marker |
 | `grader_deidentify_pdf.py` | PDF submissions via pdfplumber text-layer extraction. Image-only PDFs: warn + write placeholder explaining operator must OCR. PDF metadata (Author / Title / Creator / Producer) scrubbed. | `lib/tools/grader_deidentify_pdf.py` | All files are `.pdf` |
 | `grader_deidentify_xlsx.py` | Excel via the workbook-audit pattern: sheets / freeze-panes / column formatting / cell details (first 10 rows × 20 cols) / formulas grouped by column-run / charts / named tables. File properties NEVER in output. | `lib/tools/grader_deidentify_xlsx.py` | All files are `.xlsx` |

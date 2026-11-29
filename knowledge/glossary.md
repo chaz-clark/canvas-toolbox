@@ -389,6 +389,14 @@ _Avoid_: Adapter (unqualified), parser
 **Name leak**:
 A real name that survived de-identification.
 
+**Known-names list**:
+`.known_names.txt` in a grading folder: the students' Canvas names that de-identification removes. It is local only. It holds Canvas names, not the nicknames students may sign with.
+_Avoid_: Roster (for this file), names file
+
+**Set-aside folder**:
+`submissions_deid/_REVIEW/`: where a format adapter puts a file it can't safely de-identify alone, for the instructor or TA to check before grading.
+_Avoid_: Quarantine, review queue
+
 **Student-facing text**:
 Anything written for one identified student to read; refers to them by given name and last initial only.
 _Avoid_: Message (alone), output
