@@ -313,7 +313,7 @@ The instructor's explicit approval of an agent package's capabilities, asked aga
 _Avoid_: Permission, opt-in
 
 **Allow rules**:
-Entries in a course folder's `.claude/settings.json` that let toolkit tools which only read or write files in the folder run without a permission prompt. Added only on the instructor's yes; never for a tool that changes Canvas, or for the update itself.
+Entries in a course folder's `.claude/settings.json` that let toolkit tools which never change Canvas run without a permission prompt. Added only on the instructor's yes; never for a tool that changes Canvas, for the update itself, or for a tool that writes into another course folder.
 _Avoid_: Whitelist, auto-approve
 
 **Course glossary**:

@@ -35,8 +35,8 @@ def test_rules_cover_the_local_tools_from_the_manifests():
     rules = ar.recommended_rules(ROOT, FLAT)
     assert _rule("build_deid_master.py") in rules       # the issue's example
     assert _rule("grader_fetch.py") in rules
-    local = {t["command"] for t in _manifest_tools() if t["approval"] == "none"}
-    assert len(rules) == len(local)
+    local = {Path(t["command"]).name for t in _manifest_tools() if t["approval"] == "none"}
+    assert len(rules) == len(local - ar.NEVER_ALLOWED)
 
 
 def test_no_canvas_writer_and_no_update_tool_gets_a_rule():
@@ -62,19 +62,61 @@ def test_an_update_tool_is_left_out_even_if_a_manifest_lists_it(tmp_path):
 
 
 # A tool marked approval: none must not write to Canvas; a rule removes its prompt.
-_CANVAS_WRITE = re.compile(r"requests\.(put|post|delete|patch)\(|method\s*=\s*[\"'](PUT|POST|DELETE|PATCH)",
-                           re.I)
+_CANVAS_WRITE = re.compile(r"requests\.(put|post|delete|patch)\(|[\"'](PUT|POST|DELETE|PATCH)[\"']"
+                           r"|_cr\.request\(|_canvas_retry\.request\(", re.I)
+_WRITE_VERB_EXACT = re.compile(r"[\"'](PUT|POST|DELETE|PATCH)[\"']")
 # Known, checked: asks Canvas to generate a quiz report; changes no content or grade.
 _KNOWN_NON_CHANGING = {"lib/tools/grader_fetch_nq_responses.py": 1}
+# Read-only helpers an allowed tool may import from a tool that changes Canvas.
+_KNOWN_HELPERS = {
+    "grader_push": {"_env_canvas", "classify_submission_state", "validate_grade_for_grading_type"},
+    "blueprint_orphan_pages": {"get_page_revision_hashes", "_hash", "get_page_with_body"},
+}
+_IMPORT = re.compile(r"^[ \t]*from[ \t]+(\w+)[ \t]+import[ \t]+(?:\(([^)]*)\)|([\w \t,]+))"
+                     r"|^[ \t]*import[ \t]+(\w+)", re.M)
 
 
-def test_no_tool_given_a_rule_calls_a_canvas_write():
+def _writes(src):
+    hits = [m.group(0) for m in _CANVAS_WRITE.finditer(src)]
+    # A quoted verb counts only in capitals (HTTP methods); "Post" in prose doesn't.
+    return [h for h in hits if not h.strip("\"'").isalpha() or _WRITE_VERB_EXACT.fullmatch(h)]
+
+
+def test_no_tool_given_a_rule_sends_a_canvas_write():
     for t in _manifest_tools():
         if t["approval"] != "none":
             continue
-        hits = len(_CANVAS_WRITE.findall((ROOT / t["command"]).read_text()))
+        hits = len(_writes((ROOT / t["command"]).read_text()))
         assert hits == _KNOWN_NON_CHANGING.get(t["command"], 0), (
             f"{t['command']} is approval: none but has {hits} Canvas write call(s)")
+
+
+def test_no_tool_given_a_rule_imports_more_than_helpers_from_a_writer():
+    writers = {Path(t["command"]).stem for t in _manifest_tools() if t["approval"] != "none"}
+    for t in _manifest_tools():
+        if t["approval"] != "none":
+            continue
+        for frm, wrapped, names, whole in _IMPORT.findall((ROOT / t["command"]).read_text()):
+            mod, names = frm or whole, wrapped or names
+            if mod not in writers:
+                continue
+            assert frm, f"{t['command']} imports the whole of {mod}, which changes Canvas"
+            got = {n.strip() for n in names.replace("\n", ",").split(",") if n.strip()}
+            assert got <= _KNOWN_HELPERS.get(mod, set()), (
+                f"{t['command']} imports {sorted(got)} from {mod}, which changes Canvas")
+
+
+def test_a_tool_that_writes_into_other_course_folders_gets_no_rule():
+    assert _rule("sync_grading_protocol.py") not in ar.recommended_rules(ROOT, FLAT)
+
+
+def test_the_readme_lists_every_tool_that_keeps_asking():
+    text = (TOOLS / "README.md").read_text()
+    section = text[text.index("## Tools that always ask first"):text.index("## Related Agents")]
+    listed = set(re.findall(r"`(\w+\.py)`", section))
+    expected = ({Path(t["command"]).name for t in _manifest_tools() if t["approval"] != "none"}
+                | ar.NEVER_ALLOWED)
+    assert listed == expected
 
 
 def test_nested_layout_rules_use_the_toolkit_folder():

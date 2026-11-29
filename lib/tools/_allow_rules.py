@@ -1,14 +1,20 @@
 """Recommended Claude Code allow rules for the toolkit's own local tools (#397).
 
-The host's permission check can stop a sanctioned tool that only reads or writes
-local files (build_deid_master, for one), so the instructor has to approve each one
-mid-task. This offers one allow rule per tool that the package manifests mark
-`approval: none` (effect `read` or `local_write`). It never offers a rule for:
+The host's permission check can stop a sanctioned tool that never changes Canvas
+(build_deid_master, for one), so the instructor has to approve each one mid-task.
+This offers one allow rule per tool that the package manifests mark
+`approval: none` (effect `read` or `local_write`): tools that read from Canvas,
+de-identify, grade or audit, and write their results to files. The grading ones
+send de-identified work to the AI service, as they always have. It never offers a
+rule for:
 
-- a tool that writes to Canvas (`approval: always`), which keeps its prompt and
-  its grade_guardian check;
-- the update tools (cb_update, cb_flatten, cb_init), which pull new toolkit code and
-  run it, so the prompt is the one enforced stop before an update.
+- a tool that changes Canvas (`approval: always`), which keeps its prompt and its
+  grade_guardian check;
+- the update tools (cb_update, cb_flatten, cb_init), which download new toolkit code
+  (git pull) and run it, so the prompt is the one enforced stop before an update;
+- sync_grading_protocol, which writes into other course folders.
+
+lib/tools/README.md ("Tools that always ask first") lists every tool left out.
 
 The rules go into the course's .claude/settings.json only when the instructor has
 said yes (`agreed`), and never overwrite what's there. A PreToolUse hook such as
@@ -23,9 +29,10 @@ import yaml
 
 from package_validate import CONSTITUTIONAL_WRITERS
 
-# Updates pull new code from GitHub and run it: they prompt on purpose. The grade
-# and comment writers are left out too, even if a manifest mislabels one.
-NEVER_ALLOWED = ({"cb_update.py", "cb_flatten.py", "cb_init.py"}
+# Updates download new code (git pull) and run it, and sync_grading_protocol writes
+# into other course folders: they prompt on purpose. The grade and comment writers
+# are left out too, even if a manifest mislabels one.
+NEVER_ALLOWED = ({"cb_update.py", "cb_flatten.py", "cb_init.py", "sync_grading_protocol.py"}
                  | {Path(w).name for w in CONSTITUTIONAL_WRITERS})
 _LOCAL_EFFECTS = {"read", "local_write"}
 
@@ -79,15 +86,19 @@ def ensure_allow_rules(course_root: Path, toolkit_root: Path, run_prefix: str,
 
 def explain(status: str, n: int, flag_hint: str) -> list[str]:
     """Plain-language lines for the update report."""
+    keep = ("Tools that change Canvas, and the update itself, keep asking first "
+            "(lib/tools/README.md lists them).")
     if status == "offer":
-        return [f"  ↳ {n} toolkit tools that only read or write files in this folder can "
-                "run without a permission prompt. Ask the instructor; on a yes, run the "
-                f"update again with {flag_hint}. Tools that change Canvas and the update "
-                "itself keep prompting."]
+        return [f"  ↳ {n} toolkit tools that never change Canvas (they read from Canvas, "
+                "de-identify, grade or audit, and write files here; the grading ones send "
+                "de-identified work to the AI service) can run without a permission "
+                f"prompt. Ask the instructor; on a yes, run the update again with "
+                f"{flag_hint}. On a no, nothing changes; this is asked again on the next "
+                f"update. {keep}"]
     if status in ("added", "would-add"):
-        return [f"  ↳ {n} toolkit tools that only read or write files in this folder "
-                "{} run without a permission prompt. Tools that change Canvas and the "
-                "update itself still prompt.".format("now" if status == "added" else "would")]
+        return [f"  ↳ {n} toolkit tools that never change Canvas "
+                f"{'now' if status == 'added' else 'would'} run without a permission "
+                f"prompt. {keep}"]
     if status == "bad-json":
         return ["  ↳ .claude/settings.json isn't valid JSON, so it was left alone."]
     return []

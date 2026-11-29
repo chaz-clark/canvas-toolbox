@@ -736,7 +736,7 @@ def main() -> int:
                             "in this repo's .env.")
     ap.add_argument("--allow-rules", action="store_true",
                     help="add the recommended allow rules to .claude/settings.json, so "
-                         "toolkit tools that only read or write files here run without a "
+                         "toolkit tools that never change Canvas run without a "
                          "permission prompt (#397). Ask the instructor first.")
     ap.add_argument("--no-token-check", action="store_true",
                     help="skip the read-only GET /users/self that verifies the Canvas "

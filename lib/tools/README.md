@@ -62,6 +62,18 @@ Complete reference for all toolkit tools. For agent/LLM usage guidance, see [AGE
 | `bloom_verbs.py` | **Shared module (not a CLI).** Single home for Bloom's revised verb→level data + non-observable flag list + `detect_bloom()`/`all_bloom_levels()`/`leading_nonobservable()`. Grounds the measurable/rigor checks in `clo_quality_audit`. (`rubric_recommender` still has an older inline copy — queued migration.) |
 | `canvas_api_tool.py` | Audit engine + Canvas write functions. Wrapped by audit agents; rarely invoked directly. |
 
+## Tools that always ask first
+
+A course can add **allow rules** (`cb_update --allow-rules`, on the instructor's yes, #397) so
+toolkit tools that never change Canvas run without a permission prompt. These tools
+never get one, and keep asking every time:
+
+- **The update:** `cb_update.py`, `cb_flatten.py`, `cb_init.py`. They download new toolkit code (git pull) and run it.
+- **Writes into other course folders:** `sync_grading_protocol.py`.
+- **Tools that change Canvas** (from the agent packages, `approval: always`): `apply_sas_accommodations.py`, `blueprint_orphan_pages.py`, `blueprint_sync.py`, `canvas_pages.py`, `canvas_quiz_questions.py`, `canvas_shell_create.py`, `canvas_sync.py`, `clo_catalog_import.py`, `course_homepage_build.py`, `course_mirror.py`, `course_quality_check.py`, `exempt_by_date.py`, `export_imscc.py`, `grader_audit_workflow.py`, `grader_correct.py`, `grader_letter_comments.py`, `grader_post_policy.py`, `grader_push.py`, `grader_push_comments.py`, `grader_quiz_clear_pending.py`, `grader_quiz_mirror.py`, `grader_standing.py`, `grading_scheme_setup.py`, `module_settings_sync.py`, `new_quiz_crud_probe.py`, `peer_review_schedule.py`, `rubric_recommender.py`, `sandbox_new_quiz_fixtures.py`, `sandbox_rubric_fixtures.py`, `student_late_accommodation.py`, `student_quiz_time_extension.py`, `submit_on_behalf.py`, `sync_to_new.py`.
+
+`lib/tests/test_allow_rules.py` checks this list against the agent packages.
+
 ## Related Agents
 
 See [lib/agents/](../agents/) for agent specs:

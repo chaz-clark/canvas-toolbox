@@ -1035,7 +1035,7 @@ def main() -> int:
     ap.add_argument(
         "--allow-rules", action="store_true",
         help="add the recommended allow rules to .claude/settings.json, so toolkit "
-             "tools that only read or write files here run without a permission "
+             "tools that never change Canvas run without a permission "
              "prompt (#397). Ask the instructor first; this flag records their yes.",
     )
     args = ap.parse_args()
