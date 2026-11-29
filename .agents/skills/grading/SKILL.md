@@ -357,6 +357,17 @@ use `grader_quiz_clear_pending.py`: it posts a 0 to the 0-point manual question 
 clear the flag — and it *can't change a grade* because it only ever touches 0-point
 questions. If the pending question is worth points, that's real grading → SpeedGrader.
 
+**New Quizzes (since 2.15.5, #427)** show the same To-Do item differently: the whole
+submission is `pending_review`, and no API scores one question. The same command
+handles it. When every essay or file-upload question is worth 0, no question bank is
+used, and the quiz is graded in points or percent, it re-posts each pending
+student's own score (`entered_score`), which marks the submission graded. Canvas
+applies the course's **current** late policy to that re-post, so the tool works out
+the grade first. If the policy changed after the quiz was scored, it leaves that
+student unchanged and says to use SpeedGrader. After writing, it reads each grade
+back and reports any change with ⛔. A pointed essay, a question bank, or a letter-grade
+quiz is refused with the reason, and nothing changes.
+
 ## Quick command map
 
 > **`--update` is the write flag** (since 2.13.0, #493). `--push` is its old spelling:
@@ -374,7 +385,7 @@ questions. If the pending question is worth points, that's real grading → Spee
 | Correct already-graded grades to exact values (up or down) | `grader_correct.py --csv <f> --assignment-id <id>` (dry-run) → `--update --allow-change` |
 | Rebuild the de-id master | `build_deid_master.py --force` |
 | Mirror the live gradebook locally (feeds standing/reconcile) | `grader_fetch_gradebook.py` |
-| Clear an auto-scored quiz stuck on a 0-point manual question | `grader_quiz_clear_pending.py --assignment-id <id> --apply` |
+| Clear an auto-scored quiz (Classic or New) stuck on a 0-point manual question | `grader_quiz_clear_pending.py --assignment-id <id>` (dry run) → `--apply` |
 | Review in SpeedGrader before students see anything | automatic: `grader_push --update` holds first; then `grader_post_policy.py --assignment-id <id> --release --apply` |
 | Join names into code-keyed feedback (no-Canvas-API course) | `local_feedback_join.py --roster <csv> --results <csv> --output <csv> --apply` |
 

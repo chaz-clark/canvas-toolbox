@@ -687,6 +687,14 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **Provenance:** local Canvas, 2026-11-28; issue #445.
 
+### L43 — Re-posting a late grade applies the current late policy; a changed policy isn't applied to a pending submission
+
+**What Canvas does:** posting a grade (`posted_grade`) to a late submission applies the course's late policy as it is **now**: the deduction is worked out again from `seconds_late` and the current percent, interval and minimum. Re-posting the submission's `score` (already deducted) deducts again; re-posting its `entered_score` (the score before the deduction) keeps the grade, as long as the policy hasn't changed. Changing the late policy doesn't update a New Quiz submission that is `pending_review`: it keeps the deduction it was scored with until a grade is posted. A New Quiz with an essay or file-upload question leaves the whole submission `pending_review`, and no API scores one New Quiz question.
+
+**Why it matters:** clearing a New Quiz stuck in To-Do means posting a grade. Re-posting `score` would take the late deduction twice. Re-posting `entered_score` can still change the grade when the policy was changed after the quiz was scored: in the sandbox, a 1-point attempt scored at 0.5 under 25% a day dropped to 0 under 50%. Since 2.15.5, `grader_quiz_clear_pending` works out the grade the current policy would give before writing, leaves the student unchanged when it differs, and reads the grade back after writing.
+
+**Provenance:** local Canvas (entered 8, 3 off: re-posting 8 stayed 5, re-posting 5 dropped to 2) and the DS 250 sandbox (a New Quiz with a 0-point essay), 2026-11-28 to 2026-11-29; Canvas source `app/models/late_policy.rb`; issue #427.
+
 ---
 
 ## References
