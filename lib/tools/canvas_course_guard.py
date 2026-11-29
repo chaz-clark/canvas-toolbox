@@ -17,7 +17,10 @@ the caller passes `allow_override=True` (from `--allow-enrolled`). On
 can't reach Canvas, a read warns and continues, but a write is refused
 (#535): skipping the check exactly when
 Canvas is flaky is how a write could land in an enrolled course or a Blueprint
-child unchecked. `--allow-enrolled` still lets an instructor go ahead on purpose.
+child unchecked. Either call failing counts (a 4xx on the Blueprint call doesn't:
+many courses have no access to it). A tool with `--allow-enrolled` lets an
+instructor go ahead on purpose; the per-student tools have no such flag, so they
+say to try again.
 
 Exception: an enrolled course that is still `unpublished` (students cannot
 see it yet — e.g. a section built before the term starts) is NOT a
@@ -185,6 +188,10 @@ def check_course_safety(
             f"{base_url}/api/v1/courses/{course_id}/blueprint_subscriptions",
             headers=headers, timeout=_TIMEOUT,
         )
+        if resp.status_code >= 500:
+            # Canvas had trouble, so whether this is a Blueprint child is unknown (#535).
+            return ERROR, [f"GET /courses/{course_id}/blueprint_subscriptions returned "
+                           f"{resp.status_code}: {resp.text[:150]}"], course_name
         if resp.status_code < 400:
             subs = resp.json() if resp.content else []
             if isinstance(subs, list) and len(subs) > 0:
@@ -196,9 +203,8 @@ def check_course_safety(
         # 4xx here is non-fatal: many courses simply have no subscriptions
         # endpoint access; we already learned what we needed from the course
         # object call. Fall through.
-    except Exception as e:
-        # Don't downgrade the verdict on a soft secondary failure; record it.
-        reasons.append(f"(blueprint_subscriptions check skipped: {e})")
+    except Exception as e:  # network / JSON error: the Blueprint half is unknown (#535)
+        return ERROR, [f"GET /courses/{course_id}/blueprint_subscriptions: {e}"], course_name
 
     if enrolled and blueprint_child:
         return ENROLLED_AND_BLUEPRINT_CHILD, reasons, course_name
@@ -210,6 +216,16 @@ def check_course_safety(
     if enrolled:
         return ENROLLED, reasons, course_name
     return SAFE, reasons, course_name
+
+
+def _refused(why: str) -> bool:
+    """Canvas said no to the check itself (bad token, no access, no such course),
+    as opposed to being busy: a 429, or a 403 "Rate Limit Exceeded", is busy."""
+    m = re.search(r"returned (\d{3})", why)
+    status = int(m.group(1)) if m else 0
+    if status in (401, 404):
+        return True
+    return status == 403 and "rate limit" not in why.lower()
 
 
 def enforce(
@@ -263,15 +279,14 @@ def enforce(
             print("    --allow-enrolled passed — proceeding with write despite the "
                   "missing check.", file=sys.stderr)
             return
-        refused = re.search(r"returned 4\d\d", why)
         print(f"🔴 canvas_course_guard: couldn't check {label} {course_id} with Canvas, "
               "so nothing was changed.", file=sys.stderr)
-        print(f"    Why: {why}.", file=sys.stderr)
         print("    Canvas refused the check: the token or the course ID in this folder's "
-              "settings may be wrong." if refused else
+              "settings may be wrong." if _refused(why) else
               "    Canvas didn't answer: try again in a few minutes.", file=sys.stderr)
-        print("    The check confirms this isn't a course students are using or a "
-              "Blueprint child.", file=sys.stderr)
+        print("    The check confirms this isn't a course students are using or a Course "
+              "Section that gets updates from the Blueprint.", file=sys.stderr)
+        print(f"    Canvas said: {why}.", file=sys.stderr)
         sys.exit(2)
 
     reason_str = "; ".join(reasons)

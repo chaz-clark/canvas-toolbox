@@ -180,6 +180,15 @@ def test_enforce_guard_error_refuses_a_write(monkeypatch, capsys):
     assert "Canvas didn't answer: try again" in err
 
 
+@pytest.mark.parametrize("status,text,refused", [
+    (401, "Invalid access token.", True), (404, "not found", True),
+    (403, "user not authorized", True), (403, "403 Forbidden (Rate Limit Exceeded)", False),
+    (429, "Too many requests", False), (500, "oops", False)])
+def test_refused_or_busy(status, text, refused):
+    assert guard._refused(f"GET /courses/1 returned {status}: {text}") is refused
+    assert guard._refused("GET /courses/1: ConnectionError") is False
+
+
 def test_enforce_refused_check_points_at_the_settings(monkeypatch, capsys):
     _mock(monkeypatch, course_status=401)
     with pytest.raises(SystemExit):
@@ -194,7 +203,7 @@ def test_enforce_guard_error_on_a_read_warns_and_continues(monkeypatch, capsys):
     assert "couldn't check" in capsys.readouterr().err
 
 
-def test_enforce_guard_error_write_goes_ahead_with_the_override(monkeypatch, capsys):
+def test_enforce_guard_error_write_goes_ahead_with_allow_enrolled(monkeypatch, capsys):
     _mock(monkeypatch, course_status=500)
     enforce(_BASE, _HEADERS, _CID, mode="write", allow_override=True)
     assert "--allow-enrolled passed" in capsys.readouterr().err
@@ -205,6 +214,22 @@ def test_enforce_guard_error_refuses_a_one_student_write_too(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         enforce(_BASE, _HEADERS, _CID, mode="write", per_student=True)
     assert exc.value.code == 2
+
+
+def test_a_failed_blueprint_call_is_an_error(monkeypatch):
+    # #535: whether the course is a Blueprint child is unknown, so a write must not
+    # go ahead (it used to read as "not a child").
+    _mock(monkeypatch, total_students=0, subs_status=503)
+    assert check_course_safety(_BASE, _HEADERS, _CID)[0] == ERROR
+
+
+def test_a_dropped_blueprint_call_is_an_error(monkeypatch):
+    def fake_get(url, **kw):
+        if url.endswith("/blueprint_subscriptions"):
+            raise RuntimeError("connection dropped")
+        return _Resp({"name": "Fake", "total_students": 0, "workflow_state": "available"})
+    monkeypatch.setattr(guard.requests, "get", fake_get)
+    assert check_course_safety(_BASE, _HEADERS, _CID)[0] == ERROR
 
 
 def test_enforce_rejects_bad_mode(monkeypatch):
