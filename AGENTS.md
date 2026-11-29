@@ -172,7 +172,7 @@ rule can catch. Both directions are covered above.*
 column), `grader_push_comments.py` (transports grader-staged, reviewed comments),
 `grader_letter_comments.py` (instructor-authored comment-only, never AI-drafted),
 `grader_audit_workflow.py --fix` (idempotent grade re-post, never a new value), and
-`grader_quiz_clear_pending.py` (zeroes pending quiz scores). Every one of these is
+`grader_quiz_clear_pending.py` (clears a quiz stuck on a 0-point question). Every one of these is
 declared `canvas_grade_comment_write` in `agent-packages/grading/manifest.yaml` and
 approval-gated by `package_validate.py`'s `CONSTITUTIONAL_WRITERS` list — read a tool's
 own docstring before use; none of them accept unreviewed, AI-drafted content.

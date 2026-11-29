@@ -17,8 +17,9 @@ than the two tools root `AGENTS.md` names by name (`grader_push.py`, `grader_sta
 — `grader_push_comments.py` (transports grader-staged, reviewed comments),
 `grader_letter_comments.py` (instructor-authored comment-only writes, its own sanctioned
 replacement for a hand-written bypass), `grader_audit_workflow.py --fix` (idempotent
-grade re-post, no new grade value), and `grader_quiz_clear_pending.py` (zeroes pending
-quiz scores) are each individually gated the same way. None of them accept AI-drafted,
+grade re-post, no new grade value), and `grader_quiz_clear_pending.py` (clears a quiz
+stuck on a 0-point manual question: zeroes that question on a Classic Quiz, sends the
+student's own score again on a New Quiz, holding any grade that would change) are each individually gated the same way. None of them accept AI-drafted,
 unreviewed content — read each tool's own docstring before use.
 
 **Supersedes (informational, not yet removed):** `lib/agents/canvas_grader.md`. That file
