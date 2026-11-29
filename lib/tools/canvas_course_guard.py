@@ -13,8 +13,11 @@ This module checks before a tool writes:
 
 `enforce()` hard-stops a write when either is true (sys.exit(2)) unless
 the caller passes `allow_override=True` (from `--allow-enrolled`). On
-`mode="read"` it prints an advisory and continues. On its own API error
-it warns but does NOT block — guard failure must not break a tool.
+`mode="read"` it prints an advisory and continues. When the guard itself
+can't reach Canvas, a read warns and continues, but a write is refused
+(#535): skipping the check exactly when
+Canvas is flaky is how a write could land in an enrolled course or a Blueprint
+child unchecked. `--allow-enrolled` still lets an instructor go ahead on purpose.
 
 Exception: an enrolled course that is still `unpublished` (students cannot
 see it yet — e.g. a section built before the term starts) is NOT a
@@ -44,7 +47,7 @@ ENROLLED = "enrolled"
 ENROLLED_UNPUBLISHED = "enrolled_unpublished"  # enrolled but students can't see it yet
 BLUEPRINT_CHILD = "blueprint_child"
 ENROLLED_AND_BLUEPRINT_CHILD = "enrolled_and_blueprint_child"
-ERROR = "error"  # guard call itself failed; don't block
+ERROR = "error"  # the guard couldn't reach Canvas; a write is refused (#535)
 
 # Course workflow_states in which students cannot see the course: enrollment
 # exists but carries no live-exposure risk. "available" is the only published
@@ -217,7 +220,8 @@ def enforce(
     """Run the guard. On unsafe + mode='write' + not allow_override -> exit 2.
     On unsafe + mode='read' -> advisory warning, continue.
     On enrolled-but-unpublished -> advisory, continue (no override needed).
-    On guard error -> warning, continue (never block on guard failure).
+    On guard error -> mode='read': warning, continue; mode='write': exit 2 unless
+    allow_override (#535), since a write the guard can't check must not go ahead.
 
     per_student=True is for an intervention: a write for ONE student (an
     accommodation, marking work Excused, a submission on their behalf, #475). A
@@ -248,10 +252,27 @@ def enforce(
         return
 
     if verdict == ERROR:
-        print(f"⚠️  canvas_course_guard: could not verify {label} {course_id} — "
-              f"{'; '.join(reasons)}. Proceeding without the check.",
-              file=sys.stderr)
-        return
+        why = "; ".join(reasons)
+        if mode == "read":
+            print(f"⚠️  canvas_course_guard: couldn't check {label} {course_id} — {why}. "
+                  "Reading only, so going ahead.", file=sys.stderr)
+            return
+        if allow_override:
+            print(f"⚠️  canvas_course_guard: couldn't check {label} {course_id} — {why}.",
+                  file=sys.stderr)
+            print("    --allow-enrolled passed — proceeding with write despite the "
+                  "missing check.", file=sys.stderr)
+            return
+        refused = re.search(r"returned 4\d\d", why)
+        print(f"🔴 canvas_course_guard: couldn't check {label} {course_id} with Canvas, "
+              "so nothing was changed.", file=sys.stderr)
+        print(f"    Why: {why}.", file=sys.stderr)
+        print("    Canvas refused the check: the token or the course ID in this folder's "
+              "settings may be wrong." if refused else
+              "    Canvas didn't answer: try again in a few minutes.", file=sys.stderr)
+        print("    The check confirms this isn't a course students are using or a "
+              "Blueprint child.", file=sys.stderr)
+        sys.exit(2)
 
     reason_str = "; ".join(reasons)
 
