@@ -47,13 +47,16 @@ WHAT IT DOES (default chain — opt out with --no-chain)
          never read by the AI)
        - append it to `.known_names.txt` (the peer-mention scrub roster,
          deduplicated, gitignored, never read by the AI)
-  5. AUTO-CHAIN (default): detects the submission file type and runs:
+  5. Follows ChatGPT / Gemini share URLs (--follow-share-urls, #51) into
+     *_external.md files in submissions_raw/. This runs with --no-chain too
+     (#537): it's part of the fetch, not the de-id chain.
+  6. AUTO-CHAIN (default): detects the submission file type and runs:
        a. grader_deidentify_docx.py    (if .docx submissions)
        b. grader_deidentify_databricks.py  (if .html with Databricks marker)
      followed by grader_name_leak_check.py. Any leak surface beyond the
      known set → non-zero exit; the operator MUST investigate before
      letting the AI read submissions_deid/.
-  6. Prints keys + counts ONLY. Never a name to stdout/stderr.
+  7. Prints keys + counts ONLY. Never a name to stdout/stderr.
 
 FERPA / SECURITY BOUNDARY — read this before changing anything
   * The student name is fetched from Canvas, used locally, and is NEVER
@@ -1288,7 +1291,8 @@ def main() -> int:
     ap.add_argument("--no-chain", action="store_true",
                     help="Skip the default chain into deidentify + name_leak_check after "
                          "download. Default: chain ON — a single grader_fetch.py call "
-                         "lands at a fully-de-identified, leak-verified state.")
+                         "lands at a fully-de-identified, leak-verified state. Share "
+                         "URLs are still followed (see --follow-share-urls).")
     ap.add_argument("--deid-adapter",
                     choices=("auto", "databricks", "docx", "text", "pdf", "xlsx", "jupyter", "none"),
                     default="auto",
@@ -2010,6 +2014,30 @@ def main() -> int:
         return 0 if failed == 0 else 2
 
     fetch_exit = 0 if failed == 0 else 2
+    return _after_download(args, cd, raw_dir, prefix, ok, skipped, fetch_exit)
+
+
+def _after_download(args, cd: Path, raw_dir: Path, prefix: str, ok: int, skipped: int,
+                    fetch_exit: int) -> int:
+    """Everything after the download: follow share URLs, then the de-id chain."""
+    if ok == 0 and skipped == 0:
+        # Nothing fetched and nothing pre-existing — no follow or de-id work to do.
+        if args.no_chain or args.deid_adapter == "none":
+            print("\nChain skipped (--no-chain or --deid-adapter none).")
+        return fetch_exit
+
+    # Issue #51 — follow share URLs BEFORE deid. The follow step writes
+    # <prefix>_<userid>_external.md files into submissions_raw/, which the
+    # downstream text adapter then deids alongside the original files. It runs
+    # before the --no-chain check (#537): it only adds files to submissions_raw/,
+    # so it's part of the fetch, and skipping it left a link-only submission to be
+    # de-identified and graded as a bare URL.
+    if args.follow_share_urls != "never":
+        share_rc = _maybe_follow_share_urls(args.follow_share_urls, cd)
+        if share_rc != 0:
+            print(f"\nStopped — grader_follow_share_url exited {share_rc}.",
+                  file=sys.stderr)
+            return share_rc
 
     # ── Default chain: deidentify (auto-detect adapter) → name_leak_check.
     # FERPA: stops on any non-zero exit so the operator MUST investigate before
@@ -2020,20 +2048,6 @@ def main() -> int:
               "and grader_name_leak_check manually before letting any AI read "
               "submissions_deid/.")
         return fetch_exit
-
-    if ok == 0 and skipped == 0:
-        # Nothing fetched and nothing pre-existing — no de-id work to do.
-        return fetch_exit
-
-    # Issue #51 — follow share URLs BEFORE deid. The follow step writes
-    # <prefix>_<userid>_external.md files into submissions_raw/, which the
-    # downstream text adapter then deids alongside the original files.
-    if args.follow_share_urls != "never":
-        share_rc = _maybe_follow_share_urls(args.follow_share_urls, cd)
-        if share_rc != 0:
-            print(f"\nChain stopped — grader_follow_share_url exited {share_rc}.",
-                  file=sys.stderr)
-            return share_rc
 
     adapter = args.deid_adapter if args.deid_adapter != "auto" else detect_adapter(raw_dir)
     if adapter == "mixed_or_unknown":
