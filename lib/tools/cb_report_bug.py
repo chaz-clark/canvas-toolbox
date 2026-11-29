@@ -118,6 +118,8 @@ try:
 except ImportError:
     __version__ = "0.0.0+unknown"
 
+from _secret_scan import find_secrets, redact_secrets  # tokens and keys never leave (#462)
+
 # Reuse the canonical scrub helpers — single source of truth.
 try:
     from grader_deidentify_databricks import (  # noqa: E402
@@ -464,6 +466,21 @@ def main() -> int:
     roster = _load_local_roster()
     scrubbed, n_scrubs = _scrub_body(rendered, roster)
     scrubbed_title, _ = _scrub_body(title, roster)
+    # Credentials (#462): removed from the title, the body and any attached log.
+    scrubbed, kinds = redact_secrets(scrubbed)
+    scrubbed_title, kinds_t = redact_secrets(scrubbed_title)
+    kinds = list(dict.fromkeys(kinds + kinds_t))
+    n_scrubs += len(kinds)
+    left = find_secrets(scrubbed) + find_secrets(scrubbed_title)
+    if left:
+        print(f"⛔ Something in the report still looks like a credential "
+              f"({', '.join(dict.fromkeys(left))}), so nothing was sent. Take it out of "
+              "the text or the attached log and try again.", file=sys.stderr)
+        return 2
+    if kinds:
+        print(f"  Removed from the report: {', '.join(kinds)}. If that was a real one, "
+              "revoke it and make a new one (for a Canvas token: Account → Settings → "
+              "Approved Integrations). The report doesn't include it.", file=sys.stderr)
 
     if args.dry_run:
         print("=== DRY RUN — not posting ===")
