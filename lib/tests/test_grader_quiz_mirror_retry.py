@@ -179,7 +179,7 @@ def test_a_quiz_not_found_after_a_lost_reply_is_unsure_and_gets_nothing_more(
     course.hide.add("quizzes")
     rc, calls, out = _run(monkeypatch, capsys, tmp_path, course, "--create")
     assert rc == 1 and _posts(calls, "/courses/1/quizzes") == 1
-    assert _posts(calls, "/questions") == 0 and "UNSURE" in out and "--rebuild" in out
+    assert _posts(calls, "/questions") == 0 and "UNSURE" in out
 
 
 def test_a_question_whose_reply_was_lost_is_not_sent_twice(monkeypatch, capsys, tmp_path):
@@ -238,3 +238,78 @@ def test_still_busy_after_the_retries_counts_toward_the_stop(monkeypatch, capsys
     monkeypatch.setattr(course, "route", route)
     rc, calls, out = _run(monkeypatch, capsys, tmp_path, course, "--create")
     assert rc == 1 and "Not tried: 2" in out
+
+
+# --- review: what the closing report promises, and the run after it ----------
+
+def test_the_run_after_unsure_skips_the_quiz_that_landed(monkeypatch, capsys, tmp_path):
+    course = _Course()
+    course.cut.add(("POST", "quizzes"))
+    course.hide.add("quizzes")
+    rc, _, out = _run(monkeypatch, capsys, tmp_path, course, "--create")
+    assert rc == 1 and "UNSURE" in out and "reply" in out and "connection dropped" not in out
+    assert "delete it" in out and "--rebuild --filter-extra" not in out
+    course.hide.clear()
+    rc, calls, out = _run(monkeypatch, capsys, tmp_path, course, "--create")
+    assert _posts(calls, "/courses/1/quizzes") == 0 and len(course.quizzes) == 1 and "SKIP" in out
+
+
+def test_a_rebuild_deletes_the_old_quiz_before_making_the_new_one(monkeypatch, capsys, tmp_path):
+    course = _Course()
+    course.quizzes[400] = {"title": "Standup Week 1", "questions": ["Missed", "Hours"]}
+    rc, calls, out = _run(monkeypatch, capsys, tmp_path, course, "--rebuild")
+    order = [m for m, u in calls if m in ("DELETE", "POST") and "/questions" not in u
+             and "/items" not in u]
+    assert rc == 0 and order == ["DELETE", "POST"] and list(course.quizzes) == [501]
+
+
+def test_a_rebuild_whose_create_fails_says_the_old_quiz_is_gone(monkeypatch, capsys, tmp_path):
+    course = _Course()
+    course.quizzes[400] = {"title": "Standup Week 1", "questions": ["Missed", "Hours"]}
+    course.fail.add(("POST", "quizzes"))
+    rc, _, out = _run(monkeypatch, capsys, tmp_path, course, "--rebuild")
+    assert rc == 1 and course.quizzes == {}
+    assert "was deleted" in out and "Deleted but not made again: 1" in out
+
+
+def test_the_closing_report_shows_each_outcome_side_by_side(monkeypatch, capsys, tmp_path):
+    course = _Course(sources=3)
+    posts = []
+
+    def route(method, url, kwargs):
+        if method == "POST" and url.endswith("/courses/1/quizzes"):
+            posts.append(1)
+            if len(posts) == 2:  # Week 2's quiz is refused
+                return _Resp(403, {"errors": "x"})
+        if method == "POST" and url.endswith("/questions") and len(posts) == 3:
+            return _Resp(403, {"errors": "x"})  # Week 3 gets no questions
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, _, out = _run(monkeypatch, capsys, tmp_path, course, "--create")
+    assert rc == 1
+    assert "1 Classic Quiz(zes) made and complete" in out
+    assert "Incomplete: 1" in out and "Standup Week 3" in out.split("Incomplete: 1")[1]
+    assert "Not done: 1" in out and "Standup Week 2" in out.split("Not done: 1")[1]
+
+
+def test_not_tried_lists_titles_and_leaves_out_ones_that_would_be_skipped(
+        monkeypatch, capsys, tmp_path):
+    course = _Course(sources=5)
+    course.quizzes[400] = {"title": "Standup Week 4", "questions": []}
+
+    def route(method, url, kwargs):
+        if method == "POST":
+            return requests.exceptions.ConnectionError(
+                "Failed to establish a new connection: [Errno 61] Connection refused")
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, _, out = _run(monkeypatch, capsys, tmp_path, course, "--create")
+    tail = out.split("Not tried: 1")[1]
+    assert rc == 1 and "Standup Week 5" in tail and "Standup Week 4" not in tail
+
+
+def test_a_spec_with_two_questions_of_the_same_name_is_refused(monkeypatch, capsys, tmp_path):
+    course = _Course()
+    monkeypatch.setitem(_SPEC, "questions", [{"name": "Hours"}, {"name": "Hours"}])
+    rc, calls, out = _run(monkeypatch, capsys, tmp_path, course, "--create")
+    assert rc == 1 and calls == [] and "Hours" in out
