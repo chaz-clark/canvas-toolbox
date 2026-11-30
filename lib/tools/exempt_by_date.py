@@ -111,6 +111,7 @@ except ImportError:
 _TIMEOUT = 60
 NO_ANSWER = "Canvas didn't answer"
 STILL_BUSY = "Canvas was still busy"
+UNCONFIRMED = "it couldn't be read back to confirm it"
 _NO_ANSWER_LIMIT = 3  # assignments in a row with no answer before the run stops (#445)
 
 
@@ -216,6 +217,13 @@ def _response_excused(r) -> bool | None:
         return None
 
 
+def couldnt_read(what: str, exc: Exception) -> int:
+    """A read failed before anything was changed: say so, plainly (#445)."""
+    print(f"ERROR: couldn't read {what} from Canvas. Nothing was changed. "
+          f"({type(exc).__name__})", file=sys.stderr)
+    return 1
+
+
 def _set_excused(base_url: str, course_id: str, assignment_id: int, user_id: int,
                  token: str, excuse: bool) -> str:
     """Set the student's submission excused (or not). Returns "" once Canvas shows
@@ -242,16 +250,20 @@ def _set_excused(base_url: str, course_id: str, assignment_id: int, user_id: int
                 return ""
             return ("Canvas accepted it but did not mark it excused" if excuse
                     else "Canvas accepted it but it is still excused")
-        if r.status_code not in _cr._RETRY_STATUS:
+        if r.status_code in _cr._RETRY_STATUS:
+            why = f"{STILL_BUSY} after several tries (HTTP {r.status_code})"
+        elif r.status_code >= 500:
+            why = f"Canvas had an error (HTTP {r.status_code})"
+        else:
             return f"Canvas refused (HTTP {r.status_code})"
-        why = f"{STILL_BUSY} after several tries (HTTP {r.status_code})"
-    try:  # no answer: it may have landed anyway
+    # No answer, or an error: it may have landed anyway, so read it back.
+    try:
         back = _req("GET", url, headers=headers, timeout=_TIMEOUT)
-        if back.status_code == 200 and _response_excused(back) is excuse:
-            return ""
     except requests.RequestException:
-        pass
-    return why
+        return f"{why}; {UNCONFIRMED}"
+    if back.status_code != 200 or _response_excused(back) is None:
+        return f"{why}; {UNCONFIRMED}"
+    return "" if _response_excused(back) is excuse else why
 
 
 def excuse_submission(base_url: str, course_id: str, assignment_id: int,
@@ -266,38 +278,45 @@ def unexcuse_submission(base_url: str, course_id: str, assignment_id: int,
     return _set_excused(base_url, course_id, assignment_id, user_id, token, False)
 
 
-def apply_all(targets: list[tuple[int, str]], set_one, verb: str) -> tuple[list, list, list]:
+def apply_all(targets: list[tuple[int, str]], set_one, verb: str
+              ) -> tuple[list, list, list, list]:
     """Run set_one(assignment_id) over targets [(id, label)], stopping once Canvas
-    has failed to answer 3 in a row (#445). Returns (done, not_done, not_tried)."""
+    has failed to answer 3 in a row (#445). Returns (done, not_done, unsure,
+    not_tried); unsure is what got no answer and couldn't be read back."""
     done: list[str] = []
     not_done: list[str] = []
+    unsure: list[str] = []
     streak = 0
     for i, (aid, label) in enumerate(targets):
         if streak >= _NO_ANSWER_LIMIT:
-            return done, not_done, [lbl for _, lbl in targets[i:]]
+            return done, not_done, unsure, [lbl for _, lbl in targets[i:]]
         why = set_one(aid)
         if why:
             print(f"  ✗ {label}: {why}", file=sys.stderr)
-            not_done.append(f"{label}: {why}")
+            (unsure if UNCONFIRMED in why else not_done).append(f"{label}: {why}")
         else:
             print(f"  ✓ {verb}: {label}")
             done.append(label)
         streak = streak + 1 if why.startswith((NO_ANSWER, STILL_BUSY)) else 0
-    return done, not_done, []
+    return done, not_done, unsure, []
 
 
-def report(not_done: list[str], not_tried: list[str]) -> None:
-    """The closing lines: what wasn't done and wasn't tried (#445)."""
+def report(not_done: list[str], unsure: list[str], not_tried: list[str]) -> None:
+    """The closing lines: what wasn't done, isn't known and wasn't tried (#445)."""
     if not_done:
         print(f"\nNot done: {len(not_done)}")
         for line in not_done:
+            print(f"  - {line}")
+    if unsure:
+        print(f"\nUnsure: {len(unsure)} (it may have landed; check the gradebook)")
+        for line in unsure:
             print(f"  - {line}")
     if not_tried:
         print(f"\nNot tried: {len(not_tried)} (Canvas didn't answer {_NO_ANSWER_LIMIT} "
               f"in a row, so the run stopped)")
         for line in not_tried:
             print(f"  - {line}")
-    if not_done or not_tried:
+    if not_done or unsure or not_tried:
         print("Running the same command again is safe: setting an assignment that's "
               "already set changes nothing.")
 
@@ -440,9 +459,7 @@ def main() -> int:
         try:
             excused_ids = fetch_excused_assignments(base_url, course_id, user_id, token)
         except requests.RequestException as exc:
-            print(f"ERROR: couldn't read this student's excused assignments from Canvas "
-                  f"({type(exc).__name__}). Nothing was changed.", file=sys.stderr)
-            return 1
+            return couldnt_read("this student's excused assignments", exc)
 
         if not excused_ids:
             print("No excused assignments found for this student.")
@@ -458,12 +475,12 @@ def main() -> int:
             return 0
 
         print("\nRemoving excused status...")
-        done, not_done, not_tried = apply_all(
+        done, not_done, unsure, not_tried = apply_all(
             [(aid, f"assignment {aid}") for aid in excused_ids],
             lambda aid: unexcuse_submission(base_url, course_id, aid, user_id, token),
             "Unexcused")
         print(f"\n✓ Unexcused {len(done)}/{len(excused_ids)} assignments")
-        report(not_done, not_tried)
+        report(not_done, unsure, not_tried)
         return 0 if len(done) == len(excused_ids) else 1
 
     # Determine scope
@@ -481,9 +498,7 @@ def main() -> int:
         try:
             all_assignments = fetch_published_assignments(base_url, course_id, token, user_id)
         except requests.RequestException as exc:
-            print(f"ERROR: couldn't read the student's assignments from Canvas "
-                  f"({type(exc).__name__}). Nothing was changed.", file=sys.stderr)
-            return 1
+            return couldnt_read("the student's assignments", exc)
         target_assignments = [a for a in all_assignments if a["id"] in wanted]
         missing = wanted - {a["id"] for a in target_assignments}
         if missing:
@@ -505,9 +520,7 @@ def main() -> int:
         try:
             all_assignments = fetch_published_assignments(base_url, course_id, token, user_id)
         except requests.RequestException as exc:
-            print(f"ERROR: couldn't read the student's assignments from Canvas "
-                  f"({type(exc).__name__}). Nothing was changed.", file=sys.stderr)
-            return 1
+            return couldnt_read("the student's assignments", exc)
         print(f"Found {len(all_assignments)} published assignments with due dates, "
               f"by this student's own Due dates")
 
@@ -533,13 +546,13 @@ def main() -> int:
 
     # Apply excused status
     print("\nExcusing assignments...")
-    done, not_done, not_tried = apply_all(
+    done, not_done, unsure, not_tried = apply_all(
         [(a["id"], f"[{a['id']}] {a['name']}") for a in target_assignments],
         lambda aid: excuse_submission(base_url, course_id, aid, user_id, token),
         "Excused")
     print(f"\n✓ Excused {len(done)}/{len(target_assignments)} assignments")
     if len(done) < len(target_assignments):
-        report(not_done, not_tried)
+        report(not_done, unsure, not_tried)
         return 1
     print(f"Student {user_id} is now exempt from {scope_desc}")
 

@@ -500,7 +500,7 @@ full request/poll/download trace captured, both body shapes tried.
 
 These are the toolkit conventions that bake defenses against the 20 lessons into every new tool.
 
-### P-LL1 — Form-encoded for nested writes (defends L1, L2, L16)
+### P-LL1 — Form-encoded for nested writes (defends L1, L2, L16, L46)
 
 Default to `application/x-www-form-urlencoded` for any write that uses the nested `parent[child]` parameter shape. JSON works for flat objects; for anything nested, form-encoded is the safer path. Canvas's docs say either works (U2 in `canvas_api_knowledge.md`); empirically, several endpoints accept-but-no-op on JSON.
 
@@ -721,7 +721,7 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **Why it matters:** `exempt_by_date --undo` sent the JSON form, so it never unexcused anything; it reported each as "still excused" because it checks the answer. It now sends both values form-encoded.
 
-**Provenance:** local Canvas (fake data), 2026-11-30: a fake student's excused submission, the three bodies above sent in turn and read back after each. Issue #445.
+**Provenance:** local Canvas (fake data), 2026-11-30: a fake student's submission, the five bodies above sent in turn (JSON `true` by `exempt_by_date` before the change, the others directly) and read back after each. Issue #445.
 
 ---
 
@@ -729,7 +729,7 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **What Canvas does:** `GET /courses/:id/students/submissions?student_ids[]=…&page=2` answers 400 with "Invalid page; please restart iteration and follow `next` links". Its Link header gives bookmark URLs (`page=first`, then `page=bookmark:…`), not page numbers.
 
-**Why it matters:** a loop asking for `page=1, 2, 3…` fails on the second request for any student with a submission. `exempt_by_date --undo` did that, so it stopped before changing anything; it now follows the `next` link, as the toolkit's other list reads do.
+**Why it matters:** a loop asking for `page=1, 2, 3…` fails on the second request for any student with a submission. `exempt_by_date --undo` did that, so it stopped before changing anything; it now follows the `next` link, as the toolkit's other list reads do (P-LL7).
 
 **Provenance:** local Canvas (fake data), 2026-11-30: `page=1` returned 29 submissions and Link headers with `page=first`; `page=2` returned the 400 above. Issue #445.
 

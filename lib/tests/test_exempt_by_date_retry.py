@@ -81,13 +81,27 @@ def test_an_excusal_with_no_answer_that_didnt_land_says_so(monkeypatch):
     assert why.startswith(ebd.NO_ANSWER)
 
 
-def test_still_busy_after_the_retries_is_no_answer(monkeypatch):
+def test_still_busy_after_the_retries_is_named_as_busy(monkeypatch):
     def route(method, url, kwargs):  # still excused when read back: it didn't land
         return _Resp(503, {}) if method == "PUT" else _Resp(200, {"excused": True})
     _canvas(monkeypatch, route)
-    why = ebd.unexcuse_submission("https://x", "1", 2, 3, "t")
-    assert why.startswith(ebd.STILL_BUSY) or why.startswith(ebd.NO_ANSWER)
-    assert "busy" in why
+    assert ebd.unexcuse_submission("https://x", "1", 2, 3, "t").startswith(ebd.STILL_BUSY)
+
+
+def test_no_answer_and_no_read_back_is_unsure_not_not_done(monkeypatch):
+    _canvas(monkeypatch, lambda m, u, k: requests.exceptions.ConnectionError("down"))
+    why = ebd.excuse_submission("https://x", "1", 2, 3, "t")
+    assert why.startswith(ebd.NO_ANSWER) and ebd.UNCONFIRMED in why
+
+
+def test_a_server_error_is_read_back_not_called_a_refusal(monkeypatch):
+    def route(method, url, kwargs):
+        return _Resp(500, {}) if method == "PUT" else _Resp(200, {"excused": True})
+    _canvas(monkeypatch, route)
+    assert ebd.excuse_submission("https://x", "1", 2, 3, "t") == ""  # it had landed
+    _canvas(monkeypatch, lambda m, u, k: _Resp(500, {}) if m == "PUT" else _Resp(200, {}))
+    why = ebd.excuse_submission("https://x", "1", 2, 3, "t")
+    assert "refused" not in why and "error" in why
 
 
 ASSIGNMENTS = [{"id": 10 + n, "name": f"M{n}", "due_at": "2026-11-15T06:59:00Z",
@@ -169,3 +183,51 @@ def test_the_excused_list_follows_canvas_next_links_not_page_numbers(monkeypatch
     calls = _canvas(monkeypatch, route)
     assert ebd.fetch_excused_assignments("https://x", "1", 2, "t") == [10, 12]
     assert [u for _, u in calls] == [first, second]
+
+
+
+def test_unsure_excusals_are_listed_as_unsure(monkeypatch, capsys, env):
+    monkeypatch.setattr(ebd, "fetch_published_assignments", lambda *a: ASSIGNMENTS[:1])
+    _canvas(monkeypatch, lambda m, u, k: requests.exceptions.ConnectionError("down"))
+    rc, out = _run(monkeypatch, capsys, "--before-date", "2026-12-01", "--apply")
+    assert rc == 1 and "Unsure: 1" in out and "Not done" not in out
+
+
+def test_undo_end_to_end_stops_and_reports(monkeypatch, capsys, env):
+    excused = [{"assignment_id": 10 + n, "excused": True} for n in range(5)]
+
+    def route(method, url, kwargs):
+        if method == "PUT":
+            return requests.exceptions.ConnectionError("down")
+        if url.endswith("/students/submissions"):
+            return _Resp(200, excused)
+        return _Resp(200, {"excused": True})  # read back: still excused
+    calls = _canvas(monkeypatch, route)
+    rc, out = _run(monkeypatch, capsys, "--undo", "--apply")
+    assert rc == 1 and _puts(calls) == 3 * 4
+    assert "Not done: 3" in out and "Not tried: 2" in out and "assignment 13" in out
+
+
+def test_a_list_that_fails_partway_changes_nothing(monkeypatch, capsys, env):
+    first = "https://x/api/v1/courses/1/students/submissions"
+
+    def route(method, url, kwargs):
+        if url == first:
+            r = _Resp(200, [{"assignment_id": 10, "excused": True}])
+            r.links = {"next": {"url": first + "?page=bookmark:x"}}
+            return r
+        return _Resp(500, {})
+    calls = _canvas(monkeypatch, route)
+    rc, out = _run(monkeypatch, capsys, "--undo", "--apply")
+    assert rc == 1 and _puts(calls) == 0 and "Nothing was changed" in out
+
+
+def test_still_busy_counts_toward_the_stop(monkeypatch):
+    seen = []
+
+    def set_one(aid):
+        seen.append(aid)
+        return f"{ebd.STILL_BUSY} after several tries (HTTP 503)"
+    done, not_done, unsure, not_tried = ebd.apply_all(
+        [(n, f"a{n}") for n in range(5)], set_one, "Excused")
+    assert seen == [0, 1, 2] and not_tried == ["a3", "a4"]
