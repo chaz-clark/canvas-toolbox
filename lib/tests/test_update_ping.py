@@ -137,7 +137,7 @@ def test_os_names_are_the_fixed_four():
     assert up.os_name("FreeBSD") == "other"
 
 
-def test_status_lines_tell_the_agent_to_ask_in_plain_words(home):
+def test_status_lines_tell_the_agent_to_ask_in_plain_words():
     lines = "\n".join(up.status_lines("unasked", "lib/tools/"))
     assert "update pings: not asked yet" in lines
     assert "ask the instructor once" in lines.lower()
@@ -213,3 +213,26 @@ def test_the_off_switch_wins_over_a_yes(home, course, monkeypatch):
 
 def test_the_test_suite_runs_with_pings_off():
     assert os.environ.get("CB_UPDATE_PINGS_OFF") == "1"
+
+
+def test_flat_update_step_asks_and_remembers_the_clone_version(home, tmp_path):
+    """#571 review: the flat path (cb_flatten) had no test. Its ping step reads the
+    version from the hidden clone, labels it flat, and uses the flat tool path."""
+    import cb_flatten as cf
+    root = tmp_path / "flatcourse"
+    (root / ".git").mkdir(parents=True)
+    clone = root / cf.CLONE_DIR
+    clone.mkdir()
+    (clone / "pyproject.toml").write_text('[project]\nname = "canvas-toolbox"\nversion = "3.4.5"\n')
+    out = "\n".join(cf.update_ping_lines(root, clone))
+    assert "update pings: not asked yet" in out
+    assert "uv run python lib/tools/cb_update_pings.py --yes" in out
+    assert (root / ".git" / "canvas-toolbox-version").read_text() == "3.4.5"
+
+
+def test_the_ask_names_every_field_that_is_sent():
+    ask = "\n".join(up.status_lines("unasked", "lib/tools/"))
+    for piece in ("old and new toolkit version", "Mac/Windows/Linux",
+                  "how the toolkit is installed", "random number for this computer",
+                  "every course folder on this computer"):
+        assert piece in ask, piece

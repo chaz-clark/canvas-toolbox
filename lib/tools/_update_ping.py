@@ -14,7 +14,8 @@ The last version seen is kept per course folder in `.git/canvas-toolbox-version`
 folder was updated, and only when the version actually changed.
 
 Standard library only: cb_update must run under any Python (#560). Never raises:
-a ping must never break or slow an update (3-second limit, retried next update).
+a ping must never break an update. Best-effort with a short network timeout
+(TIMEOUT_S per step); a failed send is retried on the next update.
 """
 from __future__ import annotations
 
@@ -132,9 +133,10 @@ def status_lines(status: str, tools_prefix: str) -> list[str]:
             "update pings: not asked yet",
             "  ↳ AGENT: ask the instructor once, in plain words: \"Would you like to let "
             "the toolkit's maintainer know, anonymously, each time you update? It sends "
-            "only the version, Mac/Windows/Linux, and a random number for this computer: "
-            "never your name, your courses or your students. You can turn it off any "
-            f"time.\" On a yes, run `uv run python {tools_prefix}cb_update_pings.py --yes`; "
+            "only the old and new toolkit version, Mac/Windows/Linux, how the toolkit is "
+            "installed in the course folder, and a random number for this computer: never "
+            "your name, your courses or your students. Your answer covers every course "
+            f"folder on this computer, and you can change it any time.\" On a yes, run `uv run python {tools_prefix}cb_update_pings.py --yes`; "
             "on a no, `--no`. No answer means no; don't ask again this session.",
         ]
     labels = {"off": "off (the instructor said no)", "sent": "sent",

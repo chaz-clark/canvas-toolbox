@@ -919,7 +919,7 @@ def main() -> int:
                   f"one edit covers every course.")
         elif status == "unreachable":
             print("    ↳ couldn't reach Canvas (offline?). This is NOT a token "
-                  "problem — nothing else here needs the network.")
+                  "problem — nothing else here needs Canvas.")
             print(f"      On Codex for Windows the default sandbox has no network: see "
                   f"{toolkit_subdir}/lib/agents/knowledge/learned/"
                   f"2026-10-27_codex-windows-network-and-uv-cache.md")
