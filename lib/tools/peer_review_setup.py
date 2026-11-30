@@ -75,6 +75,7 @@ except ImportError:
     def force_utf8_console() -> None:
         pass  # No-op if _env_loader not available
 
+import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 import canvas_course_guard as guard
 from __toolbox_version__ import __version__
 
@@ -100,10 +101,17 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {CANVAS_API_TOKEN}"}
 
 
+class ReadFailed(requests.exceptions.RequestException):
+    """A read Canvas didn't answer. Not the same as "nothing there": a failed title
+    search read as "no such assignment" would create a second one (#445)."""
+
+
 def _get(endpoint: str, params: dict | None = None) -> list | dict | None:
+    """Retried through a dropped connection (#445). None if it still fails."""
     try:
-        resp = requests.get(f"{CANVAS_BASE_URL}/api/v1{endpoint}", headers=_headers(),
-                            params={"per_page": 100, **(params or {})}, timeout=_TIMEOUT)
+        resp = _cr.request("GET", f"{CANVAS_BASE_URL}/api/v1{endpoint}", headers=_headers(),
+                           params={"per_page": 100, **(params or {})}, timeout=_TIMEOUT,
+                           client=requests)
     except Exception:
         return None
     if resp.status_code >= 400:
@@ -115,12 +123,16 @@ def _get(endpoint: str, params: dict | None = None) -> list | dict | None:
 
 
 def _post(endpoint: str, form: dict) -> tuple[dict | None, str]:
-    """Form-encoded (P-LL1): nested `a[b][c]` keys are what these endpoints take."""
+    """Form-encoded (P-LL1): nested `a[b][c]` keys are what these endpoints take.
+    Raises _cr.UnsureWrite when the create may have reached Canvas (#445): the
+    caller looks for it instead of sending it again."""
     try:
-        resp = requests.post(f"{CANVAS_BASE_URL}/api/v1{endpoint}", headers=_headers(),
-                             data=form, timeout=_TIMEOUT)
+        resp = _cr.request("POST", f"{CANVAS_BASE_URL}/api/v1{endpoint}", headers=_headers(),
+                           data=form, timeout=_TIMEOUT, client=requests)
+    except _cr.UnsureWrite:
+        raise
     except Exception as e:
-        return None, str(e)
+        return None, f"Canvas didn't answer after several tries ({type(e).__name__})"
     if resp.status_code >= 400:
         return None, f"HTTP {resp.status_code}: {resp.text[:300]}"
     try:
@@ -236,9 +248,12 @@ def build_rubric_form(assignment_id: int, title: str, criteria: list[dict]) -> d
 # ---------------------------------------------------------------------------
 
 def find_existing(course_id: str, title: str) -> dict | None:
-    """The assignment already carrying this exact title, if any."""
-    for a in _get(f"/courses/{course_id}/assignments",
-                  {"search_term": title}) or []:
+    """The assignment already carrying this exact title, if any. Raises ReadFailed
+    if Canvas couldn't be asked."""
+    found = _get(f"/courses/{course_id}/assignments", {"search_term": title})
+    if not isinstance(found, list):
+        raise ReadFailed(f"couldn't search the course for {title!r}")
+    for a in found:
         if isinstance(a, dict) and (a.get("name") or "").strip() == title.strip():
             return a
     return None
@@ -286,13 +301,35 @@ def enhanced_peer_review_on(course_id: str) -> bool | None:
 
 def attach_rubric(course_id: str, assignment_id: int, title: str,
                   criteria: list[dict]) -> tuple[bool, str]:
-    created, err = _post(f"/courses/{course_id}/rubrics",
-                         build_rubric_form(assignment_id, title, criteria))
+    want = [c["description"] for c in criteria]
+
+    def shows_rubric():
+        """Whether the assignment shows the rubric; ReadFailed if it can't be read."""
+        back = _get(f"/courses/{course_id}/assignments/{assignment_id}")
+        if not isinstance(back, dict):
+            raise ReadFailed("couldn't read the assignment back")
+        return [(c.get("description") or "").strip() for c in back.get("rubric") or []] == want
+
+    try:
+        created, err = _post(f"/courses/{course_id}/rubrics",
+                             build_rubric_form(assignment_id, title, criteria))
+    except _cr.UnsureWrite:
+        # Never sent again (#445): look for it on the assignment instead.
+        if _cr.settle(shows_rubric):
+            print("  (the connection dropped, but the rubric is on the assignment: it was attached)")
+            return True, ""
+        return False, ("UNSURE: the connection dropped while attaching the rubric, and it "
+                       "couldn't be confirmed on the assignment. Running the same command "
+                       "again is safe: it attaches a rubric only to an assignment that has none.")
     if not created:
         return False, err
-    back = _get(f"/courses/{course_id}/assignments/{assignment_id}") or {}
-    got = [(c.get("description") or "").strip() for c in back.get("rubric") or []]
-    if got != [c["description"] for c in criteria]:
+    try:
+        shown = shows_rubric()
+    except ReadFailed:
+        return False, ("Canvas accepted the rubric, but the assignment couldn't be read back "
+                       "to confirm it. Running the same command again is safe: it attaches a "
+                       "rubric only to an assignment that has none.")
+    if not shown:
         return False, ("Canvas reported success but the assignment does not show the "
                        "rubric. Check the assignment in Canvas before re-running.")
     return True, ""
@@ -388,7 +425,13 @@ def main() -> int:
     elif enhanced is None:
         print("\n  (could not read the Enhanced Peer Review feature state)")
 
-    existing = find_existing(course_id, args.title)
+    try:
+        existing = find_existing(course_id, args.title)
+    except ReadFailed:
+        print(f"\nERROR: Canvas didn't answer, or refused, when checking for an assignment "
+              f"titled {args.title!r}. Nothing was created: creating one without that check "
+              f"could make a second copy.")
+        return 1
     if existing:
         aid = existing["id"]
         diffs = diff_existing(existing, anonymous=anonymous, auto_count=args.auto_count,
@@ -416,11 +459,21 @@ def main() -> int:
         print("\nRe-run with --apply to create it.")
         return 0
 
-    created, err = _post(f"/courses/{course_id}/assignments", build_assignment_form(
-        title=args.title, submission_type=args.submission_type, points=args.points,
-        description=description, anonymous=anonymous, auto_count=args.auto_count,
-        group_category_id=args.group_category_id, intra_group=args.intra_group,
-        due_at=args.due_at))
+    try:
+        created, err = _post(f"/courses/{course_id}/assignments", build_assignment_form(
+            title=args.title, submission_type=args.submission_type, points=args.points,
+            description=description, anonymous=anonymous, auto_count=args.auto_count,
+            group_category_id=args.group_category_id, intra_group=args.intra_group,
+            due_at=args.due_at))
+    except _cr.UnsureWrite:
+        # Never sent again (#445): look for it by title instead.
+        created, err = _cr.settle(lambda: find_existing(course_id, args.title)), ""
+        if not created:
+            print(f"\nUNSURE: the connection dropped while creating {args.title!r}, and it "
+                  f"isn't in Canvas yet. Running the same command again is safe: it looks "
+                  f"for the title first and never makes a second copy.")
+            return 1
+        print(f"\n  (the connection dropped, but {args.title!r} is in Canvas: it was created)")
     if not created:
         print(f"\nERROR creating assignment: {err}")
         return 1

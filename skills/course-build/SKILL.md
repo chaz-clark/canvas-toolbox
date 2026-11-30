@@ -93,6 +93,14 @@ instead of sending it again, and the next run looks first too, so nothing is mad
 twice. It stops once Canvas has failed to answer 3 times since the last change went
 through, and lists what it didn't try.
 
+Since 2.21.2, the peer review tools do the same. `peer_review_setup` looks for a
+create whose reply was cut (the assignment by title, the rubric on the assignment)
+instead of sending it again; on **"UNSURE"** the same command is safe to run again.
+`peer_review_assign` doesn't send a pairing again after a lost reply; its closing line
+counts what's in Canvas from a read-back. It stops after 3 pairings in a row get no
+answer, and says so if it couldn't read the pairings back. Running it again is always
+safe: existing pairs are skipped, and Canvas gives back the same pairing (L45).
+
 ## The multi-course model
 
 | Term | What | `.env` id | Folder |

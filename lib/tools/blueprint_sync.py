@@ -46,7 +46,6 @@ import json
 import os
 import re
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -125,7 +124,6 @@ def _headers() -> dict:
 # Stopping when Canvas stops answering (#445).
 _NO_ANSWER_LIMIT = 3
 _no_answer_in_a_row = 0
-_SETTLE_WAITS = (5, 20)  # seconds before each look for a create that may have landed
 
 
 class _NoAnswer(requests.exceptions.RequestException):
@@ -160,21 +158,6 @@ def _no_answer(exc: Exception) -> str:
     if isinstance(exc, (_NoAnswer, LookupFailed)):
         return str(exc)
     return f"Canvas didn't answer after several tries ({type(exc).__name__})"
-
-
-def _settle(look) -> Optional[object]:
-    """After a create that may have landed (#445): look for it again, after 5 s
-    and after another 20 s, and return what `look()` finds. Never sends it again.
-    Returns None when it isn't found or Canvas can't be asked."""
-    for wait in _SETTLE_WAITS:
-        time.sleep(wait)
-        try:
-            found = look()
-        except _cr.requests.RequestException:
-            return None
-        if found:
-            return found
-    return None
 
 
 def _get(endpoint: str, params: dict = None):
@@ -717,7 +700,7 @@ def cmd_push():
                     )
                 except _cr.UnsureWrite:
                     # Never sent again (#445): look for it by title instead.
-                    page_url, action = _settle(page_by_title), "created"
+                    page_url, action = _cr.settle(page_by_title), "created"
                     if not page_url:
                         print(f"    UNSURE: the page may have been created before the connection dropped")
                         unsure.append(master_fp)
@@ -762,7 +745,7 @@ def cmd_push():
                     )
                 except _cr.UnsureWrite:
                     # Never sent again (#445): look in the module instead.
-                    if _settle(in_module):
+                    if _cr.settle(in_module):
                         print(f"    {action.upper()} → {page_url} (linked to module; the "
                               f"connection dropped, but the link is in Canvas)")
                     else:

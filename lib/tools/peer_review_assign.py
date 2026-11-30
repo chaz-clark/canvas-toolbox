@@ -75,6 +75,7 @@ except ImportError:
     def force_utf8_console() -> None:
         pass  # No-op if _env_loader not available
 
+import _canvas_retry as _cr  # retry through a dropped connection (#445)
 import canvas_course_guard as guard
 from __toolbox_version__ import __version__
 
@@ -91,6 +92,8 @@ if _raw_url and not _raw_url.startswith("http"):
 CANVAS_BASE_URL = _raw_url
 
 _TIMEOUT = 30
+NO_ANSWER = "Canvas didn't answer"
+_NO_ANSWER_LIMIT = 3  # pairings in a row with no answer before the run stops (#445)
 
 
 def _headers() -> dict:
@@ -106,7 +109,8 @@ def _get_all(endpoint: str, params: dict | None = None) -> list | dict | None:
     items: list = []
     while url:
         try:
-            resp = requests.get(url, headers=_headers(), params=query, timeout=_TIMEOUT)
+            resp = _cr.request("GET", url, headers=_headers(), params=query, timeout=_TIMEOUT,
+                               client=requests)
         except Exception:
             return None
         if resp.status_code >= 400:
@@ -124,11 +128,18 @@ def _get_all(endpoint: str, params: dict | None = None) -> list | dict | None:
 
 
 def _post(endpoint: str, form: dict) -> tuple[bool, str]:
+    """Create one pairing. One whose reply was lost isn't sent again here (#445): the
+    read-back at the end of the run shows whether it landed. (A later repeat, as in a
+    re-run, gives back the same pairing, L45; overlapping repeats weren't tested.)"""
     try:
-        resp = requests.post(f"{CANVAS_BASE_URL}/api/v1{endpoint}", headers=_headers(),
-                             data=form, timeout=_TIMEOUT)
+        resp = _cr.request("POST", f"{CANVAS_BASE_URL}/api/v1{endpoint}", headers=_headers(),
+                           data=form, timeout=_TIMEOUT, client=requests)
+    except _cr.UnsureWrite:
+        return False, f"{NO_ANSWER} (the reply was lost)"
     except Exception as e:
-        return False, type(e).__name__
+        return False, f"{NO_ANSWER} ({type(e).__name__})"
+    if resp.status_code in _cr._RETRY_STATUS:
+        return False, f"{NO_ANSWER} (still busy, HTTP {resp.status_code})"
     if resp.status_code >= 400:
         return False, f"HTTP {resp.status_code}"
     return True, ""
@@ -224,8 +235,17 @@ def print_counts(counts: dict) -> None:
 # I/O
 # ---------------------------------------------------------------------------
 
+class ReadFailed(Exception):
+    """A search Canvas didn't answer: not the same as "no such assignment" (#445)."""
+
+
 def find_assignment(course_id: str, title: str) -> dict | None:
-    for a in _get_all(f"/courses/{course_id}/assignments", {"search_term": title}) or []:
+    """The assignment with this exact title, or None if there isn't one. Raises
+    ReadFailed if Canvas couldn't be asked."""
+    found = _get_all(f"/courses/{course_id}/assignments", {"search_term": title})
+    if not isinstance(found, list):
+        raise ReadFailed(title)
+    for a in found:
         if isinstance(a, dict) and (a.get("name") or "").strip() == title.strip():
             return a
     return None
@@ -307,11 +327,21 @@ def main() -> int:
 
     if args.assignment_id:
         assignment = _get_all(f"/courses/{course_id}/assignments/{args.assignment_id}")
+        if not isinstance(assignment, dict) or not assignment.get("id"):
+            # A wrong id and a read Canvas didn't answer look the same here.
+            print("ERROR: couldn't get that assignment from Canvas: check the id, or try "
+                  "again if Canvas wasn't answering. Nothing was changed.")
+            return 2
     else:
-        assignment = find_assignment(course_id, args.title)
-    if not isinstance(assignment, dict) or not assignment.get("id"):
-        print("ERROR: assignment not found in this course.")
-        return 2
+        try:
+            assignment = find_assignment(course_id, args.title)
+        except ReadFailed:
+            print("ERROR: couldn't read the course's assignments from Canvas. "
+                  "Nothing was changed.")
+            return 1
+        if not assignment:
+            print("ERROR: assignment not found in this course.")
+            return 2
     aid = assignment["id"]
     if not assignment.get("peer_reviews"):
         print(f"ERROR: {assignment.get('name')!r} does not have peer reviews turned on. "
@@ -367,24 +397,42 @@ def main() -> int:
         print("\nRe-run with --apply to create these pairings.")
         return 0
 
-    failures: Counter = Counter()
-    for reviewer, _reviewee, sid in plan["create"]:
+    sent: list[tuple[int, int, str]] = []  # (reviewer, reviewee, why it failed or "")
+    no_answer_in_a_row = 0
+    for reviewer, reviewee, sid in plan["create"]:
+        if no_answer_in_a_row >= _NO_ANSWER_LIMIT:
+            break  # Canvas has stopped answering: don't wait out every pairing (#445)
         ok, why = _post(f"/courses/{course_id}/assignments/{aid}/submissions/{sid}"
                         f"/peer_reviews", {"user_id": str(reviewer)})
-        if not ok:
-            failures[why] += 1
+        sent.append((reviewer, reviewee, "" if ok else why))
+        no_answer_in_a_row = no_answer_in_a_row + 1 if why.startswith(NO_ANSWER) else 0
+    not_tried = len(plan["create"]) - len(sent)
+    stopped = (f"  not tried: {not_tried} (Canvas didn't answer {_NO_ANSWER_LIMIT} pairings "
+               f"in a row, so the run stopped)")
 
+    # Done / not done come from what reads back, not from Canvas's answers: a pairing
+    # whose reply was lost may well be there (#445).
     back = _get_all(f"/courses/{course_id}/assignments/{aid}/peer_reviews")
-    have = existing_pairs(back) if isinstance(back, list) else set()
-    missing = sum(1 for r, e, _ in plan["create"] if (r, e) not in have)
-    created = len(plan["create"]) - sum(failures.values())
-    print(f"\n  ✓ requested {len(plan['create'])}, accepted {created}")
-    if failures:
-        print("  failed: " + ", ".join(f"{n} × {why}" for why, n in failures.items()))
-    if missing:
-        print(f"  {missing} requested pairing(s) did not read back from Canvas. Re-running "
-              "is safe — pairs that exist are skipped.")
-    return 1 if failures or missing else 0
+    if not isinstance(back, list):
+        print(f"\n  sent {len(sent)}, Canvas accepted {sum(1 for *_, w in sent if not w)}")
+        if not_tried:
+            print(stopped)
+        print("  Couldn't read the pairings back from Canvas, so whether they all landed "
+              "is unknown. Re-running is safe — pairs that exist are skipped.")
+        return 1
+    have = existing_pairs(back)
+    not_done = Counter(why or "Canvas accepted it, but it did not read back"
+                       for r, e, why in sent if (r, e) not in have)
+    print(f"\n  ✓ {len(sent) - sum(not_done.values())} of {len(plan['create'])} pairing(s) "
+          f"are in Canvas")
+    if not_done:
+        print(f"  not done: {sum(not_done.values())} — "
+              + ", ".join(f"{n} × {why}" for why, n in not_done.items()))
+    if not_tried:
+        print(stopped)
+    if not_done or not_tried:
+        print("  Re-running is safe — pairs that exist are skipped.")
+    return 1 if not_done or not_tried else 0
 
 
 if __name__ == "__main__":
