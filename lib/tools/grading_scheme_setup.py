@@ -67,6 +67,7 @@ import sys
 import requests
 from dotenv import load_dotenv
 
+import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 import canvas_course_guard as guard
 from __toolbox_version__ import __version__
 
@@ -106,11 +107,18 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {CANVAS_API_TOKEN}"}
 
 
+class ReadFailed(requests.exceptions.RequestException):
+    """A read Canvas didn't answer, or refused. Never the same as "nothing there"
+    (#445): a failed search would create a second scheme, and a failed count of
+    scored work would get past --convert-graded."""
+
+
 def _get(endpoint: str) -> list | dict | None:
+    """Retried through a dropped connection (#445). None if it still fails."""
     try:
-        resp = requests.get(f"{CANVAS_BASE_URL}/api/v1{endpoint}",
-                            headers=_headers(), params={"per_page": 100},
-                            timeout=_TIMEOUT)
+        resp = _cr.request("GET", f"{CANVAS_BASE_URL}/api/v1{endpoint}",
+                           headers=_headers(), params={"per_page": 100},
+                           timeout=_TIMEOUT, client=requests)
     except Exception:
         return None
     if resp.status_code >= 400:
@@ -123,12 +131,16 @@ def _get(endpoint: str) -> list | dict | None:
 
 def _post(endpoint: str, payload: dict) -> tuple[dict | None, str]:
     """Returns (json, error_text). Canvas error bodies name the real cause
-    (permissions, duplicate title), so they are surfaced rather than swallowed."""
+    (permissions, duplicate title), so they are surfaced rather than swallowed.
+    Raises _cr.UnsureWrite when the create may have reached Canvas (#445)."""
     try:
-        resp = requests.post(f"{CANVAS_BASE_URL}/api/v1{endpoint}",
-                             headers=_headers(), json=payload, timeout=_TIMEOUT)
+        resp = _cr.request("POST", f"{CANVAS_BASE_URL}/api/v1{endpoint}",
+                           headers=_headers(), json=payload, timeout=_TIMEOUT,
+                           client=requests)
+    except _cr.UnsureWrite:
+        raise
     except Exception as e:
-        return None, str(e)
+        return None, f"Canvas didn't answer after several tries ({type(e).__name__})"
     if resp.status_code >= 400:
         return None, f"HTTP {resp.status_code}: {resp.text[:300]}"
     try:
@@ -194,8 +206,12 @@ def validate_tiers(tiers: list[dict]) -> None:
 def find_existing(course_id: str, title: str) -> dict | None:
     """A standard already carrying this title, if any. Account-level standards are
     visible here too and are reused rather than shadowed by a course-level copy of
-    the same name — two same-named scales is a support ticket waiting to happen."""
-    for s in _get(f"/courses/{course_id}/grading_standards") or []:
+    the same name — two same-named scales is a support ticket waiting to happen.
+    Raises ReadFailed if the list can't be read."""
+    found = _get(f"/courses/{course_id}/grading_standards")
+    if not isinstance(found, list):
+        raise ReadFailed(f"couldn't read the course's grading schemes")
+    for s in found:
         if isinstance(s, dict) and (s.get("title") or "").strip() == title.strip():
             return s
     return None
@@ -231,8 +247,11 @@ def create_standard(course_id: str, title: str,
 def scored_count(course_id: str, assignment_id: int) -> int:
     """Submissions already carrying a score. Switching grading_type makes Canvas
     REINTERPRET those scores (a 4/4 'complete' can read as 100% = top tier), so a
-    count is what the operator must see before converting (#372)."""
-    subs = _get(f"/courses/{course_id}/assignments/{assignment_id}/submissions") or []
+    count is what the operator must see before converting (#372). Raises ReadFailed
+    if they can't be read: 0 would get past --convert-graded."""
+    subs = _get(f"/courses/{course_id}/assignments/{assignment_id}/submissions")
+    if not isinstance(subs, list):
+        raise ReadFailed(f"couldn't read assignment {assignment_id}'s submissions")
     return sum(1 for x in subs if isinstance(x, dict) and x.get("score") is not None)
 
 
@@ -244,15 +263,20 @@ def attach_to_assignments(course_id: str, standard_id: int,
     problems: list[str] = []
     for aid in assignment_ids:
         try:
-            requests.put(
-                f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/assignments/{aid}",
-                headers=_headers(), timeout=_TIMEOUT,
+            _cr.request(
+                "PUT", f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/assignments/{aid}",
+                headers=_headers(), timeout=_TIMEOUT, client=requests,
                 json={"assignment": {"grading_type": "letter_grade",
                                      "grading_standard_id": standard_id}})
         except Exception as e:
-            problems.append(f"assignment {aid}: {e}")
+            problems.append(f"assignment {aid}: Canvas didn't answer after several tries "
+                            f"({type(e).__name__}); running the same command again is safe")
             continue
-        after = _get(f"/courses/{course_id}/assignments/{aid}") or {}
+        after = _get(f"/courses/{course_id}/assignments/{aid}")
+        if not isinstance(after, dict):
+            problems.append(f"assignment {aid}: the change couldn't be read back; check it "
+                            f"in Canvas, or run the same command again (it's safe)")
+            continue
         if not (isinstance(after, dict)
                 and after.get("grading_standard_id") == standard_id
                 and after.get("grading_type") == "letter_grade"):
@@ -266,13 +290,18 @@ def attach_to_assignments(course_id: str, standard_id: int,
 def set_course_default(course_id: str, standard_id: int) -> tuple[bool, str]:
     """Point the course at the standard, then READ IT BACK (#182's lesson)."""
     try:
-        requests.put(f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}",
-                     headers=_headers(),
-                     json={"course": {"grading_standard_id": standard_id}},
-                     timeout=_TIMEOUT)
+        _cr.request("PUT", f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}",
+                    headers=_headers(), client=requests,
+                    json={"course": {"grading_standard_id": standard_id}},
+                    timeout=_TIMEOUT)
     except Exception as e:
-        return False, str(e)
-    after = _get(f"/courses/{course_id}") or {}
+        return False, (f"Canvas didn't answer after several tries ({type(e).__name__}); "
+                       f"running the same command again is safe.")
+    after = _get(f"/courses/{course_id}")
+    if not isinstance(after, dict):
+        return False, ("The course default couldn't be read back to confirm it. Check "
+                       "Canvas -> Settings -> Course Details, or run the same command "
+                       "again (it's safe).")
     if isinstance(after, dict) and after.get("grading_standard_id") == standard_id:
         return True, ""
     return False, (
@@ -353,7 +382,13 @@ def main() -> int:
                   mode="write" if args.apply else "read",
                   allow_override=args.allow_enrolled, label="scheme target")
 
-    existing = find_existing(course_id, args.title)
+    try:
+        existing = find_existing(course_id, args.title)
+    except ReadFailed:
+        print(f"\nERROR: Canvas didn't answer, or refused, when checking for a scheme "
+              f"titled {args.title!r}. Nothing was created: Canvas can't edit a scheme, so "
+              f"a second copy made without that check couldn't be fixed in place.")
+        return 1
     if existing:
         where = (existing.get("context_type") or "Course").lower()
         same = entries_match(existing, tiers)
@@ -368,13 +403,29 @@ def main() -> int:
         if not args.apply:
             print("\nRe-run with --apply to create it.")
             return 0
-        created, err = create_standard(course_id, args.title, tiers)
+        try:
+            created, err = create_standard(course_id, args.title, tiers)
+        except _cr.UnsureWrite:
+            # Never sent again (#445): look for it by title instead.
+            created, err = _cr.settle(lambda: find_existing(course_id, args.title)), ""
+            if not created:
+                print(f"\nUNSURE: the connection dropped while creating {args.title!r}, and "
+                      f"it isn't in Canvas yet. Running the same command again is safe: it "
+                      f"looks for the title first and never makes a second copy.")
+                return 1
+            print(f"\n  (the connection dropped, but {args.title!r} is in Canvas: it was created)")
         if not created:
             print(f"\nERROR creating scheme: {err}")
             return 1
         standard_id = created.get("id")
         # Read back — a 200 is not proof it landed (#182).
-        back = find_existing(course_id, args.title)
+        try:
+            back = find_existing(course_id, args.title)
+        except ReadFailed:
+            print("\nCanvas accepted the scheme, but the course's schemes couldn't be read "
+                  "back to confirm it. Running the same command again is safe: it looks "
+                  "for the title first.")
+            return 1
         if not back or not entries_match(back, tiers):
             print("\nCanvas reported success but the scheme did not read back "
                   "intact. Nothing here retries automatically; check "
@@ -396,7 +447,13 @@ def main() -> int:
     if assignment_ids:
         for aid in assignment_ids:
             a = _get(f"/courses/{course_id}/assignments/{aid}") or {}
-            n = scored_count(course_id, aid)
+            try:
+                n = scored_count(course_id, aid)
+            except ReadFailed:
+                print(f"\n  ERROR: couldn't count the scored submissions on assignment {aid}, "
+                      f"so the scheme wasn't attached to any assignment (attaching changes "
+                      f"how earned grades display). Running the same command again is safe.")
+                return 1
             if n:
                 graded[aid] = n
             print(f"  assignment {aid} {(a.get('name') or '?')[:40]!r}: "

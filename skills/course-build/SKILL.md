@@ -101,6 +101,12 @@ counts what's in Canvas from a read-back. It stops after 3 pairings in a row get
 answer, and says so if it couldn't read the pairings back. Running it again is always
 safe: existing pairs are skipped, and Canvas gives back the same pairing (L45).
 
+Since 2.21.3, `grading_scheme_setup` does the same. Canvas can't edit a scheme, so a
+create whose reply was cut is looked for by title, never sent again; on **"UNSURE"**
+the same command is safe to run again. If it can't check for an existing scheme, or
+can't count the scored work on an assignment it was asked to attach, it stops before
+changing anything that depends on that check.
+
 ## The multi-course model
 
 | Term | What | `.env` id | Folder |
