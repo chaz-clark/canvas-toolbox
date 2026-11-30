@@ -390,7 +390,7 @@ _Avoid_: Adapter (unqualified), parser
 A real name that survived de-identification.
 
 **Token file**:
-`~/.canvas/config` in the instructor's user profile: the Canvas token and Canvas address, shared by every course folder, owner-only, and never read by the AI. Tools load it in-process.
+`~/.canvas/config` in the instructor's user profile: the Canvas token and Canvas address, shared by every course folder, owner-only, and never read by the AI. Tools load it in-process; `cb_enter_token.py --popup` puts the token there.
 _Avoid_: Global file, global config, credential file, settings file (that's the course's `.env`)
 
 **Credential**:
