@@ -159,6 +159,12 @@ immediately) — only when the instructor asks for that. Never add either on you
   grade (`--allow-lower`), and inactive/Test students (#61 — `--include-inactive`). The
   fix is always a flag *on the tool*; a hand-written `requests`/`python -c` write skips
   every safeguard and the guardian blocks it anyway.
+- **Points come from Canvas; no flag overrides them.** grader_push refuses a grade
+  outside 0 to the assignment's points (`[OUTSIDE-POINTS]`), and sends nothing when the
+  assignment's grading rubric totals something else, or when `RUBRIC.md` gives a
+  criterion different points from the Canvas rubric. Fix the grade, or fix the
+  assignment or rubric in Canvas (then `grader_rubric_fetch.py` for a fresh `RUBRIC.md`);
+  tell the instructor which numbers disagree. Never edit the points to make a grade fit.
 - **Add or FIX comments after grading → `--comments-only`.** To attach feedback to
   ALREADY-GRADED work (grade now, comment later) or replace a wrong comment, use
   `--comments-only`: it posts the comment, leaves the grade untouched, bypasses the

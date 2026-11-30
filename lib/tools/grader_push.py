@@ -673,6 +673,111 @@ def validate_grade_for_grading_type(grade: str | None, grading_type: str | None)
     return "unknown_type", f"unrecognized grading_type {gt!r}; proceeding without validation"
 
 
+def points_problem(grade: str | None, grading_type: str | None, points_possible) -> str | None:
+    """Why a grade falls outside the points Canvas sets for the assignment, or None.
+    Points come from Canvas, never from config or the AI (maintainer rule): a number
+    on a points or letter-grade assignment must be 0 to points_possible, a percentage
+    0 to 100. Other grades (complete/incomplete, letters) aren't points."""
+    s = (grade or "").strip()
+    gt = (grading_type or "").lower().strip()
+    if gt not in {"points", "percent", "letter_grade", "gpa_scale"}:
+        return None
+    if not _NUMERIC_GRADE_RE.fullmatch(s):
+        try:
+            float(s.rstrip("%").strip())
+        except ValueError:
+            return None                      # a letter or a word: not points
+        return f"{s!r} isn't a plain number, so it can't be checked against the points"
+    value = float(s.rstrip("%").strip())
+    if s.endswith("%") or gt == "percent":
+        return None if 0 <= value <= 100 else f"{s} is outside 0 to 100%"
+    try:
+        top = float(points_possible)
+    except (TypeError, ValueError):
+        return "the assignment has no points set in Canvas, so a points grade can't be checked"
+    return None if 0 <= value <= top else f"{s} is outside 0 to {top:g}, the assignment's points in Canvas"
+
+
+def rubric_disagreement(meta: dict) -> str | None:
+    """When the assignment grades with its rubric, the rubric's total must equal the
+    assignment's points; otherwise which one dictates the grade is unclear."""
+    if not meta.get("use_rubric_for_grading") or meta.get("rubric_points") is None:
+        return None
+    try:
+        a, r_ = float(meta.get("points_possible")), float(meta["rubric_points"])
+    except (TypeError, ValueError):
+        return None
+    if a == r_:
+        return None
+    return (f"the assignment is worth {a:g} point{'s' if a != 1 else ''} but its grading "
+            f"rubric totals {r_:g}. "
+            "Make them match in Canvas, then run this again")
+
+
+_POINTS_COL = ("points", "pts")
+_UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
+
+
+def _md_cells(line: str) -> list[str]:
+    """A markdown table row's cells, splitting only on unescaped pipes."""
+    return [c.strip() for c in _UNESCAPED_PIPE.split(line.strip().strip("|"))]
+
+
+def _criterion_key(text) -> str:
+    r"""A criterion name compared the way grader_rubric_fetch writes it: one line,
+    single spaces, `\|` read as `|`, and an empty name as '—'."""
+    flat = " ".join(str(text or "").replace("\\|", "|").split()).strip("* ").lower()
+    return flat or "—"
+
+
+def rubric_md_mismatches(rubric_md: Path, canvas_rubric: list[dict]) -> list[str]:
+    """Criteria whose points in RUBRIC.md differ from the Canvas rubric (by name).
+    Only a RUBRIC.md whose criteria table has a Points column is compared; one
+    without points takes them from Canvas. A RUBRIC.md that shares no criterion
+    with the Canvas rubric is a different rubric (another output of the same task)
+    and isn't compared."""
+    if not canvas_rubric or not rubric_md.is_file():
+        return []
+    lines = rubric_md.read_text(encoding="utf-8").splitlines()
+    head = None
+    for i, ln in enumerate(lines):
+        cells = [c.lower() for c in _md_cells(ln)] if "|" in ln else []
+        if any(c in ("criterion", "criteria") for c in cells) and any(c in _POINTS_COL for c in cells):
+            head = (i, cells)
+            break
+    if head is None:
+        return []
+    i, cells = head
+    ci = next(k for k, c in enumerate(cells) if c in ("criterion", "criteria"))
+    pi = next(k for k, c in enumerate(cells) if c in _POINTS_COL)
+    canvas = {_criterion_key(c["description"]): c["points"] for c in canvas_rubric}
+    rows = []
+    for ln in lines[i + 1:]:
+        if "|" not in ln:
+            break
+        row = _md_cells(ln)
+        if len(row) <= max(ci, pi) or set(row[ci]) <= set("-: "):
+            continue
+        key = _criterion_key(row[ci])
+        if key in ("total", "totals"):
+            continue
+        rows.append((row[ci].strip("* "), key, row[pi]))
+    if not any(key in canvas for _, key, _ in rows):
+        return []
+    out = []
+    for name, key, pts in rows:
+        want = canvas.get(key)
+        if want is None:
+            out.append(f"{name!r} isn't a criterion of the Canvas rubric")
+            continue
+        m = re.search(r"-?\d+(?:\.\d+)?", pts)
+        if not m:
+            out.append(f"{name!r} has points {pts!r} in RUBRIC.md, not a number")
+        elif float(m.group(0)) != float(want):
+            out.append(f"{name!r} is {m.group(0)} in RUBRIC.md but {float(want):g} in Canvas")
+    return out
+
+
 def truncate_comment_preview(text: str | None, limit: int = 240) -> str:
     """Issue #98: produce a one-line truncated preview of a comment for the
     `--skip-if-student-replied` skip-print. Newlines collapse to single
@@ -985,7 +1090,17 @@ def fetch_assignment_lock_state(
             "grading_type": a.get("grading_type") or "",
             # Issue #268: submission_types drives the No-Submission boundary —
             # value grades on a No-Submission column belong in grader_standing.
-            "submission_types": a.get("submission_types") or []}
+            "submission_types": a.get("submission_types") or [],
+            # Points come from Canvas: the assignment's points, and its rubric's when
+            # one is attached (maintainer rule). Read in the same call.
+            "points_possible": a.get("points_possible"),
+            "use_rubric_for_grading": bool(a.get("use_rubric_for_grading")),
+            "rubric_points": (((a.get("rubric_settings") or {}).get("points_possible"))
+                              if (a.get("rubric_settings") or {}).get("points_possible") is not None
+                              else (sum(float(c.get("points") or 0) for c in a["rubric"])
+                                    if a.get("rubric") else None)),
+            "rubric": [{"description": c.get("description") or "", "points": c.get("points")}
+                       for c in a.get("rubric") or []]}
 
 
 def is_no_submission_assignment(submission_types) -> bool:
@@ -1369,7 +1484,8 @@ def main() -> int:
                     help="Validate the API path: send ONE sample grade+comment to this user_id "
                          "(e.g. Canvas's Test Student).")
     ap.add_argument("--grade",
-                    help="Grade to use with --test-user (default 3.5 with comment / 85 with --grade-only).")
+                    help="Grade to use with --test-user (default: the assignment's full points in Canvas; "
+                         "any grade is checked against them).")
     ap.add_argument("--mark-reviewed", action="store_true",
                     help="Confirm you've reviewed all comments + scores. Required before --update. "
                          "Auto-invalidates if any comment file changes after.")
@@ -1625,7 +1741,20 @@ def main() -> int:
 
     # --- one-shot Test Student validation ---
     if args.test_user:
-        grade = args.grade or ("85" if args.grade_only else "3.5")
+        # The grade comes from the assignment's points in Canvas, never a fixed number.
+        try:
+            tmeta = fetch_assignment_lock_state(base, cid, headers, args.assignment_id)
+        except requests.RequestException:
+            print("⛔ Couldn't read the assignment from Canvas, so its points can't be "
+                  "checked. Nothing was sent.", file=sys.stderr)
+            return 2
+        pp = tmeta.get("points_possible")
+        grade = args.grade or (f"{float(pp):g}" if pp is not None else "")
+        bad = points_problem(grade, tmeta.get("grading_type"), pp) if grade else \
+            "the assignment has no points set in Canvas"
+        if bad:
+            print(f"⛔ Test grade not sent: {bad}.", file=sys.stderr)
+            return 2
         comment = "" if args.grade_only else (
             "Test comment from the grading tool — please ignore. "
             "Validating that grade + comment post correctly (grader_push.py).")
@@ -1841,12 +1970,33 @@ def main() -> int:
     lock_state: dict = {}
     try:
         lock_state = fetch_assignment_lock_state(base, cid, headers, args.assignment_id)
-    except requests.HTTPError as e:
-        print(f"WARN: assignment metadata fetch failed "
-              f"({type(e).__name__}: {e}); lock-state + grading-type checks disabled.",
-              file=sys.stderr)
+    except requests.RequestException as e:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        why = f"HTTP {status}" if status else "no connection to Canvas"
+        if not args.comments_only:
+            # Points come from the assignment in Canvas; without it no grade can be checked.
+            print(f"⛔ Couldn't read assignment {args.assignment_id} from Canvas ({why}), so "
+                  "its points can't be checked. Nothing was sent. Try again in a few minutes.",
+                  file=sys.stderr)
+            return 2
+        print(f"WARN: couldn't read the assignment from Canvas ({why}); lock-state checks "
+              "disabled.", file=sys.stderr)
         lock_state = {"locked_now": False, "grading_type": "", "submission_types": []}
     grading_type = (lock_state.get("grading_type") or "").strip()
+    if not args.comments_only:
+        problems = []
+        why = rubric_disagreement(lock_state)
+        if why:
+            problems.append(why)
+        problems += rubric_md_mismatches(challenge / "RUBRIC.md", lock_state.get("rubric") or [])
+        if problems:
+            print("\n⛔ Points come from the assignment and its rubric in Canvas, and these "
+                  "don't match. Nothing was sent:", file=sys.stderr)
+            for p in problems:
+                print(f"   - {p}", file=sys.stderr)
+            print("   Fix it in Canvas, or bring the Canvas rubric in again with "
+                  "grader_rubric_fetch.py (move the old RUBRIC.md aside first).", file=sys.stderr)
+            return 2
 
     # Submission-type boundary (#268): grader_push is keyed on submission FILES. A
     # No-Submission column (e.g. "Your Grade") has none — its value grades belong in
@@ -2124,6 +2274,13 @@ def main() -> int:
                              f"on assignment {args.assignment_id}\n")
                     grade_type_skipped += 1
                     continue
+                out_of_range = points_problem(grade, grading_type, lock_state.get("points_possible"))
+                if out_of_range:
+                    print(f"  ⛔ [OUTSIDE-POINTS] {key}: uid={uid}: {out_of_range} — refusing to send")
+                    lg.write(f"- {key}: grade-outside-points uid={uid} grade={grade!r} "
+                             f"{out_of_range} on assignment {args.assignment_id}\n")
+                    grade_type_skipped += 1
+                    continue
                 if gv_status == "not_graded":
                     print(f"  ⛔ [NOT-GRADED] {key}: {gv_reason}")
                     lg.write(f"- {key}: grade-type-not_graded uid={uid} {gv_reason} "
@@ -2252,7 +2409,7 @@ def main() -> int:
                          f"--allow-lower forces a regression through, manual review needed for the others)")
     if grade_type_skipped:
         summary_line += (f"; {grade_type_skipped} grade-type row(s) skipped "
-                         f"(see [HOLD] / [INVALID-GRADE] / [NOT-GRADED] above — issue #99)")
+                         f"(see [HOLD] / [INVALID-GRADE] / [OUTSIDE-POINTS] / [NOT-GRADED] above)")
     print(f"\n{summary_line}. Logged to {log} (keyed, gitignored).")
 
     # Issue #199: a MANUAL posting policy ENTERS grades but does not release them —
