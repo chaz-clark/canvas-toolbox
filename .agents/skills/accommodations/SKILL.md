@@ -50,7 +50,8 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
   line naming the course and its enrollment: read it before you report the change. No
   line means the course has no students (likely the wrong course: stop and ask). If
   the guard couldn't check the course with Canvas, it refuses and nothing is changed
-  (since 2.17.1, #535): try again in a few minutes. It **refuses** `--apply` from a
+  (since 2.17.1, #535): try again in a few minutes. Since 2.21.9 (#445) it tries 4
+  times first, so one dropped connection no longer stops the run. It **refuses** `--apply` from a
   folder opened above several courses. These tools write to `CANVAS_COURSE_ID`; never
   set it on the command line to reach another course.
   `fix_group_override_recalc` runs it too (#502), for a student or a group. It

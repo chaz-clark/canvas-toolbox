@@ -42,6 +42,8 @@ import sys
 
 import requests
 
+import _canvas_retry as _cr  # retry a dropped connection before calling the check failed (#445)
+
 _TIMEOUT = 20
 
 # Verdict values
@@ -157,6 +159,9 @@ def check_course_safety(
              | ENROLLED_AND_BLUEPRINT_CHILD | ERROR
     reasons: human-readable lines explaining the verdict
     course_name: from the course object, or "<unknown>" if the call failed
+
+    Both reads are retried through a dropped connection or a busy answer (#445);
+    Canvas still not answering after that is ERROR, and a write is refused (#535).
     """
     course_name = "<unknown>"
     reasons: list[str] = []
@@ -165,10 +170,10 @@ def check_course_safety(
     workflow_state = None
 
     try:
-        resp = requests.get(
-            f"{base_url}/api/v1/courses/{course_id}",
+        resp = _cr.request(
+            "GET", f"{base_url}/api/v1/courses/{course_id}",
             headers=headers, params={"include[]": "total_students"},
-            timeout=_TIMEOUT,
+            timeout=_TIMEOUT, client=requests,
         )
         if resp.status_code >= 400:
             return ERROR, [f"GET /courses/{course_id} returned {resp.status_code}: "
@@ -184,9 +189,9 @@ def check_course_safety(
         return ERROR, [f"GET /courses/{course_id}: {e}"], course_name
 
     try:
-        resp = requests.get(
-            f"{base_url}/api/v1/courses/{course_id}/blueprint_subscriptions",
-            headers=headers, timeout=_TIMEOUT,
+        resp = _cr.request(
+            "GET", f"{base_url}/api/v1/courses/{course_id}/blueprint_subscriptions",
+            headers=headers, timeout=_TIMEOUT, client=requests,
         )
         if resp.status_code >= 500:
             # Canvas had trouble, so whether this is a Blueprint child is unknown (#535).
