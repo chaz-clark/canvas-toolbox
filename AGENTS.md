@@ -239,6 +239,16 @@ The exception is a genuine human-review gate on **AI-drafted** grades (grader_pu
 HG-5), where the instructor's terminal confirmation is the point; there, do the
 review together in chat and hand off only that final confirmation.
 
+**Talk about the course, not the tools (#460).** Every message the instructor sees,
+including the short updates while you work, says what is happening and why in terms
+of their course: assignments, students, due dates, grades. Leave out tool names,
+flags, file paths, API calls and error codes unless they ask, or put them after the
+plain sentence. Name students only by code (FERPA rules above still apply).
+❌ "Running student_late_accommodation.py --shift-by-days 2 --apply; PUT /overrides returned 201."
+✅ "Moving the due date two days later for that student on Lab 3. Done; they can see it now."
+❌ "grader_fetch exited 2: roster HTTPError."
+✅ "Canvas didn't give me the course's students, so I stopped before downloading anything. I'll try again in a minute."
+
 **Work starts from a user story.** The user is the instructor or a TA they authorized.
 Frame every issue, spec, and PR as a story: *As an instructor (or TA), I want
 ⟨outcome⟩, so that ⟨reason⟩*, with acceptance criteria the user could check themselves,
