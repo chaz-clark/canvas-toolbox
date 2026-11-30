@@ -304,7 +304,10 @@ def attach_rubric(course_id: str, assignment_id: int, title: str,
     want = [c["description"] for c in criteria]
 
     def shows_rubric():
-        back = _get(f"/courses/{course_id}/assignments/{assignment_id}") or {}
+        """Whether the assignment shows the rubric; ReadFailed if it can't be read."""
+        back = _get(f"/courses/{course_id}/assignments/{assignment_id}")
+        if not isinstance(back, dict):
+            raise ReadFailed("couldn't read the assignment back")
         return [(c.get("description") or "").strip() for c in back.get("rubric") or []] == want
 
     try:
@@ -313,13 +316,20 @@ def attach_rubric(course_id: str, assignment_id: int, title: str,
     except _cr.UnsureWrite:
         # Never sent again (#445): look for it on the assignment instead.
         if _cr.settle(shows_rubric):
+            print("  (the connection dropped, but the rubric is on the assignment: it was attached)")
             return True, ""
-        return False, ("UNSURE: the connection dropped while attaching the rubric, and the "
-                       "assignment doesn't show it yet. Running the same command again is "
-                       "safe: it attaches a rubric only to an assignment that has none.")
+        return False, ("UNSURE: the connection dropped while attaching the rubric, and it "
+                       "couldn't be confirmed on the assignment. Running the same command "
+                       "again is safe: it attaches a rubric only to an assignment that has none.")
     if not created:
         return False, err
-    if not shows_rubric():
+    try:
+        shown = shows_rubric()
+    except ReadFailed:
+        return False, ("Canvas accepted the rubric, but the assignment couldn't be read back "
+                       "to confirm it. Running the same command again is safe: it attaches a "
+                       "rubric only to an assignment that has none.")
+    if not shown:
         return False, ("Canvas reported success but the assignment does not show the "
                        "rubric. Check the assignment in Canvas before re-running.")
     return True, ""
@@ -418,9 +428,9 @@ def main() -> int:
     try:
         existing = find_existing(course_id, args.title)
     except ReadFailed:
-        print(f"\nERROR: Canvas didn't answer when checking for an assignment titled "
-              f"{args.title!r}. Nothing was created: creating one now could make a second "
-              f"copy. Try again in a minute.")
+        print(f"\nERROR: Canvas didn't answer, or refused, when checking for an assignment "
+              f"titled {args.title!r}. Nothing was created: creating one without that check "
+              f"could make a second copy.")
         return 1
     if existing:
         aid = existing["id"]

@@ -707,9 +707,9 @@ When building a new Canvas-touching tool, run through this checklist:
 
 ### L45 — Sending the same peer review pairing twice gives back the same pairing
 
-**What Canvas does:** `POST /courses/:id/assignments/:aid/submissions/:sid/peer_reviews` with the same `user_id` (reviewer) a second time answers 200 with the existing pairing (the same id), and the assignment's peer review listing still shows it once. Canvas keeps one pairing per reviewer and submission.
+**What Canvas does:** `POST /courses/:id/assignments/:aid/submissions/:sid/peer_reviews` with the same `user_id` (reviewer) a second time, sent after the first had finished, answers 200 with the existing pairing (the same id), and the assignment's peer review listing still shows it once. Two requests sent at the same time were not tested.
 
-**Why it matters:** unlike most creates, a pairing can be sent again after a dropped connection without risk of a duplicate. `peer_review_assign` retries it like an update (`safe_to_repeat=True` in `_canvas_retry`) instead of reporting it as unsure, then reads every pairing back.
+**Why it matters:** running `peer_review_assign` again after a dropped connection can't double a pairing, even one whose reply was lost. Within a run it still doesn't send a pairing again after a lost reply, since the first request may still be running on Canvas: the read-back at the end shows whether it landed.
 
 **Provenance:** local Canvas (fake data), 2026-11-30: an assignment with peer reviews on, two fake students' submissions, the same pairing sent twice — both answers carried id 1, and the listing held one pair. Issue #445.
 

@@ -5,10 +5,11 @@ was cut is never sent again: it's looked for (the assignment by title, the rubri
 the assignment) after a pause. A title search that fails is not "no such assignment",
 which would create a second one.
 
-peer_review_assign creates reviewer pairings. Canvas keeps one pairing per reviewer
-and submission (L45, checked on a local Canvas), so a pairing is retried like an
-update. The run stops when Canvas stops answering, and a read-back that fails says
-the result is unknown. Sleeps are skipped.
+peer_review_assign creates reviewer pairings. A pairing whose reply was lost isn't
+sent again in the run: the read-back at the end shows whether it landed (L45 shows
+only that a repeat sent later is safe, which is what a re-run does). The report's
+counts come from that read-back. The run stops when Canvas stops answering, and a
+read-back that fails says the result is unknown. Sleeps are skipped.
 """
 import json
 import sys
@@ -127,7 +128,7 @@ def test_setup_stops_when_it_cant_check_for_an_existing_assignment(monkeypatch, 
     monkeypatch.setattr(canvas, "route", route)
     rc, calls, out = _setup(monkeypatch, capsys, canvas)
     assert rc == 1 and not any(m == "POST" for m, _ in calls)
-    assert "Nothing was created" in out
+    assert "Nothing was created" in out and "didn't answer, or refused" in out
 
 
 def test_an_assignment_whose_reply_was_cut_is_found_by_title(monkeypatch, capsys):
@@ -167,19 +168,33 @@ def test_a_rubric_whose_reply_was_cut_is_found_on_the_assignment(monkeypatch, ca
     canvas.cut_rubric = True
     rc, calls, out = _setup(monkeypatch, capsys, canvas)
     assert rc == 0 and canvas.rubric_posts == 1
-    assert "peer rubric attached and verified" in out
+    assert "the rubric is on the assignment" in out and "peer rubric attached and verified" in out
 
 
 # --- peer_review_assign ------------------------------------------------------
 
-def test_a_pairing_is_retried_through_a_dropped_connection(monkeypatch):
-    """Canvas keeps one pairing per reviewer and submission (L45): safe to send again."""
-    answers = [requests.exceptions.ReadTimeout("t"), requests.exceptions.ConnectionError("r"),
-               _Resp(200, {"id": 1})]
+def test_a_pairing_whose_reply_was_lost_is_not_sent_again(monkeypatch):
+    calls = _canvas(monkeypatch, lambda m, u, k: requests.exceptions.ReadTimeout("t"))
+    monkeypatch.setattr(pra, "CANVAS_BASE_URL", "https://x")
+    ok, why = pra._post("/courses/1/assignments/5/submissions/7/peer_reviews", {"user_id": "2"})
+    assert not ok and why.startswith(pra.NO_ANSWER) and len(calls) == 1
+
+
+def test_a_pairing_canvas_never_received_is_retried(monkeypatch):
+    refused = requests.exceptions.ConnectionError(
+        "Failed to establish a new connection: [Errno 61] Connection refused")
+    answers = [refused, _Resp(200, {"id": 1})]
     calls = _canvas(monkeypatch, lambda m, u, k: answers.pop(0))
     monkeypatch.setattr(pra, "CANVAS_BASE_URL", "https://x")
     ok, _ = pra._post("/courses/1/assignments/5/submissions/7/peer_reviews", {"user_id": "2"})
-    assert ok and [m for m, _ in calls] == ["POST"] * 3
+    assert ok and len(calls) == 2
+
+
+def test_still_busy_after_the_retries_counts_as_no_answer(monkeypatch):
+    _canvas(monkeypatch, lambda m, u, k: _Resp(503, {"errors": "busy"}))
+    monkeypatch.setattr(pra, "CANVAS_BASE_URL", "https://x")
+    ok, why = pra._post("/courses/1/assignments/5/submissions/7/peer_reviews", {"user_id": "2"})
+    assert not ok and why.startswith(pra.NO_ANSWER)
 
 
 def test_assign_reads_are_retried_through_a_dropped_connection(monkeypatch):
@@ -195,6 +210,7 @@ _IDS = [11, 12, 13, 14]
 class _AssignCanvas:
     def __init__(self, post_result=(True, ""), readback=True):
         self.posts, self.post_result, self.readback = [], post_result, readback
+        self.landed_every = 1  # every Nth pairing sent is in Canvas
 
     def get_all(self, endpoint, params=None):
         if endpoint.endswith("/assignments/5"):
@@ -215,7 +231,7 @@ class _AssignCanvas:
             return None if not self.readback else [
                 {"assessor_id": int(f["user_id"]), "user_id": int(ep.split("/submissions/")[1]
                                                                    .split("/")[0]) - 100}
-                for ep, f in self.posts]
+                for n, (ep, f) in enumerate(self.posts) if n % self.landed_every == 0]
         raise AssertionError(endpoint)
 
     def post(self, endpoint, form):
@@ -235,10 +251,23 @@ def _assign(monkeypatch, capsys, canvas):
 
 
 def test_pairing_stops_when_canvas_stops_answering(monkeypatch, capsys):
-    canvas = _AssignCanvas(post_result=(False, pra.NO_ANSWER + " (ConnectionError)"))
+    """The 3 replies were lost but the pairings landed: the read-back decides."""
+    canvas = _AssignCanvas(post_result=(False, pra.NO_ANSWER + " (the reply was lost)"))
     rc, out = _assign(monkeypatch, capsys, canvas)
     assert rc == 1 and len(canvas.posts) == 3  # of 12 pairings, then nothing more is sent
-    assert "9 not tried" in out
+    assert "3 of 12 pairing(s) are in Canvas" in out
+    assert "not tried: 9" in out and "not done" not in out and "did not read back" not in out
+
+
+def test_the_report_counts_what_read_back_not_what_canvas_answered(monkeypatch, capsys):
+    canvas = _AssignCanvas(post_result=(False, pra.NO_ANSWER + " (the reply was lost)"))
+    canvas.landed_every = 2  # every other lost pairing did land
+    rc, out = _assign(monkeypatch, capsys, canvas)
+    assert "of 12 pairing(s) are in Canvas" in out and "not done:" in out
+    lines = [ln for ln in out.splitlines() if "are in Canvas" in ln or "not done:" in ln]
+    landed = int(lines[0].split("✓ ")[1].split(" of")[0])
+    not_done = int(lines[1].split("not done: ")[1].split(" ")[0])
+    assert landed + not_done == len(canvas.posts)
 
 
 def test_a_readback_that_fails_says_the_result_is_unknown(monkeypatch, capsys):
@@ -246,6 +275,18 @@ def test_a_readback_that_fails_says_the_result_is_unknown(monkeypatch, capsys):
     rc, out = _assign(monkeypatch, capsys, canvas)
     assert rc == 1 and len(canvas.posts) == 12
     assert "Couldn't read the pairings back" in out and "did not read back" not in out
+
+
+def test_an_assignment_id_that_cant_be_read_doesnt_claim_it_isnt_there(monkeypatch, capsys):
+    monkeypatch.setattr(pra, "CANVAS_API_TOKEN", "t")
+    monkeypatch.setattr(pra, "CANVAS_BASE_URL", "https://x")
+    monkeypatch.setattr(pra.guard, "enforce", lambda **k: None)
+    monkeypatch.setattr(pra, "_get_all", lambda *a, **k: None)
+    monkeypatch.setattr(sys, "argv", ["peer_review_assign.py", "--course-id", "1",
+                                      "--assignment-id", "5", "--group-set-id", "3", "--apply"])
+    assert pra.main() == 2
+    out = capsys.readouterr().out
+    assert "check the id" in out and "Nothing was changed" in out
 
 
 def test_an_assignment_search_that_fails_is_not_not_found(monkeypatch, capsys):

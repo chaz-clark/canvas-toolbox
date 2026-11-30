@@ -118,7 +118,7 @@ class _Canvas:
         if endpoint.endswith("/submissions"):
             return [{"id": 100 + i % 10, "user_id": i, "workflow_state": "submitted"} for i in _IDS]
         if endpoint.endswith("/peer_reviews"):
-            if self.readback and self.posts:
+            if self.readback and self.posts and self.post_ok:  # a refused pairing isn't listed
                 return [{"assessor_id": int(f["user_id"]), "user_id": e}
                         for (_, f, e) in self.posts]
             return []
