@@ -1164,67 +1164,33 @@ def _consent_clone(tmp_path: Path, manifest_yaml: str = _GROWTH_MANIFEST) -> Pat
     return clone
 
 
-def test_approve_all_refused_without_a_tty(monkeypatch, tmp_path):
-    """The core fix: --approve-all on growth with no interactive terminal is
-    refused, not silently treated as approved and not silently no-op'd."""
+def test_growth_is_told_not_gated(monkeypatch, tmp_path):
+    """#413: an update that adds a Canvas-writing tool goes ahead with no terminal and
+    no --approve; the agent is told to pass the news on in plain words."""
     monkeypatch.setattr(cf.sys, "stdin", _FakeStdin(is_tty=False))
     clone = _consent_clone(tmp_path)
-    ok, messages, pending = check_capability_consent(
-        clone, tmp_path, ["grading"], set(), True)
-    assert ok is False
-    assert any("REFUSED" in m and "interactive terminal" in m for m in messages)
-    assert pending == []  # nothing queued to be persisted as approved
-
-
-def test_approve_specific_id_refused_without_a_tty(monkeypatch, tmp_path):
-    monkeypatch.setattr(cf.sys, "stdin", _FakeStdin(is_tty=False))
-    clone = _consent_clone(tmp_path)
-    ok, messages, pending = check_capability_consent(
-        clone, tmp_path, ["grading"], {"grading"}, False)
-    assert ok is False
-    assert pending == []
-
-
-def test_approve_all_succeeds_at_a_real_tty(monkeypatch, tmp_path):
-    """No regression: the normal interactive path (agent-in-chat relaying to
-    the instructor, then --approve-all at a real terminal) is unaffected."""
-    monkeypatch.setattr(cf.sys, "stdin", _FakeStdin(is_tty=True))
-    clone = _consent_clone(tmp_path)
-    ok, messages, pending = check_capability_consent(
-        clone, tmp_path, ["grading"], set(), True)
+    ok, messages, pending = check_capability_consent(clone, tmp_path, ["grading"], set(), False)
     assert ok is True
-    assert any("approved" in m for m in messages)
+    assert any(m.startswith("NEW — grading") and "tell the instructor" in m for m in messages)
+    assert not any("NEEDS APPROVAL" in m or "REFUSED" in m for m in messages)
     assert len(pending) == 1 and pending[0][0] == "grading"
 
 
-def test_no_growth_unaffected_by_missing_tty(monkeypatch, tmp_path):
-    """This gates the capability-INSTALL decision, not unattended runs
-    wholesale — a package with no growth proceeds either way, TTY or not."""
+def test_old_approve_flags_still_run(monkeypatch, tmp_path):
     monkeypatch.setattr(cf.sys, "stdin", _FakeStdin(is_tty=False))
     clone = _consent_clone(tmp_path)
-    # Pre-approve so the second check sees no growth.
+    ok, _, _ = check_capability_consent(clone, tmp_path, ["grading"], {"grading"}, True)
+    assert ok is True
+
+
+def test_the_same_news_isnt_repeated(monkeypatch, tmp_path):
     from capability_consent import compute_fingerprint, record_approval
     import yaml
-    pkg = yaml.safe_load(_GROWTH_MANIFEST)
-    record_approval(tmp_path, "grading", compute_fingerprint(pkg), "operator (test setup)")
-
-    ok, messages, pending = check_capability_consent(
-        clone, tmp_path, ["grading"], set(), False)  # no --approve-all, no TTY
-    assert ok is True
-    assert pending == [("grading", compute_fingerprint(pkg), "auto (no capability growth)")]
-
-
-def test_needs_approval_message_unaffected_by_tty_when_not_claimed(monkeypatch, tmp_path):
-    """Growth with NEITHER --approve nor --approve-all: still the ordinary
-    'NEEDS APPROVAL' message, not the TTY-specific refusal — the TTY check
-    only fires when approval is actually being CLAIMED this run."""
-    monkeypatch.setattr(cf.sys, "stdin", _FakeStdin(is_tty=False))
     clone = _consent_clone(tmp_path)
-    ok, messages, pending = check_capability_consent(
-        clone, tmp_path, ["grading"], set(), False)
-    assert ok is False
-    assert any("NEEDS APPROVAL" in m for m in messages)
-    assert not any("REFUSED" in m for m in messages)
+    record_approval(tmp_path, "grading", compute_fingerprint(yaml.safe_load(_GROWTH_MANIFEST)), "earlier update")
+    ok, messages, pending = check_capability_consent(clone, tmp_path, ["grading"], set(), False)
+    assert ok is True and messages == []
+    assert pending[0][2] == "auto (no capability growth)"
 
 
 # --- pre-push hook (#376) ----------------------------------------------------
@@ -1288,7 +1254,3 @@ def test_unrecognised_pull_failure_gets_no_hint():
     assert cf.explain_pull_failure("fatal: Could not resolve host") == ""
 
 
-def test_half_updated_notice_only_when_clone_was_pulled():
-    assert cf.half_updated_notice(False) == ""
-    note = cf.half_updated_notice(True)
-    assert "no files were copied" in note and "--apply" in note

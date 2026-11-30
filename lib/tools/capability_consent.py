@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
-"""capability_consent.py — fingerprint, summarize, and gate agent-package
-capability growth (v2, #317 Phase 7).
+"""capability_consent.py — fingerprint and summarize agent-package capability
+growth (v2, #317 Phase 7).
+
+SINCE 2.20.0 (#413) this is a notice, not a gate: the maintainer decided instructors
+are told what an update adds, not asked to approve it (every Canvas write still asks
+for confirmation each time it runs). cb_flatten reports growth as "NEW — <package>"
+for the agent to pass on, and record_approval() stores the baseline it was told
+against, so the same news isn't repeated. The text below describes the original
+approval design; the fingerprint, diff and summary still work as it says.
 
 WHY THIS EXISTS
   A package manifest (agent-packages/<id>/manifest.yaml) declares what a

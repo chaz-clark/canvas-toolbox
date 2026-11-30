@@ -55,7 +55,7 @@ def test_voice_is_optional_when_absent_and_ok_when_present(tmp_path, monkeypatch
     assert gs.step_voice(tmp_path)[1] == "ok"
 
 
-def test_package_unapproved_needs_you_then_approved_ok(tmp_path):
+def test_package_not_installed_needs_you_then_installed_ok(tmp_path):
     from capability_consent import record_approval
     assert gs.step_package(tmp_path)[1] == "needs you"
     record_approval(tmp_path, "grading", {"canvas_writers": []}, "instructor")

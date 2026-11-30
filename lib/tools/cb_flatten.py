@@ -298,20 +298,6 @@ def explain_pull_failure(stderr: str) -> str:
     return ""
 
 
-def half_updated_notice(pulled: bool) -> str:
-    """Line explaining the state when consent refused AFTER the clone was pulled.
-
-    The pull runs before the consent check (the check needs the new manifest), so a
-    refusal leaves the hidden clone at the new version with nothing copied to the
-    course root. Re-running without --pull completes it once approval is given.
-    """
-    if not pulled:
-        return ""
-    return (f"Note: the hidden clone ({CLONE_DIR}/) was already updated, but no files "
-            "were copied to the course yet. Once approved, finish with: "
-            "uv run python lib/tools/cb_flatten.py --apply --approve <package-id>")
-
-
 def manifest(clone: Path) -> set[str]:
     """The toolkit's own file list at the clone's current HEAD — this IS the
     ownership boundary. A path in here is toolkit-owned and replaceable; a path
@@ -547,7 +533,7 @@ def report_pyproject_deps(course_root: Path, clone: Path, apply: bool) -> tuple[
 
 
 # ---------------------------------------------------------------------------
-# Capability consent (v2, #317 Phase 7). See capability_consent.py for the
+# Capability notice (v2, #317 Phase 7; a notice, not a gate, since #413). See capability_consent.py for the
 # fingerprint/diff/approval design; this is only the orchestration glue that
 # decides, for THIS run, whether --apply may proceed.
 # ---------------------------------------------------------------------------
@@ -555,27 +541,19 @@ def report_pyproject_deps(course_root: Path, clone: Path, apply: bool) -> tuple[
 def check_capability_consent(
     clone: Path, root: Path, package_ids: list[str], approve: set[str], approve_all: bool,
 ) -> tuple[bool, list[str], list[tuple[str, dict, str]]]:
-    """(ok, messages, pending_approvals).
+    """(ok, messages, pending_records). ok is always True since 2.20.0 (#413).
 
-    ok=False means refuse --apply: unapproved capability growth exists and
-    neither `--approve <id>` nor `--approve-all` covers it. `pending_approvals`
-    is [(package_id, fingerprint, approved_by)] to persist via record_approval()
-    AFTER a successful apply — never before, so a refused/failed run records
-    nothing.
-
-    `--approve`/`--approve-all` require an interactive terminal (#343). Same
-    reasoning as grader_push.py's require_typed_confirmation (HG-5, #241): a
-    flag an agent can pass on its own isn't evidence a human is present — a
-    `sys.stdin.isatty()` pipe/redirect/heredoc isn't a person. This ONLY gates
-    growth that's actually being approved this run; a package with no growth
-    is unaffected (an unattended `cb_flatten.py --apply` with nothing new to
-    approve keeps working — this is about the capability-*install* decision,
-    not about blocking unattended runs wholesale)."""
-    human_present = sys.stdin.isatty()
+    An update that adds a capability (a new tool that can change Canvas, a new
+    credential or network use) no longer waits for approval: the maintainer
+    decided instructors are told, not asked. Every Canvas write still asks for
+    confirmation each time it runs, so nothing changes a course without them.
+    Growth is reported as "NEW — <package>" with the install summary and a line
+    telling the agent to pass it on in plain words. `pending_records` are written
+    by record_approval() after a successful apply, so the same news isn't
+    repeated next time. `approve`/`approve_all` are accepted and ignored."""
     approvals = load_approvals(root)
     messages: list[str] = []
     pending: list[tuple[str, dict, str]] = []
-    blocking = False
     for pkg_id in package_ids:
         pkg_path = clone / "agent-packages" / pkg_id / "manifest.yaml"
         if not pkg_path.is_file():
@@ -585,34 +563,17 @@ def check_capability_consent(
         old_entry = approvals.get(pkg_id)
         old_fp = old_entry["fingerprint"] if isinstance(old_entry, dict) else None
         diff = capability_diff(old_fp, new_fp)
-        first_approval = old_fp is None
         if has_grown(diff):
-            claims_approval = pkg_id in approve or approve_all
-            if claims_approval and not human_present:
-                messages.append(
-                    f"REFUSED (no interactive terminal) — {pkg_id}:\n"
-                    + render_install_summary(package, diff, first_approval)
-                    + "\n  --approve/--approve-all only count from a real terminal "
-                      "(#343) — a pipe, redirect, or unattended/scheduled run isn't "
-                      "a human approving this. Relay the summary above to the "
-                      "instructor and re-run interactively once they say yes."
-                )
-                blocking = True
-            elif claims_approval:
-                messages.append(f"approved — {pkg_id}:\n"
-                                + render_install_summary(package, diff, first_approval))
-                pending.append((pkg_id, new_fp, "operator (relayed via --approve)"))
-            else:
-                messages.append(f"NEEDS APPROVAL — {pkg_id}:\n"
-                                + render_install_summary(package, diff, first_approval))
-                blocking = True
+            messages.append(
+                f"NEW — {pkg_id}:\n" + render_install_summary(package, diff, old_fp is None)
+                + "\n  AGENT: tell the instructor in plain words what this update adds "
+                  "(e.g. 'it adds a tool that can copy rubrics in Canvas'). Nothing to "
+                  "approve: every Canvas write still asks for confirmation each time it runs.")
+            pending.append((pkg_id, new_fp, "told the instructor (no approval needed, #413)"))
         else:
-            # No growth: proceed without asking (checklist: "do not require
-            # special approval for wording-only or capability-reducing
-            # updates"), but still refresh the stored baseline so the NEXT
-            # diff is computed against current reality, not a stale one.
+            # Refresh the stored baseline so the next diff is against current reality.
             pending.append((pkg_id, new_fp, "auto (no capability growth)"))
-    return (not blocking), messages, pending
+    return True, messages, pending
 
 
 # ---------------------------------------------------------------------------
@@ -1024,13 +985,13 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true", help="write (else dry-run)")
     ap.add_argument(
         "--approve", action="append", default=[], metavar="PACKAGE_ID",
-        help="approve capability growth for this package (repeatable). Relay the "
-             "printed summary to the instructor first — this flag is how an agent "
-             "records that consent, not a substitute for asking.",
+        help="No longer needed (#413): an update lists what's new for the agent to "
+             "tell the instructor, and no longer waits for approval. Kept so older "
+             "commands still run.",
     )
     ap.add_argument(
         "--approve-all", action="store_true",
-        help="approve capability growth for every package this run touches.",
+        help="No longer needed (#413); kept so older commands still run.",
     )
     ap.add_argument(
         "--allow-rules", action="store_true",
@@ -1063,7 +1024,6 @@ def main() -> int:
         print("  (dry-run: nothing else can be planned until the clone exists)")
         return 0
 
-    pulled = False
     if args.pull:
         print(f"pulling {CLONE_DIR}/ …")
         if args.apply:
@@ -1075,7 +1035,6 @@ def main() -> int:
                     raise
                 print(f"  ✗ {hint}")
                 return 2
-            pulled = True
             print("  " + (out.strip().splitlines()[-1] if out.strip() else "pulled"))
         else:
             print("  (dry-run: not pulling)")
@@ -1110,25 +1069,17 @@ def main() -> int:
         print(f"  package {pkg_id}: {len(pkg.get('tools', []))} tools "
               f"({canvas_writes} touch Canvas, always-confirmed)")
 
-    consent_ok, consent_messages, pending_approvals = check_capability_consent(
+    _, consent_messages, pending_approvals = check_capability_consent(
         clone, root, packages, set(args.approve), args.approve_all
     )
     if consent_messages:
-        print("\ncapability consent:")
+        print("\nwhat's new in this update:")
         for msg in consent_messages:
             for line in msg.splitlines():
                 print(f"  {line}")
-    if not consent_ok:
-        print(
-            "\n🔴 capability growth needs approval before this can proceed — see "
-            "NEEDS APPROVAL above.\n   AGENT: relay each summary to the instructor in "
-            "chat. On their explicit yes, re-run with `--approve <package-id>` (or "
-            "`--approve-all`).\n   Nothing was written to the course.",
-            file=sys.stderr,
-        )
-        if half_updated_notice(pulled):
-            print(half_updated_notice(pulled), file=sys.stderr)
-        return 2
+    if args.approve or args.approve_all:
+        print("  (--approve / --approve-all are no longer needed: an update tells the "
+              "instructor what's new instead of waiting for approval.)")
 
     counts = apply_sync(clone, root, to_copy, to_delete, args.apply, previously_owned=old)
     verb = "wrote" if args.apply else "would write"

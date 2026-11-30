@@ -476,10 +476,11 @@ _Last updated: 2026-11-24._ Latest few releases only; full history in
 - **v2.0.0 — runtime-neutral agent packaging (2026-09-22, #317):** the flat layout
   above, replacing the nested `canvas-toolbox/` subdirectory as the default consumer
   model. Distribution manifest, schema-validated agent packages, and a
-  capability-consent gate (instructor approves Canvas-write capability growth
-  explicitly — see `capability_consent.py`). Validated by real pilots against four
-  live course repos before merge. A known gap tracked separately, not merge-blocking:
-  `--approve-all` has no check for an unattended/scheduled invocation (#343).
+  capability notice (since 2.20.0, #413: an update that adds a Canvas-writing tool
+  lists what's new for you to tell the instructor in plain words; it no longer waits
+  for approval, and every Canvas write still asks each time it runs — see
+  `capability_consent.py`). Validated by real pilots against four live course repos
+  before merge.
 - **v1.22.x — peer review + intake follow-ups (2026-09-21/22):** `peer_review_setup.py`
   / `peer_review_assign.py` / `peer_review_summary.py` (#331); `cb_report_bug.py --issue
   N` to comment on an existing filed issue instead of always opening a new one (#275);
