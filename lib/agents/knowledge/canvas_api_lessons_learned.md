@@ -737,11 +737,11 @@ When building a new Canvas-touching tool, run through this checklist:
 
 ### L48 — A Classic Quiz extension sets the values; sending it again doesn't add to them
 
-**What Canvas does:** `POST /courses/:id/quizzes/:qid/extensions` with `quiz_extensions[][user_id]`, `[extra_time]` and `[extra_attempts]` sets those values on the student's quiz submission. Sending `extra_time=10, extra_attempts=1` twice left 10 and 1, in one row, not 20 and 2. The values can be read back from `GET /courses/:id/quizzes/:qid/submissions` (`quiz_submissions[].extra_time`, `.extra_attempts`), unlike New Quizzes (L38).
+**What Canvas does:** `POST /courses/:id/quizzes/:qid/extensions` with `quiz_extensions[][user_id]` and `[extra_time]`, `[extra_attempts]`, `[manually_unlocked]` sets those values on the student's quiz submission. The same values sent twice left one row with them unchanged (10 and 1, not 20 and 2), and smaller values sent next replaced them (10 and 2, then 5 and 1). They read back from `GET /courses/:id/quizzes/:qid/submissions` (`quiz_submissions[].extra_time`, `.extra_attempts`, `.manually_unlocked`), unlike New Quizzes (L38). `[extend_from_end_at]` doesn't show there: the submission's `end_at` didn't move for a student without an attempt in progress.
 
-**Why it matters:** running `student_quiz_time_extension` again can't stack extra time. Within a run, a Classic extension whose reply was lost still isn't sent again: the student's quiz submission is read back after 5 and 20 seconds, and the extension counts as done only if it shows there.
+**Why it matters:** running `student_quiz_time_extension` again can't stack extra time. Within a run, a Classic extension whose reply was lost still isn't sent again: the student's quiz submission is read back after 5 and 20 seconds, and the extension counts as done only if everything it set shows there. With `--extend-from-end-at`, which can't be read back, a lost reply stays unsure.
 
-**Provenance:** local Canvas (fake data), 2026-11-30: a fake student on a 30-minute Classic Quiz, the same extension sent twice and read back after each; then a run of the tool with the extension's reply cut by a proxy, which read back 30 minutes. Issue #445.
+**Provenance:** local Canvas (fake data), 2026-11-30: a fake student on a 30-minute Classic Quiz; the same extension sent twice, then smaller values, then `manually_unlocked`, read back after each; then a run of the tool with the extension's reply cut by a proxy, which read back 30 minutes. Issue #445.
 
 ---
 

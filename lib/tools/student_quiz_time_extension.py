@@ -295,21 +295,32 @@ def fetch_quiz(base_url: str, course_id: str, quiz_id: int,
 
 def extension_shows(base_url: str, course_id: str, quiz_id: int, user_id: int,
                     token: str, payload: dict) -> bool:
-    """Whether the student's quiz submission shows the extra time and attempts this
-    payload sets (the read-back for a lost reply, #445). Raises if Canvas can't be
-    asked; False when a field can't be seen there (extend_from_end_at)."""
-    want = {k: payload.get(f"quiz_extensions[][{k}]") for k in ("extra_time", "extra_attempts")}
-    want = {k: v for k, v in want.items() if v is not None}
+    """Whether the student's quiz submission shows everything this payload sets (the
+    read-back for a lost reply, #445). Extra time, extra attempts and the unlock show
+    there; an extension from the quiz's end date doesn't, so with that one it returns
+    False (it can't be confirmed). Follows Canvas's `next` links. Raises if Canvas
+    can't be asked."""
+    if "quiz_extensions[][extend_from_end_at]" in payload:
+        return False
+    want = {k: payload[f"quiz_extensions[][{k}]"]
+            for k in ("extra_time", "extra_attempts", "manually_unlocked")
+            if f"quiz_extensions[][{k}]" in payload}
     if not want:
         return False
-    r = _req("GET", f"{base_url}/api/v1/courses/{course_id}/quizzes/{quiz_id}/submissions",
-             headers={"Authorization": f"Bearer {token}"}, params={"per_page": 100},
-             timeout=_TIMEOUT)
-    r.raise_for_status()
-    body = r.json()
-    subs = body.get("quiz_submissions", []) if isinstance(body, dict) else []
-    return any(str(x.get("user_id")) == str(user_id)
-               and all(str(x.get(k)) == str(v) for k, v in want.items()) for x in subs)
+    headers = {"Authorization": f"Bearer {token}"}
+    url: str | None = f"{base_url}/api/v1/courses/{course_id}/quizzes/{quiz_id}/submissions"
+    params: dict | None = {"per_page": 100}
+    seen: set = set()
+    while url and url not in seen:
+        seen.add(url)
+        r = _req("GET", url, headers=headers, params=params, timeout=_TIMEOUT)
+        r.raise_for_status()
+        body = r.json()
+        for x in body.get("quiz_submissions", []) if isinstance(body, dict) else []:
+            if str(x.get("user_id")) == str(user_id):
+                return all(str(x.get(k)).lower() == str(v).lower() for k, v in want.items())
+        url, params = r.links.get("next", {}).get("url"), None
+    return False
 
 
 def post_extension(base_url: str, course_id: str, quiz_id: int,
@@ -362,6 +373,75 @@ def post_new_quiz_accommodation(base_url: str, course_id: str, assignment_id: in
     except ValueError:
         out = {}
     return r.status_code, out
+
+
+# ---------------------------------------------------------------------------
+# One quiz at a time: ("done" | "not done" | "unsure", detail) — #445
+# ---------------------------------------------------------------------------
+
+_LOST = "Canvas's reply was lost, or it answered with a server error"
+
+
+def extend_classic(base_url: str, course_id: str, qid: int, uid: int, token: str,
+                   payload: dict) -> tuple[str, str]:
+    """Send one Classic Quiz extension, never twice. A reply that's lost (or a server
+    error) is settled by reading the student's quiz submission back after 5 and 20 s.
+    detail: the HTTP status, "confirmed by reading it back", or why not."""
+    try:
+        code, _ = post_extension(base_url, course_id, qid, payload, token)
+    except _cr.UnsureWrite:
+        code = None
+    except requests.RequestException as exc:
+        return "not done", f"{NO_ANSWER} after several tries ({type(exc).__name__})"
+    if code in (200, 201):
+        return "done", f"HTTP {code}"
+    if code in _cr._RETRY_STATUS:
+        return "not done", f"{STILL_BUSY} after several tries (HTTP {code})"
+    if code is not None and code < 500:
+        return "not done", f"Canvas refused (HTTP {code})"
+    if _cr.settle(lambda: extension_shows(base_url, course_id, qid, uid, token, payload)):
+        return "done", "confirmed by reading it back"
+    return "unsure", (f"{_LOST}, and it couldn't be confirmed: check the student's extension "
+                      f"on the quiz's Moderate page")
+
+
+def extend_new_quiz(base_url: str, course_id: str, qid: int, uid: int, token: str,
+                    acc: dict) -> tuple[str, str]:
+    """Send one New Quiz accommodation, never twice. Canvas can't be asked whether
+    one applied (L38), so a lost reply or a server error is unsure."""
+    try:
+        code, body = post_new_quiz_accommodation(base_url, course_id, qid, [acc], token)
+    except _cr.UnsureWrite:
+        code, body = None, {}
+    except requests.RequestException as exc:
+        return "not done", f"{NO_ANSWER} after several tries ({type(exc).__name__})"
+    if code is None or (code >= 500 and code not in _cr._RETRY_STATUS):
+        return "unsure", f"{_LOST}: check the quiz's Moderate page, or open it in Student View"
+    if code in _cr._RETRY_STATUS:
+        return "not done", f"{STILL_BUSY} after several tries (HTTP {code})"
+    done, reason = accommodation_result(code, body, uid)
+    return ("done", f"HTTP {code}") if done else ("not done", reason)
+
+
+def report(done: int, not_done: list[str], unsure: list[str], not_tried: list[str]) -> None:
+    """The closing lines (#445), on one stream: what was done, wasn't, isn't known,
+    and wasn't tried."""
+    print(f"\nDone: {done}")
+    out = sys.stderr
+    if not_done:
+        print(f"Not done: {len(not_done)} (running it again helps only if that reason was "
+              f"temporary):", file=out)
+        for line in not_done:
+            print(f"  - {line}", file=out)
+    if unsure:
+        print(f"Unsure: {len(unsure)}. Check each before running it again:", file=out)
+        for line in unsure:
+            print(f"  - {line}", file=out)
+    if not_tried:
+        print(f"Not tried: {len(not_tried)} (Canvas didn't answer {_NO_ANSWER_LIMIT} quizzes "
+              f"in a row, so the run stopped):", file=out)
+        for line in not_tried:
+            print(f"  - {line}", file=out)
 
 
 # ---------------------------------------------------------------------------
@@ -492,13 +572,18 @@ def main() -> int:
         print("No timed quizzes matched. Nothing to do.")
         return 0
 
-    fails = 1 if listing_failed else 0
-    reasons = [listing_failed] if listing_failed else []
-    unsure: list[str] = []      # sent, but the reply was lost and it couldn't be confirmed
+    not_done: list[str] = [listing_failed] if listing_failed else []
+    unsure: list[str] = []
     not_tried: list[str] = []
+    done = 0
     streak = 0                  # quizzes in a row Canvas didn't answer (#445)
     new_quizzes_done = 0
     assignment_ids = []  # Track assignment IDs from graded quizzes
+
+    def label_of(q: dict) -> str:
+        kind = "New Quiz" if q.get("new_quiz") else "quiz"
+        return f"{kind} {q['id']} ({q.get('title', '')[:40]})"
+
     for n, q in enumerate(quizzes):
         qid = q["id"]
         kind = "New Quiz" if q.get("new_quiz") else "quiz"
@@ -511,7 +596,6 @@ def main() -> int:
                 continue
             if extra is not None and extra <= 0:
                 extra = None
-        title = q.get("title", "")[:40]
         parts = []
         if extra:
             parts.append(f"+{extra} min")
@@ -522,82 +606,41 @@ def main() -> int:
         if args.extend_from_end_at is not None:
             parts.append(f"{args.extend_from_end_at} min from end_at")
         what = ", ".join(parts) or "nothing"
+        label = label_of(q)
         if not args.apply:
-            print(f"  [DRY] {kind} {qid} ({title}): would grant {what}")
+            print(f"  [DRY] {label}: would grant {what}")
             continue
         if streak >= _NO_ANSWER_LIMIT:
             # Canvas has stopped answering: don't wait out every quiz (#445).
-            not_tried = [f"{'New Quiz' if x.get('new_quiz') else 'quiz'} {x['id']} "
-                         f"({x.get('title', '')[:40]})" for x in quizzes[n:]]
+            not_tried = [label_of(x) for x in quizzes[n:]]
             break
-        label = f"{kind} {qid} ({title})"
         if q.get("new_quiz"):
             acc = {"user_id": uid}
             if extra:
                 acc["extra_time"] = extra
             if args.extra_attempts is not None:
                 acc["extra_attempts"] = args.extra_attempts
-            try:
-                code, body = post_new_quiz_accommodation(base_url, course_id, qid, [acc], token)
-                done, reason = accommodation_result(code, body, uid)
-                if not done and code in _cr._RETRY_STATUS:
-                    reason = f"{STILL_BUSY} after several tries (HTTP {code})"
-            except _cr.UnsureWrite:
-                # Never sent again, and Canvas can't be asked whether it applied (L38).
-                print(f"  [UNSURE] {label}: {what}: the reply was lost; check the quiz's "
-                      f"Moderate page")
-                unsure.append(f"{label}: check its Moderate page, or open it in Student View")
-                streak += 1
-                continue
-            except requests.RequestException as exc:
-                code, done = 0, False
-                reason = f"{NO_ANSWER} after several tries ({type(exc).__name__})"
-            streak = streak + 1 if reason.startswith((NO_ANSWER, STILL_BUSY)) else 0
-            if done:
-                new_quizzes_done += 1
-                print(f"  [OK ] New Quiz {qid} ({title}): {what} (HTTP {code})")
-            else:
-                fails += 1
-                reasons.append(f"New Quiz {qid}: {reason[:120]}")
-                print(f"  [FAIL] New Quiz {qid} ({title}): {what}: {reason[:200]}")
-            continue
-        payload = build_extension_payload(
-            uid, extra, args.extra_attempts, args.manually_unlock,
-            args.extend_from_end_at)
-        try:
-            code, body = post_extension(base_url, course_id, qid, payload, token)
-            if code in (200, 201):
-                why = ""
-            elif code in _cr._RETRY_STATUS:
-                why = f"{STILL_BUSY} after several tries (HTTP {code})"
-            else:
-                why = f"HTTP {code}"
-            lost = code >= 500 and code not in _cr._RETRY_STATUS  # may have landed
-        except _cr.UnsureWrite:
-            code, why, lost = 0, "", True
-        except requests.RequestException as exc:
-            code, why, lost = 0, f"{NO_ANSWER} after several tries ({type(exc).__name__})", False
-        if lost:
-            # Never sent again: read the student's extension back instead (#445).
-            if _cr.settle(lambda qid=qid, payload=payload: extension_shows(
-                    base_url, course_id, qid, uid, token, payload)):
-                code, why = 200, ""
-            else:
-                print(f"  [UNSURE] {label}: {what}: the reply was lost and it couldn't be "
-                      f"confirmed")
-                unsure.append(f"{label}: {what}")
-                streak += 1
-                continue
-        streak = streak + 1 if why.startswith((NO_ANSWER, STILL_BUSY)) else 0
-        ok = "OK " if not why else "FAIL"
-        if why:
-            fails += 1
-            reasons.append(f"quiz {qid}: {why}")
-        print(f"  [{ok}] quiz {qid} ({title}): {what} ({why or f'HTTP {code}'})")
-
-        # Track assignment_id for graded quizzes (needed for recalc)
-        if not why and q.get("assignment_id"):
-            assignment_ids.append(q["assignment_id"])
+            state, detail = extend_new_quiz(base_url, course_id, qid, uid, token, acc)
+        else:
+            payload = build_extension_payload(
+                uid, extra, args.extra_attempts, args.manually_unlock,
+                args.extend_from_end_at)
+            state, detail = extend_classic(base_url, course_id, qid, uid, token, payload)
+        streak = (streak + 1 if state == "unsure" or detail.startswith((NO_ANSWER, STILL_BUSY))
+                  else 0)
+        if state == "done":
+            done += 1
+            new_quizzes_done += 1 if q.get("new_quiz") else 0
+            print(f"  [OK ] {label}: {what} ({detail})")
+            # Track assignment_id for graded quizzes (needed for recalc)
+            if not q.get("new_quiz") and q.get("assignment_id"):
+                assignment_ids.append(q["assignment_id"])
+        elif state == "unsure":
+            print(f"  [UNSURE] {label}: {what}: {detail}")
+            unsure.append(f"{label}: {detail}")
+        else:
+            print(f"  [FAIL] {label}: {what}: {detail[:200]}")
+            not_done.append(f"{label}: {detail[:120]}")
 
     # Force recalculation if we applied extensions to graded quizzes
     # (practice quizzes/surveys don't have assignment_ids, so nothing to recalc)
@@ -634,24 +677,11 @@ def main() -> int:
               f"check the quiz's Moderate page, or open it in Student View, once the "
               f"student has an attempt available.")
 
-    # Done / not done / unsure / not tried (#445)
-    if fails:
-        print(f"\nNot done: {fails}", file=sys.stderr)
-        for line in reasons:
-            print(f"  - {line}", file=sys.stderr)
-        print(f"{fails} operation(s) failed: {'; '.join(reasons)}. "
-              f"A re-run helps only if that reason was temporary.", file=sys.stderr)
-    if unsure:
-        print(f"\nUnsure: {len(unsure)} (sent, but the reply was lost and it couldn't be "
-              f"confirmed). Check each before running it again:")
-        for line in unsure:
-            print(f"  - {line}")
-    if not_tried:
-        print(f"\nNot tried: {len(not_tried)} (Canvas didn't answer {_NO_ANSWER_LIMIT} quizzes "
-              f"in a row, so the run stopped):")
-        for line in not_tried:
-            print(f"  - {line}")
-    return 1 if (fails or unsure or not_tried) else 0
+    if args.apply:
+        report(done, not_done, unsure, not_tried)
+    elif not_done:  # a New Quiz listing that failed, in a preview
+        report(done, not_done, unsure, not_tried)
+    return 1 if (not_done or unsure or not_tried) else 0
 
 
 if __name__ == "__main__":

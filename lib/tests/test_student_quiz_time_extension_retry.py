@@ -52,9 +52,11 @@ class _Course:
         self.cut: set = set()
         self.hide = False
         self.fail: set = set()
+        self.lost_before_landing = False  # the classic POST's reply is lost and it didn't land
+        self.two_pages = False            # the read-back's student is on page 2
 
     def route(self, method, url, kwargs):
-        path = url.split("/api/")[1]
+        path = url.split("/api/")[1].split("?")[0]
         if method == "GET" and path == "v1/courses/1/quizzes":
             if "list" in self.fail:
                 return _Resp(500, {})
@@ -68,17 +70,27 @@ class _Course:
         if method == "POST" and m:
             qid = int(m.group(1))
             data = kwargs["data"]
-            self.extensions[qid] = {"extra_time": data.get("quiz_extensions[][extra_time]"),
-                                    "extra_attempts": data.get("quiz_extensions[][extra_attempts]")}
+            if self.lost_before_landing:
+                return requests.exceptions.ReadTimeout("the reply never came")
+            ext = self.extensions.setdefault(qid, {})
+            for k in ("extra_time", "extra_attempts", "manually_unlocked"):
+                if f"quiz_extensions[][{k}]" in data:
+                    ext[k] = data[f"quiz_extensions[][{k}]"]
             if "classic" in self.cut:
                 self.cut.discard("classic")
                 return requests.exceptions.ReadTimeout("the reply never came")
             return _Resp(200, {"quiz_extensions": [{"user_id": str(UID)}]})
         m = re.fullmatch(r"v1/courses/1/quizzes/(\d+)/submissions", path)
         if method == "GET" and m:
+            if "subs" in self.fail:
+                return _Resp(500, {})
             ext = {} if self.hide else self.extensions.get(int(m.group(1)), {})
-            subs = [{"user_id": UID, **ext}] if ext else []
-            return _Resp(200, {"quiz_submissions": subs})
+            mine = [{"user_id": UID, **ext}] if ext else []
+            if self.two_pages and "page=2" not in url:
+                r = _Resp(200, {"quiz_submissions": [{"user_id": 1, "extra_time": 0}]})
+                r.links = {"next": {"url": url + "?page=2"}}
+                return r
+            return _Resp(200, {"quiz_submissions": mine})
         if method == "GET" and path == "quiz/v1/courses/1/quizzes":
             return _Resp(200, [{"id": 900501, "title": "NQ", "quiz_settings": {
                 "has_time_limit": True, "session_time_limit_in_seconds": 600}}]
@@ -88,6 +100,8 @@ class _Course:
             if "new" in self.cut:
                 self.cut.discard("new")
                 return requests.exceptions.ReadTimeout("the reply never came")
+            if "new500" in self.fail:
+                return _Resp(500, {"message": "Internal Server Error"})
             return _Resp(200, {"successful": [{"user_id": UID}], "failed": []})
         raise AssertionError((method, path))
 
@@ -154,6 +168,7 @@ def test_a_lost_classic_reply_is_confirmed_by_reading_back(monkeypatch, capsys):
     rc, calls, out = _run(monkeypatch, capsys, course, "--quiz-id", "1",
                           "--multiplier", "1.5", "--apply")
     assert rc == 0 and _posts(calls, "/extensions") == 1 and "UNSURE" not in out
+    assert "confirmed by reading it back" in out and "Done: 1" in out
 
 
 def test_a_lost_classic_reply_that_doesnt_read_back_is_unsure(monkeypatch, capsys):
@@ -201,3 +216,78 @@ def test_the_run_stops_when_canvas_stops_answering(monkeypatch, capsys):
                           "--multiplier", "1.5", "--apply")
     assert rc == 1 and _posts(calls, "/extensions") == 3 * 4  # 3 quizzes, 4 tries each
     assert "Not tried: 2" in out and "Quiz 5" in out.split("Not tried: 2")[1]
+
+
+
+def _cl(monkeypatch, capsys, course, *extra):
+    return _run(monkeypatch, capsys, course, "--quiz-id", "1", *extra, "--apply")
+
+
+def test_a_classic_server_error_is_read_back(monkeypatch, capsys):
+    course = _Course()
+
+    def route(method, url, kwargs):
+        if method == "POST":
+            _Course.route(course, method, url, kwargs)  # Canvas applies it...
+            return _Resp(500, {})                       # ...and answers 500
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, calls, out = _cl(monkeypatch, capsys, course, "--multiplier", "1.5")
+    assert rc == 0 and _posts(calls, "/extensions") == 1 and "confirmed by reading it back" in out
+
+
+def test_a_read_back_canvas_doesnt_answer_is_unsure(monkeypatch, capsys):
+    course = _Course()
+    course.cut.add("classic")
+    course.fail.add("subs")
+    rc, _, out = _cl(monkeypatch, capsys, course, "--multiplier", "1.5")
+    assert rc == 1 and "Unsure: 1" in out
+
+
+def test_an_old_matching_value_doesnt_confirm_an_unlock_that_didnt_land(monkeypatch, capsys):
+    """The student already had 1 extra attempt; the unlock never landed."""
+    course = _Course()
+    course.extensions[1] = {"extra_attempts": "1"}
+    course.lost_before_landing = True
+    rc, _, out = _cl(monkeypatch, capsys, course, "--extra-attempts", "1", "--manually-unlock")
+    assert rc == 1 and "Unsure: 1" in out
+
+
+def test_an_unlock_that_landed_is_confirmed(monkeypatch, capsys):
+    course = _Course()
+    course.cut.add("classic")
+    rc, _, out = _cl(monkeypatch, capsys, course, "--extra-attempts", "1", "--manually-unlock")
+    assert rc == 0 and "confirmed by reading it back" in out
+
+
+def test_an_end_date_extension_cant_be_confirmed_so_a_lost_reply_is_unsure(monkeypatch, capsys):
+    course = _Course()
+    course.cut.add("classic")
+    rc, _, out = _cl(monkeypatch, capsys, course, "--extend-from-end-at", "30")
+    assert rc == 1 and "Unsure: 1" in out
+
+
+def test_the_read_back_follows_canvas_next_links(monkeypatch, capsys):
+    course = _Course()
+    course.cut.add("classic")
+    course.two_pages = True
+    rc, _, out = _cl(monkeypatch, capsys, course, "--multiplier", "1.5")
+    assert rc == 0 and "confirmed by reading it back" in out
+
+
+def test_a_new_quiz_server_error_is_unsure_and_names_the_moderate_page(monkeypatch, capsys):
+    course = _Course(quizzes=0, new_quiz=True)
+    course.fail.add("new500")
+    rc, _, out = _run(monkeypatch, capsys, course, "--all-timed", "--multiplier", "1.5", "--apply")
+    assert rc == 1 and "Unsure: 1" in out and "Moderate" in out and "Not done" not in out
+
+
+def test_still_busy_counts_toward_the_stop(monkeypatch, capsys):
+    course = _Course(quizzes=5)
+
+    def route(method, url, kwargs):
+        return _Resp(503, {}) if method == "POST" else _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, calls, out = _run(monkeypatch, capsys, course, "--all-timed", "--multiplier", "1.5",
+                          "--apply")
+    assert rc == 1 and "Not tried: 2" in out

@@ -68,10 +68,11 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
 - **Quiz time extensions and dropped connections** (since 2.21.7, #445):
   `student_quiz_time_extension` never sends an extension twice. A Classic Quiz
   extension whose reply was lost is read back from the student's quiz submission and
-  counts as done only if it shows there (lesson L48: an extension sets the values, so
-  running it again can't stack time). A New Quiz accommodation can't be read back (L38),
-  so a lost reply is listed as **Unsure**: tell the instructor to check that quiz's
-  Moderate page, or open it in Student View, before running it again. A read that fails
+  counts as done only if everything it set shows there (lesson L48: an extension sets
+  the values, so running it again can't stack time); one with `--extend-from-end-at`
+  can't be read back. A New Quiz accommodation can't be read back at all (L38). Either
+  way, an unconfirmed one is listed as **Unsure**: tell the instructor to check that
+  quiz's Moderate page, or open it in Student View, before running it again. A read that fails
   stops the run with "Nothing was changed"; after 3 quizzes in a row get no answer it
   stops and lists what it didn't try.
 - **Canvas write lessons that bite here:** overrides + due-date changes need the full
