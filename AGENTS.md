@@ -448,6 +448,9 @@ available, tell the instructor in plain language and ask whether to update now; 
 a yes, run the command it names. Never update silently, and never mid-task. If the
 update offers **allow rules**, ask the same way: on a yes, run it again with
 `--allow-rules`. Never add them, or widen them, on your own judgment.
+If it says **update pings: not asked yet**, ask once in the words it gives; on a yes
+or a no run `cb_update_pings.py` with their answer. No answer means no, and never
+answer for them.
 
 Two capture channels. **`cb_report_bug.py`** files a scrubbed, maintainer-routed
 issue (no GitHub account needed) — title prefix `bug:` or `enhancement:`. **`lib/agents/knowledge/learned/`**

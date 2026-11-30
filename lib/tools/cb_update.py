@@ -57,6 +57,7 @@ except ImportError:
     # the update rather than crash after --pull moved the toolkit forward (#560).
     ensure_allow_rules = explain_allow_rules = None
 from glossary_map import ensure_glossary_map
+from _update_ping import report_update, status_lines, version_of
 from sync_grading_protocol import inject_grading_pointer
 
 try:
@@ -924,6 +925,12 @@ def main() -> int:
                   f"2026-10-27_codex-windows-network-and-uv-cache.md")
 
     print_lms_mode(course_root)
+
+    if args.apply:
+        print()
+        ping = report_update(course_root, version_of(course_root / toolkit_subdir), "nested")
+        for line in status_lines(ping, f"{toolkit_subdir}/lib/tools/"):
+            print(line)
 
     print("\nReminder: `cd " + toolkit_subdir + " && git pull` keeps the toolkit "
           "(and the symlinked skills) current.")
