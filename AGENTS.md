@@ -359,7 +359,19 @@ Gembutsu), then add an automated guard so it can't recur (Poka-yoke).
 ## Git & versioning
 
 Trunk-based: branch off `main`, PR, squash-merge, delete branch, sync local `main`.
-`main` always works. **Bump `pyproject.toml` version IN THE PR** — patch by default,
+`main` always works.
+
+**GitHub enforces this** (since 2026-11-29, admins included):
+- **A PR for every change**, even a one-line fix. No one can push straight to `main`.
+- **Merging needs the branch up to date with `main` and these checks green:** `smoke-and-unit`, `credentials-cross-platform (macos-latest)`, `credentials-cross-platform (windows-latest)` and `rust-recalc`.
+- **Squash merge only.** History stays linear, and force-pushes and deleting `main` are blocked.
+- **Several PRs merged in a row:** update each later one from `main` (`gh pr update-branch <n>`), and the checks run again.
+- **A new CI job** doesn't block merging until it's added to the required checks.
+- **Renaming a required job** blocks every PR until the repo settings list the new name, so change both together.
+- **Version tags** are pushed by the workflow and aren't covered by these rules.
+- **Secret scanning with push protection** and Dependabot alerts are on.
+
+**Bump `pyproject.toml` version IN THE PR** — patch by default,
 minor for a medium shift, major for a breaking change; docs-only may leave it. A
 change to the toolkit's **shape** — a new architecture (like the operating-mode
 skills split), a new subsystem, a consumer-facing reorganization — is a **minor**
