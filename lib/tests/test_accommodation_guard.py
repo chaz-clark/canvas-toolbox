@@ -124,8 +124,10 @@ def test_each_tool_calls_the_guard_in_per_student_mode(tool):
     assert len(calls) == 1, f"{tool}.py should call the course guard once"
     assert "per_student=True" in calls[0]
     assert 'mode="write" if args.apply else "read"' in calls[0]
-    first_write = min(src.find(f"requests.{verb}(") for verb in ("put", "post", "delete")
-                      if f"requests.{verb}(" in src)
+    # A write is requests.put/post/delete, or the same through the retry helper (#445).
+    marks = ([f"requests.{verb}(" for verb in ("put", "post", "delete")]
+             + [f'_req("{verb}"' for verb in ("PUT", "POST", "DELETE")])
+    first_write = min(src.find(m) for m in marks if m in src)
     main_at = src.find("def main(")
     assert first_write < main_at < src.find("_course_guard(base_url"), \
         "the guard call belongs in main(); the end-to-end test below proves it runs first"

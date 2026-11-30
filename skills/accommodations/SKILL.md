@@ -58,6 +58,13 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
   It takes `--course-id` on the command line, so the guard also **refuses** a course
   outside this folder's `.env`; `CB_COURSE_SWITCH=<id>` is only for the instructor's
   explicit say-so.
+- **Dropped connections** (since 2.21.6, #445): `exempt_by_date` retries each excusal,
+  and one that still gets no answer is read back: if that fails too, it's listed as
+  **Unsure** (it may have landed; check the gradebook), not as not done. It stops after
+  3 assignments in a row get no answer, and ends with **Not done**, **Unsure** and
+  **Not tried** lists by assignment: tell the instructor which, and that running the
+  same command again is safe. `--undo` works since 2.21.6; before, it stopped on Canvas's
+  paging or left the work excused (lessons L46, L47).
 - **Canvas write lessons that bite here:** overrides + due-date changes need the full
   `due_at`/`lock_at`/`unlock_at` trio, and a group override sometimes needs a forced
   recalc before Canvas honors it (`fix_group_override_recalc.py`).
