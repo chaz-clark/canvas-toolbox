@@ -103,6 +103,7 @@ from pathlib import Path
 
 import requests
 
+import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from canvas_course_guard import enforce as _course_guard  # set for an intervention (#475)
 
 try:
@@ -122,6 +123,15 @@ except ImportError:
 
 _DEFAULT_MASTER = Path("grading/.deid_master.csv")
 _TIMEOUT = 30
+NO_ANSWER = "Canvas didn't answer"
+STILL_BUSY = "Canvas was still busy"
+_NO_ANSWER_LIMIT = 3  # quizzes in a row with no answer before the run stops (#445)
+
+
+def _req(method: str, url: str, **kwargs):
+    """Every Canvas call goes through the retry rules (#445). A create (POST) whose
+    reply was lost raises _cr.UnsureWrite and is never sent again."""
+    return _cr.request(method, url, client=requests, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -259,8 +269,7 @@ def fetch_timed_quizzes(base_url: str, course_id: str, token: str) -> list[dict]
     out: list[dict] = []
     page = 1
     while True:
-        r = requests.get(
-            f"{base_url}/api/v1/courses/{course_id}/quizzes",
+        r = _req("GET", f"{base_url}/api/v1/courses/{course_id}/quizzes",
             headers=headers,
             params={"per_page": 100, "page": page},
             timeout=_TIMEOUT,
@@ -277,19 +286,36 @@ def fetch_timed_quizzes(base_url: str, course_id: str, token: str) -> list[dict]
 def fetch_quiz(base_url: str, course_id: str, quiz_id: int,
                token: str) -> dict:
     headers = {"Authorization": f"Bearer {token}"}
-    r = requests.get(
-        f"{base_url}/api/v1/courses/{course_id}/quizzes/{quiz_id}",
+    r = _req("GET", f"{base_url}/api/v1/courses/{course_id}/quizzes/{quiz_id}",
         headers=headers, timeout=_TIMEOUT,
     )
     r.raise_for_status()
     return r.json()
 
 
+def extension_shows(base_url: str, course_id: str, quiz_id: int, user_id: int,
+                    token: str, payload: dict) -> bool:
+    """Whether the student's quiz submission shows the extra time and attempts this
+    payload sets (the read-back for a lost reply, #445). Raises if Canvas can't be
+    asked; False when a field can't be seen there (extend_from_end_at)."""
+    want = {k: payload.get(f"quiz_extensions[][{k}]") for k in ("extra_time", "extra_attempts")}
+    want = {k: v for k, v in want.items() if v is not None}
+    if not want:
+        return False
+    r = _req("GET", f"{base_url}/api/v1/courses/{course_id}/quizzes/{quiz_id}/submissions",
+             headers={"Authorization": f"Bearer {token}"}, params={"per_page": 100},
+             timeout=_TIMEOUT)
+    r.raise_for_status()
+    body = r.json()
+    subs = body.get("quiz_submissions", []) if isinstance(body, dict) else []
+    return any(str(x.get("user_id")) == str(user_id)
+               and all(str(x.get(k)) == str(v) for k, v in want.items()) for x in subs)
+
+
 def post_extension(base_url: str, course_id: str, quiz_id: int,
                    payload: dict, token: str) -> tuple[int, dict]:
     headers = {"Authorization": f"Bearer {token}"}
-    r = requests.post(
-        f"{base_url}/api/v1/courses/{course_id}/quizzes/{quiz_id}/extensions",
+    r = _req("POST", f"{base_url}/api/v1/courses/{course_id}/quizzes/{quiz_id}/extensions",
         headers=headers, data=payload, timeout=_TIMEOUT,
     )
     try:
@@ -306,7 +332,7 @@ def fetch_new_quizzes(base_url: str, course_id: str, token: str) -> list[dict]:
     url = f"{base_url}/api/quiz/v1/courses/{course_id}/quizzes"
     params = {"per_page": 100}
     while url:
-        r = requests.get(url, headers=headers, params=params, timeout=_TIMEOUT)
+        r = _req("GET", url, headers=headers, params=params, timeout=_TIMEOUT)
         if r.status_code == 404 and not out:
             return []  # New Quizzes isn't available in this course: none to extend
         r.raise_for_status()
@@ -318,8 +344,7 @@ def fetch_new_quizzes(base_url: str, course_id: str, token: str) -> list[dict]:
 def fetch_new_quiz(base_url: str, course_id: str, assignment_id: int,
                    token: str) -> dict:
     headers = {"Authorization": f"Bearer {token}"}
-    r = requests.get(
-        f"{base_url}/api/quiz/v1/courses/{course_id}/quizzes/{assignment_id}",
+    r = _req("GET", f"{base_url}/api/quiz/v1/courses/{course_id}/quizzes/{assignment_id}",
         headers=headers, timeout=_TIMEOUT,
     )
     r.raise_for_status()
@@ -329,8 +354,7 @@ def fetch_new_quiz(base_url: str, course_id: str, assignment_id: int,
 def post_new_quiz_accommodation(base_url: str, course_id: str, assignment_id: int,
                                 body: list[dict], token: str) -> tuple[int, dict]:
     headers = {"Authorization": f"Bearer {token}"}
-    r = requests.post(
-        f"{base_url}/api/quiz/v1/courses/{course_id}/quizzes/{assignment_id}/accommodations",
+    r = _req("POST", f"{base_url}/api/quiz/v1/courses/{course_id}/quizzes/{assignment_id}/accommodations",
         headers=headers, json=body, timeout=_TIMEOUT,
     )
     try:
@@ -430,28 +454,34 @@ def main() -> int:
             return 2
 
     listing_failed = ""
-    if args.all_timed:
-        quizzes = fetch_timed_quizzes(base_url, course_id, token)
-        try:
-            quizzes += timed_new_quizzes(fetch_new_quizzes(base_url, course_id, token))
-        except (requests.RequestException, ValueError) as exc:
-            # Classic Quizzes still go ahead; the run is reported as failed.
-            listing_failed = f"couldn't list New Quizzes ({exc})"
-            print(f"  [FAIL] {listing_failed}; Classic Quizzes only")
-    elif args.new_quiz_id:
-        nq = fetch_new_quiz(base_url, course_id, args.new_quiz_id, token)
-        timed = timed_new_quizzes([nq])
-        # Attempt grants apply to untimed quizzes too.
-        quizzes = timed or ([{"id": args.new_quiz_id, "title": nq.get("title", ""),
-                              "time_limit": None, "new_quiz": True}] if attempt_opts else [])
-        if not quizzes:
-            print(f"New Quiz {args.new_quiz_id} has no time limit, so extra time changes "
-                  f"nothing. Nothing to do.")
-            return 0
-    else:
-        one = fetch_quiz(base_url, course_id, args.quiz_id, token)
-        # Attempt grants apply to untimed quizzes too.
-        quizzes = [one] if attempt_opts else filter_timed_quizzes([one])
+    try:
+        if args.all_timed:
+            quizzes = fetch_timed_quizzes(base_url, course_id, token)
+            try:
+                quizzes += timed_new_quizzes(fetch_new_quizzes(base_url, course_id, token))
+            except (requests.RequestException, ValueError) as exc:
+                # Classic Quizzes still go ahead; the run is reported as failed.
+                listing_failed = f"couldn't list New Quizzes ({exc})"
+                print(f"  [FAIL] {listing_failed}; Classic Quizzes only")
+        elif args.new_quiz_id:
+            nq = fetch_new_quiz(base_url, course_id, args.new_quiz_id, token)
+            timed = timed_new_quizzes([nq])
+            # Attempt grants apply to untimed quizzes too.
+            quizzes = timed or ([{"id": args.new_quiz_id, "title": nq.get("title", ""),
+                                  "time_limit": None, "new_quiz": True}] if attempt_opts else [])
+            if not quizzes:
+                print(f"New Quiz {args.new_quiz_id} has no time limit, so extra time changes "
+                      f"nothing. Nothing to do.")
+                return 0
+        else:
+            one = fetch_quiz(base_url, course_id, args.quiz_id, token)
+            # Attempt grants apply to untimed quizzes too.
+            quizzes = [one] if attempt_opts else filter_timed_quizzes([one])
+    except requests.RequestException as exc:
+        # A read that fails is never "nothing there" (#445).
+        print(f"ERROR: couldn't read the quiz{'zes' if args.all_timed else ''} from Canvas. "
+              f"Nothing was changed. ({type(exc).__name__})", file=sys.stderr)
+        return 1
 
     apply_ = "APPLY" if args.apply else "DRY-RUN"
     mult = f"multiplier {args.multiplier}x" if args.multiplier else "no time change"
@@ -464,9 +494,12 @@ def main() -> int:
 
     fails = 1 if listing_failed else 0
     reasons = [listing_failed] if listing_failed else []
+    unsure: list[str] = []      # sent, but the reply was lost and it couldn't be confirmed
+    not_tried: list[str] = []
+    streak = 0                  # quizzes in a row Canvas didn't answer (#445)
     new_quizzes_done = 0
     assignment_ids = []  # Track assignment IDs from graded quizzes
-    for q in quizzes:
+    for n, q in enumerate(quizzes):
         qid = q["id"]
         kind = "New Quiz" if q.get("new_quiz") else "quiz"
         tl = q.get("time_limit")
@@ -492,6 +525,12 @@ def main() -> int:
         if not args.apply:
             print(f"  [DRY] {kind} {qid} ({title}): would grant {what}")
             continue
+        if streak >= _NO_ANSWER_LIMIT:
+            # Canvas has stopped answering: don't wait out every quiz (#445).
+            not_tried = [f"{'New Quiz' if x.get('new_quiz') else 'quiz'} {x['id']} "
+                         f"({x.get('title', '')[:40]})" for x in quizzes[n:]]
+            break
+        label = f"{kind} {qid} ({title})"
         if q.get("new_quiz"):
             acc = {"user_id": uid}
             if extra:
@@ -501,8 +540,19 @@ def main() -> int:
             try:
                 code, body = post_new_quiz_accommodation(base_url, course_id, qid, [acc], token)
                 done, reason = accommodation_result(code, body, uid)
+                if not done and code in _cr._RETRY_STATUS:
+                    reason = f"{STILL_BUSY} after several tries (HTTP {code})"
+            except _cr.UnsureWrite:
+                # Never sent again, and Canvas can't be asked whether it applied (L38).
+                print(f"  [UNSURE] {label}: {what}: the reply was lost; check the quiz's "
+                      f"Moderate page")
+                unsure.append(f"{label}: check its Moderate page, or open it in Student View")
+                streak += 1
+                continue
             except requests.RequestException as exc:
-                code, done, reason = 0, False, f"no answer from Canvas ({exc})"
+                code, done = 0, False
+                reason = f"{NO_ANSWER} after several tries ({type(exc).__name__})"
+            streak = streak + 1 if reason.startswith((NO_ANSWER, STILL_BUSY)) else 0
             if done:
                 new_quizzes_done += 1
                 print(f"  [OK ] New Quiz {qid} ({title}): {what} (HTTP {code})")
@@ -514,15 +564,39 @@ def main() -> int:
         payload = build_extension_payload(
             uid, extra, args.extra_attempts, args.manually_unlock,
             args.extend_from_end_at)
-        code, body = post_extension(base_url, course_id, qid, payload, token)
-        ok = "OK " if code in (200, 201) else "FAIL"
-        if code not in (200, 201):
+        try:
+            code, body = post_extension(base_url, course_id, qid, payload, token)
+            if code in (200, 201):
+                why = ""
+            elif code in _cr._RETRY_STATUS:
+                why = f"{STILL_BUSY} after several tries (HTTP {code})"
+            else:
+                why = f"HTTP {code}"
+            lost = code >= 500 and code not in _cr._RETRY_STATUS  # may have landed
+        except _cr.UnsureWrite:
+            code, why, lost = 0, "", True
+        except requests.RequestException as exc:
+            code, why, lost = 0, f"{NO_ANSWER} after several tries ({type(exc).__name__})", False
+        if lost:
+            # Never sent again: read the student's extension back instead (#445).
+            if _cr.settle(lambda qid=qid, payload=payload: extension_shows(
+                    base_url, course_id, qid, uid, token, payload)):
+                code, why = 200, ""
+            else:
+                print(f"  [UNSURE] {label}: {what}: the reply was lost and it couldn't be "
+                      f"confirmed")
+                unsure.append(f"{label}: {what}")
+                streak += 1
+                continue
+        streak = streak + 1 if why.startswith((NO_ANSWER, STILL_BUSY)) else 0
+        ok = "OK " if not why else "FAIL"
+        if why:
             fails += 1
-            reasons.append(f"quiz {qid}: HTTP {code}")
-        print(f"  [{ok}] quiz {qid} ({title}): {what} (HTTP {code})")
+            reasons.append(f"quiz {qid}: {why}")
+        print(f"  [{ok}] quiz {qid} ({title}): {what} ({why or f'HTTP {code}'})")
 
         # Track assignment_id for graded quizzes (needed for recalc)
-        if code in (200, 201) and q.get("assignment_id"):
+        if not why and q.get("assignment_id"):
             assignment_ids.append(q["assignment_id"])
 
     # Force recalculation if we applied extensions to graded quizzes
@@ -560,12 +634,24 @@ def main() -> int:
               f"check the quiz's Moderate page, or open it in Student View, once the "
               f"student has an attempt available.")
 
+    # Done / not done / unsure / not tried (#445)
     if fails:
-        print(f"\n{fails} operation(s) failed: {'; '.join(reasons)}. "
+        print(f"\nNot done: {fails}", file=sys.stderr)
+        for line in reasons:
+            print(f"  - {line}", file=sys.stderr)
+        print(f"{fails} operation(s) failed: {'; '.join(reasons)}. "
               f"A re-run helps only if that reason was temporary.", file=sys.stderr)
-        return 1
-
-    return 0
+    if unsure:
+        print(f"\nUnsure: {len(unsure)} (sent, but the reply was lost and it couldn't be "
+              f"confirmed). Check each before running it again:")
+        for line in unsure:
+            print(f"  - {line}")
+    if not_tried:
+        print(f"\nNot tried: {len(not_tried)} (Canvas didn't answer {_NO_ANSWER_LIMIT} quizzes "
+              f"in a row, so the run stopped):")
+        for line in not_tried:
+            print(f"  - {line}")
+    return 1 if (fails or unsure or not_tried) else 0
 
 
 if __name__ == "__main__":

@@ -735,6 +735,16 @@ When building a new Canvas-touching tool, run through this checklist:
 
 ---
 
+### L48 — A Classic Quiz extension sets the values; sending it again doesn't add to them
+
+**What Canvas does:** `POST /courses/:id/quizzes/:qid/extensions` with `quiz_extensions[][user_id]`, `[extra_time]` and `[extra_attempts]` sets those values on the student's quiz submission. Sending `extra_time=10, extra_attempts=1` twice left 10 and 1, in one row, not 20 and 2. The values can be read back from `GET /courses/:id/quizzes/:qid/submissions` (`quiz_submissions[].extra_time`, `.extra_attempts`), unlike New Quizzes (L38).
+
+**Why it matters:** running `student_quiz_time_extension` again can't stack extra time. Within a run, a Classic extension whose reply was lost still isn't sent again: the student's quiz submission is read back after 5 and 20 seconds, and the extension counts as done only if it shows there.
+
+**Provenance:** local Canvas (fake data), 2026-11-30: a fake student on a 30-minute Classic Quiz, the same extension sent twice and read back after each; then a run of the tool with the extension's reply cut by a proxy, which read back 30 minutes. Issue #445.
+
+---
+
 ## References
 
 Full provenance per fact in the frontmatter's `provenance.sources` — each lesson cites its discovery issue, the production incident (if any), and the defending tool.

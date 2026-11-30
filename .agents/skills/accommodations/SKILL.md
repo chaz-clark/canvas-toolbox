@@ -65,6 +65,15 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
   **Not tried** lists by assignment: tell the instructor which, and that running the
   same command again is safe. `--undo` works since 2.21.6; before, it stopped on Canvas's
   paging or left the work excused (lessons L46, L47).
+- **Quiz time extensions and dropped connections** (since 2.21.7, #445):
+  `student_quiz_time_extension` never sends an extension twice. A Classic Quiz
+  extension whose reply was lost is read back from the student's quiz submission and
+  counts as done only if it shows there (lesson L48: an extension sets the values, so
+  running it again can't stack time). A New Quiz accommodation can't be read back (L38),
+  so a lost reply is listed as **Unsure**: tell the instructor to check that quiz's
+  Moderate page, or open it in Student View, before running it again. A read that fails
+  stops the run with "Nothing was changed"; after 3 quizzes in a row get no answer it
+  stops and lists what it didn't try.
 - **Canvas write lessons that bite here:** overrides + due-date changes need the full
   `due_at`/`lock_at`/`unlock_at` trio, and a group override sometimes needs a forced
   recalc before Canvas honors it (`fix_group_override_recalc.py`).
