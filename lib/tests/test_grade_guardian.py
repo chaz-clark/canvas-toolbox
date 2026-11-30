@@ -906,9 +906,11 @@ def test_asks_on_release_apply_but_not_on_dry_run_hold_or_status():
     base = "uv run python lib/tools/grader_post_policy.py --assignment-id 7"
     assert ask_reason("Bash", {"command": f"{base} --release --apply"}) is not None
     assert "Release gate" in ask_reason("Bash", {"command": f"{base} --release --apply"})
-    for cmd in (f"{base} --release", f"{base} --status", f"{base} --hold --apply",
-                f"{base} --restore --apply"):
+    for cmd in (f"{base} --release", f"{base} --status"):
         assert ask_reason("Bash", {"command": cmd}) is None, cmd
+    # Holding or restoring also changes Canvas, so it asks too (#413).
+    for cmd in (f"{base} --hold --apply", f"{base} --restore --apply"):
+        assert "This changes Canvas" in ask_reason("Bash", {"command": cmd}), cmd
 
 
 def test_run_catch_exempts_bare_name_resolving_into_lib_tools(tmp_path, monkeypatch):

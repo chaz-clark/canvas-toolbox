@@ -185,6 +185,11 @@ wrong grade scales in the field were **all** hand-written scripts bypassing the 
 Before implementing *any* Canvas operation: **search `lib/tools/` first**; if a tool
 exists, use it; if none does, propose one and ask — don't improvise a write.
 
+**Every run that changes Canvas asks the instructor** (since 2.20.0, #413): in Claude
+Code, `grade_guardian` turns each run of a Canvas-writing tool with its write flag
+(`--apply`, `--update`, …) into a permission prompt only they can click. Tell them
+what the run will change before you start it.
+
 **The `grade_guardian` PreToolUse hook enforces this deterministically** — it blocks
 *creating* a bypass script (Write), *editing* one (Edit), and *running* one
 (`python x.py` whose body writes to Canvas). If it blocks you: use the tool, or
@@ -450,9 +455,20 @@ loop, [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md); the skills' 
 
 ## Active Context
 
-_Last updated: 2026-11-24._ Latest few releases only; full history in
+_Last updated: 2026-11-29._ Latest few releases only; full history in
 [`CHANGELOG.md`](CHANGELOG.md).
 
+- **v2.20.0 — updates tell, don't gate (2026-11-29, #413):** an update that adds a
+  Canvas-writing tool lists it ("NEW — <package>") for you to tell the instructor in
+  plain words; it no longer waits for approval (`--approve` still runs, unneeded).
+  Instead, in Claude Code, `grade_guardian` asks the instructor to allow every run
+  that changes Canvas (`CANVAS_WRITERS`); tell them what it will change first.
+- **v2.15–2.19 (2026-11-27/29):** dropped-connection retries for Canvas calls and
+  uploads; the token file (`~/.canvas/config`, entered via `cb_enter_token.py`, never
+  in chat) and a tighter `grade_guardian` around it; credentials scrubbed from bug
+  reports; the course guard refuses a write it can't check; grading always gets the
+  course's students (with preferred names); grades checked against Canvas points;
+  `grader_rubric_fetch`, `rubric_clone_without_criterion`, `course_audit --skip`.
 - **v2.13.x — `--update` is the write flag (2026-11-24, #493, #498, #499):** nine tools
   take `--update`; `--push` is the same option (`args.update`, via `_update_flag.py`)
   and keeps working with a one-line note. `grade_guardian`'s review and correction
@@ -478,8 +494,8 @@ _Last updated: 2026-11-24._ Latest few releases only; full history in
   model. Distribution manifest, schema-validated agent packages, and a
   capability notice (since 2.20.0, #413: an update that adds a Canvas-writing tool
   lists what's new for you to tell the instructor in plain words; it no longer waits
-  for approval, and every Canvas write still asks each time it runs — see
-  `capability_consent.py`). Validated by real pilots against four live course repos
+  for approval; in Claude Code every run that changes Canvas asks the instructor
+  instead — see `capability_consent.py` and `grade_guardian.CANVAS_WRITERS`). Validated by real pilots against four live course repos
   before merge.
 - **v1.22.x — peer review + intake follow-ups (2026-09-21/22):** `peer_review_setup.py`
   / `peer_review_assign.py` / `peer_review_summary.py` (#331); `cb_report_bug.py --issue

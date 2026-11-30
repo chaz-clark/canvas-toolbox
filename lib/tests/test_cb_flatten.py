@@ -1128,16 +1128,6 @@ def test_render_fresh_pyproject_is_parseable_toml():
 # check_capability_consent — --approve/--approve-all require a TTY (#343)
 # ---------------------------------------------------------------------------
 
-class _FakeStdin:
-    """Same shape as test_grader_push_helpers.py's HG-5 fake — isatty() only,
-    nothing else consulted on the non-TTY path."""
-    def __init__(self, is_tty):
-        self._tty = is_tty
-
-    def isatty(self):
-        return self._tty
-
-
 _GROWTH_MANIFEST = """
 id: grading
 version: "2.0.0"
@@ -1164,10 +1154,9 @@ def _consent_clone(tmp_path: Path, manifest_yaml: str = _GROWTH_MANIFEST) -> Pat
     return clone
 
 
-def test_growth_is_told_not_gated(monkeypatch, tmp_path):
+def test_growth_is_told_not_gated(tmp_path):
     """#413: an update that adds a Canvas-writing tool goes ahead with no terminal and
     no --approve; the agent is told to pass the news on in plain words."""
-    monkeypatch.setattr(cf.sys, "stdin", _FakeStdin(is_tty=False))
     clone = _consent_clone(tmp_path)
     ok, messages, pending = check_capability_consent(clone, tmp_path, ["grading"], set(), False)
     assert ok is True
@@ -1176,14 +1165,13 @@ def test_growth_is_told_not_gated(monkeypatch, tmp_path):
     assert len(pending) == 1 and pending[0][0] == "grading"
 
 
-def test_old_approve_flags_still_run(monkeypatch, tmp_path):
-    monkeypatch.setattr(cf.sys, "stdin", _FakeStdin(is_tty=False))
+def test_old_approve_flags_still_run(tmp_path):
     clone = _consent_clone(tmp_path)
     ok, _, _ = check_capability_consent(clone, tmp_path, ["grading"], {"grading"}, True)
     assert ok is True
 
 
-def test_the_same_news_isnt_repeated(monkeypatch, tmp_path):
+def test_the_same_news_isnt_repeated(tmp_path):
     from capability_consent import compute_fingerprint, record_approval
     import yaml
     clone = _consent_clone(tmp_path)

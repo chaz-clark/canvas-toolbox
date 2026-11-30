@@ -3,8 +3,8 @@
 growth (v2, #317 Phase 7).
 
 SINCE 2.20.0 (#413) this is a notice, not a gate: the maintainer decided instructors
-are told what an update adds, not asked to approve it (every Canvas write still asks
-for confirmation each time it runs). cb_flatten reports growth as "NEW — <package>"
+are told what an update adds, not asked to approve it; instead, in Claude Code,
+grade_guardian asks the instructor to allow every run that changes Canvas. cb_flatten reports growth as "NEW — <package>"
 for the agent to pass on, and record_approval() stores the baseline it was told
 against, so the same news isn't repeated. The text below describes the original
 approval design; the fingerprint, diff and summary still work as it says.
@@ -48,15 +48,11 @@ WHAT THIS DOES NOT DO
   grader_push.py — the manifest describes access, hooks and tools enforce it
   (docs/proposals/v2-agent-packaging-plan.md, "invariants that must hold").
 
-WHO MAY APPROVE (#343)
-  `--approve`/`--approve-all` require an interactive terminal — enforced in
-  `cb_flatten.py`'s `check_capability_consent()`, the one caller of
-  `record_approval()`. A flag an agent can pass on its own isn't evidence a
-  human is present; same reasoning as `grader_push.py`'s
-  `require_typed_confirmation` (HG-5, #241). An unattended/scheduled
-  `cb_flatten.py --apply --approve-all` run refuses on any capability growth
-  rather than silently approving it — approval only counts from a real
-  terminal, never a pipe, redirect, or cron invocation.
+WHO MAY APPROVE (#343) — retired in 2.20.0 (#413)
+  Approval used to require an interactive terminal. Since #413 nothing is
+  approved: `cb_flatten.py`'s `check_capability_consent()` (the one caller of
+  `record_approval()`) lists what's new for the agent to tell the instructor and
+  records that it was listed, after a successful update.
 """
 from __future__ import annotations
 
@@ -132,8 +128,8 @@ def render_install_summary(package: dict[str, Any],
     if diff is not None:
         newly = {field: entries for field, entries in diff.items() if entries}
         if newly:
-            header = ("capabilities requested (first approval for this package):"
-                      if first_approval else "NEW since last approval:")
+            header = ("what this package can do (new to this course):"
+                      if first_approval else "new since the last update:")
             lines.append(f"  {header}")
             for field, entries in newly.items():
                 lines.append(f"    {field}: {', '.join(entries)}")

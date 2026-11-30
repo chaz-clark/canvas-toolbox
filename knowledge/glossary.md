@@ -309,7 +309,7 @@ A named bundle of toolkit capability (course design, grading, student support) w
 _Avoid_: Plugin, module
 
 **Capability notice**:
-What a toolkit update shows when an agent package can now do more (a new tool that can change Canvas, a new credential): a plain summary the agent passes on to the instructor. Since 2.20.0 (#413) it no longer waits for approval; every Canvas write still asks each time it runs.
+What a toolkit update shows when an agent package can now do more (a new tool that can change Canvas, a new credential): a plain summary the agent passes on to the instructor. Since 2.20.0 (#413) it no longer waits for approval; instead, in Claude Code, every run that changes Canvas asks the instructor to allow it.
 _Avoid_: Capability consent (the old approval step), permission, opt-in
 
 **Allow rules**:

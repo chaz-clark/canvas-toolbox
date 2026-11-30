@@ -419,7 +419,7 @@ def test_migration_approvals_make_first_flat_update_gate_free(tmp_path):
     assert recorded == ["grading"]
 
     ok, messages, _ = check_capability_consent(clone, root, ["grading"], set(), False)
-    assert ok and not any("NEEDS APPROVAL" in m for m in messages)
+    assert messages == []      # nothing new since the migration recorded it
 
 
 def test_capability_growth_after_migration_is_reported(tmp_path):

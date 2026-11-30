@@ -144,11 +144,11 @@ def test_summary_shows_new_entries_when_a_diff_is_given():
     new_pkg = _package(network=["canvas_base_url_only", "github_repository_only"])
     diff = cc.capability_diff(old, cc.compute_fingerprint(new_pkg))
     summary = cc.render_install_summary(new_pkg, diff)
-    assert "NEW since last approval" in summary
+    assert "new since the last update" in summary
     assert "github_repository_only" in summary
 
 
-def test_summary_labels_a_never_approved_package_as_first_approval_not_new():
+def test_summary_labels_a_package_new_to_the_course_as_new_to_it():
     """Found for real in the m119-master pilot: a package's very first v2
     consent run (no prior approval record at all — capability_diff(None, fp))
     read as "NEW since last approval" on every field, which misleadingly
@@ -157,8 +157,8 @@ def test_summary_labels_a_never_approved_package_as_first_approval_not_new():
     pkg = _package()
     diff = cc.capability_diff(None, cc.compute_fingerprint(pkg))
     summary = cc.render_install_summary(pkg, diff, first_approval=True)
-    assert "first approval" in summary
-    assert "NEW since last approval" not in summary
+    assert "new to this course" in summary
+    assert "approval" not in summary
 
 
 # ---------------------------------------------------------------------------

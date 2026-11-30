@@ -18,8 +18,8 @@ Steps:
   7. Grading package       reported: installed, or still needs the toolkit update
 
 Exit 0 = ready to grade. Exit 1 = something needs a human decision (the lines
-marked "needs you" say what). Capability approval is NOT performed here — that
-stays with cb_flatten (the toolkit update).
+marked "needs you" say what). Installing the grading package is done by
+cb_flatten (the toolkit update), not here.
 
 USAGE
   uv run python lib/tools/grader_setup.py            # check, write nothing

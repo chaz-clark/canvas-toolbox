@@ -545,8 +545,8 @@ def check_capability_consent(
 
     An update that adds a capability (a new tool that can change Canvas, a new
     credential or network use) no longer waits for approval: the maintainer
-    decided instructors are told, not asked. Every Canvas write still asks for
-    confirmation each time it runs, so nothing changes a course without them.
+    decided instructors are told, not asked. Instead, in Claude Code, grade_guardian
+    asks the instructor to allow every run that changes Canvas (CANVAS_WRITERS).
     Growth is reported as "NEW — <package>" with the install summary and a line
     telling the agent to pass it on in plain words. `pending_records` are written
     by record_approval() after a successful apply, so the same news isn't
@@ -568,8 +568,9 @@ def check_capability_consent(
                 f"NEW — {pkg_id}:\n" + render_install_summary(package, diff, old_fp is None)
                 + "\n  AGENT: tell the instructor in plain words what this update adds "
                   "(e.g. 'it adds a tool that can copy rubrics in Canvas'). Nothing to "
-                  "approve: every Canvas write still asks for confirmation each time it runs.")
-            pending.append((pkg_id, new_fp, "told the instructor (no approval needed, #413)"))
+                  "approve now: in Claude Code, each run that changes Canvas asks them to "
+                  "allow it.")
+            pending.append((pkg_id, new_fp, "listed in the update output (#413)"))
         else:
             # Refresh the stored baseline so the next diff is against current reality.
             pending.append((pkg_id, new_fp, "auto (no capability growth)"))
@@ -1174,9 +1175,8 @@ def main() -> int:
               "Not reporting this as complete.", file=sys.stderr)
         return 2
 
-    # Record approvals only now — after every write succeeded and verification
-    # passed. A refused or failed run must never persist an approval; the next
-    # attempt should see the same pending consent it saw this time.
+    # Record what was listed only now — after every write succeeded and verification
+    # passed. A failed run records nothing, so the next attempt lists the same news.
     for pkg_id, fingerprint, approved_by in pending_approvals:
         record_approval(root, pkg_id, fingerprint, approved_by)
 
