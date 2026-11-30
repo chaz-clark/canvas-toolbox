@@ -64,14 +64,47 @@ def test_a_dropped_blueprint_read_is_retried(monkeypatch):
 
 
 def test_canvas_still_not_answering_still_refuses_a_write(monkeypatch, capsys):
-    _canvas(monkeypatch, [requests.exceptions.ConnectionError("down")] * 4)
+    calls = _canvas(monkeypatch, [requests.exceptions.ConnectionError("down")] * 5)
     monkeypatch.setattr(guard, "opened_above_courses", lambda: False)
     with pytest.raises(SystemExit) as e:
         guard.enforce("https://x", {}, "1", "write")
     assert e.value.code == 2 and "Canvas didn't answer" in capsys.readouterr().err
+    assert len(calls) == 4  # bounded: 4 tries, then it stops
 
 
 def test_still_busy_after_the_retries_is_an_error_not_a_verdict(monkeypatch):
-    _canvas(monkeypatch, [_Resp(503, {})] * 4)
+    calls = _canvas(monkeypatch, [_Resp(503, {})] * 5)
     verdict, reasons, _ = guard.check_course_safety("https://x", {}, "1")
-    assert verdict == guard.ERROR and "503" in reasons[0]
+    assert verdict == guard.ERROR and "503" in reasons[0] and len(calls) == 4
+
+
+def test_slow_down_is_retried(monkeypatch):
+    calls = _canvas(monkeypatch, [
+        _Resp(429, {}),
+        _Resp(200, {"name": "C", "total_students": 0, "workflow_state": "available"}),
+        _Resp(200, [])])
+    verdict, _, _ = guard.check_course_safety("https://x", {}, "1")
+    assert verdict == guard.SAFE and len(calls) == 3
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_a_refusal_is_not_retried(monkeypatch, status):
+    calls = _canvas(monkeypatch, [_Resp(status, {"errors": "x"})] * 5)
+    verdict, _, _ = guard.check_course_safety("https://x", {}, "1")
+    assert verdict == guard.ERROR and len(calls) == 1
+
+
+def test_a_blueprint_read_still_busy_is_unknown_not_not_a_child(monkeypatch):
+    """#535: Canvas had trouble, so whether this is a Blueprint child is unknown."""
+    _canvas(monkeypatch, [
+        _Resp(200, {"name": "C", "total_students": 0, "workflow_state": "available"})]
+        + [_Resp(429, {})] * 4)
+    verdict, reasons, _ = guard.check_course_safety("https://x", {}, "1")
+    assert verdict == guard.ERROR and "429" in reasons[0]
+
+
+def test_a_read_still_goes_ahead_when_the_check_gives_up(monkeypatch, capsys):
+    _canvas(monkeypatch, [requests.exceptions.ConnectionError("down")] * 4)
+    monkeypatch.setattr(guard, "opened_above_courses", lambda: False)
+    guard.enforce("https://x", {}, "1", "read")  # no SystemExit
+    assert "Reading only, so going ahead" in capsys.readouterr().err

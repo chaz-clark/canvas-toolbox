@@ -193,8 +193,9 @@ def check_course_safety(
             "GET", f"{base_url}/api/v1/courses/{course_id}/blueprint_subscriptions",
             headers=headers, timeout=_TIMEOUT, client=requests,
         )
-        if resp.status_code >= 500:
-            # Canvas had trouble, so whether this is a Blueprint child is unknown (#535).
+        if resp.status_code >= 500 or resp.status_code in _cr._RETRY_STATUS:
+            # Canvas had trouble, or was still busy after the retries (a 429), so
+            # whether this is a Blueprint child is unknown (#535, #445).
             return ERROR, [f"GET /courses/{course_id}/blueprint_subscriptions returned "
                            f"{resp.status_code}: {resp.text[:150]}"], course_name
         if resp.status_code < 400:

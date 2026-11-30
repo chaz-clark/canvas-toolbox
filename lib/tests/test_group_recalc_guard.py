@@ -4,8 +4,9 @@
 This tool was left out, and it's the one where the out-of-folder check matters
 most: it takes --course-id on the command line instead of reading
 CANVAS_COURSE_ID. The guard runs in the wrapper, before the Rust version or the
-Python one starts. The runs here point Canvas at a dead local address; the
-refusals come before any call matters.
+Python one starts. The runs here point Canvas at a dead local address, where
+the refusal comes before any call matters, or at a local Canvas that refuses at once
+where a run reaches the guard's Canvas check (a dead address is retried, #445).
 """
 import os
 import subprocess
