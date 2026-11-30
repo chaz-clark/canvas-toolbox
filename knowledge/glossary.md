@@ -393,6 +393,10 @@ A real name that survived de-identification.
 `~/.canvas/config` in the instructor's user profile: the Canvas token and Canvas address, shared by every course folder, owner-only, and never read by the AI. Tools load it in-process; `cb_enter_token.py --popup` puts the token there.
 _Avoid_: Global file, global config, credential file, settings file (that's the course's `.env`)
 
+**Token popup**:
+The small password window `cb_enter_token.py --popup` opens on the instructor's own screen, where they paste their Canvas token; the script checks it and saves it to the token file. The AI never sees it.
+_Avoid_: Password box, dialog, token window
+
 **Credential**:
 Anything that grants access: a Canvas token, an API key, a password or a private key. Never sent in a bug report or share; shown as `[REDACTED-CREDENTIAL]`.
 _Avoid_: Secret, token (alone, for any credential)
