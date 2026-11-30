@@ -48,7 +48,9 @@ Requires in .env: CANVAS_API_TOKEN, CANVAS_BASE_URL, and the env var named by
 
 Exit codes:
   0  created (or already present) and verified
-  1  Canvas did not apply the write, or read-back disagreed
+  1  Canvas did not apply the write, read-back disagreed, Canvas couldn't be asked
+     (for an existing scheme, or for the scored work on an assignment), or a create
+     whose reply was lost couldn't be confirmed (UNSURE). Running again is safe.
   2  configuration / validation error
 """
 
@@ -210,7 +212,7 @@ def find_existing(course_id: str, title: str) -> dict | None:
     Raises ReadFailed if the list can't be read."""
     found = _get(f"/courses/{course_id}/grading_standards")
     if not isinstance(found, list):
-        raise ReadFailed(f"couldn't read the course's grading schemes")
+        raise ReadFailed("couldn't read the course's grading schemes")
     for s in found:
         if isinstance(s, dict) and (s.get("title") or "").strip() == title.strip():
             return s
@@ -255,55 +257,58 @@ def scored_count(course_id: str, assignment_id: int) -> int:
     return sum(1 for x in subs if isinstance(x, dict) and x.get("score") is not None)
 
 
+def _put_outcome(endpoint: str, payload: dict) -> str:
+    """Send an update; "" if Canvas took it, else why not, in plain words. Either
+    way the caller reads back (#445): an update with no answer may still have landed."""
+    try:
+        resp = _cr.request("PUT", f"{CANVAS_BASE_URL}/api/v1{endpoint}", headers=_headers(),
+                           json=payload, timeout=_TIMEOUT, client=requests)
+    except Exception as e:
+        return f"Canvas didn't answer after several tries ({type(e).__name__})"
+    if resp.status_code in _cr._RETRY_STATUS:
+        return f"Canvas was still busy after several tries (HTTP {resp.status_code})"
+    if resp.status_code >= 400:
+        return f"Canvas refused (HTTP {resp.status_code})"
+    return ""
+
+
 def attach_to_assignments(course_id: str, standard_id: int,
-                          assignment_ids: list[int]) -> list[str]:
+                          assignment_ids: list[int]) -> dict[int, str]:
     """Point each assignment at the standard (grading_type=letter_grade), leaving
-    points_possible untouched, then READ EACH ONE BACK. Returns problem strings;
-    empty means every assignment reports the intended id."""
-    problems: list[str] = []
+    points_possible untouched, then READ EACH ONE BACK. Returns {assignment id: why
+    it isn't attached}; empty means every assignment reports the intended id."""
+    problems: dict[int, str] = {}
     for aid in assignment_ids:
-        try:
-            _cr.request(
-                "PUT", f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/assignments/{aid}",
-                headers=_headers(), timeout=_TIMEOUT, client=requests,
-                json={"assignment": {"grading_type": "letter_grade",
-                                     "grading_standard_id": standard_id}})
-        except Exception as e:
-            problems.append(f"assignment {aid}: Canvas didn't answer after several tries "
-                            f"({type(e).__name__}); running the same command again is safe")
-            continue
+        why = _put_outcome(f"/courses/{course_id}/assignments/{aid}",
+                           {"assignment": {"grading_type": "letter_grade",
+                                           "grading_standard_id": standard_id}})
         after = _get(f"/courses/{course_id}/assignments/{aid}")
         if not isinstance(after, dict):
-            problems.append(f"assignment {aid}: the change couldn't be read back; check it "
-                            f"in Canvas, or run the same command again (it's safe)")
-            continue
-        if not (isinstance(after, dict)
-                and after.get("grading_standard_id") == standard_id
-                and after.get("grading_type") == "letter_grade"):
-            problems.append(
-                f"assignment {aid}: reads back grading_type="
-                f"{after.get('grading_type')!r}, grading_standard_id="
-                f"{after.get('grading_standard_id')!r}")
+            problems[aid] = ((f"{why}; " if why else "")
+                             + "the change couldn't be read back to confirm it")
+        elif not (after.get("grading_standard_id") == standard_id
+                  and after.get("grading_type") == "letter_grade"):
+            problems[aid] = why or (
+                f"reads back grading_type={after.get('grading_type')!r}, "
+                f"grading_standard_id={after.get('grading_standard_id')!r}")
     return problems
 
 
 def set_course_default(course_id: str, standard_id: int) -> tuple[bool, str]:
     """Point the course at the standard, then READ IT BACK (#182's lesson)."""
-    try:
-        _cr.request("PUT", f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}",
-                    headers=_headers(), client=requests,
-                    json={"course": {"grading_standard_id": standard_id}},
-                    timeout=_TIMEOUT)
-    except Exception as e:
-        return False, (f"Canvas didn't answer after several tries ({type(e).__name__}); "
-                       f"running the same command again is safe.")
+    why = _put_outcome(f"/courses/{course_id}",
+                       {"course": {"grading_standard_id": standard_id}})
     after = _get(f"/courses/{course_id}")
-    if not isinstance(after, dict):
-        return False, ("The course default couldn't be read back to confirm it. Check "
-                       "Canvas -> Settings -> Course Details, or run the same command "
-                       "again (it's safe).")
     if isinstance(after, dict) and after.get("grading_standard_id") == standard_id:
         return True, ""
+    if not isinstance(after, dict):
+        return False, ((f"{why}; " if why else "")
+                       + "the course default couldn't be read back to confirm it. Check "
+                         "Canvas -> Settings -> Course Details, or run the same command "
+                         "again (it's safe).")
+    if why:
+        return False, (f"{why}, so the course default wasn't changed. Running the same "
+                       f"command again is safe.")
     return False, (
         f"Canvas reported success but the course still shows "
         f"grading_standard_id={after.get('grading_standard_id')!r}. This is normally "
@@ -410,8 +415,8 @@ def main() -> int:
             created, err = _cr.settle(lambda: find_existing(course_id, args.title)), ""
             if not created:
                 print(f"\nUNSURE: the connection dropped while creating {args.title!r}, and "
-                      f"it isn't in Canvas yet. Running the same command again is safe: it "
-                      f"looks for the title first and never makes a second copy.")
+                      f"it couldn't be confirmed in Canvas. Running the same command again is "
+                      f"safe: it looks for the title first and never makes a second copy.")
                 return 1
             print(f"\n  (the connection dropped, but {args.title!r} is in Canvas: it was created)")
         if not created:
@@ -428,8 +433,8 @@ def main() -> int:
             return 1
         if not back or not entries_match(back, tiers):
             print("\nCanvas reported success but the scheme did not read back "
-                  "intact. Nothing here retries automatically; check "
-                  "Canvas -> Settings -> Grading Schemes before re-running.")
+                  "intact. Check Canvas -> Settings -> Grading Schemes before running "
+                  "the same command again.")
             return 1
         standard_id = back.get("id")
         print(f"\n  ✓ created and verified (id {standard_id})")
@@ -441,6 +446,9 @@ def main() -> int:
             ok, err = set_course_default(course_id, standard_id)
             print("  ✓ course default set" if ok else f"\n  {err}")
             if not ok:
+                if assignment_ids:
+                    print(f"  not tried: attaching it to {len(assignment_ids)} "
+                          f"assignment(s), because the course default didn't go through.")
                 return 1
 
     graded: dict[int, int] = {}
@@ -450,7 +458,8 @@ def main() -> int:
             try:
                 n = scored_count(course_id, aid)
             except ReadFailed:
-                print(f"\n  ERROR: couldn't count the scored submissions on assignment {aid}, "
+                print(f"\n  ERROR: couldn't count the scored submissions on "
+                      f"{(a.get('name') or f'assignment {aid}')!r}, "
                       f"so the scheme wasn't attached to any assignment (attaching changes "
                       f"how earned grades display). Running the same command again is safe.")
                 return 1
@@ -470,9 +479,13 @@ def main() -> int:
         else:
             problems = attach_to_assignments(course_id, standard_id, assignment_ids)
             if problems:
-                print("\n  Attach did not fully land:")
-                for p in problems:
-                    print(f"    {p}")
+                done = [aid for aid in assignment_ids if aid not in problems]
+                if done:
+                    print(f"  ✓ attached and verified: {', '.join(map(str, done))}")
+                print("\n  not attached:")
+                for aid, why in problems.items():
+                    print(f"    assignment {aid}: {why}")
+                print("  Running the same command again is safe.")
                 return 1
             print(f"  ✓ attached to {len(assignment_ids)} assignment(s), verified")
 

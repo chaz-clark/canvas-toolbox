@@ -162,7 +162,7 @@ def test_attach_sends_scheme_without_touching_points(monkeypatch):
                         lambda url, **kw: puts.append(kw["json"]) or _Resp())
     monkeypatch.setattr(grading_scheme_setup, "_get", lambda ep: {
         "grading_type": "letter_grade", "grading_standard_id": 7})
-    assert attach_to_assignments("1", 7, [10, 11]) == []
+    assert attach_to_assignments("1", 7, [10, 11]) == {}
     assert puts == [{"assignment": {"grading_type": "letter_grade",
                                     "grading_standard_id": 7}}] * 2
 
@@ -173,7 +173,7 @@ def test_attach_reports_assignment_that_did_not_read_back(monkeypatch):
     monkeypatch.setattr(grading_scheme_setup, "_get", lambda ep: {
         "grading_type": "points", "grading_standard_id": None})
     problems = attach_to_assignments("1", 7, [10])
-    assert len(problems) == 1 and "10" in problems[0]
+    assert list(problems) == [10]
 
 
 def test_read_back_understands_the_key_canvas_actually_returns():

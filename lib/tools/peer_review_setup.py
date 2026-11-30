@@ -470,7 +470,7 @@ def main() -> int:
         created, err = _cr.settle(lambda: find_existing(course_id, args.title)), ""
         if not created:
             print(f"\nUNSURE: the connection dropped while creating {args.title!r}, and it "
-                  f"isn't in Canvas yet. Running the same command again is safe: it looks "
+                  f"couldn't be confirmed in Canvas. Running the same command again is safe: it looks "
                   f"for the title first and never makes a second copy.")
             return 1
         print(f"\n  (the connection dropped, but {args.title!r} is in Canvas: it was created)")

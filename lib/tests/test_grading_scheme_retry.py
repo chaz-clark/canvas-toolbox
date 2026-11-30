@@ -144,7 +144,8 @@ def test_a_scheme_not_found_after_a_cut_reply_is_unsure_and_not_sent_again(monke
     course.cut_create, course.search_lags = True, True
     rc, calls, out = _run(monkeypatch, capsys, course)
     assert rc == 1 and course.posts == 1
-    assert "UNSURE" in out and "Running the same command again is safe" in out
+    assert "UNSURE" in out and "couldn't be confirmed in Canvas" in out
+    assert "Running the same command again is safe" in out
 
 
 def test_attaching_stops_when_scored_work_cant_be_counted(monkeypatch, capsys):
@@ -174,7 +175,7 @@ def test_an_attach_that_cant_be_read_back_says_so(monkeypatch):
     _canvas(monkeypatch, lambda m, u, k: _Resp(200, {}))
     monkeypatch.setattr(gss, "_get", lambda *a, **k: None)
     problems = gss.attach_to_assignments("1", 7, [10])
-    assert len(problems) == 1 and "couldn't be read back" in problems[0]
+    assert list(problems) == [10] and "couldn't be read back" in problems[10]
 
 
 def test_an_attach_update_is_retried_through_a_dropped_connection(monkeypatch):
@@ -182,4 +183,74 @@ def test_an_attach_update_is_retried_through_a_dropped_connection(monkeypatch):
     calls = _canvas(monkeypatch, lambda m, u, k: answers.pop(0))
     monkeypatch.setattr(gss, "_get", lambda *a, **k: {"grading_type": "letter_grade",
                                                       "grading_standard_id": 7})
-    assert gss.attach_to_assignments("1", 7, [10]) == [] and len(calls) == 2
+    assert gss.attach_to_assignments("1", 7, [10]) == {} and len(calls) == 2
+
+
+def test_the_next_run_after_unsure_reuses_the_scheme_that_landed(monkeypatch, capsys):
+    course = _Course()
+    course.cut_create, course.search_lags = True, True
+    rc, _, out = _run(monkeypatch, capsys, course)
+    assert rc == 1 and "UNSURE" in out
+    course.search_lags = False  # the next run, once Canvas lists it
+    rc, _, out = _run(monkeypatch, capsys, course)
+    assert rc == 0 and course.posts == 1 and len(course.schemes) == 1
+    assert "already exists" in out and "tiers match" in out
+
+
+def test_a_course_default_that_landed_without_an_answer_is_confirmed_by_reading_back(
+        monkeypatch, capsys):
+    course = _Course()
+
+    def route(method, url, kwargs):
+        if method == "PUT" and url.endswith("/api/v1/courses/1"):
+            _Course.route(course, method, url, kwargs)  # Canvas applies it...
+            return requests.exceptions.ConnectionError("reset")  # ...the reply is lost
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, _, out = _run(monkeypatch, capsys, course, "--set-course-default")
+    assert rc == 0 and "course default set" in out
+
+
+def test_a_course_default_canvas_was_too_busy_for_isnt_blamed_on_permissions(monkeypatch, capsys):
+    course = _Course()
+
+    def route(method, url, kwargs):
+        if method == "PUT" and url.endswith("/api/v1/courses/1"):
+            return _Resp(503, {"errors": "busy"})
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, _, out = _run(monkeypatch, capsys, course, "--set-course-default")
+    assert rc == 1 and "still busy" in out and "permissions" not in out
+
+
+def test_a_failed_course_default_says_the_attach_was_not_tried(monkeypatch, capsys):
+    course = _Course()
+
+    def route(method, url, kwargs):
+        if method == "PUT" and url.endswith("/api/v1/courses/1"):
+            return _Resp(403, {"errors": "unauthorized"})
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, calls, out = _run(monkeypatch, capsys, course, "--set-course-default",
+                          "--assignment-ids", "10")
+    assert rc == 1 and "not tried" in out and "1 assignment" in out
+    assert not any(m == "PUT" and u.endswith("/assignments/10") for m, u in calls)
+
+
+def test_a_partial_attach_names_what_landed_and_what_didnt(monkeypatch, capsys):
+    course = _Course()
+    other = {"id": 11, "name": "Quiz", "grading_type": "points", "grading_standard_id": None}
+
+    def route(method, url, kwargs):
+        if url.endswith("/assignments/11") and method == "GET":
+            return _Resp(200, other)
+        if url.endswith("/assignments/11") and method == "PUT":
+            return _Resp(403, {"errors": "unauthorized"})
+        if url.endswith("/assignments/11/submissions"):
+            return _Resp(200, [])
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, _, out = _run(monkeypatch, capsys, course, "--assignment-ids", "10,11")
+    assert rc == 1
+    assert "attached and verified: 10" in out
+    assert "11" in out.split("not attached")[1] and "refused (HTTP 403)" in out
