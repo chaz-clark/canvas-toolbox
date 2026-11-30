@@ -223,3 +223,97 @@ def test_the_run_stops_when_canvas_stops_answering(monkeypatch, capsys):
     rc, calls, out = _run(monkeypatch, capsys, course, "--all", "--apply")
     posts = sum(1 for m, _ in calls if m == "POST")
     assert rc == 1 and posts == 3 * 4 and "Not tried: 2" in out
+
+
+# --- review: what the read-back confirms, causes, counts --------------------
+
+def test_an_older_override_isnt_taken_for_this_runs_after_a_lost_reply(monkeypatch, capsys):
+    """An old late grace that still has its Until date: Canvas refuses the new one
+    (L49), and the read-back must repair the old one, not call it confirmed."""
+    course = _Course()
+    old = {"id": 7, "student_ids": [UID], "title": sla._OVERRIDE_TITLE,
+           "lock_at": "2026-12-21T06:59:00Z", "due_at": "2026-12-20T06:59:00Z"}
+    course.overrides[1] = [old]
+    puts = []
+
+    def route(method, url, kwargs):
+        if method == "POST":
+            _Course.route(course, method, url, kwargs)  # refused: taken...
+            return requests.exceptions.ReadTimeout("the reply never came")  # ...reply lost
+        if method == "PUT":
+            puts.append(kwargs["data"])
+            old["lock_at"] = None
+            return _Resp(200, dict(old))
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, _, out = _run(monkeypatch, capsys, course, "--assignment-id", "1", "--apply")
+    assert rc == 0 and len(puts) == 1 and "[FIXED]" in out
+    assert "confirmed by reading it back" not in out
+
+
+def test_an_older_reschedule_isnt_taken_for_a_different_one(monkeypatch, capsys):
+    course = _Course()
+    course.overrides[1] = [{"id": 7, "student_ids": [UID], "title": sla._SHIFT_TITLE,
+                            "due_at": "2026-12-22T06:59:00Z", "lock_at": None}]
+    course.lost_before_landing = True
+    rc, _, out = _run(monkeypatch, capsys, course, "--assignment-id", "1",
+                      "--shift-by-days", "3", "--apply")
+    assert "confirmed by reading it back" not in out and "--remove it first" in out
+
+
+def test_remove_counts_only_what_it_removed(monkeypatch, capsys):
+    course = _Course(n=2)
+    course.fail.add("overrides")
+    rc, _, out = _run(monkeypatch, capsys, course, "--all", "--remove", "--apply")
+    assert "Removed 0" in out and "Removed -" not in out
+
+
+def test_a_refusal_isnt_called_no_answer_and_doesnt_stop_the_run(monkeypatch, capsys):
+    course = _Course(n=5)
+
+    def route(method, url, kwargs):
+        if method == "GET" and re.search(r"/assignments/\d+$", url.split("?")[0]):
+            return _Resp(404, {})
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, _, out = _run(monkeypatch, capsys, course, "--all", "--apply")
+    assert rc == 1 and "Not done: 5" in out and "Not tried" not in out
+    assert "didn't answer" not in out and "HTTP 404" in out
+
+
+def test_a_failed_check_after_a_refusal_says_running_again_may_help(monkeypatch, capsys):
+    course = _Course()
+    course.overrides[1] = [{"id": 7, "student_ids": [UID], "title": sla._OVERRIDE_TITLE,
+                            "lock_at": None}]
+    course.fail.add("overrides")
+    rc, _, out = _run(monkeypatch, capsys, course, "--assignment-id", "1", "--apply")
+    assert rc == 1 and "couldn't read the overrides" in out
+    assert "already belongs to an assignment override" in out
+
+
+def test_a_repair_canvas_is_too_busy_for_is_named_and_counts_toward_the_stop(monkeypatch, capsys):
+    course = _Course(n=4)
+    for a in course.overrides:
+        course.overrides[a] = [{"id": 70 + a, "student_ids": [UID], "title": sla._OVERRIDE_TITLE,
+                                "lock_at": "2026-12-21T06:59:00Z"}]
+
+    def route(method, url, kwargs):
+        if method == "PUT":
+            return _Resp(503, {})
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, _, out = _run(monkeypatch, capsys, course, "--all", "--apply")
+    assert rc == 1 and "still busy" in out and "Not tried: 1" in out
+
+
+def test_a_reschedule_preview_survives_a_failed_read(monkeypatch, capsys):
+    course = _Course()
+    course.fail.add("assignment")
+    rc, _, out = _run(monkeypatch, capsys, course, "--assignment-id", "1", "--shift-by-days", "3")
+    assert rc == 1 and "couldn't read" in out
+
+
+def test_a_run_says_how_many_were_done(monkeypatch, capsys):
+    course = _Course(n=2)
+    rc, _, out = _run(monkeypatch, capsys, course, "--all", "--apply")
+    assert rc == 0 and "Done: 2" in out
