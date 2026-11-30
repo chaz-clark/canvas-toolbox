@@ -416,7 +416,7 @@ disables the chain even when `--no-chain` is not set.
 ## How to Use This Agent
 
 ### Prerequisites
-- `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --open`, never in chat).
+- `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --popup`, never in chat).
 - Course pulled locally: `uv run python lib/tools/canvas_sync.py --pull`.
 - Submissions staged at `grading/<assignment>/submissions_raw/` (or wherever the config points).
 - Per-instructor voice file at `agents/knowledge/student_feedback_voice_<instructor>.md` (or a stub if first cohort).
