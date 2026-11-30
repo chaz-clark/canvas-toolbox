@@ -139,6 +139,7 @@ from cb_init import env_stub_content, smoke_test_canvas
 # start. No circular import: cb_update.py does not import this module.
 from clone_health import clone_health
 from _allow_rules import ensure_allow_rules, explain as explain_allow_rules
+from _update_ping import report_update, status_lines, version_of
 from glossary_map import ensure_glossary_map
 from cb_update import (CLAUDE_SHIM, install_claude_shim, migrate_local_only_file,
                        plan_claude_shim, print_local_only_migration,
@@ -975,6 +976,12 @@ def verification_report(course_root: Path, clone: Path,
 # Entry point
 # ---------------------------------------------------------------------------
 
+def update_ping_lines(root: Path, clone: Path) -> list[str]:
+    """The update-ping step of a successful --apply (#571): send one if the
+    instructor said yes and this folder's version changed, and say what happened."""
+    return status_lines(report_update(root, version_of(clone), "flat"), "lib/tools/")
+
+
 def main() -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(
@@ -1179,6 +1186,10 @@ def main() -> int:
     # passed. A failed run records nothing, so the next attempt lists the same news.
     for pkg_id, fingerprint, approved_by in pending_approvals:
         record_approval(root, pkg_id, fingerprint, approved_by)
+
+    print()
+    for line in update_ping_lines(root, clone):
+        print(line)
 
     if to_copy or to_delete:
         print(f"\n{RELOAD_NOTICE}")

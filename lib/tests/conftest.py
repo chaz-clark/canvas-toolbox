@@ -57,6 +57,9 @@ def pytest_configure(config):
     `markdownify` is the canary — a declared dependency unlikely to be installed
     system-wide, so its absence means "wrong environment."
     """
+    # #571: a test run must never send a real update ping, even on a computer whose
+    # instructor said yes. Subprocesses inherit this; the ping tests unset it.
+    os.environ["CB_UPDATE_PINGS_OFF"] = "1"
     import importlib.util
     if importlib.util.find_spec("markdownify") is None:
         raise pytest.UsageError(

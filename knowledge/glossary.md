@@ -296,6 +296,14 @@ The current install shape, where the toolkit's files live directly in the course
 The older install shape, where the toolkit is a visible subfolder of the course folder.
 _Avoid_: Legacy mode
 
+**Update ping**:
+The anonymous note an update sends the toolkit's maintainer when a course folder's toolkit version changes: the old and new version, Mac/Windows/Linux, flat or nested, and the computer ID. Sent only after the instructor says yes, once per computer (`cb_update_pings.py`); never names, courses or students.
+_Avoid_: Telemetry, analytics, tracking
+
+**Computer ID**:
+The random number an update ping carries, so the maintainer can count computers. Made only when the instructor says yes, deleted when they say no, and tied to nothing else.
+_Avoid_: User ID, install ID, device ID
+
 **Pristine clone**:
 The hidden, untouched copy of the toolkit inside a flat-layout course folder, used only as the update source.
 _Avoid_: Hidden clone, cache
