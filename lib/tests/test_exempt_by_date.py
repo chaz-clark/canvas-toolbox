@@ -21,8 +21,8 @@ class _Resp:
 def _capture_put(monkeypatch, body):
     sent = {}
 
-    def fake_put(url, headers, json, timeout):
-        sent["json"] = json
+    def fake_put(url, headers, data, timeout):
+        sent["data"] = data
         return _Resp(body)
 
     monkeypatch.setattr(ebd.requests, "put", fake_put)
@@ -31,22 +31,23 @@ def _capture_put(monkeypatch, body):
 
 def test_excuse_sends_excuse_key(monkeypatch):
     # Canvas's write key is `excuse`; `excused` is silently ignored with a 200.
+    # Form-encoded: Canvas ignores a JSON false (L46), so both go as form fields.
     sent = _capture_put(monkeypatch, {"excused": True})
-    assert ebd.excuse_submission("https://x", "1", 2, 3, "t") is True
-    assert sent["json"] == {"submission": {"excuse": True}}
+    assert ebd.excuse_submission("https://x", "1", 2, 3, "t") == ""
+    assert sent["data"] == {"submission[excuse]": "true"}
 
 
 def test_excuse_fails_when_canvas_ignores_it(monkeypatch):
     _capture_put(monkeypatch, {"excused": False})
-    assert ebd.excuse_submission("https://x", "1", 2, 3, "t") is False
+    assert ebd.excuse_submission("https://x", "1", 2, 3, "t")  # a reason: not excused
 
 
 def test_unexcuse_sends_excuse_false_and_verifies(monkeypatch):
     sent = _capture_put(monkeypatch, {"excused": False})
-    assert ebd.unexcuse_submission("https://x", "1", 2, 3, "t") is True
-    assert sent["json"] == {"submission": {"excuse": False}}
+    assert ebd.unexcuse_submission("https://x", "1", 2, 3, "t") == ""
+    assert sent["data"] == {"submission[excuse]": "false"}
     _capture_put(monkeypatch, {"excused": True})
-    assert ebd.unexcuse_submission("https://x", "1", 2, 3, "t") is False
+    assert ebd.unexcuse_submission("https://x", "1", 2, 3, "t")  # a reason: still excused
 
 
 ASSIGNMENTS = [
@@ -71,7 +72,7 @@ def env(monkeypatch):
     excused = []
     monkeypatch.setattr(
         ebd, "excuse_submission",
-        lambda base, cid, aid, uid, tok: excused.append(aid) or True)
+        lambda base, cid, aid, uid, tok: excused.append(aid) or "")  # "" = excused
     return excused
 
 
@@ -109,7 +110,7 @@ def test_assignment_ids_empty_list_refused(monkeypatch, env, ids):
 
 
 def test_failed_excuse_exits_nonzero(monkeypatch, env):
-    monkeypatch.setattr(ebd, "excuse_submission", lambda *a: False)
+    monkeypatch.setattr(ebd, "excuse_submission", lambda *a: "Canvas refused (HTTP 403)")
     assert _run(monkeypatch, "--user-id", "5", "--assignment-ids", "11",
                 "--apply") == 1
 
@@ -120,8 +121,8 @@ def test_non_json_200_counts_as_not_excused(monkeypatch):
             raise ValueError("not json")
 
     monkeypatch.setattr(ebd.requests, "put", lambda *a, **k: _BadJson(None))
-    assert ebd.excuse_submission("https://x", "1", 2, 3, "t") is False
-    assert ebd.unexcuse_submission("https://x", "1", 2, 3, "t") is False
+    assert ebd.excuse_submission("https://x", "1", 2, 3, "t")
+    assert ebd.unexcuse_submission("https://x", "1", 2, 3, "t")
 
 
 def test_before_date_still_works(monkeypatch, env):
@@ -138,6 +139,8 @@ def test_assignments_are_read_as_the_student_sees_them(monkeypatch):
     calls = []
 
     class R:
+        status_code = 200
+
         def __init__(self, body, nxt=None):
             self._b, self.links = body, ({"next": {"url": nxt}} if nxt else {})
         def raise_for_status(self):
@@ -174,6 +177,7 @@ def test_paging_stops_on_a_next_link_already_read(monkeypatch):
     loop = "http://x/api/v1/users/900001/courses/1/assignments"
 
     class R:
+        status_code = 200
         links = {"next": {"url": loop}}
         def raise_for_status(self):
             pass

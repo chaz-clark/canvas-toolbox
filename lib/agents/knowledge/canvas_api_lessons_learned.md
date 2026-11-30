@@ -715,6 +715,26 @@ When building a new Canvas-touching tool, run through this checklist:
 
 ---
 
+### L46 — A JSON `false` for `submission[excuse]` is ignored; form-encoded `false` unexcuses
+
+**What Canvas does:** `PUT /courses/:id/assignments/:aid/submissions/:uid` with the JSON body `{"submission": {"excuse": false}}` answers 200 and leaves the submission excused (the answer's `excused` is still `true`). The same value sent form-encoded, `submission[excuse]=false` (or `0`), unexcuses it. JSON `true` and form `true` both excuse. Another case of P-LL1.
+
+**Why it matters:** `exempt_by_date --undo` sent the JSON form, so it never unexcused anything; it reported each as "still excused" because it checks the answer. It now sends both values form-encoded.
+
+**Provenance:** local Canvas (fake data), 2026-11-30: a fake student's excused submission, the three bodies above sent in turn and read back after each. Issue #445.
+
+---
+
+### L47 — The course's students/submissions list pages by bookmark: `page=2` answers 400
+
+**What Canvas does:** `GET /courses/:id/students/submissions?student_ids[]=…&page=2` answers 400 with "Invalid page; please restart iteration and follow `next` links". Its Link header gives bookmark URLs (`page=first`, then `page=bookmark:…`), not page numbers.
+
+**Why it matters:** a loop asking for `page=1, 2, 3…` fails on the second request for any student with a submission. `exempt_by_date --undo` did that, so it stopped before changing anything; it now follows the `next` link, as the toolkit's other list reads do.
+
+**Provenance:** local Canvas (fake data), 2026-11-30: `page=1` returned 29 submissions and Link headers with `page=first`; `page=2` returned the 400 above. Issue #445.
+
+---
+
 ## References
 
 Full provenance per fact in the frontmatter's `provenance.sources` — each lesson cites its discovery issue, the production incident (if any), and the defending tool.
