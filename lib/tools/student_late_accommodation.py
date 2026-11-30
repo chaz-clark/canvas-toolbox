@@ -112,6 +112,7 @@ from pathlib import Path
 
 import requests
 
+import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from canvas_course_guard import enforce as _course_guard  # set for an intervention (#475)
 
 try:
@@ -135,6 +136,15 @@ _SHIFT_TITLE = "Test reschedule (date-shifted)"
 # The only titles this tool writes; --remove deletes nothing else (#510).
 _TOOL_TITLES = (_OVERRIDE_TITLE, _SHIFT_TITLE)
 _TIMEOUT = 30
+NO_ANSWER = "Canvas didn't answer"
+STILL_BUSY = "Canvas was still busy"
+_NO_ANSWER_LIMIT = 3  # assignments in a row with no answer before the run stops (#445)
+
+
+def _req(method: str, url: str, **kwargs):
+    """Every Canvas call goes through the retry rules (#445). A create (POST) whose
+    reply was lost raises _cr.UnsureWrite and is never sent again."""
+    return _cr.request(method, url, client=requests, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -391,8 +401,7 @@ def fetch_published_assignments(base_url: str, course_id: str,
     out: list[dict] = []
     page = 1
     while True:
-        r = requests.get(
-            f"{base_url}/api/v1/courses/{course_id}/assignments",
+        r = _req("GET", f"{base_url}/api/v1/courses/{course_id}/assignments",
             headers=headers,
             params={"per_page": 100, "page": page, "override_assignment_dates": "false"},
             timeout=_TIMEOUT,
@@ -414,8 +423,7 @@ def fetch_assignment(base_url: str, course_id: str, assignment_id: int,
     students' overrides by default, so the dates could be another student's, and
     every override built from them would carry that student's dates (#521)."""
     headers = {"Authorization": f"Bearer {token}"}
-    r = requests.get(
-        f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}",
+    r = _req("GET", f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}",
         headers=headers, params={"override_assignment_dates": "false"}, timeout=_TIMEOUT,
     )
     r.raise_for_status()
@@ -425,8 +433,7 @@ def fetch_assignment(base_url: str, course_id: str, assignment_id: int,
 def post_override(base_url: str, course_id: str, assignment_id: int,
                   payload: dict, token: str) -> tuple[int, dict]:
     headers = {"Authorization": f"Bearer {token}"}
-    r = requests.post(
-        f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}/overrides",
+    r = _req("POST", f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}/overrides",
         headers=headers, data=payload, timeout=_TIMEOUT,
     )
     try:
@@ -449,7 +456,7 @@ def fetch_student_modules(base_url: str, course_id: str, user_id: int,
         p: dict | None = {**params, "per_page": 100}
         while url and url not in seen:
             seen.add(url)
-            r = requests.get(url, headers=headers, params=p, timeout=_TIMEOUT)
+            r = _req("GET", url, headers=headers, params=p, timeout=_TIMEOUT)
             r.raise_for_status()
             out += r.json() or []
             url, p = r.links.get("next", {}).get("url"), None
@@ -466,8 +473,7 @@ def fetch_student_modules(base_url: str, course_id: str, user_id: int,
 def put_override(base_url: str, course_id: str, assignment_id: int,
                  override_id: int, payload: dict, token: str) -> tuple[int, dict]:
     headers = {"Authorization": f"Bearer {token}"}
-    r = requests.put(
-        f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}/overrides/{override_id}",
+    r = _req("PUT", f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}/overrides/{override_id}",
         headers=headers, data=payload, timeout=_TIMEOUT,
     )
     try:
@@ -489,7 +495,7 @@ def list_overrides(base_url: str, course_id: str, assignment_id: int,
     seen: set = set()
     while url and url not in seen:
         seen.add(url)
-        r = requests.get(url, headers=headers, params=params, timeout=_TIMEOUT)
+        r = _req("GET", url, headers=headers, params=params, timeout=_TIMEOUT)
         r.raise_for_status()
         out += r.json() or []
         url = r.links.get("next", {}).get("url")
@@ -500,8 +506,7 @@ def list_overrides(base_url: str, course_id: str, assignment_id: int,
 def delete_override(base_url: str, course_id: str, assignment_id: int,
                     override_id: int, token: str) -> int:
     headers = {"Authorization": f"Bearer {token}"}
-    r = requests.delete(
-        f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}/overrides/{override_id}",
+    r = _req("DELETE", f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}/overrides/{override_id}",
         headers=headers, timeout=_TIMEOUT,
     )
     return r.status_code
@@ -575,25 +580,32 @@ def main() -> int:
             return 2
 
     assignments: list[dict] = []
-    if args.assignment_id:
-        assignment_ids = [args.assignment_id]
-        scope_label = f"assignment {args.assignment_id}"
-    elif args.all:
-        assignments = fetch_published_assignments(base_url, course_id, token)
-        assignment_ids = [a["id"] for a in assignments]
-        scope_label = f"ALL {len(assignment_ids)} published"
-    elif args.from_date:
-        assignments = fetch_published_assignments(base_url, course_id, token)
-        filtered = filter_assignments_by_due_from(assignments, args.from_date)
-        assignment_ids = [a["id"] for a in filtered]
-        scope_label = f"{len(assignment_ids)} due on/after {args.from_date}"
-    else:  # --from-days-ago
-        cutoff = cutoff_from_days_ago(args.from_days_ago)
-        assignments = fetch_published_assignments(base_url, course_id, token)
-        filtered = filter_assignments_by_due_from(assignments, cutoff)
-        assignment_ids = [a["id"] for a in filtered]
-        scope_label = (f"{len(assignment_ids)} due in the last "
-                       f"{args.from_days_ago} days + future (cutoff {cutoff})")
+    try:
+        if args.assignment_id:
+            assignment_ids = [args.assignment_id]
+            scope_label = f"assignment {args.assignment_id}"
+        elif args.all:
+            assignments = fetch_published_assignments(base_url, course_id, token)
+            assignment_ids = [a["id"] for a in assignments]
+            scope_label = f"ALL {len(assignment_ids)} published"
+        elif args.from_date:
+            assignments = fetch_published_assignments(base_url, course_id, token)
+            filtered = filter_assignments_by_due_from(assignments, args.from_date)
+            assignment_ids = [a["id"] for a in filtered]
+            scope_label = f"{len(assignment_ids)} due on/after {args.from_date}"
+        else:  # --from-days-ago
+            cutoff = cutoff_from_days_ago(args.from_days_ago)
+            assignments = fetch_published_assignments(base_url, course_id, token)
+            filtered = filter_assignments_by_due_from(assignments, cutoff)
+            assignment_ids = [a["id"] for a in filtered]
+            scope_label = (f"{len(assignment_ids)} due in the last "
+                           f"{args.from_days_ago} days + future (cutoff {cutoff})")
+
+    except requests.RequestException as exc:
+        # A read that fails is never "nothing there" (#445).
+        print(f"ERROR: couldn't read the course's assignments from Canvas. Nothing was "
+              f"changed. ({type(exc).__name__})", file=sys.stderr)
+        return 1
 
     mode = "REMOVE" if args.remove else "ADD"
     apply_ = "APPLY" if args.apply else "DRY-RUN"
@@ -637,16 +649,40 @@ def main() -> int:
                         if state.get(pid) in ("unlocked", "started")}) if blocked else []
 
     fails = 0
-    removed = skipped = repaired = already = 0
-    for aid in assignment_ids:
+    removed = skipped = repaired = already = done = 0
+    not_done: list[str] = []
+    unsure: list[str] = []
+    not_tried: list[int] = []
+    streak = 0  # assignments in a row Canvas didn't answer (#445)
+
+    def no_answer(exc: Exception) -> str:
+        return f"{NO_ANSWER} after several tries ({type(exc).__name__})"
+
+    def failed(aid: int, why: str) -> None:
+        nonlocal fails
+        fails += 1
+        print(f"  [FAIL] {aid}: {why[:200]}")
+        not_done.append(f"assignment {aid}: {why[:160]}")
+
+    for n, aid in enumerate(assignment_ids):
+        if args.apply and streak >= _NO_ANSWER_LIMIT:
+            # Canvas has stopped answering: don't wait out every assignment (#445).
+            not_tried = assignment_ids[n:]
+            break
+        answered = True
         if args.remove:
-            overrides = list_overrides(base_url, course_id, aid, token)
+            try:
+                overrides = list_overrides(base_url, course_id, aid, token)
+            except requests.RequestException as exc:
+                failed(aid, f"couldn't read its overrides: {no_answer(exc)}")
+                streak += 1
+                continue
             mine = filter_my_overrides(overrides, uid)
             if not mine:
                 print(f"  [--] {aid}: no override for this student")
             for o in mine:
-                n = len(o.get("student_ids") or [])
-                label = f"override {o['id']} {o.get('title')!r} ({n} student(s))"
+                n_students = len(o.get("student_ids") or [])
+                label = f"override {o['id']} {o.get('title')!r} ({n_students} student(s))"
                 why = skip_reason(o, uid)
                 if why:
                     print(f"  [SKIP] {aid}: {label}: {why}. Change it in "
@@ -657,11 +693,24 @@ def main() -> int:
                 if not args.apply:
                     print(f"  [DRY] {aid}: would remove {label}")
                     continue
-                code = delete_override(base_url, course_id, aid, o["id"], token)
-                ok = "OK " if code == 200 else "FAIL"
-                if code != 200:
-                    fails += 1
-                print(f"  [{ok}] {aid}: removed override {o['id']} (HTTP {code})")
+                try:
+                    code = delete_override(base_url, course_id, aid, o["id"], token)
+                except requests.RequestException as exc:
+                    failed(aid, f"removing {label}: {no_answer(exc)}")
+                    answered = False
+                    continue
+                if code in (200, 404):
+                    # 404: already gone, e.g. a removal that landed before its reply
+                    # was lost and was sent again (#445).
+                    done += 1
+                    print(f"  [OK ] {aid}: removed override {o['id']} "
+                          f"({'already gone' if code == 404 else f'HTTP {code}'})")
+                elif code in _cr._RETRY_STATUS:
+                    failed(aid, f"removing {label}: {STILL_BUSY} after several tries (HTTP {code})")
+                    answered = False
+                else:
+                    failed(aid, f"removing {label}: Canvas refused (HTTP {code})")
+            streak = 0 if answered else streak + 1
         else:
             if not args.apply:
                 if args.shift_by_days:
@@ -677,12 +726,48 @@ def main() -> int:
                     print(f"  [DRY] {aid}: would add late grace — Available from and Due "
                           f"unchanged, no Until date")
                 continue
-            assignment = fetch_assignment(base_url, course_id, aid, token)
+            try:
+                assignment = fetch_assignment(base_url, course_id, aid, token)
+            except requests.RequestException as exc:
+                failed(aid, f"couldn't read the assignment: {no_answer(exc)}")
+                streak += 1
+                continue
             if args.shift_by_days:
                 payload = build_shift_payload(assignment, uid, args.shift_by_days)
             else:
                 payload = build_override_payload(assignment, uid)
-            code, body = post_override(base_url, course_id, aid, payload, token)
+            title = payload["assignment_override[title]"]
+            try:
+                code, body = post_override(base_url, course_id, aid, payload, token)
+            except _cr.UnsureWrite:
+                code, body = None, {}
+            except requests.RequestException as exc:
+                failed(aid, no_answer(exc))
+                streak += 1
+                continue
+            if code is None or (code >= 500 and code not in _cr._RETRY_STATUS):
+                # The reply was lost, or a server error: it may have landed. Never sent
+                # again (Canvas refuses a second one anyway, L49): read it back.
+                landed = _cr.settle(lambda aid=aid, title=title: [
+                    o for o in filter_my_overrides(list_overrides(base_url, course_id, aid, token), uid)
+                    if o.get("title") == title])
+                if landed:
+                    done += 1
+                    streak = 0
+                    print(f"  [OK ] {aid}: override id={landed[0].get('id')} "
+                          f"(confirmed by reading it back)")
+                else:
+                    unsure.append(f"assignment {aid}: Canvas's reply was lost, or it answered "
+                                  f"with a server error, and the override couldn't be confirmed")
+                    print(f"  [UNSURE] {aid}: the reply was lost and the override couldn't be "
+                          f"confirmed; check the student's dates in Assign To")
+                    streak += 1
+                continue
+            if code in _cr._RETRY_STATUS:
+                failed(aid, f"{STILL_BUSY} after several tries (HTTP {code})")
+                streak += 1
+                continue
+            streak = 0
             if code not in (200, 201):
                 # Canvas refuses a second override for the same student. Look
                 # only now, so the normal path never lists overrides (#511).
@@ -705,18 +790,22 @@ def main() -> int:
                               f"Nothing sent; change it in Canvas's Assign To if needed.")
                         skipped += 1
                         continue
-                    code, body = put_override(base_url, course_id, aid, o["id"],
-                                              build_repair_payload(o, uid), token)
+                    try:
+                        code, body = put_override(base_url, course_id, aid, o["id"],
+                                                  build_repair_payload(o, uid), token)
+                    except requests.RequestException as exc:
+                        failed(aid, f"repairing {label}: {no_answer(exc)}")
+                        continue
                     if code in (200, 201):
                         print(f"  [FIXED] {aid}: {label} was already there; "
                               f"Until date removed (due={body.get('due_at')})")
                         repaired += 1
                         continue
             if code not in (200, 201):
-                fails += 1
                 reason = body.get("errors") or body.get("message") or "no reason given"
-                print(f"  [FAIL] {aid}: HTTP {code}: {str(reason)[:200]}")
+                failed(aid, f"HTTP {code}: {str(reason)[:200]}")
                 continue
+            done += 1
             print(f"  [OK ] {aid}: override id={body.get('id')} "
                   f"due={body.get('due_at')} unlock={body.get('unlock_at')} "
                   f"lock={body.get('lock_at')}")
@@ -764,9 +853,23 @@ def main() -> int:
         if to_finish:
             print(f"Modules unlock in order: the student needs to finish "
                   f"{', '.join(repr(n) for n in to_finish)} first.")
-    if fails:
-        print(f"\n{fails} operation(s) failed; Canvas's reason is on each FAIL line. "
-              f"A re-run helps only if that reason was temporary.", file=sys.stderr)
+    # Done / not done / unsure / not tried (#445)
+    if not_done:
+        print(f"\nNot done: {len(not_done)} (failed; Canvas's reason is on each line, and "
+              f"running it again helps only if that reason was temporary):", file=sys.stderr)
+        for line in not_done:
+            print(f"  - {line}", file=sys.stderr)
+    if unsure:
+        print(f"\nUnsure: {len(unsure)}. Check the student's dates in each assignment's Assign "
+              f"To before running it again (it won't make a second override: Canvas allows "
+              f"one per student, L49):", file=sys.stderr)
+        for line in unsure:
+            print(f"  - {line}", file=sys.stderr)
+    if not_tried:
+        print(f"\nNot tried: {len(not_tried)} (Canvas didn't answer {_NO_ANSWER_LIMIT} "
+              f"assignments in a row, so the run stopped): "
+              f"{', '.join(map(str, not_tried))}", file=sys.stderr)
+    if fails or unsure or not_tried:
         return 1
     if skipped and not args.remove:
         # Not done for the student: callers (apply_sas_accommodations) must not

@@ -745,6 +745,16 @@ When building a new Canvas-touching tool, run through this checklist:
 
 ---
 
+### L49 — Canvas keeps one override per student per assignment; a second is refused
+
+**What Canvas does:** `POST /courses/:id/assignments/:aid/overrides` with `assignment_override[student_ids][]` for a student who is already in an override on that assignment answers 400 with `assignment_override_students: "already belongs to an assignment override"` (`type: taken`), and nothing is created. Sent twice in a row for the same student, the first made the override (201) and the second was refused.
+
+**Why it matters:** a late-grace or reschedule override sent again can't make a second override for the student. `student_late_accommodation` still doesn't send one again after a lost reply: it reads the assignment's overrides back after 5 and 20 seconds and counts it done if its own override for the student is there. The refusal is also how `--apply` finds an override the student already has (#511).
+
+**Provenance:** local Canvas (fake data), 2026-11-30: a fake student on an assignment with no overrides, the same override sent twice, then deleted; then a run of the tool with the override's reply cut by a proxy, which read back one override. Issue #445.
+
+---
+
 ## References
 
 Full provenance per fact in the frontmatter's `provenance.sources` — each lesson cites its discovery issue, the production incident (if any), and the defending tool.

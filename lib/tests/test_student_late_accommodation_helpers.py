@@ -520,6 +520,8 @@ def _run_add(monkeypatch, capsys, existing, extra=()):
     sent = []
     monkeypatch.setattr(sla, "_course_guard", lambda *a, **k: None)
     monkeypatch.setattr(sla, "fetch_assignment", lambda *a, **k: {"id": 5, "due_at": "2026-04-15T23:59:00Z"})
+    # The modules read went to the network and failed; since #445 that's retried with pauses.
+    monkeypatch.setattr(sla, "fetch_student_modules", lambda *a, **k: [])
     monkeypatch.setattr(sla, "post_override", lambda *a, **k: (400, _REFUSED))
     if isinstance(existing, Exception):
         def boom(*a, **k):

@@ -75,6 +75,16 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
   quiz's Moderate page, or open it in Student View, before running it again. A read that fails
   stops the run with "Nothing was changed"; after 3 quizzes in a row get no answer it
   stops and lists what it didn't try.
+- **Late grace and dropped connections** (since 2.21.8, #445):
+  `student_late_accommodation` never sends an override twice. One whose reply was lost
+  is read back from the assignment's overrides and counts as done only if the tool's
+  own override for the student is there; otherwise it's listed as **Unsure**: tell the
+  instructor to check the student's dates in that assignment's Assign To. Running it
+  again can't make a second override (lesson L49: Canvas keeps one per student per
+  assignment). A `--remove` whose reply was lost and that comes back "not found" was
+  removed. A read that fails stops the run with "Nothing was changed"; an assignment it
+  can't read is not done, and after 3 in a row with no answer the run stops and lists
+  what it didn't try.
 - **Canvas write lessons that bite here:** overrides + due-date changes need the full
   `due_at`/`lock_at`/`unlock_at` trio, and a group override sometimes needs a forced
   recalc before Canvas honors it (`fix_group_override_recalc.py`).
