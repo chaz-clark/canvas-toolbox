@@ -344,7 +344,7 @@ def test_credential_next_step_is_addressed_to_the_agent(capsys):
     cb_init._print_credential_next_step()
     out = capsys.readouterr().out
     assert "FOR THE AGENT" in out
-    assert "cb_enter_token.py --open" in out
+    assert "cb_enter_token.py --popup" in out
     assert "NEVER ask for the token itself" in out
     for banned in ("vim", "nano", "open a terminal", "copy-paste"):
         assert banned not in out.lower(), f"still tells the human to {banned!r}"

@@ -250,14 +250,14 @@ The agent checks for all of the above and flags deviations with a suggested fix.
 
 ### Prerequisites
 - Python 3.10+, uv
-- `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --open`, never in chat)
+- `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --popup`, never in chat)
 - `course/` folder populated via `canvas_sync.py --init` (see below)
 
 ### Setup
 ```bash
 uv sync
 cp .env.example .env
-# Add CANVAS_COURSE_ID; then cb_enter_token.py --open for the token
+# Add CANVAS_COURSE_ID; then cb_enter_token.py --popup for the token
 ```
 
 ### Using canvas_sync.py
@@ -300,7 +300,7 @@ course/
 **What is NOT pulled**: gradebook, submissions, enrollments, student data — Canvas-generated, not instructor-authored.
 
 ### Prerequisites
-- `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --open`, never in chat)
+- `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --popup`, never in chat)
 - `course/` folder populated via `canvas_sync.py --init`
 
 ---

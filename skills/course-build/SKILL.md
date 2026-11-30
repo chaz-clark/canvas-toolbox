@@ -45,8 +45,10 @@ in Canvas by hand break the chain. The rule for the instructor, in plain languag
   profile with `CANVAS_API_TOKEN` and `CANVAS_BASE_URL` only (owner-only; `_env_loader`
   reads it as a fallback). Each course keeps its own `CANVAS_COURSE_ID` in that
   folder's `.env`. A course ID in the token file is ignored on purpose, so a repo with
-  a missing `.env` can't inherit the last-configured course. To enter a token, run
-  `cb_enter_token.py --open` (the instructor pastes it into the file that opens), then
+  a missing `.env` can't inherit the last-configured course. To enter a token, tell the instructor
+  the token popup is opening, then run `cb_enter_token.py --popup --base-url <address>`
+  in the background or with an 11-minute timeout (they paste it into the popup; it's
+  checked and saved); where no popup exists, `--open`, then
   `--check`. To move one already in a `.env`, `cb_secure_token.py` (dry run, then
   `--apply`). Never read the token file, and never ask for a token in chat.
 - Opened from a folder that contains several courses: stop and tell the instructor to open one course folder per window. `enforce()` refuses writes from there.
