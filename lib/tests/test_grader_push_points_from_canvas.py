@@ -73,3 +73,49 @@ def test_the_assignment_read_carries_points_and_rubric(monkeypatch):
     meta = gp.fetch_assignment_lock_state("https://canvas.invalid", "1", {}, "77")
     assert meta["points_possible"] == 10 and meta["rubric_points"] == 10
     assert meta["use_rubric_for_grading"] and meta["rubric"][0]["points"] == 6.0
+
+
+def test_a_rubric_md_from_grader_rubric_fetch_matches_its_own_canvas_rubric(tmp_path):
+    import grader_rubric_fetch as grf
+    canvas = [
+        {"id": "a", "description": "Code\nruns  well", "long_description": "", "points": 6.0, "ratings": []},
+        {"id": "b", "description": "Write-up | report", "long_description": "", "points": 4.0, "ratings": []},
+        {"id": "c", "description": "", "long_description": "", "points": 0.0, "ratings": []},
+    ]
+    md = tmp_path / "RUBRIC.md"
+    md.write_text(grf.rubric_markdown({"id": 77, "name": "Fake", "rubric": canvas}, "2026-11-29"))
+    assert gp.rubric_md_mismatches(md, [{"description": c["description"], "points": c["points"]}
+                                        for c in canvas]) == []
+
+
+def test_total_rows_and_pts_units_are_read(tmp_path):
+    p = _rubric(tmp_path, ["| 1 | Code runs | 6 pts | judgment | — |", "| 2 | Write-up | 4 | judgment | — |",
+                           "| | **Total** | 10 | | |"])
+    assert gp.rubric_md_mismatches(p, CANVAS) == []
+
+
+def test_a_rubric_md_for_a_different_rubric_is_not_compared(tmp_path):
+    # Two outputs of one task: this RUBRIC.md belongs to the other assignment.
+    p = _rubric(tmp_path, ["| 1 | Reflection | 3 | judgment | — |"])
+    assert gp.rubric_md_mismatches(p, CANVAS) == []
+
+
+@pytest.mark.parametrize("grade", ["1e5", "inf", "nan", "500 %"])
+def test_odd_numbers_are_refused(grade):
+    assert gp.points_problem(grade, "points", 10)
+
+
+def test_gpa_scale_numbers_are_bounded_like_points():
+    assert gp.points_problem("12", "gpa_scale", 10) and not gp.points_problem("A", "gpa_scale", 10)
+
+
+def test_a_rubric_without_settings_is_totalled_from_its_criteria(monkeypatch):
+    body = {"grading_type": "points", "points_possible": 10, "use_rubric_for_grading": True,
+            "rubric": CANVAS}
+
+    class _R:
+        def raise_for_status(self): pass
+        def json(self): return body
+    monkeypatch.setattr(gp.requests, "get", lambda *a, **k: _R())
+    meta = gp.fetch_assignment_lock_state("https://canvas.invalid", "1", {}, "77")
+    assert meta["rubric_points"] == 10.0 and gp.rubric_disagreement(meta) is None
