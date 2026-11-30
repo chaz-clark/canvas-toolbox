@@ -3,9 +3,9 @@
 A free-form submission has no Name: / From: / sign-off line, so the class roster
 (.known_names.txt) is what scrubs the author's name. The Word adapter set every such
 file aside in _REVIEW; the PDF adapter let the same letter through. The rule now, for
-both: a free-form file goes through when the roster is complete (grader_fetch fills it
-from the whole class) and is set aside in _REVIEW only when the roster is missing or
-short. A Name: line is scrubbed in both formats. Names here are visibly fake.
+both: a free-form file goes through when the list exists and isn't empty (grader_fetch
+always fills it from the whole class) and is set aside in _REVIEW only when it's missing
+or empty. A Name: line is scrubbed in both formats. Names here are visibly fake.
 """
 import sys
 from pathlib import Path
@@ -60,10 +60,11 @@ def test_free_form_is_set_aside_when_there_is_no_roster(monkeypatch, tmp_path, a
 
 
 @BOTH
-def test_free_form_is_set_aside_when_the_roster_is_short(monkeypatch, tmp_path, adapter):
-    # 1 name for 2 submissions: fewer names than submissions.
+def test_any_non_empty_list_lets_free_form_through(monkeypatch, tmp_path, adapter):
+    # One name for two submissions is enough: the rule is "the list exists and isn't empty".
     rc, out, review = _run(monkeypatch, tmp_path, adapter, FREE_FORM, ["Fakey Fakerson"])
-    assert rc == 2 and len(review) == 2
+    assert rc == 0 and len(out) == 2 and review == []
+    assert all("Fakerson" not in f.read_text() for f in out)
 
 
 @BOTH
@@ -96,3 +97,9 @@ def test_a_real_word_file_follows_the_rule(monkeypatch, tmp_path):
             assert rc == 0 and len(out) == 1 and "Fakerson" not in out[0].read_text()
         else:
             assert rc == 2 and len(list((deid / "_REVIEW").glob("*.md"))) == 1
+
+
+@BOTH
+def test_a_list_with_only_a_hand_added_nickname_counts(monkeypatch, tmp_path, adapter):
+    rc, out, review = _run(monkeypatch, tmp_path, adapter, FREE_FORM, ["Fakey"])
+    assert rc == 0 and review == [] and all("Fakey" not in f.read_text() for f in out)

@@ -398,7 +398,7 @@ Anything that grants access: a Canvas token, an API key, a password or a private
 _Avoid_: Secret, token (alone, for any credential)
 
 **Known-names list**:
-`.known_names.txt` in a grading folder: the students' Canvas names that de-identification removes. It is local only. It holds Canvas names, not the nicknames students may sign with.
+`.known_names.txt` in a grading folder: the names de-identification removes. It is local only. `grader_fetch` fills it with every student in the course, by full name and by the name they go by in Canvas; an instructor can add nicknames by hand.
 _Avoid_: Roster (for this file), names file
 
 **Set-aside folder**:

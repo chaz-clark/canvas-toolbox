@@ -103,7 +103,7 @@ The default invocation is `grader_fetch.py` — one command lands at a fully-de-
 
 ```
 grader_fetch.py --challenge-dir grading/<asg> --assignment-id <aid>
-  ├─ STEP A: Roster pre-fetch (DEFAULT ON; --no-roster opts out)
+  ├─ STEP A: The course's students (ALWAYS; a failure stops the fetch)
   │     GET /courses/:cid/users?enrollment_type[]=student
   │     → .known_names.txt populated with ALL enrolled students
   │     (not just submitters — catches peer mentions of non-submitters)
@@ -133,8 +133,8 @@ grader_fetch.py --challenge-dir grading/<asg> --assignment-id <aid>
   │
   │     SET-ASIDE PATH (issues #50, #538 — Word and PDF format adapters):
   │     If a letter has no Name: header, no From: letterhead, and no
-  │     recognized sign-off-then-name pattern, AND .known_names.txt has
-  │     fewer names than submissions, the file is written to the
+  │     recognized sign-off-then-name pattern, AND .known_names.txt is
+  │     missing or empty, the file is written to the
   │     set-aside folder submissions_deid/_REVIEW/ instead. The agent
   │     chain stops (non-zero exit) until the instructor clears it. With
   │     a full known-names list it goes through, scrubbed with the list
