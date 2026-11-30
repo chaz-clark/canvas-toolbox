@@ -148,6 +148,9 @@ def test_a_negative_retry_after_falls_back_to_the_usual_wait(monkeypatch):
 
 def _push(monkeypatch, tmp_path, capsys, page_result):
     import canvas_sync as cs
+    # Run in an empty folder: from the toolkit checkout, a local course/ mirror's
+    # _course.json made the update send its dates to the real Canvas.
+    monkeypatch.chdir(tmp_path)
     files = {}
     for n in range(5):
         f = tmp_path / f"page{n}.html"
