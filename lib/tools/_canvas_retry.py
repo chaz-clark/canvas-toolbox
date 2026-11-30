@@ -26,6 +26,9 @@ Instructors report the Canvas connection dropping during long tasks. Three rules
     is asked for with on_duplicate=overwrite, so a send that had landed is
     replaced, not doubled. Each retry asks for a new slot and reopens the file.
 
+  * settle(look) is how a caller resolves an UnsureWrite: look for the thing
+    again (by title, say) after 5 s and after another 20 s, never send it again.
+
 Each retry prints one plain line to stderr, so a long run shows why it paused.
 """
 from __future__ import annotations
@@ -39,6 +42,7 @@ _WAITS = (2, 5, 15)            # seconds before attempts 2, 3 and 4
 _RETRY_STATUS = {429, 502, 503, 504}
 _NOT_RECEIVED_STATUS = {429, 503}  # Canvas refused it: nothing was created
 _MAX_RETRY_AFTER = 60
+_SETTLE_WAITS = (5, 20)  # seconds before each look for a create that may have landed
 
 
 # A dropped or cut connection. A reply cut off partway (ChunkedEncodingError,
@@ -154,3 +158,19 @@ def send_file(start, local_path, filename: str, content_type: str, *,
             continue
         return resp
     return resp  # pragma: no cover - the loop always returns or raises
+
+
+def settle(look, *, sleep=None):
+    """After an UnsureWrite: return what `look()` finds, looking after 5 s and
+    again after another 20 s. The create is never sent again. Returns None when
+    it isn't found or Canvas can't be asked (any requests exception)."""
+    sleep = sleep or time.sleep
+    for wait in _SETTLE_WAITS:
+        sleep(wait)
+        try:
+            found = look()
+        except requests.exceptions.RequestException:
+            return None
+        if found:
+            return found
+    return None

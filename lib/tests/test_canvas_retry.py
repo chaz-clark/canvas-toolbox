@@ -191,3 +191,17 @@ def test_a_file_whose_create_may_have_landed_is_unsure_not_not_done(monkeypatch,
     assert "Unsure: 1 file(s)" in out and "page0.html" in out.split("Unsure: 1 file(s)")[1]
     assert "Not done" not in out
     assert "Updated 4/5 files" in out
+
+
+def test_settle_looks_twice_then_gives_up_and_never_raises():
+    waits, looks = [], []
+
+    def look():
+        looks.append(1)
+        return None if len(looks) == 1 else "found"
+    assert cr.settle(look, sleep=waits.append) == "found" and waits == [5, 20]
+
+    def down():
+        raise requests.exceptions.ConnectionError("down")
+    assert cr.settle(down, sleep=lambda s: None) is None
+    assert cr.settle(lambda: None, sleep=lambda s: None) is None
