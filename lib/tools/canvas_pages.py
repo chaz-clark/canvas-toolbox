@@ -10,6 +10,10 @@ check. Canvas auto-suffixes the URL on a title collision (-2/-4/-5/-6...) and a
 fresh module item is added each run, so the same page duplicated 4x across
 master/blueprint/sections over multiple sync runs. upsert_page() makes the
 create idempotent; page_in_module() guards the module-item link.
+
+Each helper takes an optional `request(method, url, **kwargs)`; the default sends
+it as before (requests.get/put/post). blueprint_sync passes its own, which applies
+the dropped-connection retry rules (#445).
 """
 
 from typing import Optional
@@ -19,12 +23,18 @@ import requests
 _TIMEOUT = 20
 
 
-def _paginated_get(base_url: str, headers: dict, endpoint: str, params: dict = None) -> list:
+def _plain(method: str, url: str, **kwargs):
+    """The default `request`: requests.get/put/post by name, as these helpers always sent."""
+    return getattr(requests, method.lower())(url, **kwargs)
+
+
+def _paginated_get(base_url: str, headers: dict, endpoint: str, params: dict = None,
+                   request=_plain) -> list:
     """GET a list endpoint, following Link rel="next". Returns [] on first error."""
     url = f"{base_url}/api/v1{endpoint}"
     out: list = []
     while url:
-        resp = requests.get(url, headers=headers, params=params, timeout=_TIMEOUT)
+        resp = request("GET", url, headers=headers, params=params, timeout=_TIMEOUT)
         if resp.status_code >= 400:
             return out
         data = resp.json()
@@ -40,7 +50,8 @@ def _paginated_get(base_url: str, headers: dict, endpoint: str, params: dict = N
     return out
 
 
-def find_pages_by_title(base_url: str, headers: dict, course_id: str, title: str) -> list:
+def find_pages_by_title(base_url: str, headers: dict, course_id: str, title: str,
+                        request=_plain) -> list:
     """Pages in course_id whose title EXACTLY matches `title` (case-insensitive,
     trimmed). Canvas's search_term is a partial match on title/body, so the
     exact filter is applied client-side."""
@@ -49,7 +60,7 @@ def find_pages_by_title(base_url: str, headers: dict, course_id: str, title: str
         return []
     pages = _paginated_get(
         base_url, headers, f"/courses/{course_id}/pages",
-        params={"search_term": title, "per_page": 100},
+        params={"search_term": title, "per_page": 100}, request=request,
     )
     return [p for p in pages if (p.get("title") or "").strip().lower() == want]
 
@@ -61,6 +72,7 @@ def upsert_page(
     title: str,
     body: str,
     published: bool = True,
+    request=_plain,
 ) -> tuple[Optional[str], str]:
     """Idempotently ensure a Page with `title` exists in course_id with the
     given body/published state.
@@ -72,15 +84,15 @@ def upsert_page(
                     pairs with #23 manual_review); page_url is None
       - "error:<detail>" the Canvas write failed; page_url is None
     """
-    matches = find_pages_by_title(base_url, headers, course_id, title)
+    matches = find_pages_by_title(base_url, headers, course_id, title, request=request)
 
     if len(matches) > 1:
         return None, "ambiguous"
 
     if len(matches) == 1:
         page_url = matches[0].get("url")
-        resp = requests.put(
-            f"{base_url}/api/v1/courses/{course_id}/pages/{page_url}",
+        resp = request(
+            "PUT", f"{base_url}/api/v1/courses/{course_id}/pages/{page_url}",
             headers=headers,
             json={"wiki_page": {"body": body, "published": published}},
             timeout=_TIMEOUT,
@@ -89,8 +101,8 @@ def upsert_page(
             return None, f"error:{resp.text[:150]}"
         return page_url, "updated"
 
-    resp = requests.post(
-        f"{base_url}/api/v1/courses/{course_id}/pages",
+    resp = request(
+        "POST", f"{base_url}/api/v1/courses/{course_id}/pages",
         headers=headers,
         json={"wiki_page": {"title": title, "body": body, "published": published}},
         timeout=_TIMEOUT,
@@ -106,13 +118,14 @@ def page_in_module(
     course_id: str,
     module_id,
     page_url: str,
+    request=_plain,
 ) -> bool:
     """True if a Page module-item with this page_url is already linked in the
     module. Guards against re-adding the same page as a duplicate module item."""
     items = _paginated_get(
         base_url, headers,
         f"/courses/{course_id}/modules/{module_id}/items",
-        params={"per_page": 100},
+        params={"per_page": 100}, request=request,
     )
     for it in items:
         if it.get("type") == "Page" and it.get("page_url") == page_url:

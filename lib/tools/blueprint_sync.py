@@ -52,6 +52,7 @@ from typing import Optional
 
 import requests
 
+import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
 from canvas_pages import page_in_module, upsert_page
@@ -120,12 +121,49 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {CANVAS_API_TOKEN}", "Content-Type": "application/json"}
 
 
+# Done / not done / unsure for the update's closing report (#445).
+_NOT_DONE: list[str] = []
+_UNSURE: list[str] = []
+_NO_ANSWER_LIMIT = 3
+_no_answer_in_a_row = 0
+
+
+class _CanvasStopped(requests.exceptions.RequestException):
+    """Canvas stopped answering, so this call wasn't sent."""
+
+
+def _http(method: str, url: str, **kwargs):
+    """Every Canvas call goes through the retry rules (#445), with this module's
+    `requests`, so tests' stubs apply. Each call is already tried 4 times; once
+    Canvas has failed to answer 3 times since the last change went through, the
+    rest aren't sent (_CanvasStopped), so a run doesn't wait out every item.
+    Only a change getting through resets the count: a read that answers doesn't
+    show that changes will (seen on a local Canvas taking reads but no writes)."""
+    global _no_answer_in_a_row
+    if _no_answer_in_a_row >= _NO_ANSWER_LIMIT:
+        raise _CanvasStopped("not tried: Canvas had stopped answering")
+    try:
+        resp = _cr.request(method, url, client=requests, **kwargs)
+    except (_cr.requests.RequestException, _cr.UnsureWrite):
+        _no_answer_in_a_row += 1
+        raise
+    if method.upper() != "GET":
+        _no_answer_in_a_row = 0
+    return resp
+
+
+def _no_answer(exc: Exception) -> str:
+    if isinstance(exc, _CanvasStopped):
+        return str(exc)
+    return f"Canvas didn't answer after several tries ({type(exc).__name__})"
+
+
 def _get(endpoint: str, params: dict = None):
-    """GET with pagination."""
+    """GET with pagination. Raises a requests exception if Canvas doesn't answer."""
     url = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
     results = []
     while url:
-        resp = requests.get(url, headers=_headers(), params=params, timeout=20)
+        resp = _http("GET", url, headers=_headers(), params=params, timeout=20)
         if resp.status_code >= 400:
             return None
         data = resp.json()
@@ -142,9 +180,18 @@ def _get(endpoint: str, params: dict = None):
     return results
 
 
-def _put(endpoint: str, payload: dict) -> dict:
-    resp = requests.put(f"{CANVAS_BASE_URL}/api/v1{endpoint}",
-                        headers=_headers(), json=payload, timeout=20)
+def _put(endpoint: str, payload: dict = None, *, form: dict = None) -> dict:
+    """PUT a JSON payload, or form fields (`form`). Never raises: a failure,
+    including no answer from Canvas, comes back as {"error": ...}."""
+    if form is None:
+        send = {"headers": _headers(), "json": payload}
+    else:
+        send = {"headers": {k: v for k, v in _headers().items() if k != "Content-Type"},
+                "data": form}
+    try:
+        resp = _http("PUT", f"{CANVAS_BASE_URL}/api/v1{endpoint}", timeout=20, **send)
+    except _cr.requests.RequestException as exc:
+        return {"error": _no_answer(exc)}
     if resp.status_code >= 400:
         return {"error": resp.text[:300]}
     try:
@@ -507,7 +554,15 @@ def cmd_push():
     bp_id = BLUEPRINT_COURSE_ID
     mappings = blueprint_index["mappings"]
     pushed_files = []
-    pushed = skipped = failed = 0
+    pushed = skipped = 0
+    global _no_answer_in_a_row
+    _no_answer_in_a_row = 0
+    _NOT_DONE.clear()
+    _UNSURE.clear()
+
+    def not_done(label: str, why: str) -> None:
+        print(f"    FAILED: {why}")
+        _NOT_DONE.append(label)
 
     print(f"Syncing master → blueprint course {bp_id}...\n")
 
@@ -522,26 +577,19 @@ def cmd_push():
             print("  [Settings] grading_standard")
             r = _put(f"/courses/{bp_id}", {"course": {"grading_standard_id": gs_id}})
             if r.get("error"):
-                print(f"    FAILED: {r['error']}")
-                failed += 1
+                not_done("settings/grading_standard", r["error"])
             else:
                 print(f"    OK")
                 pushed_files.append("settings/grading_standard")
 
         # Disable announcements on home page
         print("  [Settings] show_announcements_on_home_page → false")
-        resp = requests.put(
-            f"{CANVAS_BASE_URL}/api/v1/courses/{bp_id}",
-            headers=_headers(),
-            json={"course": {"show_announcements_on_home_page": False}},
-            timeout=20,
-        )
-        if resp.status_code < 400:
+        r = _put(f"/courses/{bp_id}", {"course": {"show_announcements_on_home_page": False}})
+        if not r.get("error"):
             print(f"    OK")
             pushed_files.append("settings/announcements")
         else:
-            print(f"    FAILED: {resp.text[:200]}")
-            failed += 1
+            not_done("settings/announcements", r["error"][:200])
 
         # Note: late_policy requires Canvas admin token (instructor token returns 403)
         # Set late_policy manually in Blueprint Settings or ask Canvas admin.
@@ -557,19 +605,13 @@ def cmd_push():
             print(f"  [Homepage] {hp_path.name}")
             body = hp_path.read_text(encoding="utf-8")
             page_url = bp_hp.get("page_url", "front-page")
-            resp = requests.put(
-                f"{CANVAS_BASE_URL}/api/v1/courses/{bp_id}/pages/{page_url}",
-                headers=_headers(),
-                json={"wiki_page": {"body": body}},
-                timeout=20,
-            )
-            if resp.status_code < 400:
+            r = _put(f"/courses/{bp_id}/pages/{page_url}", {"wiki_page": {"body": body}})
+            if not r.get("error"):
                 print(f"    OK")
                 pushed += 1
                 pushed_files.append("homepage.html")
             else:
-                print(f"    FAILED: {resp.text[:200]}")
-                failed += 1
+                not_done("homepage.html", r["error"][:200])
 
     # -----------------------------------------------------------------------
     # 3. Syllabus
@@ -580,25 +622,23 @@ def cmd_push():
         if syl_path.exists():
             print(f"  [Syllabus] syllabus.html")
             body = syl_path.read_text(encoding="utf-8")
-            resp = requests.put(
-                f"{CANVAS_BASE_URL}/api/v1/courses/{bp_id}",
-                headers=_headers(),
-                json={"course": {"syllabus_body": body}},
-                timeout=20,
-            )
-            if resp.status_code < 400:
+            r = _put(f"/courses/{bp_id}", {"course": {"syllabus_body": body}})
+            if not r.get("error"):
                 print(f"    OK")
                 pushed += 1
                 pushed_files.append("syllabus.html")
             else:
-                print(f"    FAILED: {resp.text[:200]}")
-                failed += 1
+                not_done("syllabus.html", r["error"][:200])
 
     # -----------------------------------------------------------------------
     # 4. Module items
     # -----------------------------------------------------------------------
     # Pull blueprint module IDs (for new page creation)
-    bp_modules_resp = _get(f"/courses/{bp_id}/modules", params={"per_page": 50})
+    modules_unread = None  # why the blueprint's modules couldn't be read, if they couldn't
+    try:
+        bp_modules_resp = _get(f"/courses/{bp_id}/modules", params={"per_page": 50})
+    except _cr.requests.RequestException as exc:
+        bp_modules_resp, modules_unread = None, _no_answer(exc)
     bp_modules_by_slug = {}
     if bp_modules_resp:
         for m in bp_modules_resp:
@@ -627,6 +667,10 @@ def cmd_push():
             if item_type == "Page":
                 title = master_meta.get("title") or master_path.stem.replace("-", " ").title()
                 mod_slug = master_meta.get("module_slug", "")
+                if modules_unread:
+                    print(f"  [Page] NEW {master_fp}")
+                    not_done(master_fp, f"couldn't read the blueprint's modules: {modules_unread}")
+                    continue
                 # Exact match only — no fuzzy
                 bp_mod_id = bp_modules_by_slug.get(mod_slug)
                 if not bp_mod_id:
@@ -639,30 +683,54 @@ def cmd_push():
                 published = master_meta.get("published", True)
                 # Idempotent upsert (issue #26): reuse an existing same-title
                 # blueprint page instead of POSTing a duplicate every run.
-                page_url, action = upsert_page(
-                    CANVAS_BASE_URL, _headers(), bp_id, title, body, published
-                )
+                try:
+                    page_url, action = upsert_page(
+                        CANVAS_BASE_URL, _headers(), bp_id, title, body, published,
+                        request=_http,
+                    )
+                    linked = page_url and page_in_module(
+                        CANVAS_BASE_URL, _headers(), bp_id, bp_mod_id, page_url,
+                        request=_http,
+                    )
+                except _cr.UnsureWrite:
+                    # Not sent again (#445). The next update finds the page by
+                    # title before creating one, so running it again is safe.
+                    print(f"    UNSURE: the page may have been created before the connection dropped")
+                    _UNSURE.append(master_fp)
+                    continue
+                except _cr.requests.RequestException as exc:
+                    not_done(master_fp, _no_answer(exc))
+                    continue
                 if action == "ambiguous":
                     print(f"    SKIP: >1 blueprint page already titled '{title}' — "
                           f"manual review (corrupted state; see #23/#26)")
                     skipped += 1
                     continue
                 if action.startswith("error"):
-                    print(f"    FAILED upsert: {action[6:]}")
-                    failed += 1
+                    not_done(master_fp, f"upsert: {action[6:]}")
                     continue
                 # Module-item guard (#26): don't re-link a page already in the module.
-                if page_in_module(CANVAS_BASE_URL, _headers(), bp_id, bp_mod_id, page_url):
+                if linked:
                     print(f"    {action.upper()} → {page_url} (already in module; not re-added)")
                     pushed += 1
                     pushed_files.append(master_fp)
                     continue
-                r2 = requests.post(
-                    f"{CANVAS_BASE_URL}/api/v1/courses/{bp_id}/modules/{bp_mod_id}/items",
-                    headers=_headers(),
-                    json={"module_item": {"type": "Page", "page_url": page_url, "position": 1}},
-                    timeout=20,
-                )
+                try:
+                    r2 = _http(
+                        "POST",
+                        f"{CANVAS_BASE_URL}/api/v1/courses/{bp_id}/modules/{bp_mod_id}/items",
+                        headers=_headers(),
+                        json={"module_item": {"type": "Page", "page_url": page_url, "position": 1}},
+                        timeout=20,
+                    )
+                except _cr.UnsureWrite:
+                    # The next update checks the module before linking (#26), so it's safe to run again.
+                    print(f"    {action.upper()} → {page_url}; UNSURE whether it was linked to the module")
+                    _UNSURE.append(f"{master_fp} (link to module)")
+                    continue
+                except _cr.requests.RequestException as exc:
+                    not_done(f"{master_fp} (link to module)", _no_answer(exc))
+                    continue
                 if r2.status_code < 400:
                     print(f"    {action.upper()} → {page_url} (linked to module)")
                     pushed += 1
@@ -753,7 +821,7 @@ def cmd_push():
             pushed += 1
             pushed_files.append(master_fp)
         else:
-            failed += 1
+            _NOT_DONE.append(master_fp)
 
     # -----------------------------------------------------------------------
     # 5. Module structure: published state, prerequisites, item order + published
@@ -805,18 +873,14 @@ def cmd_push():
 
         # Set module published state
         state = "active" if master_published else "unpublished"
-        r = requests.put(
-            f"{CANVAS_BASE_URL}/api/v1/courses/{bp_id}/modules/{bp_mod_id}",
-            headers={k: v for k, v in _headers().items() if k != "Content-Type"},
-            data={"module[workflow_state]": state},
-            timeout=20,
-        )
-        ok = r.status_code < 400
-        print(f"    {master_title}: published={master_published} → {'OK' if ok else 'FAILED'}")
+        r = _put(f"/courses/{bp_id}/modules/{bp_mod_id}", form={"module[workflow_state]": state})
+        ok = not r.get("error")
+        print(f"    {master_title}: published={master_published} → "
+              f"{'OK' if ok else 'FAILED: ' + r['error'][:80]}")
         if ok:
             pushed_files.append(f"module/{master_title}/published")
         else:
-            failed += 1
+            _NOT_DONE.append(f"module/{master_title}/published")
 
         # Track sprint modules for prerequisite chaining
         if "sprint" in _slug(master_title) or "project" in _slug(master_title):
@@ -842,40 +906,50 @@ def cmd_push():
             if master_position and master_position != bp_item.get("position"):
                 payload["module_item[position]"] = master_position
             if payload:
-                r2 = requests.put(
-                    f"{CANVAS_BASE_URL}/api/v1/courses/{bp_id}/modules/{bp_mod_id}/items/{bp_item_id}",
-                    headers={k: v for k, v in _headers().items() if k != "Content-Type"},
-                    data=payload,
-                    timeout=20,
-                )
-                if r2.status_code >= 400:
-                    print(f"      item '{item_title}': FAILED {r2.text[:80]}")
-                    failed += 1
+                r2 = _put(f"/courses/{bp_id}/modules/{bp_mod_id}/items/{bp_item_id}", form=payload)
+                if r2.get("error"):
+                    print(f"      item '{item_title}': FAILED {r2['error'][:80]}")
+                    _NOT_DONE.append(f"module/{master_title}/{item_title}")
 
     # Wire prerequisite chain for sprint modules (Sprint N requires Sprint N-1)
     if len(sprint_bp_mod_ids) > 1:
         print(f"    Prerequisites: chaining {len(sprint_bp_mod_ids)} sprint modules...")
         for i in range(1, len(sprint_bp_mod_ids)):
-            r = requests.put(
-                f"{CANVAS_BASE_URL}/api/v1/courses/{bp_id}/modules/{sprint_bp_mod_ids[i]}",
-                headers={k: v for k, v in _headers().items() if k != "Content-Type"},
-                data={"module[prerequisite_module_ids][]": sprint_bp_mod_ids[i - 1]},
-                timeout=20,
-            )
-            if r.status_code >= 400:
-                print(f"      prereq chain {i}: FAILED {r.text[:80]}")
-                failed += 1
+            r = _put(f"/courses/{bp_id}/modules/{sprint_bp_mod_ids[i]}",
+                     form={"module[prerequisite_module_ids][]": sprint_bp_mod_ids[i - 1]})
+            if r.get("error"):
+                print(f"      prereq chain {i}: FAILED {r['error'][:80]}")
+                _NOT_DONE.append(f"modules/prerequisites ({i})")
         print(f"    Prerequisites: OK")
         pushed_files.append("modules/prerequisites")
 
     # -----------------------------------------------------------------------
     # Summary
     # -----------------------------------------------------------------------
-    print(f"\nSync complete.")
-    print(f"  {pushed} updated, {skipped} skipped (unmapped/no-API), {failed} failed")
-    if failed:
+    # Done / not done / unsure (#445). Running the update again is safe: it
+    # updates in place, and checks by title (and the module) before creating.
+    stopped = _no_answer_in_a_row >= _NO_ANSWER_LIMIT
+    print(f"\nSync stopped: Canvas failed to answer {_NO_ANSWER_LIMIT} times since the last "
+          f"change went through, so nothing more was sent." if stopped else f"\nSync complete.")
+    print(f"  {pushed} updated, {skipped} skipped (unmapped/no-API), "
+          f"{len(_NOT_DONE)} not done, {len(_UNSURE)} unsure")
+    if _NOT_DONE:
+        print(f"\nNot done: {len(_NOT_DONE)}. Running the update again is safe; it sends "
+              f"everything again:")
+        for label in _NOT_DONE[:10]:
+            print(f"  - {label}")
+        if len(_NOT_DONE) > 10:
+            print(f"  … and {len(_NOT_DONE) - 10} more")
+    if _UNSURE:
+        print(f"\nUnsure: {len(_UNSURE)} new page(s) or module link(s) may have been made "
+              f"before the connection dropped. The next update looks for them first (a page "
+              f"by its title, a link in its module), so running it again won't duplicate them:")
+        for label in _UNSURE[:10]:
+            print(f"  - {label}")
+    if _NOT_DONE:
         print(f"  NOTE: late_policy requires Canvas admin token — set manually in Blueprint Settings.")
-    _log(f"[BLUEPRINT UPDATE] {pushed} updated, {skipped} skipped, {failed} failed", pushed_files)
+    _log(f"[BLUEPRINT UPDATE] {pushed} updated, {skipped} skipped, "
+         f"{len(_NOT_DONE)} not done, {len(_UNSURE)} unsure", pushed_files)
     print(f"  Logged → {BLUEPRINT_LOG}")
 
 
@@ -970,7 +1044,14 @@ def main():
                       label="target (BLUEPRINT_COURSE_ID)")
 
     if args.pull:
-        cmd_pull()
+        try:
+            cmd_pull()
+        except _cr.requests.RequestException as exc:
+            # A pull only reads, and the mapping is saved only at the end (#445).
+            print(f"\nCanvas didn't answer after several tries ({type(exc).__name__}), so the "
+                  f"pull stopped partway. Nothing in Canvas was changed and the mapping wasn't "
+                  f"saved; running the pull again is safe.")
+            sys.exit(1)
     elif args.update:
         cmd_push()
     elif args.status:

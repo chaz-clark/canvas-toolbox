@@ -84,6 +84,13 @@ Since 2.15.4, a file upload (`canvas_sync --upload`, and `sync_to_new` when it u
 from local files) also sends the file again after a dropped connection. Canvas replaces
 the earlier copy (same name, same folder), so a file never appears twice.
 
+Since 2.21.1, `blueprint_sync --update` (master → blueprint) works the same way and ends
+with the same **"Not done"** and **"Unsure"** lists. Both are safe to run again: an
+update changes items in place, and its only creates (a new page, and its link into a
+module) are looked for first on the next run (the page by title, the link in its
+module), so a page that did land isn't made twice. It stops once Canvas has failed to
+answer 3 times since the last change went through, and lists what it didn't try.
+
 ## The multi-course model
 
 | Term | What | `.env` id | Folder |
