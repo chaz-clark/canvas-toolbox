@@ -13,6 +13,9 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **The update finishes in an older-style (nested) course folder (2.20.2, #560).** Since 2.17.0, `cb_update` loaded the allow-rules step at start-up, and that step needs two libraries (`pyyaml`, `jsonschema`) a nested course folder's Python often lacks. So `cb_update.py --pull` moved the toolkit forward and then crashed before re-linking skills, hooks and the AGENTS.md pointer, leaving the folder half-updated. Found while updating five nested course folders to 2.20.1. Now the rest of the update runs, and the allow-rules line says it was skipped and how to re-run it with the toolkit's own libraries. A test runs the update in a nested course folder with neither library available.
+
 ## [2.20.1] — 2026-11-29
 
 ### Added

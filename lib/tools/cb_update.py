@@ -49,7 +49,13 @@ except ImportError:
 
 from cb_init import detect_course_context, REPO_ROOT
 from clone_health import clone_health
-from _allow_rules import ensure_allow_rules, explain as explain_allow_rules
+try:
+    from _allow_rules import ensure_allow_rules, explain as explain_allow_rules
+except ImportError:
+    # _allow_rules needs pyyaml + jsonschema. Everything else cb_update does is
+    # standard library, so a nested course Python without them must still finish
+    # the update rather than crash after --pull moved the toolkit forward (#560).
+    ensure_allow_rules = explain_allow_rules = None
 from glossary_map import ensure_glossary_map
 from sync_grading_protocol import inject_grading_pointer
 
@@ -831,12 +837,19 @@ def main() -> int:
         print("  ↳ this repo's guardian was missing or out of date (an old launch "
               "line could leave it off on Windows) — agents could hand-write "
               "Canvas writes / bypass gates. Now enforced at create/edit/run.")
-    rules_status, rules_n = ensure_allow_rules(
-        course_root, course_root / toolkit_subdir,
-        f"uv run python {toolkit_subdir}/lib/tools/", args.apply, args.allow_rules)
-    print(f"recommended allow rules (.claude/settings.json): {rules_status}")
-    for line in explain_allow_rules(rules_status, rules_n, "--allow-rules"):
-        print(line)
+    if ensure_allow_rules is None:
+        print("recommended allow rules (.claude/settings.json): skipped"
+              f"{' (nothing was added)' if args.allow_rules else ''}")
+        print("  ↳ this Python doesn't have the toolkit's libraries. To check them, re-run "
+              f"with `uv run --project {toolkit_subdir} python {toolkit_subdir}/lib/tools/"
+              "cb_update.py`.")
+    else:
+        rules_status, rules_n = ensure_allow_rules(
+            course_root, course_root / toolkit_subdir,
+            f"uv run python {toolkit_subdir}/lib/tools/", args.apply, args.allow_rules)
+        print(f"recommended allow rules (.claude/settings.json): {rules_status}")
+        for line in explain_allow_rules(rules_status, rules_n, "--allow-rules"):
+            print(line)
     print_local_only_migration(migrate_local_only_file(course_root, args.apply))
     print_zone2_coverage(course_root)
 
