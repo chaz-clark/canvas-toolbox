@@ -696,3 +696,35 @@ def test_flat_detection_does_not_fire_for_a_nested_consumer(tmp_path, monkeypatc
     monkeypatch.setattr(sys, "argv", ["cb_update.py"])
     assert _cbu.main() == 0
     assert "Standalone canvas-toolbox" in capsys.readouterr().out
+
+
+# --- runs without the toolkit's outside libraries (#560) --------------------
+
+def _no_site_python_lacks(module: str) -> bool:
+    r = subprocess.run([sys.executable, "-S", "-c", f"import {module}"],
+                       capture_output=True, text=True)
+    return r.returncode != 0
+
+
+def test_cb_update_runs_in_a_nested_course_without_yaml_or_jsonschema(tmp_path):
+    """#560: since 2.17.0 cb_update imported _allow_rules (pyyaml, jsonschema) at the
+    top, so in a nested course folder whose Python lacks them the update crashed right
+    after `--pull` had moved the toolkit forward, leaving the folder half-updated."""
+    import pytest
+    import shutil
+    if not (_no_site_python_lacks("yaml") and _no_site_python_lacks("jsonschema")):
+        pytest.skip("this Python has pyyaml/jsonschema even without site-packages")
+    course = tmp_path / "course"
+    toolkit = course / "canvas-toolbox"
+    shutil.copytree(_TOOLS_DIR, toolkit / "lib" / "tools",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    subprocess.run(["git", "init", "-q", str(course)], check=True)
+    r = subprocess.run(
+        [sys.executable, "-S", str(toolkit / "lib" / "tools" / "cb_update.py"),
+         "--no-token-check"],
+        cwd=course, capture_output=True, text=True,
+        env={**os.environ, "CANVAS_COURSE_ID": "12345"})
+    assert r.returncode == 0, r.stderr
+    assert "ModuleNotFoundError" not in r.stderr
+    assert "recommended allow rules (.claude/settings.json): skipped" in r.stdout
+    assert "uv run --project canvas-toolbox" in r.stdout     # the way through
