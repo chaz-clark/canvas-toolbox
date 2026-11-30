@@ -51,6 +51,12 @@ def test_every_listed_flag_is_one_the_tool_really_has(name):
     "uv run python lib/tools/clo_catalog_import.py --write=yes",
     "uv run python lib/tools/export_imscc.py --output /tmp/x.imscc",
     "git status && uv run python lib/tools/exempt_by_date.py --user-id 5 --undo --apply",
+    # Write flags that slipped past this list (found by auditing each listed tool's
+    # flags, #445 follow-up): each changes Canvas on its own.
+    "uv run python lib/tools/grader_quiz_mirror.py --spec s.json --rebuild",
+    "uv run python lib/tools/canvas_quiz_questions.py --clear quiz.json",
+    "uv run python lib/tools/canvas_sync.py --upload syllabus.pdf",
+    "uv run python lib/tools/canvas_sync.py --set-todo-dates dates.json",
 ])
 def test_a_write_run_asks(cmd):
     reason = gg.ask_reason("Bash", {"command": cmd})
@@ -65,6 +71,8 @@ def test_a_write_run_asks(cmd):
     "git status",
     "uv run python lib/tools/exempt_by_date.py --user-id 5 --undo",
     "uv run python lib/tools/grader_post_policy.py --assignment-id 7 --release",
+    "uv run python lib/tools/grader_quiz_mirror.py --spec s.json",
+    "uv run python lib/tools/canvas_sync.py --pull-files",
 ])
 def test_a_preview_or_a_read_doesnt_ask(cmd):
     assert gg.ask_reason("Bash", {"command": cmd}) is None
