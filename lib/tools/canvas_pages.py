@@ -28,15 +28,21 @@ def _plain(method: str, url: str, **kwargs):
     return getattr(requests, method.lower())(url, **kwargs)
 
 
+class LookupFailed(requests.exceptions.RequestException):
+    """Canvas answered a lookup with an error. Not the same as "nothing found":
+    treating it as nothing found is how a page gets created twice (#445)."""
+
+
 def _paginated_get(base_url: str, headers: dict, endpoint: str, params: dict = None,
                    request=_plain) -> list:
-    """GET a list endpoint, following Link rel="next". Returns [] on first error."""
+    """GET a list endpoint, following Link rel="next". Raises LookupFailed when
+    Canvas answers with an error, so a failed lookup is never read as "none"."""
     url = f"{base_url}/api/v1{endpoint}"
     out: list = []
     while url:
         resp = request("GET", url, headers=headers, params=params, timeout=_TIMEOUT)
         if resp.status_code >= 400:
-            return out
+            raise LookupFailed(f"Canvas answered a lookup with HTTP {resp.status_code}")
         data = resp.json()
         if isinstance(data, list):
             out.extend(data)

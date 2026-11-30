@@ -58,6 +58,7 @@ def _course(monkeypatch, tmp_path, mapped=1, new_page=False, new_pages=0):
     monkeypatch.setattr(bs, "CANVAS_BASE_URL", BASE)
     monkeypatch.setattr(bs, "BLUEPRINT_COURSE_ID", "2")
     monkeypatch.setattr(bs, "_check_env", lambda: None)
+    monkeypatch.setattr(bs, "_no_answer_in_a_row", 0)  # one run per process in real use
     mod = tmp_path / "course" / "mod-1"
     mod.mkdir(parents=True)
     (mod / "_module.json").write_text(json.dumps({"title": "Mod 1", "position": 1, "items": []}))
@@ -132,6 +133,97 @@ def test_the_next_update_finds_a_page_that_did_land_instead_of_creating_it_again
     assert ("PUT", f"{BASE}/api/v1/courses/2/pages/new-page") in calls
 
 
+class _BlueprintCanvas:
+    """A blueprint course that remembers what was made in it, across runs.
+    cut_page_create / cut_link_create: Canvas makes it, then the reply is cut (once).
+    search_lags: a new page doesn't show in the title search yet.
+    lookup_status: the title search answers with this error instead."""
+
+    def __init__(self):
+        self.pages, self.links = [], []
+        self.cut_page_create = self.cut_link_create = False
+        self.search_lags = False
+        self.lookup_status = None
+
+    def route(self, method, url, kwargs):
+        if method == "GET" and url.endswith("/courses/2/modules"):
+            return _Resp(200, [{"id": 7, "name": "Mod 1"}])
+        if method == "GET" and url.endswith("/courses/2/pages"):
+            if self.lookup_status:
+                return _Resp(self.lookup_status, {"errors": "x"})
+            want = kwargs["params"]["search_term"]
+            seen = [] if self.search_lags else [p for p in self.pages if p["title"] == want]
+            return _Resp(200, seen)
+        if method == "GET" and url.endswith("/modules/7/items"):
+            return _Resp(200, [{"type": "Page", "page_url": u} for u in self.links])
+        if method == "POST" and url.endswith("/courses/2/pages"):
+            page = kwargs["json"]["wiki_page"]
+            self.pages.append({"title": page["title"], "url": page["title"].lower().replace(" ", "-")})
+            if self.cut_page_create:
+                self.cut_page_create = False
+                return requests.exceptions.ReadTimeout("the reply never came")
+            return _Resp(200, self.pages[-1])
+        if method == "POST" and url.endswith("/modules/7/items"):
+            self.links.append(kwargs["json"]["module_item"]["page_url"])
+            if self.cut_link_create:
+                self.cut_link_create = False
+                return requests.exceptions.ReadTimeout("the reply never came")
+            return _Resp(200, {})
+        return _Resp(200, {})
+
+
+def test_a_create_whose_reply_was_cut_is_found_by_title_in_the_same_run(monkeypatch, tmp_path, capsys):
+    _course(monkeypatch, tmp_path, mapped=1, new_page=True)
+    canvas = _BlueprintCanvas()
+    canvas.cut_page_create = True
+    calls = _canvas(monkeypatch, canvas.route)
+    bs.cmd_push()
+    out = capsys.readouterr().out
+    assert len(canvas.pages) == 1 and canvas.links == ["new-page"]
+    assert calls.count(("POST", f"{BASE}/api/v1/courses/2/pages")) == 1
+    assert "the page is in Canvas: it was created" in out and "Unsure" not in out
+
+
+def test_an_unsure_page_is_not_duplicated_by_the_next_run(monkeypatch, tmp_path, capsys):
+    _course(monkeypatch, tmp_path, mapped=1, new_page=True)
+    canvas = _BlueprintCanvas()
+    canvas.cut_page_create, canvas.search_lags = True, True
+    _canvas(monkeypatch, canvas.route)
+    bs.cmd_push()
+    assert "Unsure: 1" in capsys.readouterr().out
+    canvas.search_lags = False  # the next run, once Canvas shows it
+    bs.cmd_push()
+    out = capsys.readouterr().out
+    assert len(canvas.pages) == 1 and canvas.links == ["new-page"]
+    assert "UPDATED → new-page (linked to module)" in out
+
+
+def test_a_lookup_that_gets_an_error_never_leads_to_a_create(monkeypatch, tmp_path, capsys):
+    """A failed title search isn't "no such page": creating then would duplicate it."""
+    _course(monkeypatch, tmp_path, mapped=1, new_page=True)
+    canvas = _BlueprintCanvas()
+    canvas.pages.append({"title": "New Page", "url": "new-page"})  # it's already there
+    canvas.lookup_status = 500
+    calls = _canvas(monkeypatch, canvas.route)
+    bs.cmd_push()
+    out = capsys.readouterr().out
+    assert not any(m == "POST" for m, _ in calls) and len(canvas.pages) == 1
+    assert "Not done: 1" in out and "new-page.html" in out.split("Not done: 1")[1]
+
+
+def test_an_unsure_module_link_is_settled_or_reported_and_never_doubled(monkeypatch, tmp_path, capsys):
+    _course(monkeypatch, tmp_path, mapped=1, new_page=True)
+    canvas = _BlueprintCanvas()
+    canvas.cut_link_create = True
+    _canvas(monkeypatch, canvas.route)
+    bs.cmd_push()
+    out = capsys.readouterr().out
+    assert canvas.links == ["new-page"]  # made once, found in the module, not sent again
+    assert "the link is in Canvas" in out and "Unsure" not in out
+    bs.cmd_push()
+    assert canvas.links == ["new-page"]
+
+
 def test_the_update_stops_when_canvas_stops_answering(monkeypatch, tmp_path, capsys):
     _course(monkeypatch, tmp_path, mapped=5)
 
@@ -144,7 +236,7 @@ def test_the_update_stops_when_canvas_stops_answering(monkeypatch, tmp_path, cap
     out = capsys.readouterr().out
     # 3 items tried 4 times each, then nothing more is sent
     assert sum(1 for m, _ in calls if m == "PUT") == 12
-    assert "Canvas failed to answer 3 times since the last change went through" in out
+    assert "Update stopped: Canvas failed to answer 3 times since the last change went through" in out
     # the 5 pages and the module's published state
     assert "Not done: 6" in out
     assert (tmp_path / ".canvas" / "blueprint_log.md").exists()
@@ -189,6 +281,22 @@ def test_a_create_that_may_have_landed_counts_toward_the_stop(monkeypatch, tmp_p
     assert "Unsure: 2" in out and "Not done: 5" in out
 
 
+def test_the_update_stops_when_canvas_answers_every_change_with_busy(monkeypatch, tmp_path, capsys):
+    """After its last try the retry helper returns Canvas's final 503; that's no
+    change getting through, so it mustn't reset the stop count (review, #445)."""
+    _course(monkeypatch, tmp_path, mapped=5)
+
+    def route(method, url, kwargs):
+        if method == "GET":
+            return _Resp(200, [])
+        return _Resp(503, {"errors": "busy"})
+    calls = _canvas(monkeypatch, route)
+    bs.cmd_push()
+    out = capsys.readouterr().out
+    assert sum(1 for m, _ in calls if m == "PUT") == 12
+    assert "Not done: 6" in out
+
+
 def test_a_pull_that_loses_canvas_stops_with_a_plain_message(monkeypatch, tmp_path, capsys):
     _course(monkeypatch, tmp_path, mapped=1)
     (tmp_path / ".canvas" / "blueprint_index.json").unlink()
@@ -198,5 +306,7 @@ def test_a_pull_that_loses_canvas_stops_with_a_plain_message(monkeypatch, tmp_pa
     with pytest.raises(SystemExit) as exit_:
         bs.main()
     assert exit_.value.code == 1
-    assert "Canvas didn't answer" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Canvas didn't answer after several tries" in out
+    assert "refresh from Canvas stopped partway" in out
     assert not (tmp_path / ".canvas" / "blueprint_index.json").exists()

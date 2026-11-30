@@ -46,6 +46,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -55,7 +56,7 @@ import requests
 import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
-from canvas_pages import page_in_module, upsert_page
+from canvas_pages import LookupFailed, find_pages_by_title, page_in_module, upsert_page
 from __toolbox_version__ import __version__
 from canvas_course_guard import enforce as _course_guard
 
@@ -121,41 +122,59 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {CANVAS_API_TOKEN}", "Content-Type": "application/json"}
 
 
-# Done / not done / unsure for the update's closing report (#445).
-_NOT_DONE: list[str] = []
-_UNSURE: list[str] = []
+# Stopping when Canvas stops answering (#445).
 _NO_ANSWER_LIMIT = 3
 _no_answer_in_a_row = 0
+_SETTLE_WAITS = (5, 20)  # seconds before each look for a create that may have landed
 
 
-class _CanvasStopped(requests.exceptions.RequestException):
-    """Canvas stopped answering, so this call wasn't sent."""
+class _NoAnswer(requests.exceptions.RequestException):
+    """Canvas gave no usable answer; the message says why, in plain words."""
 
 
 def _http(method: str, url: str, **kwargs):
     """Every Canvas call goes through the retry rules (#445), with this module's
-    `requests`, so tests' stubs apply. Each call is already tried 4 times; once
-    Canvas has failed to answer 3 times since the last change went through, the
-    rest aren't sent (_CanvasStopped), so a run doesn't wait out every item.
-    Only a change getting through resets the count: a read that answers doesn't
-    show that changes will (seen on a local Canvas taking reads but no writes)."""
+    `requests`, so tests' stubs apply. Each call is already tried 4 times, and an
+    answer that is still "busy" (429/502/503/504) after that counts as no answer.
+    Once Canvas has failed to answer 3 times since the last change went through,
+    the rest aren't sent, so a run doesn't wait out every item. Only a change
+    getting through resets the count: a read that answers doesn't show that
+    changes will (seen on a local Canvas taking reads but no writes)."""
     global _no_answer_in_a_row
     if _no_answer_in_a_row >= _NO_ANSWER_LIMIT:
-        raise _CanvasStopped("not tried: Canvas had stopped answering")
+        raise _NoAnswer("not tried: Canvas had stopped answering")
     try:
         resp = _cr.request(method, url, client=requests, **kwargs)
     except (_cr.requests.RequestException, _cr.UnsureWrite):
         _no_answer_in_a_row += 1
         raise
-    if method.upper() != "GET":
+    if resp.status_code in _cr._RETRY_STATUS:
+        _no_answer_in_a_row += 1
+        raise _NoAnswer(f"Canvas was still busy after several tries (HTTP {resp.status_code})")
+    if method.upper() != "GET" and resp.status_code < 400:
         _no_answer_in_a_row = 0
     return resp
 
 
 def _no_answer(exc: Exception) -> str:
-    if isinstance(exc, _CanvasStopped):
+    if isinstance(exc, (_NoAnswer, LookupFailed)):
         return str(exc)
     return f"Canvas didn't answer after several tries ({type(exc).__name__})"
+
+
+def _settle(look) -> Optional[object]:
+    """After a create that may have landed (#445): look for it again, after 5 s
+    and after another 20 s, and return what `look()` finds. Never sends it again.
+    Returns None when it isn't found or Canvas can't be asked."""
+    for wait in _SETTLE_WAITS:
+        time.sleep(wait)
+        try:
+            found = look()
+        except _cr.requests.RequestException:
+            return None
+        if found:
+            return found
+    return None
 
 
 def _get(endpoint: str, params: dict = None):
@@ -557,12 +576,12 @@ def cmd_push():
     pushed = skipped = 0
     global _no_answer_in_a_row
     _no_answer_in_a_row = 0
-    _NOT_DONE.clear()
-    _UNSURE.clear()
+    not_done_list: list[str] = []  # done / not done / unsure for the closing report (#445)
+    unsure: list[str] = []
 
     def not_done(label: str, why: str) -> None:
         print(f"    FAILED: {why}")
-        _NOT_DONE.append(label)
+        not_done_list.append(label)
 
     print(f"Syncing master → blueprint course {bp_id}...\n")
 
@@ -577,7 +596,7 @@ def cmd_push():
             print("  [Settings] grading_standard")
             r = _put(f"/courses/{bp_id}", {"course": {"grading_standard_id": gs_id}})
             if r.get("error"):
-                not_done("settings/grading_standard", r["error"])
+                not_done("grading scheme", r["error"])
             else:
                 print(f"    OK")
                 pushed_files.append("settings/grading_standard")
@@ -589,7 +608,7 @@ def cmd_push():
             print(f"    OK")
             pushed_files.append("settings/announcements")
         else:
-            not_done("settings/announcements", r["error"][:200])
+            not_done("announcements on the home page (off)", r["error"][:200])
 
         # Note: late_policy requires Canvas admin token (instructor token returns 403)
         # Set late_policy manually in Blueprint Settings or ask Canvas admin.
@@ -611,7 +630,7 @@ def cmd_push():
                 pushed += 1
                 pushed_files.append("homepage.html")
             else:
-                not_done("homepage.html", r["error"][:200])
+                not_done("home page", r["error"][:200])
 
     # -----------------------------------------------------------------------
     # 3. Syllabus
@@ -628,7 +647,7 @@ def cmd_push():
                 pushed += 1
                 pushed_files.append("syllabus.html")
             else:
-                not_done("syllabus.html", r["error"][:200])
+                not_done("syllabus", r["error"][:200])
 
     # -----------------------------------------------------------------------
     # 4. Module items
@@ -639,6 +658,8 @@ def cmd_push():
         bp_modules_resp = _get(f"/courses/{bp_id}/modules", params={"per_page": 50})
     except _cr.requests.RequestException as exc:
         bp_modules_resp, modules_unread = None, _no_answer(exc)
+    if bp_modules_resp is None and not modules_unread:
+        modules_unread = "Canvas answered with an error"
     bp_modules_by_slug = {}
     if bp_modules_resp:
         for m in bp_modules_resp:
@@ -681,6 +702,12 @@ def cmd_push():
                 print(f"  [Page] NEW {master_fp}")
                 body = master_path.read_text(encoding="utf-8")
                 published = master_meta.get("published", True)
+
+                def page_by_title(title=title):
+                    found = find_pages_by_title(CANVAS_BASE_URL, _headers(), bp_id, title,
+                                                request=_http)
+                    return found[0].get("url") if len(found) == 1 else None
+
                 # Idempotent upsert (issue #26): reuse an existing same-title
                 # blueprint page instead of POSTing a duplicate every run.
                 try:
@@ -688,16 +715,14 @@ def cmd_push():
                         CANVAS_BASE_URL, _headers(), bp_id, title, body, published,
                         request=_http,
                     )
-                    linked = page_url and page_in_module(
-                        CANVAS_BASE_URL, _headers(), bp_id, bp_mod_id, page_url,
-                        request=_http,
-                    )
                 except _cr.UnsureWrite:
-                    # Not sent again (#445). The next update finds the page by
-                    # title before creating one, so running it again is safe.
-                    print(f"    UNSURE: the page may have been created before the connection dropped")
-                    _UNSURE.append(master_fp)
-                    continue
+                    # Never sent again (#445): look for it by title instead.
+                    page_url, action = _settle(page_by_title), "created"
+                    if not page_url:
+                        print(f"    UNSURE: the page may have been created before the connection dropped")
+                        unsure.append(master_fp)
+                        continue
+                    print(f"    (the connection dropped, but the page is in Canvas: it was created)")
                 except _cr.requests.RequestException as exc:
                     not_done(master_fp, _no_answer(exc))
                     continue
@@ -709,11 +734,23 @@ def cmd_push():
                 if action.startswith("error"):
                     not_done(master_fp, f"upsert: {action[6:]}")
                     continue
+                pushed += 1
+                pushed_files.append(master_fp)
+                link = f"{master_fp} (link to module)"
+
+                def in_module(page_url=page_url, bp_mod_id=bp_mod_id):
+                    return page_in_module(CANVAS_BASE_URL, _headers(), bp_id, bp_mod_id,
+                                          page_url, request=_http)
+
                 # Module-item guard (#26): don't re-link a page already in the module.
+                try:
+                    linked = in_module()
+                except _cr.requests.RequestException as exc:
+                    print(f"    {action.upper()} → {page_url}")
+                    not_done(link, f"couldn't check the module: {_no_answer(exc)}")
+                    continue
                 if linked:
                     print(f"    {action.upper()} → {page_url} (already in module; not re-added)")
-                    pushed += 1
-                    pushed_files.append(master_fp)
                     continue
                 try:
                     r2 = _http(
@@ -724,21 +761,23 @@ def cmd_push():
                         timeout=20,
                     )
                 except _cr.UnsureWrite:
-                    # The next update checks the module before linking (#26), so it's safe to run again.
-                    print(f"    {action.upper()} → {page_url}; UNSURE whether it was linked to the module")
-                    _UNSURE.append(f"{master_fp} (link to module)")
+                    # Never sent again (#445): look in the module instead.
+                    if _settle(in_module):
+                        print(f"    {action.upper()} → {page_url} (linked to module; the "
+                              f"connection dropped, but the link is in Canvas)")
+                    else:
+                        print(f"    {action.upper()} → {page_url}; UNSURE whether it was linked to the module")
+                        unsure.append(link)
                     continue
                 except _cr.requests.RequestException as exc:
-                    not_done(f"{master_fp} (link to module)", _no_answer(exc))
+                    print(f"    {action.upper()} → {page_url}")
+                    not_done(link, _no_answer(exc))
                     continue
                 if r2.status_code < 400:
                     print(f"    {action.upper()} → {page_url} (linked to module)")
-                    pushed += 1
-                    pushed_files.append(master_fp)
                 else:
-                    print(f"    {action} page but failed to add to module: {r2.text[:100]}")
-                    pushed += 1
-                    pushed_files.append(master_fp)
+                    print(f"    {action.upper()} → {page_url}")
+                    not_done(link, f"couldn't add it to the module: {r2.text[:100]}")
             else:
                 skipped += 1
             continue
@@ -821,7 +860,7 @@ def cmd_push():
             pushed += 1
             pushed_files.append(master_fp)
         else:
-            _NOT_DONE.append(master_fp)
+            not_done_list.append(master_fp)
 
     # -----------------------------------------------------------------------
     # 5. Module structure: published state, prerequisites, item order + published
@@ -852,6 +891,7 @@ def cmd_push():
 
     # Walk master modules in position order, exact match only
     sprint_bp_mod_ids = []  # collect sprint module IDs for prerequisite chaining
+    sprint_titles = []
     for master_mod in master_modules:
         master_title = master_mod.get("title", "")
         bp_mod = bp_modules_by_slug.get(_slug(master_title))
@@ -880,11 +920,12 @@ def cmd_push():
         if ok:
             pushed_files.append(f"module/{master_title}/published")
         else:
-            _NOT_DONE.append(f"module/{master_title}/published")
+            not_done_list.append(f"{master_title}: published or not")
 
         # Track sprint modules for prerequisite chaining
         if "sprint" in _slug(master_title) or "project" in _slug(master_title):
             sprint_bp_mod_ids.append(bp_mod_id)
+            sprint_titles.append(master_title)
 
         # Sync module item published state + position by title-matching
         bp_items_by_title = {
@@ -909,7 +950,7 @@ def cmd_push():
                 r2 = _put(f"/courses/{bp_id}/modules/{bp_mod_id}/items/{bp_item_id}", form=payload)
                 if r2.get("error"):
                     print(f"      item '{item_title}': FAILED {r2['error'][:80]}")
-                    _NOT_DONE.append(f"module/{master_title}/{item_title}")
+                    not_done_list.append(f"{master_title}: {item_title} (published or position)")
 
     # Wire prerequisite chain for sprint modules (Sprint N requires Sprint N-1)
     if len(sprint_bp_mod_ids) > 1:
@@ -919,9 +960,10 @@ def cmd_push():
                      form={"module[prerequisite_module_ids][]": sprint_bp_mod_ids[i - 1]})
             if r.get("error"):
                 print(f"      prereq chain {i}: FAILED {r['error'][:80]}")
-                _NOT_DONE.append(f"modules/prerequisites ({i})")
-        print(f"    Prerequisites: OK")
-        pushed_files.append("modules/prerequisites")
+                not_done_list.append(f"{sprint_titles[i]}: its prerequisite module")
+        if not any(label.endswith(": its prerequisite module") for label in not_done_list):
+            print(f"    Prerequisites: OK")
+            pushed_files.append("modules/prerequisites")
 
     # -----------------------------------------------------------------------
     # Summary
@@ -929,27 +971,27 @@ def cmd_push():
     # Done / not done / unsure (#445). Running the update again is safe: it
     # updates in place, and checks by title (and the module) before creating.
     stopped = _no_answer_in_a_row >= _NO_ANSWER_LIMIT
-    print(f"\nSync stopped: Canvas failed to answer {_NO_ANSWER_LIMIT} times since the last "
+    print(f"\nUpdate stopped: Canvas failed to answer {_NO_ANSWER_LIMIT} times since the last "
           f"change went through, so nothing more was sent." if stopped else f"\nSync complete.")
     print(f"  {pushed} updated, {skipped} skipped (unmapped/no-API), "
-          f"{len(_NOT_DONE)} not done, {len(_UNSURE)} unsure")
-    if _NOT_DONE:
-        print(f"\nNot done: {len(_NOT_DONE)}. Running the update again is safe; it sends "
+          f"{len(not_done_list)} not done, {len(unsure)} unsure")
+    if not_done_list:
+        print(f"\nNot done: {len(not_done_list)}. Running the update again is safe; it sends "
               f"everything again:")
-        for label in _NOT_DONE[:10]:
+        for label in not_done_list[:10]:
             print(f"  - {label}")
-        if len(_NOT_DONE) > 10:
-            print(f"  … and {len(_NOT_DONE) - 10} more")
-    if _UNSURE:
-        print(f"\nUnsure: {len(_UNSURE)} new page(s) or module link(s) may have been made "
+        if len(not_done_list) > 10:
+            print(f"  … and {len(not_done_list) - 10} more")
+    if unsure:
+        print(f"\nUnsure: {len(unsure)} new page(s) or module link(s) may have been made "
               f"before the connection dropped. The next update looks for them first (a page "
               f"by its title, a link in its module), so running it again won't duplicate them:")
-        for label in _UNSURE[:10]:
+        for label in unsure[:10]:
             print(f"  - {label}")
-    if _NOT_DONE:
+    if not_done_list:
         print(f"  NOTE: late_policy requires Canvas admin token — set manually in Blueprint Settings.")
     _log(f"[BLUEPRINT UPDATE] {pushed} updated, {skipped} skipped, "
-         f"{len(_NOT_DONE)} not done, {len(_UNSURE)} unsure", pushed_files)
+         f"{len(not_done_list)} not done, {len(unsure)} unsure", pushed_files)
     print(f"  Logged → {BLUEPRINT_LOG}")
 
 
@@ -1048,9 +1090,8 @@ def main():
             cmd_pull()
         except _cr.requests.RequestException as exc:
             # A pull only reads, and the mapping is saved only at the end (#445).
-            print(f"\nCanvas didn't answer after several tries ({type(exc).__name__}), so the "
-                  f"pull stopped partway. Nothing in Canvas was changed and the mapping wasn't "
-                  f"saved; running the pull again is safe.")
+            print(f"\n{_no_answer(exc)}, so the refresh from Canvas stopped partway. Nothing "
+                  f"in Canvas was changed and the mapping wasn't saved; running it again is safe.")
             sys.exit(1)
     elif args.update:
         cmd_push()
