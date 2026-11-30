@@ -307,10 +307,12 @@ the `course-build` skill.
   the token in a password window on the instructor's screen, checks it with Canvas and
   saves it (`--open` is the fallback where no popup exists); `cb_secure_token.py` (dry
   run first, then `--apply`) moves a token already in a `.env` into it.
-- **A Canvas token is never asked for in chat** (#462). Run
-  `uv run python lib/tools/cb_enter_token.py --popup --base-url <their Canvas address>`:
-  a password window opens on the instructor's screen, they paste the token there, and
-  the script checks it with Canvas and saves it to the token file. You never see it.
+- **A Canvas token is never asked for in chat** (#462). First tell the instructor a
+  token popup is about to open and to paste their Canvas token (Account → Settings →
+  New Access Token) into it. Then run
+  `uv run python lib/tools/cb_enter_token.py --popup --base-url <their Canvas address>`
+  in the background or with an 11-minute timeout (the popup waits up to 10 minutes).
+  The script checks the token with Canvas and saves it to the token file. You never see it.
   No popup on that computer: `--open` opens the token file for them to paste into,
   then `--check`. A course's `.env` holds only that course's settings, and you can
   read it. If a token is pasted in chat anyway, tell them to revoke it and make a new one.

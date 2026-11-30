@@ -8,9 +8,11 @@ reading (grade_guardian). A course's .env holds only that course's settings
 there.
 
   uv run python lib/tools/cb_enter_token.py --popup [--base-url https://school.instructure.com]
-      The way to enter a token. Opens a small password box on the instructor's own
-      screen (the system dialog on a Mac, a password window on Windows, zenity or
-      kdialog on Linux). The token they paste there is read by this script only:
+      The way to enter a token. Opens the token popup on the instructor's own screen
+      (a password window: the system dialog on a Mac, a small window on Windows,
+      zenity or kdialog on Linux). Tell the instructor first; run it in the
+      background or with an 11-minute timeout, because the window waits up to 10
+      minutes for them. The token they paste there is read by this script only:
       never printed, never put on a command line. It is checked with Canvas and,
       only if it works, saved to the token file (owner-only; every other line
       kept). No popup available: it says so, and --open is the fallback.
@@ -150,72 +152,92 @@ def cmd_check() -> int:
     return 1
 
 
-_DIALOG_TEXT = "Paste your Canvas token, then click Save."
+_DIALOG_TEXT = ("Paste your Canvas token (Canvas: Account > Settings > New Access Token), "
+                "then click Save.")
 _MAC = ('text returned of (display dialog "' + _DIALOG_TEXT + '" default answer "" '
         'with hidden answer with title "Canvas token" buttons {"Cancel", "Save"} '
-        'default button "Save" with icon note giving up after 600)')
+        'default button "Save" cancel button "Cancel" with icon note giving up after 600)')
 _WINDOWS = r"""
 Add-Type -AssemblyName System.Windows.Forms
-$f = New-Object Windows.Forms.Form -Property @{Text='Canvas token'; Width=420; Height=150;
+$f = New-Object Windows.Forms.Form -Property @{Text='Canvas token'; Width=460; Height=160;
      StartPosition='CenterScreen'; TopMost=$true; FormBorderStyle='FixedDialog'}
-$l = New-Object Windows.Forms.Label -Property @{Text='DIALOG_TEXT'; Left=12; Top=12; Width=380}
-$t = New-Object Windows.Forms.TextBox -Property @{Left=12; Top=36; Width=380; UseSystemPasswordChar=$true}
-$b = New-Object Windows.Forms.Button -Property @{Text='Save'; Left=316; Top=70; DialogResult='OK'}
+$l = New-Object Windows.Forms.Label -Property @{Text='DIALOG_TEXT'; Left=12; Top=12; Width=420; Height=36}
+$t = New-Object Windows.Forms.TextBox -Property @{Left=12; Top=52; Width=420; UseSystemPasswordChar=$true}
+$b = New-Object Windows.Forms.Button -Property @{Text='Save'; Left=356; Top=84; DialogResult='OK'}
 $f.Controls.AddRange(@($l, $t, $b)); $f.AcceptButton = $b
-if ($f.ShowDialog() -eq 'OK') { [Console]::Out.Write($t.Text) }
+if ($f.ShowDialog() -eq 'OK') { [Console]::Out.Write($t.Text) } else { exit 3 }
 """.replace("DIALOG_TEXT", _DIALOG_TEXT)
+# Exit codes that mean "the instructor cancelled" rather than "the window couldn't open".
+_CANCEL = {"darwin": 1, "win32": 3, "zenity": 1, "kdialog": 1}
 
 
 def ask_in_popup() -> tuple[str | None, str]:
-    """(token or None, how it was asked). The token is read from the dialog's own
-    output and returned, never printed. None when cancelled or no popup exists."""
-    def run(cmd):
+    """(token, status). status is "ok", "cancelled" (closed, timed out or left empty),
+    "failed" (the window couldn't open) or "none" (no token popup on this computer).
+    The token is read from the window's own output, never printed."""
+    def run(cmd, cancel_code):
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=660)
+        except subprocess.TimeoutExpired:
+            return None, "cancelled"
         except (OSError, subprocess.SubprocessError):
-            return None
-        return r.stdout.strip() if r.returncode == 0 else None
+            return None, "failed"
+        if r.returncode == 0:
+            return r.stdout.strip(), "ok" if r.stdout.strip() else "cancelled"
+        if r.returncode == cancel_code and (cancel_code != 1 or "-128" in r.stderr
+                                            or sys.platform != "darwin"):
+            return None, "cancelled"
+        return None, "failed"
 
     if sys.platform == "darwin":
         # `activate` brings the window to the front, so it can't open hidden behind others.
-        return run(["osascript", "-e", "activate", "-e", _MAC]), "a popup"
+        return run(["osascript", "-e", "activate", "-e", _MAC], _CANCEL["darwin"])
     if sys.platform == "win32":
-        return run(["powershell", "-NoProfile", "-STA", "-Command", _WINDOWS]), "a popup"
+        return run(["powershell", "-NoProfile", "-STA", "-Command", _WINDOWS], _CANCEL["win32"])
     if shutil.which("zenity"):
-        return run(["zenity", "--password", "--title=Canvas token"]), "a popup"
+        return run(["zenity", "--password", "--title=Canvas token"], _CANCEL["zenity"])
     if shutil.which("kdialog"):
-        return run(["kdialog", "--password", _DIALOG_TEXT, "--title", "Canvas token"]), "a popup"
-    return None, ""
+        return run(["kdialog", "--password", _DIALOG_TEXT, "--title", "Canvas token"],
+                   _CANCEL["kdialog"])
+    return None, "none"
 
 
 def save_token(path: Path, token: str, base_url: str | None) -> bool:
-    """Put `token` on the token file's CANVAS_API_TOKEN line (every other line kept);
-    return whether the file is owner-only."""
-    prepare_token_file(path, base_url)
+    """Put `token` on every CANVAS_API_TOKEN line of the token file (every other
+    line kept). Refuses, writing nothing, when the file can't be made owner-only."""
+    if not prepare_token_file(path, base_url):
+        return False
     text = path.read_text(encoding="utf-8")
-    m = _LINE["CANVAS_API_TOKEN"].search(text)
-    text = text[:m.start()] + f"export CANVAS_API_TOKEN={token}" + text[m.end():]
+    text = _LINE["CANVAS_API_TOKEN"].sub(lambda m: f"export CANVAS_API_TOKEN={token}", text)
     path.write_text(text, encoding="utf-8")
     return _tighten(path)
 
 
 def cmd_popup(base_url: str | None) -> int:
-    base = (base_url or _values(GLOBAL_CONFIG).get("CANVAS_BASE_URL") or "").strip()
+    saved = (_values(GLOBAL_CONFIG).get("CANVAS_BASE_URL") or "").strip().rstrip("/")
+    given = (base_url or "").strip().rstrip("/")
+    norm = lambda u: u.removeprefix("https://").removeprefix("http://").lower()  # noqa: E731
+    if given and saved and norm(given) != norm(saved):
+        print(f"The token file already has a different Canvas address ({saved}). Nothing was "
+              "changed. Ask the instructor which is right; to change it, use --open.")
+        return 1
+    base = given or saved
     if not base:
         print("The Canvas address is needed first. Ask the instructor for it (it isn't "
               "secret) and run cb_enter_token.py --popup --base-url <address>.")
         return 1
-    print("TELL THE INSTRUCTOR: a small Canvas token window is opening on your screen. In "
-          "Canvas, go to Account → Settings → New Access Token, copy the token, paste it in "
-          "that window and click Save. Please paste it there, not in chat.")
-    token, how = ask_in_popup()
-    if not how:
-        print("No popup is available on this computer. Use cb_enter_token.py --open instead.")
+    token, status = ask_in_popup()
+    if status == "none":
+        print("This computer has no token popup. Use cb_enter_token.py --open instead.")
+        return 1
+    if status == "failed":
+        print("The token popup couldn't open here (for example over a remote connection). "
+              "Nothing was saved. Use cb_enter_token.py --open instead.")
         return 1
     token = (token or "").strip()
     if not token:
-        print("Nothing was saved: the window was closed or left empty (it closes itself after "
-              "10 minutes). Run --popup again when the instructor is ready.")
+        print("Nothing was saved: the token popup was cancelled, left empty, or closed itself "
+              "after 10 minutes. Run --popup again when the instructor is ready.")
         return 1
     if any(c.isspace() for c in token) or "=" in token:
         print("Nothing was saved: what was pasted doesn't look like a Canvas token (it has "
@@ -225,10 +247,12 @@ def cmd_popup(base_url: str | None) -> int:
         print("Nothing was saved: Canvas didn't accept that token. Ask the instructor to copy "
               "it again from Canvas (Account → Settings) and run --popup again.")
         return 1
-    private = save_token(GLOBAL_CONFIG, token, base)
+    if not save_token(GLOBAL_CONFIG, token, base):
+        print("Nothing was saved: the token file couldn't be made owner-only, so the token "
+              "wasn't written to it. Tell the instructor.")
+        return 1
     print(f"Saved: the Canvas token works and is in the token file ({GLOBAL_CONFIG}). It was "
-          "never shown." + ("" if private else
-                            " ⚠ Its permissions couldn't be set to owner-only; tell the instructor."))
+          "never shown.")
     return 0
 
 
