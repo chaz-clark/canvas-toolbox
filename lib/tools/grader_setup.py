@@ -15,11 +15,11 @@ Steps:
   4. grading/ folder       with its own `.gitignore` of `*` (FERPA tier 2)
   5. grading/.deid_master.csv   built from the roster when missing (counts only)
   6. Voicing profile       reported, never invented
-  7. Grading package       reported: approved or still needs the consent gate
+  7. Grading package       reported: installed, or still needs the toolkit update
 
 Exit 0 = ready to grade. Exit 1 = something needs a human decision (the lines
-marked "needs you" say what). Capability approval is NOT performed here — that
-stays with cb_flatten's consent gate.
+marked "needs you" say what). Installing the grading package is done by
+cb_flatten (the toolkit update), not here.
 
 USAGE
   uv run python lib/tools/grader_setup.py            # check, write nothing
@@ -127,9 +127,9 @@ def step_package(root: Path) -> Line:
         return ("Grading package", "ok", "nested layout — no separate approval")
     from capability_consent import load_approvals
     if "grading" in load_approvals(root):
-        return ("Grading package", "ok", "approved")
+        return ("Grading package", "ok", "installed")
     return ("Grading package", "needs you",
-            "not yet approved — run the toolkit update so you can approve it")
+            "not installed yet — run the toolkit update")
 
 
 def run(root: Path, apply: bool) -> int:

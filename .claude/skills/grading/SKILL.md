@@ -18,7 +18,7 @@ language. If it lists steps still to do, run it again with `--apply` (it only cr
 the missing local pieces: guardian hook, `grading/` with its own `.gitignore`, and
 `grading/.deid_master.csv`). If it reports **needs you**, say what the line says and
 stop — do not work around it (a token that Canvas rejects, a grading package not yet
-approved, an invalid Zone-2 pattern). A course installed with `cb_init.py --grading`
+installed by the toolkit update, an invalid local-only pattern). A course installed with `cb_init.py --grading`
 has already done this once; re-running is safe. Only when it prints "Ready to grade"
 ask which assignment and continue below.
 

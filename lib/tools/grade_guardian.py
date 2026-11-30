@@ -980,6 +980,56 @@ def _grader_push_checkpoint(cmd: str) -> str | None:
     return None
 
 
+# Every tool that changes Canvas (approval: always in the agent packages), with the
+# flags that make it write. A run with one asks the instructor for a click (#413):
+# updates no longer wait for approval, so each Canvas write is where they decide.
+# () means every run writes. grader_push has its own checkpoints above; canvas_pages
+# is a shared module, not a command. test_grade_guardian_canvas_writers.py keeps this
+# list matched to the agent packages and to each tool's own flags.
+_U = ("--update", "--push")
+CANVAS_WRITERS = {
+    "apply_sas_accommodations.py": ("--apply",), "blueprint_orphan_pages.py": ("--apply",),
+    "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U,
+    "canvas_shell_create.py": ("--apply",), "canvas_sync.py": ("--apply",) + _U,
+    "clo_catalog_import.py": ("--write",), "course_homepage_build.py": ("--apply",),
+    "course_mirror.py": _U, "course_quality_check.py": ("--fix",),
+    "exempt_by_date.py": ("--apply",), "export_imscc.py": (),
+    "grader_audit_workflow.py": ("--fix",), "grader_correct.py": _U,
+    "grader_letter_comments.py": _U, "grader_post_policy.py": ("--apply",),
+    "grader_push_comments.py": _U, "grader_quiz_clear_pending.py": ("--apply",),
+    "grader_quiz_mirror.py": ("--create",), "grader_standing.py": _U,
+    "grading_scheme_setup.py": ("--apply",), "module_settings_sync.py": ("--apply",),
+    "new_quiz_crud_probe.py": ("--apply",), "peer_review_schedule.py": ("--apply",),
+    "rubric_clone_without_criterion.py": ("--apply",), "rubric_recommender.py": ("--apply",),
+    "sandbox_new_quiz_fixtures.py": ("--apply",),
+    "sandbox_rubric_fixtures.py": ("--apply", "--teardown"),
+    "student_late_accommodation.py": ("--apply",), "student_quiz_time_extension.py": ("--apply",),
+    "submit_on_behalf.py": ("--apply",), "sync_to_new.py": ("--apply",),
+}
+_TOOL_RUN = re.compile(r"(?:^|[\s\"'/])lib/tools/([\w-]+\.py)\b")
+
+
+def canvas_write_ask(cmd: str) -> str | None:
+    """A permission-prompt reason when a command runs a Canvas-writing tool with a
+    flag that makes it write, else None. A shortened flag counts (argparse accepts
+    `--app` for `--apply`); so does `--flag=value`."""
+    for seg in re.split(r"\|\||&&|[;|\n]", cmd.replace("\\", "/")):
+        m = _TOOL_RUN.search(seg)
+        if not m or m.group(1) not in CANVAS_WRITERS:
+            continue
+        name, flags = m.group(1), CANVAS_WRITERS[m.group(1)]
+        used = [t.split("=", 1)[0] for t in seg.split() if t.startswith("--")]
+        hit = next((f for f in flags for t in used
+                    if t == f or (len(t) >= 4 and f.startswith(t))), None)
+        if flags and not hit:
+            continue
+        what = f"{name} {hit}" if hit else name
+        return (f"This changes Canvas ({what}). Allow only if the agent has told you what "
+                "it will change and you want it now; Deny to stop. The AI can't click this "
+                "for you (#413).")
+    return None
+
+
 def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     """Return a permission-prompt reason if this call is an AI-drafted grade checkpoint
     (review attestation or push) the instructor must click, else None. Pure function —
@@ -988,8 +1038,11 @@ def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     tool_input = tool_input or {}
     if tool_name != "Bash":
         return None
-    kind = _grader_push_checkpoint(tool_input.get("command", "") or "")
-    return _CHECKPOINT_REASONS.get(kind)
+    cmd = tool_input.get("command", "") or ""
+    kind = _grader_push_checkpoint(cmd)
+    if kind:
+        return _CHECKPOINT_REASONS.get(kind)
+    return canvas_write_ask(cmd)
 
 
 # ---------------------------------------------------------------------------

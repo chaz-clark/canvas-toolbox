@@ -419,10 +419,10 @@ def test_migration_approvals_make_first_flat_update_gate_free(tmp_path):
     assert recorded == ["grading"]
 
     ok, messages, _ = check_capability_consent(clone, root, ["grading"], set(), False)
-    assert ok and not any("NEEDS APPROVAL" in m for m in messages)
+    assert messages == []      # nothing new since the migration recorded it
 
 
-def test_capability_growth_after_migration_still_needs_approval(tmp_path):
+def test_capability_growth_after_migration_is_reported(tmp_path):
     from cb_flatten import check_capability_consent
     root, clone = tmp_path / "course", tmp_path / "course" / ".canvas-toolbox"
     root.mkdir()
@@ -431,8 +431,8 @@ def test_capability_growth_after_migration_still_needs_approval(tmp_path):
 
     _write_package(clone, "grading", ["grader_push", "grader_new_writer"])
     ok, messages, _ = check_capability_consent(clone, root, ["grading"], set(), False)
-    assert not ok
-    assert any("NEEDS APPROVAL" in m and "grader_new_writer" in m for m in messages)
+    assert ok      # told, not gated (#413)
+    assert any(m.startswith("NEW — grading") and "grader_new_writer" in m for m in messages)
 
 
 def test_record_installed_approvals_keeps_an_existing_approval(tmp_path):

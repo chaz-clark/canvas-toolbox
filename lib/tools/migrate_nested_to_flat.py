@@ -313,8 +313,8 @@ def record_installed_approvals(course_root: Path, clone: Path, package_ids: list
 
     The instructor was already running these exact tools from the nested clone,
     so the migration adds no capability: the approved fingerprint is the one the
-    clone ships. Growth in a LATER update still diffs against it and hits the
-    consent gate. A package that already has an approval is left alone, and a
+    clone ships. Growth in a LATER update still diffs against it and is listed
+    as new (#413). A package that already has an approval is left alone, and a
     package without a manifest is skipped (nothing to fingerprint)."""
     existing = load_approvals(course_root)
     recorded: list[str] = []
@@ -509,7 +509,7 @@ def main() -> int:
 
     recorded = record_installed_approvals(root, clone, packages)
     if recorded:
-        print(f"capability approvals recorded for tools already installed: {', '.join(recorded)}")
+        print(f"capabilities recorded for tools already installed: {', '.join(recorded)}")
 
     print(f"\nVerified. canvas-toolbox/ is preserved until you run --finalize. "
           f"{flat.RELOAD_NOTICE}")

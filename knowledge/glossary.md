@@ -308,9 +308,9 @@ _Avoid_: Payload list, file list
 A named bundle of toolkit capability (course design, grading, student support) with a declared list of what it can do.
 _Avoid_: Plugin, module
 
-**Capability consent**:
-The instructor's explicit approval of an agent package's capabilities, asked again whenever a new version can do more.
-_Avoid_: Permission, opt-in
+**Capability notice**:
+What a toolkit update shows when an agent package can now do more (a new tool that can change Canvas, a new credential): a plain summary the agent passes on to the instructor. Since 2.20.0 (#413) it no longer waits for approval; instead, in Claude Code, every run that changes Canvas asks the instructor to allow it.
+_Avoid_: Capability consent (the old approval step), permission, opt-in
 
 **Allow rules**:
 Entries in a course folder's `.claude/settings.json` that let toolkit tools which never change Canvas run without a permission prompt. Added only on the instructor's yes; never for a tool that changes Canvas, for the update itself, or for a tool that writes into another course folder.

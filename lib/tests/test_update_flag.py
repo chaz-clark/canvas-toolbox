@@ -109,8 +109,9 @@ def test_guardian_skips_the_same_non_ai_paths_on_both_spellings(flag):
     assert _grader_push_checkpoint("uv run python lib/tools/grader_correct.py") is None
 
 
-def test_guardian_ignores_update_outside_the_grading_writers():
-    assert ask_reason("Bash", {"command": "uv run python lib/tools/canvas_sync.py --update"}) is None
+def test_guardian_asks_on_update_for_any_canvas_writer_but_not_the_toolkit_update():
+    # #413: every Canvas write asks; the toolkit's own update (cb_update) isn't one.
+    assert "This changes Canvas" in ask_reason("Bash", {"command": "uv run python lib/tools/canvas_sync.py --update"})
     assert ask_reason("Bash", {"command": "uv run python lib/tools/cb_update.py --pull --apply"}) is None
 
 
