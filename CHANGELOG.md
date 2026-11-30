@@ -14,6 +14,9 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Changed
+- **Outside Claude Code, a plain yes in chat is the instructor's confirmation.** The constitution (AGENTS.md) now says: in an AI tool without Claude Code's permission prompt, the agent says in plain words what a run will change in Canvas and waits for a plain yes ("yes", "go", "approve", or any clear yes) before running it with the write flag itself. The instructor is never asked to type a flag, a command or a confirmation word; silence or a vague reply isn't a yes, and a yes covers only the change described. Docs only.
+
+### Changed
 - **Agents talk about the course, not the tools (#460).** A new line in the constitution (AGENTS.md): every message an instructor sees, including progress updates while the agent works, says what's happening and why in terms of the course (assignments, students, due dates, grades). Tool names, flags, file paths, API calls and error codes are left out unless asked, or come after the plain sentence. It includes two before-and-after examples. Docs only; no version change.
 
 ### Changed

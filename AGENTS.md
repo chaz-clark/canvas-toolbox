@@ -189,6 +189,11 @@ exists, use it; if none does, propose one and ask — don't improvise a write.
 Code, `grade_guardian` turns each run of a Canvas-writing tool with its write flag
 (`--apply`, `--update`, …) into a permission prompt only they can click. Tell them
 what the run will change before you start it.
+**In any other AI tool** (no permission prompt), ask in chat instead: say in plain
+words what will change, then wait for a plain yes ("yes", "go", "approve", or any
+clear yes) before you run it with the write flag yourself. Never ask the instructor
+to type a flag, a command or a confirmation word, and never treat silence or a
+vague reply as a yes. A yes covers the change you described, not later ones.
 
 **The `grade_guardian` PreToolUse hook enforces this deterministically** — it blocks
 *creating* a bypass script (Write), *editing* one (Edit), and *running* one
