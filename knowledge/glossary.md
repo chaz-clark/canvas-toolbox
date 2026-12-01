@@ -50,12 +50,12 @@ _Avoid_: Canvas section, Course Section (for this)
 The local course files; Canvas is the target they sync to, never the reverse.
 
 **Mirror**:
-The local copy of a Canvas course's content, kept as files.
+The local copy of something in Canvas (a course's content, a gradebook, a quiz), kept as files.
 _Avoid_: Snapshot, export, backup
 
 **Refresh from Canvas**:
-Bringing the mirror up to date with what is in Canvas now.
-_Avoid_: Pull, download, fetch
+Bringing the mirror up to date with what is in Canvas now. The tools' flag for it is `--pull`.
+_Avoid_: Pull (in prose), download, fetch
 
 **Update Canvas**:
 Making a Canvas course match the local course files. The tools' flag for it is `--update`; it was `--push` before 2.13.0, and `--push` still works.
@@ -76,6 +76,58 @@ _Avoid_: NewQuiz (in prose), quiz engine 2
 **Classic Quiz**:
 A quiz in Canvas's original engine, Classic Quizzes, which the toolkit can read and write.
 _Avoid_: Old quiz, legacy quiz
+
+### Changing Canvas
+
+The words for how every tool that changes Canvas checks first, asks, and says what happened.
+
+**Preview**:
+What a tool that changes Canvas does unless told to make the change: it shows what would change, and changes nothing.
+_Avoid_: Dry run
+
+**Course check**:
+The check, before any change to Canvas, that the course belongs to this course folder and whether students are enrolled in it. A change it can't check is refused.
+_Avoid_: Course guard (in prose), safety check
+
+**Write flag**:
+The option that makes a tool change Canvas instead of previewing: usually `--update`, in some tools `--apply`.
+_Avoid_: Write gate
+
+**Permission prompt**:
+What a run that changes Canvas waits on: in Claude Code, a prompt only the instructor can click; in any other AI tool, a plain yes in chat after being told what will change.
+_Avoid_: Pop-up, guardian ask, grade update gate
+
+**No answer**:
+Canvas not replying at all: a dropped connection or a timeout. The change may or may not have landed.
+_Avoid_: Error (alone), failure, timeout (in prose)
+
+**Busy**:
+Canvas asking the tool to slow down, or being briefly unavailable.
+_Avoid_: Rate limited (in prose), throttled, down
+
+**Refused**:
+Canvas saying no to a change: it didn't make it.
+_Avoid_: Failed, error (alone), rejected
+
+**Read back**:
+Looking in Canvas for a change after no answer, instead of sending it again.
+_Avoid_: Settle, verify (alone), re-check
+
+**Done**:
+A change the run made and Canvas confirmed, by its answer or by reading it back.
+_Avoid_: Complete (for a change), completed, success
+
+**Not done**:
+A change Canvas refused, or that reading back showed never landed.
+_Avoid_: Incomplete (for a change), not completed, failed
+
+**Unsure**:
+A change that may have landed and couldn't be confirmed by reading it back; check Canvas before sending it again.
+_Avoid_: Unknown, UNSURE, maybe
+
+**Not tried**:
+A change the run never sent, because it stopped first.
+_Avoid_: Skipped (for this), pending
 
 ### Canvas
 
@@ -102,6 +154,10 @@ _Avoid_: Archived, closed, ended
 **Enrollment**:
 One person's place in a course or section, with a role.
 _Avoid_: Registration, roster entry
+
+**Inactive enrollment**:
+A student's enrollment that is inactive, concluded or withdrawn. Grade updates leave these students out unless told otherwise.
+_Avoid_: Dropped (unless they dropped), former student
 
 **Role**:
 What an enrollment may do: Teacher, TA, Student, Designer, or Observer.
@@ -187,6 +243,10 @@ _Avoid_: Due (for ungraded items)
 One student's (or group's) turned-in work for one assignment, across all their attempts.
 _Avoid_: Upload, turn-in, artifact
 
+**Comment**:
+A note on a submission, from the instructor, a TA, or the student.
+_Avoid_: Feedback (for the Canvas object)
+
 **Attempt**:
 One try within a submission; turning work in again makes a new attempt.
 _Avoid_: Version, resubmission (for the try itself)
@@ -213,7 +273,7 @@ _Avoid_: Scoring guide, checklist (a course checklist is not a rubric)
 
 **Criterion**:
 One row of a rubric: one thing being judged.
-_Avoid_: Dimension, category
+_Avoid_: Dimension, category, requirement (that's a module's)
 
 **Rating**:
 One level within a criterion, worth a number of points.
@@ -231,12 +291,16 @@ _Avoid_: Grading type, grade format
 The scale that turns a percentage into a letter grade.
 _Avoid_: Grade scale, letter scale, grading standard (Canvas's API name for it)
 
+**Letter grade**:
+One named row of a grading scheme: a letter, or a word such as "Solid".
+_Avoid_: Tier, grade name
+
 **Posting policy**:
-Whether an assignment's grades show to students as soon as they're entered (automatic) or only once posted (manual).
+Whether an assignment's grades show to students as soon as they're entered (automatic) or only once posted (manual). A manual policy doesn't hide a submission that was already posted.
 _Avoid_: Muting, mute, release policy
 
 **Posted**:
-A grade students can see. Under a manual posting policy, a grade is entered but hidden until it is posted.
+A submission whose grade and comments students can see. Once posted, it stays posted: a later grade or comment on it shows at once, whatever the posting policy.
 _Avoid_: Released, published (for grades)
 
 **Peer review**:
@@ -277,13 +341,17 @@ _Avoid_: Code review (alone), approval
 
 **Review finding**:
 One thing a reviewer reports, tied to a rule or a spec line; a lead to check, not a verdict.
-_Avoid_: Finding (that's an audit's), comment, issue
+_Avoid_: Finding (that's an audit's), comment (that's Canvas's), issue
 
 ### Toolkit and installation
 
 **Toolkit**:
 canvas-toolbox itself: the shared tools, skills, and constitution every course folder runs.
 _Avoid_: Toolbox (in prose), framework, library
+
+**Toolkit update**:
+Bringing a course folder's toolkit to its newest version.
+_Avoid_: Update (alone), upgrade
 
 **Course folder**:
 One course's own folder (a git repository underneath): one course, one folder, one settings file, one editor window.
@@ -359,8 +427,12 @@ Material that links students to their names; it stays on this computer and is ne
 _Avoid_: Zone 2, PII files, restricted
 
 **Local-only list**:
-`.claude/local_only.txt` in a course folder: the course's own patterns for local-only files, one per line, added to the toolkit's built-in list.
-_Avoid_: Zone-2 file, ferpa_zone2.txt
+`.claude/local_only.txt` in a course folder: the course's own patterns for local-only files, one per line, added to the toolkit's built-in list. A line starting with `!` lets an instructor-authored file through.
+_Avoid_: Zone-2 file, ferpa_zone2.txt, exempt (for a `!` line)
+
+**Git push check**:
+The check before a git push that refuses to send local-only files.
+_Avoid_: FERPA pre-push guard, pre-push hook (in prose)
 
 **Named working file**:
 A file that may contain names and that the AI may read, under one rule: a name never appears beside a grade.
@@ -428,8 +500,12 @@ _Avoid_: Operator-facing scaffolding, context, notes
 ### Grading
 
 **Grading folder**:
-The local working folder for grading one assignment.
-_Avoid_: Challenge dir, assignment dir
+The local working folder for grading one assignment. The tools' flag for it is `--challenge-dir`, an old name.
+_Avoid_: Challenge dir, challenge (for an assignment), assignment dir
+
+**Feedback file**:
+One student's local file in the grading folder, named by de-id key, holding their grade and the comment to send.
+_Avoid_: Comment file, per-student file
 
 **Consensus grading**:
 Grading the same work in three independent passes and reconciling them, instead of trusting one pass.
@@ -440,20 +516,88 @@ Routing each rubric criterion to the cheapest method that can check it reliably 
 _Avoid_: Mixed grading
 
 **Review gate**:
-The rule that no AI-drafted grade or comment reaches a student until the instructor, or a TA they authorized, has read the work and the draft, then approved twice. Its principle number is HG-5.
+The rule that no AI-drafted grade or comment reaches a student until the instructor, or a TA they authorized, has read the work and the AI-drafted text, then approved twice. Its principle number is HG-5.
 _Avoid_: Approval step, human-in-the-loop (alone)
+
+**AI-drafted**:
+Written by the AI and not yet reviewed: a grade or comment it wrote.
+_Avoid_: Draft (alone, for this), suggested, proposed
+
+**Review**:
+The instructor, or a TA they authorized, reading every AI-drafted grade and comment before students can see them: in the tool before sending, or in SpeedGrader while they are held (a submission already posted can't be held).
+_Avoid_: Review surface, check (alone)
+
+**Review before sending**:
+Reviewing in the tool, then sending grades and comments as final, so students see them once sent. The tools' flag for skipping the review hold is `--publish-now`.
+_Avoid_: Final mode, post now, publish now
+
+**Confirm the review**:
+The first of the review gate's two approvals when reviewing before sending: the instructor or TA says they read every AI-drafted grade and comment. Changing a feedback file afterwards undoes it.
+_Avoid_: Attest, self-attest, mark reviewed
+
+**Review sheet**:
+The local-only file of re-identified grades and comments that a grade update sends from. It is never what is shown in chat.
+_Avoid_: Review surface, review file
 
 **Confirmation phrase**:
 What an instructor types at a terminal to approve a live grading write: `update canvas`. A pipe or script typing it is refused. It was `push` before 2.12.4; typing that now cancels.
 _Avoid_: Push word, magic word
 
 **Update grades in Canvas**:
-Sending reviewed grades and comments to students' submissions in Canvas. Whether students see them yet is the posting policy.
-_Avoid_: Push, grade push, upload, post
+Sending reviewed grades and comments to students' submissions in Canvas. Whether students see them yet depends on the posting policy and on whether the submission was already posted.
+_Avoid_: Push, grade push, upload, post (that's Post grades)
+
+**Grades only**:
+An update that sends grades and no comment, whether the comments were left out on purpose or never written.
+_Avoid_: Value-only, grade-only (in prose)
+
+**Comments only**:
+An update that sends comments and leaves grades as they are, to add or fix feedback on work already graded.
+_Avoid_: Comment-only push, feedback-only
+
+**Already graded**:
+A submission Canvas shows as graded, with no newer attempt. A grade update skips it unless it is a regrade or a grade correction.
+_Avoid_: Already pushed, done (for this)
+
+**Replace a comment**:
+Sending a new comment and deleting the toolkit's earlier one for the same student, so comments never stack.
+_Avoid_: Supersede
+
+**Take back a comment**:
+Deleting a comment the toolkit sent.
+_Avoid_: Retract (in prose), unsend, delete (alone)
+
+**Held grade**:
+A grade entered in Canvas but hidden from students, on a submission not yet posted, because the assignment's posting policy is manual, whoever set it that way.
+_Avoid_: Draft (alone), draft grade, hidden grade, unposted grade
+
+**Review hold**:
+The switch to a manual posting policy that a grade update makes before sending, so what it sends is held until the instructor posts grades, except on a submission already posted. It is recorded, so the posting policy can be put back. The tools' flag for it is `--hold`.
+_Avoid_: Draft mode, draft (alone), hold (alone, for this switch)
+
+**Post grades**:
+Making an assignment's held grades visible to students, as Canvas's Post grades action does; after a review hold, the posting policy then goes back to what it was. The tools' flag for it is `--release`.
+_Avoid_: Release, released, publish
+
+**Drop the hold**:
+Ending a review hold without posting grades: the posting policy goes back to what it was before. The tools' flag for it is `--restore`.
+_Avoid_: Restore, abandon, undo
+
+**Grade kept back**:
+One student's grade left unsent while their comment goes out, until they reply with what's missing. A feedback file asks for it with a `HOLD_<…>` marker in its heading.
+_Avoid_: Hold (alone), withheld grade, held grade (that's a sent one)
+
+**Lower a grade**:
+An update that would replace a grade in Canvas with a smaller one. Refused unless the instructor says so for that run.
+_Avoid_: Regression, downgrade
+
+**Grading log**:
+The local record (`.push_log.md` in the grading folder) of what each update sent to Canvas, per assignment and de-id key; a key already in it is not sent again unless the instructor says so.
+_Avoid_: Push log
 
 **Disclosure tag**:
 The line appended to every comment sent to Canvas, saying truthfully what graded it, who drafted it, and who reviewed it.
-_Avoid_: Provenance tag, AI label, signature
+_Avoid_: Provenance tag, AI label, signature, sign-off
 
 **Standing**:
 A student's running overall grade, sent by the instructor to a no-submission column students see as "Your Grade."
@@ -480,12 +624,12 @@ Grading a resubmission again.
 _Avoid_: Correction
 
 **Andon**:
-A built-in stop that halts a run when something is wrong (e.g. a comment would be posted twice), rather than letting it continue.
-_Avoid_: Warning, check
+A built-in stop that halts a run when something is wrong (e.g. a comment would be sent twice), rather than letting it continue.
+_Avoid_: Warning, check (alone)
 
 **Voicing profile**:
-A course's written description of the instructor's feedback voice, which every student-facing draft follows.
-_Avoid_: Tone guide, persona, style
+A course's written description of the instructor's feedback voice, which all AI-drafted student-facing text follows.
+_Avoid_: Tone guide, persona, style, voice profile
 
 ### Per-student interventions
 
@@ -505,8 +649,12 @@ _Avoid_: Extra time, extension (alone)
 Letting one student submit after the due date by removing the Until date for them; the work still shows as late.
 _Avoid_: Late accommodation, reopen, late pass
 
+**Reschedule**:
+Moving one student's Available from, Due and Until dates by the same number of days.
+_Avoid_: Shift, extension (alone), late grace (that keeps the due date)
+
 **Override**:
-A set of dates on an assignment that applies to one student, a section, or a group instead of the assignment's own; Canvas sets it under "Assign to".
+A set of dates on an assignment that applies to one student, a section, or a group instead of the assignment's own; Canvas sets it under "Assign to". Not the word for getting past a check: say what is allowed, as the `--allow-*` flags do.
 _Avoid_: Exception
 
 **Excused**:
