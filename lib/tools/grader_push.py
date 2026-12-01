@@ -1773,7 +1773,7 @@ def post_assignment_grades(base: str, cid: str, headers: dict, assignment_id) ->
 
 
 def post_after_update(base: str, cid: str, headers: dict, aid) -> bool:
-    """--post after updating grades (grader_standing, grader_correct): post them if the
+    """--post after updating grades (grader_push, grader_standing, grader_correct): post them if the
     assignment posts manually. A policy Canvas didn't answer for is never "automatic"
     (#580, #613): say so and don't post. Returns False when grades that should be
     posted weren't: the policy couldn't be read, or Canvas didn't post them."""
@@ -1795,7 +1795,7 @@ def post_after_update(base: str, cid: str, headers: dict, aid) -> bool:
     return ok
 
 
-def after_update_posting(args, base: str, cid: str, headers: dict, pushed: int,
+def after_update_posting(args, base: str, cid: str, headers: dict, updated: int,
                          sent_grades_posted: int) -> bool:
     """After an update: with --post, post grades (post_after_update says plainly when it
     couldn't, #618); otherwise say whether students can see what was sent. Returns
@@ -1804,9 +1804,9 @@ def after_update_posting(args, base: str, cid: str, headers: dict, pushed: int,
         return post_after_update(base, cid, headers, args.assignment_id)
     manual = assignment_posts_manually(base, cid, headers, args.assignment_id)
     if manual is None:  # a failed read is never "no" (#580)
-        report_posting(None, updated=pushed, aid=args.assignment_id)
-    elif pushed - sent_grades_posted:  # already-posted grades were named above (#603)
-        report_posting(manual, updated=pushed - sent_grades_posted, aid=args.assignment_id)
+        report_posting(None, updated=updated, aid=args.assignment_id)
+    elif updated - sent_grades_posted:  # already-posted grades were named above (#603)
+        report_posting(manual, updated=updated - sent_grades_posted, aid=args.assignment_id)
     return True
 
 
@@ -1870,7 +1870,7 @@ def _main() -> int:
     add_update_flag(ap, action="store_true",
                     help="Actually write to Canvas (default: dry-run). Refuses without --mark-reviewed.")
     ap.add_argument("--post", action="store_true",
-                    help="After updating grades in Canvas, release grades to students via the Gradebook 'Post "
+                    help="After updating grades in Canvas, post grades via the Gradebook 'Post "
                          "grades' action (GraphQL postAssignmentGrades). Needed when the assignment "
                          "uses a MANUAL posting policy — otherwise grades are entered but hidden "
                          "from students and read as 'needs grading' (issue #199).")
