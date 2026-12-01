@@ -1296,7 +1296,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
         for uid, comment in todo:
             body = {"comment[text_comment]": append_disclosure_tag(comment, disclosure_kind)}
             was_sent = _HOLD.get("sent", False)
-            _HOLD["sent"] = True  # from here a write may have landed: keep the hold (#604)
+            _HOLD["sent"] = True  # from here a write may have landed: keep the review hold (#604)
             resp = requests.put(
                 f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}/submissions/{uid}",
                 headers=headers, data=body, timeout=_TIMEOUT)
@@ -1488,17 +1488,18 @@ def assignment_posts_manually(base: str, cid: str, headers: dict, assignment_id)
     return None
 
 
-def report_posting(manual: bool | None, *, pushed: int, aid) -> None:
+def report_posting(manual: bool | None, *, updated: int, aid) -> None:
     """After an update, tell the instructor whether students can see what was sent."""
     if manual is None:
         print(f"\n⚠️  Couldn't read the assignment's posting policy from Canvas, so I can't "
-              f"tell whether students can see the {pushed} grade(s) just updated. Check the "
+              f"tell whether students can see the {updated} grade(s) just updated. Check the "
               "assignment in SpeedGrader or the Gradebook.")
     elif manual:
-        print(f"\n📝 {pushed} grade(s) are ENTERED but NOT posted — students can't see them "
-              "yet. Review in SpeedGrader, then release: "
+        print(f"\n📝 {updated} grade(s) are ENTERED but NOT posted — students can't see them "
+              "yet. Review in SpeedGrader, then post grades: "
               f"grader_post_policy.py --assignment-id {aid} --release --apply "
-              "(or the Gradebook 'Post grades' action). To abandon the draft: --restore --apply.")
+              "(or the Gradebook 'Post grades' action). To drop the review hold instead: "
+              "--restore --apply.")
 
 
 def post_assignment_grades(base: str, cid: str, headers: dict, assignment_id) -> tuple[bool, str]:
@@ -1522,7 +1523,7 @@ def post_assignment_grades(base: str, cid: str, headers: dict, assignment_id) ->
         return False, str(e)
 
 
-# #596: a hold this run made, put back if the run ends before sending anything.
+# #596, #604: a review hold this run made, dropped if the run ends before sending anything.
 _HOLD: dict = {}
 
 
@@ -1531,28 +1532,30 @@ def main() -> int:
     try:
         return _main()
     finally:
-        _undo_unused_hold()
+        _drop_unused_review_hold()
 
 
-def _undo_unused_hold() -> None:
+def _drop_unused_review_hold() -> None:
     """#596 part 3: the review hold switches the assignment to MANUAL posting before
     the run's other checks, so a run they stop (a refused regrade, a review gate, a
-    crash) left the switch behind for the instructor to undo by hand. Once any
-    grade or comment has been sent the hold stays: hidden is the safe side."""
+    crash) left the switch behind for the instructor to put back by hand. Once any
+    grade or comment has been sent the review hold stays: hidden is the safe side.
+    Deleting comments (taking back, replacing) shows students nothing new, so it
+    doesn't count as sent."""
     h = dict(_HOLD)
     _HOLD.clear()
     if not h.get("switched") or h.get("sent"):
         return
-    from grader_post_policy import undo_review_hold
+    from grader_post_policy import drop_unused_review_hold
     try:
-        ok, msg = undo_review_hold(h["base"], h["cid"], h["headers"], h["aid"], h["state_dir"])
+        ok, msg = drop_unused_review_hold(h["base"], h["cid"], h["headers"], h["aid"], h["state_dir"])
     except Exception as e:  # noqa: BLE001 — report it; the record stays for --restore
         ok, msg = False, str(e)
     if ok:
-        print("↩️  Nothing was sent to Canvas, so the assignment is back to posting "
-              "grades automatically, as it was before this run.")
+        print("✓ No grade or comment was sent to Canvas, so the assignment is back to "
+              "posting grades automatically, as it was before this run.")
     else:
-        print(f"⚠️  Nothing was sent to Canvas, but switching the assignment back to "
+        print(f"⚠️  No grade or comment was sent to Canvas, but switching the assignment back to "
               f"automatic posting didn't work ({msg}). It's still on manual posting: "
               f"grader_post_policy.py --assignment-id {h['aid']} --restore --apply "
               "switches it back.", file=sys.stderr)
@@ -1848,12 +1851,9 @@ def _main() -> int:
     # we write is visible in SpeedGrader but hidden from students until released
     # (grader_post_policy.py --release). Fails closed if the policy can't be read.
     if args.update and args.test_user is None and not (args.publish_now or args.post):
-        from grader_post_policy import ensure_review_hold, read_state, state_path
-        hold_record = state_path(Path(".canvas"), cid, args.assignment_id)
-        had_record = read_state(hold_record) is not None
+        from grader_post_policy import SWITCHED, ensure_review_hold
         held_ok, held_msg = ensure_review_hold(base, cid, headers, args.assignment_id, ".canvas")
-        new_record = read_state(hold_record) or {}
-        if not had_record and new_record.get("previous_post_manually") is False:
+        if held_ok and held_msg.startswith(SWITCHED):  # this run made the review hold
             _HOLD.update(switched=True, base=base, cid=cid, headers=headers,
                          aid=args.assignment_id, state_dir=".canvas")
         if not held_ok:
@@ -2491,7 +2491,7 @@ def _main() -> int:
                 if not (row_meta.get("group_mirror_of") or "").strip():
                     data["comment[group_comment]"] = "true"
             was_sent = _HOLD.get("sent", False)
-            _HOLD["sent"] = True  # from here a write may have landed: keep the hold (#604)
+            _HOLD["sent"] = True  # from here a write may have landed: keep the review hold (#604)
             resp = requests.put(
                 f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}/submissions/{uid}",
                 headers=headers, data=data, timeout=_TIMEOUT)
@@ -2561,7 +2561,7 @@ def _main() -> int:
             print(f"  ✅ Released grades to students {detail}" if ok
                   else f"  ⚠️  Post-grades FAILED {detail} — use the Gradebook 'Post grades' action.")
         else:
-            report_posting(manual, pushed=pushed, aid=args.assignment_id)
+            report_posting(manual, updated=pushed, aid=args.assignment_id)
 
     # Issue #226: a resubmission-after-grading can leave workflow_state stuck at
     # "submitted" even though the grade posted (Canvas doesn't always transition on

@@ -262,6 +262,11 @@ def do_hold(base, cid, headers, aid, spath, apply: bool) -> int:
     return 0
 
 
+# The message ensure_review_hold() starts with when THIS call switched the assignment
+# from AUTOMATIC to MANUAL; grader_push drops a review hold only it made (#604).
+SWITCHED = "switched to MANUAL (was AUTOMATIC)"
+
+
 def ensure_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, str]:
     """Make sure grades written next stay hidden from students (review-first draft).
 
@@ -283,14 +288,14 @@ def ensure_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, str]:
     if not ok:
         return False, err
     write_state(spath, cid, aid, False)
-    return True, "switched to MANUAL (was AUTOMATIC) — grades will stay hidden until released"
+    return True, f"{SWITCHED} — grades will stay hidden until released"
 
 
-def undo_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, str]:
-    """Put back the AUTOMATIC policy a run switched to MANUAL and then sent nothing
-    under (#596): a refused or stopped run shouldn't leave the switch for the
-    instructor to undo by hand. Only a recorded AUTOMATIC → MANUAL switch is undone;
-    the record is kept if the switch back fails, so --restore still works."""
+def drop_unused_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, str]:
+    """Drop the review hold a run made and then sent nothing under (#596, #604): put
+    back the AUTOMATIC policy, so a refused or stopped run doesn't leave the switch
+    for the instructor to put back by hand. Only a recorded AUTOMATIC → MANUAL switch
+    is dropped; the record is kept if switching back fails, so --restore still works."""
     spath = state_path(Path(state_dir), cid, aid)
     state = read_state(spath)
     if not state or state.get("previous_post_manually") is not False:
