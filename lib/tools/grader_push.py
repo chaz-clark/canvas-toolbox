@@ -1772,6 +1772,29 @@ def post_assignment_grades(base: str, cid: str, headers: dict, assignment_id) ->
         return False, str(e)
 
 
+def post_after_update(base: str, cid: str, headers: dict, aid) -> bool:
+    """--post after updating grades (grader_standing, grader_correct): post them if the
+    assignment posts manually. A policy Canvas didn't answer for is never "automatic"
+    (#580, #613): say so and don't post. Returns False when grades that should be
+    posted weren't: the policy couldn't be read, or Canvas didn't post them."""
+    manual = assignment_posts_manually(base, cid, headers, aid)
+    if manual is None:
+        print("⚠️  Couldn't read the assignment's posting policy from Canvas, so grades "
+              "weren't posted. The grades that went through were updated; check the "
+              "assignment in the Gradebook, and post them there if they're still held.",
+              file=sys.stderr)
+        return False
+    if not manual:
+        return True
+    ok, detail = post_assignment_grades(base, cid, headers, aid)
+    if ok:
+        print(f"  posted grades: {detail}")
+    else:
+        print(f"⛔ Canvas didn't post grades ({detail}). The grades are updated but still "
+              "held; post them in the Gradebook.", file=sys.stderr)
+    return ok
+
+
 # #596, #604: a review hold this run made, dropped if the run ends before sending anything.
 _HOLD: dict = {}
 

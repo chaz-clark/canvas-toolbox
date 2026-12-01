@@ -84,7 +84,7 @@ from grader_push import (
     fetch_submissions,
     normalize_grade,
     note_already_posted,
-    post_assignment_grades,
+    post_after_update,
     posted_ids,
     regression_check,
     resolve_disclosure_kind,
@@ -415,11 +415,9 @@ def main() -> int:
     print(f"Verified {len(pushed_uids) - len(bad)}/{pushed} against Canvas"
           + (f"; MISMATCH for user(s) {bad}" if bad else "."))
 
-    if args.post and pushed and assignment_posts_manually(base, cid, headers, aid):
-        ok, detail = post_assignment_grades(base, cid, headers, aid)
-        print(f"  {'released' if ok else '⛔ release failed'}: {detail}")
+    checked = post_after_update(base, cid, headers, aid) if (args.post and pushed) else True
 
-    return 1 if (failed or bad) else 0
+    return 1 if (failed or bad or not checked) else 0
 
 
 if __name__ == "__main__":
