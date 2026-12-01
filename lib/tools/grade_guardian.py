@@ -1164,6 +1164,51 @@ def _accommodation_sentence(name: str, seg: str, a: str | None, c: str) -> str |
     return None
 
 
+def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
+    """What a course-content run changes, and when students see it (#610). Only runs
+    whose effect is certain get a sentence; the rest keep the plain fallback."""
+    def given(f):
+        return _flag(seg, f)[0]
+    if name == "canvas_sync.py":
+        if given("--upload"):
+            return (f"Upload a file from your course folder to {c}'s Files.",
+                    "Students can see it unless its folder is hidden.")
+        if given("--set-todo-dates"):
+            return (f"Set to-do dates on pages in {c}.",
+                    "Students see them in their to-do list right away.")
+        if given("--update") or given("--push"):
+            return (f"Update {c} in Canvas from your course folder: the items you changed are "
+                    "replaced with your local copy.",
+                    "Students see changes to published items right away.")
+        return None
+    if name == "blueprint_sync.py":
+        return ("Update the Blueprint course from the Master course.",
+                "Section students see it only after the Blueprint is synced to their sections.")
+    if name == "canvas_shell_create.py":
+        if given("--publish"):
+            return (f"Publish an item in {c}.", "Students can see it right away.")
+        if given("--place"):
+            return (f"Place an existing item into modules in {c}.",
+                    "Students see it there if it's published.")
+        return (f"Create a new item in {c}, unpublished.",
+                "Students can't see it until it's published.")
+    if name == "course_homepage_build.py":
+        return (f"Replace {c}'s home page with one built from your schedule.",
+                "Students see it right away.")
+    if name == "module_settings_sync.py":
+        return (f"Change module prerequisites and completion requirements in {c}.",
+                "Students see the new requirements right away.")
+    if name == "course_quality_check.py":
+        return (f"Delete duplicate items in {c}, keeping one of each.",
+                "Students stop seeing the extras right away.")
+    if name == "clo_catalog_import.py":
+        return (f"Add the course's learning outcomes from the catalog to {c}.",
+                "Students don't see outcomes on their own.")
+    if name == "export_imscc.py":
+        return (f"Export {c} from Canvas as a package file.", "Nothing in the course changes.")
+    return None
+
+
 def canvas_write_ask(cmd: str) -> str | None:
     """A permission-prompt reason when a command runs a Canvas-writing tool with a
     flag that makes it write, else None. A shortened flag counts (argparse accepts
@@ -1182,7 +1227,8 @@ def canvas_write_ask(cmd: str) -> str | None:
             continue
         aid = _AID.search(seg)
         a, c = _mirror_names(aid.group(1) if aid else None, seg)
-        said = _accommodation_sentence(name, seg, a if aid else None, c)
+        said = (_accommodation_sentence(name, seg, a if aid else None, c)
+                or _content_sentence(name, seg, c))
         if said:
             sentence, when = said
             return f"{sentence} {when}\nAllow makes the change; Deny changes nothing."

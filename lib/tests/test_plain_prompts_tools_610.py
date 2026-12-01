@@ -37,9 +37,9 @@ def _ask(cmd):
 
 
 def test_the_fallback_names_the_course_and_no_tool(course):
-    r = _ask("canvas_sync.py --update")
+    r = _ask("sync_to_new.py --apply")
     assert r.startswith("This changes ABC 101 in Canvas. Students may see it right away.")
-    assert "canvas_sync" not in r and "--update" not in r and not re.search(r"#\d+", r)
+    assert "sync_to_new" not in r and "--apply" not in r and not re.search(r"#\d+", r)
 
 
 ACCOMMODATIONS = {
@@ -95,3 +95,50 @@ def test_a_broken_mirror_never_costs_the_prompt(course, bad):
                 "grader_push.py --challenge-dir g --assignment-id 77 --update"):
         r = _ask(cmd)
         assert r and "Allow" in r and "Deny" in r, cmd
+
+
+# --- course content (#610, the next family) -------------------------------------
+
+CONTENT = {
+    "canvas_sync.py --update":
+        ("Update ABC 101 in Canvas from your course folder: the items you changed are replaced "
+         "with your local copy.", "Students see changes to published items right away."),
+    "canvas_sync.py --upload syllabus.pdf":
+        ("Upload a file from your course folder to ABC 101's Files.", "Students can see it unless its folder is hidden."),
+    "canvas_sync.py --set-todo-dates dates.json":
+        ("Set to-do dates on pages in ABC 101.", "Students see them in their to-do list right away."),
+    "blueprint_sync.py --update":
+        ("Update the Blueprint course from the Master course.",
+         "Section students see it only after the Blueprint is synced to their sections."),
+    "canvas_shell_create.py --draft d.json --apply":
+        ("Create a new item in ABC 101, unpublished.", "Students can't see it until it's published."),
+    "canvas_shell_create.py --place assignment --title X --module-id 3 --apply":
+        ("Place an existing item into modules in ABC 101.", "Students see it there if it's published."),
+    "canvas_shell_create.py --publish assignment --title X --apply":
+        ("Publish an item in ABC 101.", "Students can see it right away."),
+    "course_homepage_build.py --schedule s.md --apply":
+        ("Replace ABC 101's home page with one built from your schedule.", "Students see it right away."),
+    "module_settings_sync.py --apply":
+        ("Change module prerequisites and completion requirements in ABC 101.",
+         "Students see the new requirements right away."),
+    "course_quality_check.py --fix":
+        ("Delete duplicate items in ABC 101, keeping one of each.", "Students stop seeing the extras right away."),
+    "clo_catalog_import.py --write":
+        ("Add the course's learning outcomes from the catalog to ABC 101.", "Students don't see outcomes on their own."),
+    "export_imscc.py --output x.imscc":
+        ("Export ABC 101 from Canvas as a package file.", "Nothing in the course changes."),
+}
+
+
+@pytest.mark.parametrize("cmd,said", CONTENT.items())
+def test_course_content_says_what_changes(course, cmd, said):
+    r = _ask(cmd)
+    sentence, when = said
+    assert r.startswith(f"{sentence} {when}"), r
+    assert "Allow" in r and ".py" not in r and "--" not in r and not re.search(r"#\d+", r)
+
+
+def test_content_runs_not_yet_worded_keep_the_plain_fallback(course):
+    for cmd in ("canvas_sync.py --rebind --apply", "sync_to_new.py --apply",
+                "canvas_quiz_questions.py quiz.json --update"):
+        assert _ask(cmd).startswith("This changes ABC 101 in Canvas."), cmd
