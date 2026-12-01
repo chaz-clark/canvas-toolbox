@@ -15,13 +15,20 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
-from grader_push import direction_check  # noqa: E402
+from grader_push import direction_check, keys_pushed_in_log  # noqa: E402
 
 
 def test_a_scheme_tier_compares_on_points():
     """#588's tests."""
-    assert direction_check("Building", 2.0, "3.5") == ("ok", "Building (2 pts)")
-    assert direction_check("Building", 2.0, "1.0") == ("regression", "Building (2 pts)")
+    assert direction_check("Building", 2.0, "3.5") == ("ok", 2.0)
+    assert direction_check("Building", 2.0, "1.0") == ("regression", 2.0)
+
+
+def test_the_points_before_a_late_deduction_are_compared():
+    """Review of #588: entered 3.5, score 3.15 after a 10% late deduction. A new
+    3.25 lowers the grade; compared with the score it would pass."""
+    assert direction_check("Strong", 3.15, "3.25", entered_score=3.5) == ("regression", 3.5)
+    assert direction_check("Strong", 3.15, "3.5", entered_score=3.5)[0] == "ok"
 
 
 def test_a_held_score_is_ok():
@@ -40,7 +47,12 @@ def test_canvas_score_as_text_is_read():
 
 @pytest.mark.parametrize("score", [None, "", "n/a"])
 def test_no_score_still_refuses(score):
-    assert direction_check("Building", score, "3.5") == ("unknown", "Building")
+    assert direction_check("Building", score, "3.5") == ("unknown", None)
+
+
+@pytest.mark.parametrize("new", ["nan", "inf"])
+def test_a_number_that_isnt_finite_is_never_a_raise(new):
+    assert direction_check("Building", 2.0, new)[0] == "unknown"
 
 
 def test_a_percent_isnt_points():
@@ -56,6 +68,13 @@ def test_complete_incomplete_keeps_its_own_scale():
 
 
 def test_the_usual_cases_are_unchanged():
-    assert direction_check(None, None, "3") == ("first_fill", "—")
-    assert direction_check("3.5", 3.5, "3") == ("regression", "3.5")
-    assert direction_check("B+", 3.3, "A") == ("ok", "B+")
+    assert direction_check(None, None, "3") == ("first_fill", None)
+    assert direction_check("3.5", 3.5, "3") == ("regression", None)
+    assert direction_check("B+", 3.3, "A") == ("ok", None)
+
+
+def test_a_regrade_of_a_tier_is_still_read_from_the_grading_log():
+    """Review of #588: the log keeps one word for the grade before; the points
+    shown in the run's output don't go into it."""
+    log = "- K-1: grade Building → 3.5 updated on assignment 77\n"
+    assert keys_pushed_in_log(log, 77) == {"K-1"}

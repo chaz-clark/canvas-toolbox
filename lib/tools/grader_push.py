@@ -116,6 +116,7 @@ except ImportError:
         pass  # No-op if _env_loader not available
 import csv
 import json
+import math
 import os
 import re
 import sys
@@ -631,31 +632,33 @@ _SENTINEL_KEYWORDS: set[str] = {
 _SENTINEL_PAREN_RE = re.compile(r"^\((.+)\)$")
 
 
-def direction_check(existing_grade: object, existing_score: object,
-                    new: object) -> tuple[str, str]:
+def direction_check(existing_grade: object, existing_score: object, new: object,
+                    entered_score: object = None) -> tuple[str, float | None]:
     """regression_check, comparing points when the grade can't be (#588, #596).
 
     Canvas returns a grading scheme's tier ("Building") or a letter ("Solid",
-    "B") as `grade`, with the points as `score`. Against new points that grade is
-    'unknown' or 'mismatch', so every row was refused and `--regrade` updated
-    nothing. When the current grade is a tier or a letter and the new value is a
-    plain number of points, Canvas's score is compared instead. Not a percent
-    ("90%" isn't points) and not complete/incomplete, which keeps its own scale.
-    Returns (verdict, the current grade as shown in the plan)."""
+    "B") as `grade`, with the points kept separately. Against new points that
+    grade is 'unknown' or 'mismatch', so every row was refused and `--regrade`
+    updated nothing. When the current grade is a tier or a letter and the new
+    value is a plain number of points, the points in Canvas are compared instead:
+    `entered_score`, the points before any late deduction (a new grade is points
+    before it too, L43), or `score` when Canvas gives no entered score. Not a
+    percent ("90%" isn't points) and not complete/incomplete, which keeps its own
+    scale. Returns (verdict, the points compared, or None when it compared grades)."""
     rc = regression_check(existing_grade, new)
-    before = (str(existing_grade)
-              if existing_grade is not None and str(existing_grade) != "" else "—")
     if rc not in ("unknown", "mismatch") or str(new).strip().endswith("%"):
-        return rc, before
+        return rc, None
     ec, _ = normalize_grade(existing_grade)
     nc, nr = normalize_grade(new)
-    if ec not in ("unknown", "letter") or nc != "numeric":
-        return rc, before
+    if ec not in ("unknown", "letter") or nc != "numeric" or not math.isfinite(nr):
+        return rc, None
     try:
-        score = float(existing_score)
+        points = float(entered_score if entered_score is not None else existing_score)
     except (TypeError, ValueError):
-        return rc, before
-    return ("regression" if nr < score else "ok"), f"{before} ({score:g} pts)"
+        return rc, None
+    if not math.isfinite(points):
+        return rc, None
+    return ("regression" if nr < points else "ok"), points
 
 
 def validate_grade_for_grading_type(grade: str | None, grading_type: str | None) -> tuple[str, str]:
@@ -962,6 +965,7 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
                     "id": s["id"],
                     "grade": s.get("grade"),
                     "score": s.get("score"),
+                    "entered_score": s.get("entered_score"),  # before any late deduction
                     # Duplicate-comment Andon + resubmission classifier: graded_at set
                     # = Canvas already graded this; submitted_at > graded_at = resubmission.
                     "graded_at": s.get("graded_at"),
@@ -1936,6 +1940,7 @@ def main() -> int:
     # silent regressions (lower-direction grade writes).
     existing_by_uid: dict[int, dict] = {
         int(s["user_id"]): {"grade": s.get("grade"), "score": s.get("score"),
+                            "entered_score": s.get("entered_score"),
                             "graded_at": s.get("graded_at"),
                             "submitted_at": s.get("submitted_at"),
                             "workflow_state": s.get("workflow_state")}
@@ -2367,10 +2372,17 @@ def main() -> int:
             # for HELD rows (those don't write the grade). Skip when --allow-lower
             # is set (logged inline so the bypass is auditable).
             existing = existing_by_uid.get(uid, {}) if uid is not None else {}
-            rc, before_repr = direction_check(existing.get("grade"), existing.get("score"), grade)
+            existing_grade = existing.get("grade")
+            before_repr = (str(existing_grade)
+                           if existing_grade is not None and str(existing_grade) != ""
+                           else "—")
+            rc, points = direction_check(existing_grade, existing.get("score"), grade,
+                                         existing.get("entered_score"))
+            # Printed only: the grading log keeps one word for the grade before.
+            before_shown = before_repr if points is None else f"{before_repr} ({points:g} pts)"
             if not comment_only_row:
                 if rc == "regression" and not args.allow_lower:
-                    print(f"  ⛔ [REGRESSION] {key}: uid={uid}: {before_repr} → {grade}  "
+                    print(f"  ⛔ [REGRESSION] {key}: uid={uid}: {before_shown} → {grade}  "
                           f"— refusing to LOWER (pass --allow-lower to permit)")
                     lg.write(f"- {key}: regression-blocked uid={uid} grade {before_repr} → {grade} "
                              f"on assignment {args.assignment_id} (--allow-lower not set)\n")
@@ -2391,7 +2403,7 @@ def main() -> int:
                     regressions_skipped += 1
                     continue
                 if rc == "regression" and args.allow_lower:
-                    print(f"  ⚠️  --allow-lower: {key}: uid={uid}: {before_repr} → {grade}  "
+                    print(f"  ⚠️  --allow-lower: {key}: uid={uid}: {before_shown} → {grade}  "
                           f"(intentional regression)")
 
             data: dict[str, object] = {}
@@ -2433,7 +2445,7 @@ def main() -> int:
                              f"{args.assignment_id} (grade untouched)\n")
                     commented += 1
                 else:
-                    print(f"  sent {key}: {before_repr} → {grade}")
+                    print(f"  sent {key}: {before_shown} → {grade}")
                     lg.write(f"- {key}: grade {before_repr} → {grade} updated on assignment "
                              f"{args.assignment_id}\n")
                     pushed += 1
