@@ -927,9 +927,10 @@ def test_asks_on_release_apply_but_not_on_dry_run_hold_or_status():
     assert ask_reason("Bash", {"command": f"{base} --release --apply"}).startswith("Post grades for")
     for cmd in (f"{base} --release", f"{base} --status"):
         assert ask_reason("Bash", {"command": cmd}) is None, cmd
-    # Holding or restoring also changes Canvas, so it asks too (#413).
-    for cmd in (f"{base} --hold --apply", f"{base} --restore --apply"):
-        assert "This changes Canvas" in ask_reason("Bash", {"command": cmd}), cmd
+    # Holding or dropping the hold also changes Canvas, so it asks too (#413), in plain
+    # words (#610).
+    assert ask_reason("Bash", {"command": f"{base} --hold --apply"}).startswith("Hold grades on")
+    assert ask_reason("Bash", {"command": f"{base} --restore --apply"}).startswith("Drop the review hold")
 
 
 def test_run_catch_exempts_bare_name_resolving_into_lib_tools(tmp_path, monkeypatch):

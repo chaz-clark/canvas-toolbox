@@ -930,7 +930,15 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
 # What kind of AI-drafted checkpoint a grader_push command is — the moments a human
 # must consciously click. The value-only (--grade-only), test (--test-user), and
 # retract (--retract) paths are NOT AI-drafted-comment checkpoints.
-def _mirror_names(aid: str | None) -> tuple[str, str]:
+_ROLE_LABELS = {"MASTER_COURSE_ID": "the Master course", "BLUEPRINT_COURSE_ID": "the Blueprint course"}
+
+
+def _target_label(var: str) -> str:
+    m = re.fullmatch(r"S(\d+)_COURSE_ID", var)
+    return f"Course Section S{m.group(1)}" if m else _ROLE_LABELS.get(var, f"the course in {var}")
+
+
+def _mirror_names(aid: str | None, cmd: str = "") -> tuple[str, str]:
     """('Lab 3', 'DS 250') from the course folder's mirror, for a prompt (#610). Never
     calls Canvas: a hook runs before every tool call. The course is named only when the
     mirror is for the course in the folder's .env. Falls back to "assignment <id>" and
@@ -951,6 +959,14 @@ def _mirror_names(aid: str | None) -> tuple[str, str]:
                 env_cid = ln.split("=", 1)[1].strip().strip("'\"")
     except OSError:
         pass
+    # A command aimed at another course than the folder's .env names that course, not
+    # the mirror's (#610 review): --course-id <id> or --target <ENV VAR>.
+    other = re.search(r"--course-id[= ]+(\d+)", cmd)
+    if other and other.group(1) != env_cid:
+        return a_label, f"course {other.group(1)}"
+    target = re.search(r"--target[= ]+(\w+)", cmd)
+    if not other and target and target.group(1) != "CANVAS_COURSE_ID":
+        return a_label, _target_label(target.group(1))
     course = idx.get("course") or {}
     if env_cid and str(course.get("canvas_id")) != env_cid:
         return a_label, c_label  # a mirror of another course: name nothing from it
@@ -974,7 +990,7 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
     """The plain prompt for a grading checkpoint (#610): one sentence about the course,
     then what each button does. No issue numbers, rule labels, paths or tool names."""
     m = _AID.search(cmd)
-    a, c = _mirror_names(m.group(1) if m else None)
+    a, c = _mirror_names(m.group(1) if m else None, cmd)
     if kind == "review":
         return (f"Confirm you've read the comments for {a} in {c}. Nothing is sent yet; "
                 "sending them is a separate step.\n"
@@ -983,14 +999,27 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
         return (f"Change grades on {a} in {c} to the values you gave, up or down. Students "
                 "whose grades are already posted see the change right away.\n"
                 "Allow changes them; Deny changes nothing.")
-    if "grader_post_policy" in cmd:  # posting grades (the only checkpoint it has)
+    if kind == "hold":
+        return (f"Hold grades on {a} in {c}: grades and comments sent from now on stay hidden "
+                "until you post them, except on submissions already posted.\n"
+                "Allow holds them; Deny changes nothing.")
+    if kind == "drop":
+        return (f"Drop the review hold on {a} in {c}: the posting policy goes back to what it "
+                "was. Grades already held stay hidden until you post them.\n"
+                "Allow drops the hold; Deny keeps it.")
+    if "grader_post_policy" in cmd:  # posting grades
         return (f"Post grades for {a} in {c}: students see their comments and grades now.\n"
                 "Allow posts them; Deny keeps them held.")
     # the send (the update checkpoint)
     what = "comments" if re.search(r"--comments-only\b", cmd) else "grades and comments"
-    when = ("Students see them right away." if re.search(r"--publish-now\b|--post\b", cmd)
-            else "They are hidden until you post them. Note: students whose grades were "
-                 "already posted will see theirs right away.")
+    if re.search(r"--post(?![\w-])", cmd):
+        when = "Students see them right away."
+    elif re.search(r"--publish-now(?![\w-])", cmd):
+        when = ("They're not held for review: students see them right away, unless the "
+                "assignment already holds grades until you post them.")
+    else:
+        when = ("They are hidden until you post them. Note: students whose grades were "
+                "already posted will see theirs right away.")
     return f"Send {what} to {a} in {c}. {when}\nAllow sends them now; Deny sends nothing."
 
 
@@ -1004,7 +1033,13 @@ def _grader_push_checkpoint(cmd: str) -> str | None:
     moment, else None. --update (or --push) wins if both flags are present. 'release' is
     grader_post_policy --release --apply (a dry run posts nothing)."""
     if "grader_post_policy" in cmd:
-        if re.search(r"--release\b", cmd) and re.search(r"--apply\b", cmd):
+        if not re.search(r"--apply\b", cmd):
+            return None                              # a preview changes nothing
+        if re.search(r"--hold\b", cmd):
+            return "hold"
+        if re.search(r"--restore\b", cmd):
+            return "drop"
+        if re.search(r"--release\b", cmd):
             return "release"
         return None
     if "grader_correct" in cmd:
@@ -1103,13 +1138,18 @@ _NOT_THE_INSTRUCTOR = ("<task-notification>", "<system-reminder>", "<local-comma
 
 
 def _is_instructor_message(entry: dict) -> bool:
-    if entry.get("type") != "user" or entry.get("isMeta"):
+    if not isinstance(entry, dict) or entry.get("type") != "user":
+        return False
+    if entry.get("isMeta") or entry.get("isCompactSummary") or entry.get("isSidechain"):
         return False
     content = (entry.get("message") or {}).get("content")
     if isinstance(content, list):
-        if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+        blocks = [b for b in content if isinstance(b, dict)]
+        if any(b.get("type") == "tool_result" for b in blocks):
             return False
-        content = " ".join(b.get("text", "") for b in content if isinstance(b, dict))
+        if any(b.get("type") == "image" for b in blocks):
+            return True  # a screenshot the instructor sent is their message
+        content = " ".join(str(b.get("text") or "") for b in blocks)
     text = (content or "").lstrip() if isinstance(content, str) else ""
     return bool(text) and not text.startswith(_NOT_THE_INSTRUCTOR)
 
@@ -1121,11 +1161,13 @@ def _turn_calls(transcript_path: str | None) -> list | None:
         return None
     calls: list = []
     try:
-        with open(transcript_path, encoding="utf-8") as fh:
+        with open(transcript_path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
                 try:
                     entry = json.loads(line)
                 except ValueError:
+                    continue
+                if not isinstance(entry, dict):
                     continue
                 if _is_instructor_message(entry):
                     calls = []
@@ -1152,17 +1194,9 @@ def _shows_review(name: str, tool_input: dict) -> bool:
             and not re.search(r"--mark-reviewed\b", cmd))
 
 
-def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | None) -> str | None:
-    """A plain refusal when a grading step comes in the same turn as the step before it
-    (#610), else None."""
-    if tool_name != "Bash":
-        return None
-    cmd = (tool_input or {}).get("command", "") or ""
+def _refusal_for(cmd: str, calls: list) -> str | None:
     kind = _grader_push_checkpoint(cmd)
     if kind is None or "grader_post_policy" in cmd:  # posting grades has no step before it
-        return None
-    calls = _turn_calls(transcript_path)
-    if not calls:
         return None
     bash = [(i.get("command", "") or "") for n, i in calls if n == "Bash"]
     if kind == "review" and any(_shows_review(n, i) for n, i in calls):
@@ -1173,6 +1207,25 @@ def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | No
         return None
     if kind != "review" and any(_grader_push_checkpoint(c) == "review" for c in bash):
         return _READ_FIRST  # the send, in the turn of the confirm
+    return None
+
+
+def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | None) -> str | None:
+    """A plain refusal when a grading step comes in the same turn as the step before it
+    (#610), else None. Each piece of a chained command (&&, ;, |) counts as its own call,
+    so a confirm and a send in one command are refused too."""
+    if tool_name != "Bash":
+        return None
+    cmd = (tool_input or {}).get("command", "") or ""
+    pieces = [p for p in re.split(r"\|\||&&|[;|\n]", cmd) if p.strip()]
+    if not any(_grader_push_checkpoint(p) for p in pieces):
+        return None
+    calls = list(_turn_calls(transcript_path) or [])
+    for piece in pieces:
+        refusal = _refusal_for(piece, calls)
+        if refusal:
+            return refusal
+        calls.append(("Bash", {"command": piece}))
     return None
 
 
@@ -1298,7 +1351,10 @@ def main() -> int:
     if reason:
         print(reason, file=sys.stderr)
         return 2
-    refusal = sequence_refusal(tool_name, tool_input, data.get("transcript_path"))
+    try:
+        refusal = sequence_refusal(tool_name, tool_input, data.get("transcript_path"))
+    except Exception:  # noqa: BLE001 — the check must never cost the prompt below (#610)
+        refusal = None
     if refusal:
         print(refusal, file=sys.stderr)
         return 2

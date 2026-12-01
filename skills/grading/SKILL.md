@@ -155,8 +155,9 @@ immediately) — only when the instructor asks for that. Never add either on you
 ## What the code enforces (so the protocol isn't docs-only)
 
 - **`--yes` is honored on every path — including AI-drafted comments (#264).** You run
-  `--mark-reviewed --yes`, then, after the instructor's next message, `--update --yes`. Do not tell the instructor to open a
-  terminal or type `reviewed`/`update canvas` at a shell; do not pipe answers on stdin.
+  `--mark-reviewed --yes`, then, after the instructor's next message, `--update --yes`.
+  Do not tell the instructor to open a terminal or type `reviewed`/`update canvas` at a
+  shell; do not pipe answers on stdin.
 - **The human gate is TWO in-chat pop-ups you cannot skip (#264, #265).** On the
   AI-drafted path, `grade_guardian` returns an `ask` at BOTH `--mark-reviewed` and
   `--update`, so Claude Code prompts the instructor to click at each. `--yes` does not
@@ -165,8 +166,9 @@ immediately) — only when the instructor asks for that. Never add either on you
 - **Never back to back (#610).** Each prompt says in plain words what will change, to
   which assignment in which course, and when students see it. The three steps (show the
   review, confirm it, update grades in Canvas) each need their own message from the
-  instructor: a confirm in the turn the review was shown, a send in the turn of the
-  confirm, or a correction in the turn of its preview is refused. Show, then wait.
+  instructor (glossary: Turn): a confirm in the turn the review was shown, a send in the
+  turn of the confirm, or a correction in the turn of its preview is refused, even
+  chained in one command. Show, then wait.
   (Value-only / `grader_standing` pushes don't prompt — the human is the grader there.)
 - **Duplicate-comment Andon.** Canvas *appends* comments, so re-runs stack them.
   Default mode refuses an already-graded submission; `--regrade` admits ONLY

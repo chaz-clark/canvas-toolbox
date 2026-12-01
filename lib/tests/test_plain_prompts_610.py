@@ -37,10 +37,10 @@ def course(tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("CANVAS_COURSE_ID=4242\n")
     (tmp_path / ".canvas" / "index.json").write_text(json.dumps({
         "course": {"canvas_id": 4242, "name": "Data Science Programming (fake)",
-                   "course_code": "DS 250"},
+                   "course_code": "ABC 101"},
         "files": {"course/m1/lab-3.json": {"canvas_id": 77, "type": "Assignment",
-                                           "title": "Lab 3"}},
-        "assignment_groups": [{"assignments": [{"canvas_id": 88, "name": "Unit quiz"}]}],
+                                           "title": "Lab 3 (fake)"}},
+        "assignment_groups": [{"assignments": [{"canvas_id": 88, "name": "Unit quiz (fake)"}]}],
     }))
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
     return tmp_path
@@ -51,41 +51,47 @@ def _ask(cmd):
 
 
 ALL = [f"{GP} --update", f"{GP} --update --publish-now", f"{GP} --update --comments-only",
-       f"{GP} --mark-reviewed", f"{GC} --update", f"{PP} --release --apply"]
+       f"{GP} --mark-reviewed", f"{GC} --update", f"{PP} --release --apply",
+       f"{PP} --hold --apply", f"{PP} --restore --apply"]
 
 
 # --- wording -----------------------------------------------------------------
 
 def test_the_send_names_the_assignment_course_and_when_students_see_it(course):
     r = _ask(f"{GP} --update")
-    assert r.startswith("Send grades and comments to 'Lab 3' in DS 250.")
+    assert r.startswith("Send grades and comments to 'Lab 3 (fake)' in ABC 101.")
     assert "hidden until you post them" in r and "already posted will see theirs right away" in r
     assert "Allow" in r and "Deny" in r
 
 
 def test_sending_straight_to_students_says_so(course):
-    for flag in ("--publish-now", "--post"):
-        r = _ask(f"{GP} --update {flag}")
-        assert "Students see them right away" in r and "hidden until" not in r
+    r = _ask(f"{GP} --update --post")
+    assert "Students see them right away" in r and "hidden until" not in r
+    r = _ask(f"{GP} --update --publish-now")
+    assert "not held for review" in r and "unless" in r  # true when it already posts by hand
+
+
+def test_a_post_prefixed_flag_isnt_post(course):
+    assert "hidden until you post them" in _ask(f"{GP} --update --post-something-else")
 
 
 def test_comments_only_says_comments(course):
-    assert _ask(f"{GP} --update --comments-only").startswith("Send comments to 'Lab 3' in DS 250.")
+    assert _ask(f"{GP} --update --comments-only").startswith("Send comments to 'Lab 3 (fake)' in ABC 101.")
 
 
 def test_the_confirm_says_nothing_is_sent_yet(course):
     r = _ask(f"{GP} --mark-reviewed")
-    assert r.startswith("Confirm you've read the comments for 'Lab 3' in DS 250.")
+    assert r.startswith("Confirm you've read the comments for 'Lab 3 (fake)' in ABC 101.")
     assert "Nothing is sent yet" in r
 
 
 def test_a_correction_and_posting_grades_name_the_assignment(course):
-    assert _ask(f"{GC} --update").startswith("Change grades on 'Lab 3' in DS 250")
-    assert _ask(f"{PP} --release --apply").startswith("Post grades for 'Lab 3' in DS 250")
+    assert _ask(f"{GC} --update").startswith("Change grades on 'Lab 3 (fake)' in ABC 101")
+    assert _ask(f"{PP} --release --apply").startswith("Post grades for 'Lab 3 (fake)' in ABC 101")
 
 
 def test_an_assignment_found_only_in_the_groups_list(course):
-    assert "'Unit quiz'" in _ask(f"{GP.replace('77', '88')} --update")
+    assert "'Unit quiz (fake)'" in _ask(f"{GP.replace('77', '88')} --update")
 
 
 def test_without_a_mirror_it_says_assignment_id(tmp_path, monkeypatch):
@@ -210,6 +216,58 @@ def test_the_hook_refuses_with_the_plain_reason(tmp_path, monkeypatch, capsys):
 
 def test_a_title_with_its_own_quote_is_double_quoted(course):
     idx = json.loads((course / ".canvas" / "index.json").read_text())
-    idx["files"]["course/m1/lab-3.json"]["title"] = "Contract of 'Employment'"
+    idx["files"]["course/m1/lab-3.json"]["title"] = "Lab 'Two' (fake)"
     (course / ".canvas" / "index.json").write_text(json.dumps(idx))
-    assert _ask(f"{GP} --update").startswith('Send grades and comments to "Contract of \'Employment\'" in DS 250.')
+    assert _ask(f"{GP} --update").startswith('Send grades and comments to "Lab \'Two\' (fake)" in ABC 101.')
+
+
+# --- #610 review fixes ---------------------------------------------------------
+
+def test_holding_and_dropping_the_hold_get_plain_prompts(course):
+    h = _ask(f"{PP} --hold --apply")
+    assert h.startswith("Hold grades on 'Lab 3 (fake)' in ABC 101") and "Allow" in h
+    d = _ask(f"{PP} --restore --apply")
+    assert d.startswith("Drop the review hold on 'Lab 3 (fake)' in ABC 101") and "stay hidden" in d
+    assert _ask(f"{PP} --hold") is None  # a preview changes nothing
+
+
+def test_another_course_is_named_by_its_id_or_role(course):
+    assert "assignment 77 in course 555 " in _ask(f"{GC} --update --course-id 555")
+    assert "'Lab 3 (fake)' in ABC 101" in _ask(f"{GC} --update --course-id 4242")  # the .env one
+    assert "in Course Section S1:" in _ask(f"{PP} --release --apply --target S1_COURSE_ID")
+    assert "in the Blueprint course:" in _ask(f"{PP} --release --apply --target BLUEPRINT_COURSE_ID")
+
+
+def test_a_confirm_and_send_chained_in_one_command_are_refused(tmp_path):
+    chained = f"{GP} --mark-reviewed --yes && {GP} --update --yes"
+    assert _refusal(tmp_path, [_user("go")], chained) == gg._READ_FIRST
+    assert gg.sequence_refusal("Bash", {"command": chained}, None) == gg._READ_FIRST
+    preview_then_fix = f"{GC} ; {GC} --update --yes"
+    assert gg.sequence_refusal("Bash", {"command": preview_then_fix}, None) == gg._READ_CHANGES_FIRST
+
+
+def test_odd_transcript_lines_never_break_the_check(tmp_path):
+    p = tmp_path / "t.jsonl"
+    p.write_bytes(b'[1, 2]\n"text"\n{"type": "user", "message": {"content": [{"type": "text", "text": null}]}}\n'
+                  b'\xff\xfe not utf-8\n' + json.dumps(CONFIRM).encode() + b"\n")
+    assert gg.sequence_refusal("Bash", {"command": f"{GP} --update --yes"}, str(p)) == gg._READ_FIRST
+
+
+def test_a_crash_in_the_check_still_leaves_the_prompt(tmp_path, monkeypatch, capsys):
+    import io
+    monkeypatch.setattr(gg, "sequence_refusal", lambda *a: 1 / 0)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({
+        "tool_name": "Bash", "tool_input": {"command": f"{GP} --update --yes"},
+        "transcript_path": "x"})))
+    monkeypatch.setattr(sys, "argv", ["grade_guardian.py"])
+    assert gg.main() == 0
+    assert json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+
+def test_an_image_only_message_is_the_instructor_and_summaries_are_not(tmp_path):
+    img = {"type": "user", "message": {"content": [{"type": "image", "source": {}}]}}
+    assert _refusal(tmp_path, [_user("go"), CONFIRM, _result(), img], f"{GP} --update --yes") is None
+    summary = {"type": "user", "isCompactSummary": True, "message": {"content": "summary"}}
+    side = {"type": "user", "isSidechain": True, "message": {"content": "subagent prompt"}}
+    assert _refusal(tmp_path, [_user("go"), CONFIRM, _result(), summary, side],
+                    f"{GP} --update --yes")
