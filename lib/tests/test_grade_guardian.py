@@ -924,7 +924,7 @@ def test_a_real_path_read_outside_any_heredoc_is_still_denied():
 def test_asks_on_release_apply_but_not_on_dry_run_hold_or_status():
     base = "uv run python lib/tools/grader_post_policy.py --assignment-id 7"
     assert ask_reason("Bash", {"command": f"{base} --release --apply"}) is not None
-    assert "Release gate" in ask_reason("Bash", {"command": f"{base} --release --apply"})
+    assert ask_reason("Bash", {"command": f"{base} --release --apply"}).startswith("Post grades for")
     for cmd in (f"{base} --release", f"{base} --status"):
         assert ask_reason("Bash", {"command": cmd}) is None, cmd
     # Holding or restoring also changes Canvas, so it asks too (#413).

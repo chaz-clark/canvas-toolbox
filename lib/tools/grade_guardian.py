@@ -930,30 +930,68 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
 # What kind of AI-drafted checkpoint a grader_push command is — the moments a human
 # must consciously click. The value-only (--grade-only), test (--test-user), and
 # retract (--retract) paths are NOT AI-drafted-comment checkpoints.
-_CHECKPOINT_REASONS = {
-    "review": (
-        "Review gate (HG-5, #265): the agent is attesting it reviewed the AI-drafted "
-        "comments. Approve ONLY if it has shown you the actual comments "
-        "(feedback/_all_comments.md) in this chat. If it hasn't, Deny and make it show "
-        "you first — do not attest a review you didn't do."
-    ),
-    "push": (
-        "Review gate, second approval (HG-5, #264): this sends AI-drafted feedback + grades to students on "
-        "a LIVE course. Approve only after reviewing the comments and the old→new grade "
-        "preview the agent showed you. Allow = send; Deny = hold."
-    ),
-    "correct": (
-        "Correction gate (#434): this OVERWRITES already-posted grades on a LIVE course "
-        "with exact instructor-supplied values (up or down). Approve only after you "
-        "reviewed the old→new preview the agent showed you for every student. "
-        "Allow = change the grades; Deny = hold."
-    ),
-    "release": (
-        "Release gate: this POSTS the held grades and comments to students on a LIVE "
-        "course — the moment they become visible. Approve only after you reviewed the "
-        "draft in SpeedGrader. Allow = students see it; Deny = keep it hidden."
-    ),
-}
+def _mirror_names(aid: str | None) -> tuple[str, str]:
+    """('Lab 3', 'DS 250') from the course folder's mirror, for a prompt (#610). Never
+    calls Canvas: a hook runs before every tool call. The course is named only when the
+    mirror is for the course in the folder's .env. Falls back to "assignment <id>" and
+    "this course"."""
+    a_label = f"assignment {aid}" if aid else "this assignment"
+    c_label = "this course"
+    root = _course_root()
+    if root is None:
+        return a_label, c_label
+    try:
+        idx = json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        idx = {}
+    env_cid = None
+    try:
+        for ln in (root / ".env").read_text(encoding="utf-8").splitlines():
+            if ln.strip().startswith("CANVAS_COURSE_ID="):
+                env_cid = ln.split("=", 1)[1].strip().strip("'\"")
+    except OSError:
+        pass
+    course = idx.get("course") or {}
+    if env_cid and str(course.get("canvas_id")) != env_cid:
+        return a_label, c_label  # a mirror of another course: name nothing from it
+    c_label = course.get("course_code") or course.get("name") or c_label
+    if aid:
+        titles = [f.get("title") for f in (idx.get("files") or {}).values()
+                  if str(f.get("canvas_id")) == aid and f.get("type") in ("Assignment", "NewQuiz")]
+        titles += [a.get("name") for g in idx.get("assignment_groups") or []
+                   for a in g.get("assignments") or [] if str(a.get("canvas_id")) == aid]
+        title = next((t for t in titles if t), None)
+        if title:
+            q = '"' if "'" in title else "'"  # a title with its own ' gets "…"
+            a_label = f"{q}{title}{q}"
+    return a_label, c_label
+
+
+_AID = re.compile(r"--assignment-id[= ]+(\d+)")
+
+
+def _checkpoint_reason(kind: str, cmd: str) -> str:
+    """The plain prompt for a grading checkpoint (#610): one sentence about the course,
+    then what each button does. No issue numbers, rule labels, paths or tool names."""
+    m = _AID.search(cmd)
+    a, c = _mirror_names(m.group(1) if m else None)
+    if kind == "review":
+        return (f"Confirm you've read the comments for {a} in {c}. Nothing is sent yet; "
+                "sending them is a separate step.\n"
+                "Allow confirms you've read them; Deny if you haven't.")
+    if kind == "correct":
+        return (f"Change grades on {a} in {c} to the values you gave, up or down. Students "
+                "whose grades are already posted see the change right away.\n"
+                "Allow changes them; Deny changes nothing.")
+    if "grader_post_policy" in cmd:  # posting grades (the only checkpoint it has)
+        return (f"Post grades for {a} in {c}: students see their comments and grades now.\n"
+                "Allow posts them; Deny keeps them held.")
+    # the send (the update checkpoint)
+    what = "comments" if re.search(r"--comments-only\b", cmd) else "grades and comments"
+    when = ("Students see them right away." if re.search(r"--publish-now\b|--post\b", cmd)
+            else "They are hidden until you post them. Note: students whose grades were "
+                 "already posted will see theirs right away.")
+    return f"Send {what} to {a} in {c}. {when}\nAllow sends them now; Deny sends nothing."
 
 
 # The write flag in both spellings: --update, and --push, its old spelling (#493).
@@ -1045,8 +1083,97 @@ def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     cmd = tool_input.get("command", "") or ""
     kind = _grader_push_checkpoint(cmd)
     if kind:
-        return _CHECKPOINT_REASONS.get(kind)
+        return _checkpoint_reason(kind, cmd)
     return canvas_write_ask(cmd)
+
+
+# ---------------------------------------------------------------------------
+# Never back to back (#610). When reviewing before sending, each step needs its own
+# message from the instructor: show the review -> (instructor) -> confirm the review
+# -> (instructor) -> update grades in Canvas. Two prompts in one turn get clicked
+# through, and the grades are live before anyone reads them. Claude Code gives the
+# hook the transcript; the turn is every tool call since the instructor's last
+# message. Unreadable or missing: never blocks (the prompt still asks).
+# ---------------------------------------------------------------------------
+
+_READ_FIRST = "Read the comments first, then tell me when you're ready."
+_READ_CHANGES_FIRST = "Read the changes first, then tell me when you're ready."
+_NOT_THE_INSTRUCTOR = ("<task-notification>", "<system-reminder>", "<local-command",
+                       "<command-name>", "<bash-")
+
+
+def _is_instructor_message(entry: dict) -> bool:
+    if entry.get("type") != "user" or entry.get("isMeta"):
+        return False
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, list):
+        if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+            return False
+        content = " ".join(b.get("text", "") for b in content if isinstance(b, dict))
+    text = (content or "").lstrip() if isinstance(content, str) else ""
+    return bool(text) and not text.startswith(_NOT_THE_INSTRUCTOR)
+
+
+def _turn_calls(transcript_path: str | None) -> list | None:
+    """The tool calls (name, input) since the instructor's last message, or None when
+    the transcript can't be read."""
+    if not transcript_path:
+        return None
+    calls: list = []
+    try:
+        with open(transcript_path, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if _is_instructor_message(entry):
+                    calls = []
+                elif entry.get("type") == "assistant":
+                    for b in (entry.get("message") or {}).get("content") or []:
+                        if isinstance(b, dict) and b.get("type") == "tool_use":
+                            calls.append((b.get("name"), b.get("input") or {}))
+    except OSError:
+        return None
+    return calls
+
+
+def _shows_review(name: str, tool_input: dict) -> bool:
+    """Showing the AI-drafted comments: reading the comment sheet, or a grade-update
+    preview (no write flag, not the confirm)."""
+    if name == "Read":
+        return str(tool_input.get("file_path", "")).endswith("_all_comments.md")
+    if name != "Bash":
+        return False
+    cmd = tool_input.get("command", "") or ""
+    if "_all_comments.md" in cmd:
+        return True
+    return ("grader_push" in cmd and not _WRITE_FLAG.search(cmd)
+            and not re.search(r"--mark-reviewed\b", cmd))
+
+
+def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | None) -> str | None:
+    """A plain refusal when a grading step comes in the same turn as the step before it
+    (#610), else None."""
+    if tool_name != "Bash":
+        return None
+    cmd = (tool_input or {}).get("command", "") or ""
+    kind = _grader_push_checkpoint(cmd)
+    if kind is None or "grader_post_policy" in cmd:  # posting grades has no step before it
+        return None
+    calls = _turn_calls(transcript_path)
+    if not calls:
+        return None
+    bash = [(i.get("command", "") or "") for n, i in calls if n == "Bash"]
+    if kind == "review" and any(_shows_review(n, i) for n, i in calls):
+        return _READ_FIRST
+    if kind == "correct":
+        if any("grader_correct" in c and not _WRITE_FLAG.search(c) for c in bash):
+            return _READ_CHANGES_FIRST
+        return None
+    if kind != "review" and any(_grader_push_checkpoint(c) == "review" for c in bash):
+        return _READ_FIRST  # the send, in the turn of the confirm
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -1170,6 +1297,10 @@ def main() -> int:
     reason = evaluate(tool_name, tool_input)
     if reason:
         print(reason, file=sys.stderr)
+        return 2
+    refusal = sequence_refusal(tool_name, tool_input, data.get("transcript_path"))
+    if refusal:
+        print(refusal, file=sys.stderr)
         return 2
     ask = ask_reason(tool_name, tool_input)
     if ask:
