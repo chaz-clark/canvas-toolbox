@@ -1795,6 +1795,21 @@ def post_after_update(base: str, cid: str, headers: dict, aid) -> bool:
     return ok
 
 
+def after_update_posting(args, base: str, cid: str, headers: dict, pushed: int,
+                         sent_grades_posted: int) -> bool:
+    """After an update: with --post, post grades (post_after_update says plainly when it
+    couldn't, #618); otherwise say whether students can see what was sent. Returns
+    False when --post was asked for and grades that should be posted weren't."""
+    if args.post:
+        return post_after_update(base, cid, headers, args.assignment_id)
+    manual = assignment_posts_manually(base, cid, headers, args.assignment_id)
+    if manual is None:  # a failed read is never "no" (#580)
+        report_posting(None, updated=pushed, aid=args.assignment_id)
+    elif pushed - sent_grades_posted:  # already-posted grades were named above (#603)
+        report_posting(manual, updated=pushed - sent_grades_posted, aid=args.assignment_id)
+    return True
+
+
 # #596, #604: a review hold this run made, dropped if the run ends before sending anything.
 _HOLD: dict = {}
 
@@ -2881,16 +2896,8 @@ def _main() -> int:
     # posted_at stays null, students can't see them, and the gradebook reads "needs
     # grading". The push payload is correct (verified on Canvas); the posting policy
     # is the gate. Detect it so hidden grades are never silently shipped as done.
-    if pushed and args.update:
-        manual = assignment_posts_manually(base, cid, headers, args.assignment_id)
-        if manual and args.post:
-            ok, detail = post_assignment_grades(base, cid, headers, args.assignment_id)
-            print(f"  ✅ Released grades to students {detail}" if ok
-                  else f"  ⚠️  Post-grades FAILED {detail} — use the Gradebook 'Post grades' action.")
-        elif manual is None:  # a failed read is never "no" (#580)
-            report_posting(None, updated=pushed, aid=args.assignment_id)
-        elif pushed - sent_grades_posted:  # already-posted grades were named above (#603)
-            report_posting(manual, updated=pushed - sent_grades_posted, aid=args.assignment_id)
+    post_checked = (after_update_posting(args, base, cid, headers, pushed, sent_grades_posted)
+                    if pushed and args.update else True)
 
     # Issue #226: a resubmission-after-grading can leave workflow_state stuck at
     # "submitted" even though the grade posted (Canvas doesn't always transition on
@@ -2920,7 +2927,7 @@ def _main() -> int:
         except Exception as e:  # verification must never fail the push itself
             print(f"\n(note: #226 workflow-state verify skipped — {e})")
 
-    if incomplete:  # Not done, Unsure or Not tried, listed above (#605)
+    if incomplete or not post_checked:  # listed above (#605); grades not posted (#618)
         return 2
     return 0
 
