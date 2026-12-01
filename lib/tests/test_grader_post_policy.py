@@ -303,7 +303,45 @@ def test_ensure_hold_fails_closed_when_policy_unreadable(monkeypatch, tmp_path):
     assert ok is False and cv.sets == []
 
 
+def test_ensure_hold_says_switched_only_when_it_switched(monkeypatch, tmp_path):
+    cv = Canvas(manual=False); cv.install(monkeypatch)
+    _, first = gpp.ensure_review_hold(BASE, CID, H, AID, tmp_path)
+    _, second = gpp.ensure_review_hold(BASE, CID, H, AID, tmp_path)
+    assert first.startswith(gpp.SWITCHED) and not second.startswith(gpp.SWITCHED)
+
+
 def test_ensure_hold_fails_when_readback_mismatches(monkeypatch, tmp_path):
     cv = Canvas(manual=False, sets_stick=False); cv.install(monkeypatch)
     ok, _ = gpp.ensure_review_hold(BASE, CID, H, AID, tmp_path)
     assert ok is False and not gpp.state_path(tmp_path, CID, AID).exists()
+
+
+# --- drop_unused_review_hold: a run that switched and then sent nothing (#596, #604)
+
+def test_drop_puts_back_automatic_and_forgets_the_review_hold(monkeypatch, tmp_path):
+    cv = Canvas(manual=False); cv.install(monkeypatch)
+    gpp.ensure_review_hold(BASE, CID, H, AID, tmp_path)
+    ok, _ = gpp.drop_unused_review_hold(BASE, CID, H, AID, tmp_path)
+    assert ok and cv.sets == [True, False] and cv.manual is False
+    assert not gpp.state_path(tmp_path, CID, AID).exists()
+
+
+def test_drop_never_switches_an_assignment_that_was_manual(monkeypatch, tmp_path):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    gpp.ensure_review_hold(BASE, CID, H, AID, tmp_path)
+    ok, _ = gpp.drop_unused_review_hold(BASE, CID, H, AID, tmp_path)
+    assert ok is False and cv.sets == [] and cv.manual is True
+
+
+def test_drop_with_no_record_does_nothing(monkeypatch, tmp_path):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    ok, _ = gpp.drop_unused_review_hold(BASE, CID, H, AID, tmp_path)
+    assert ok is False and cv.sets == []
+
+
+def test_a_failed_drop_keeps_the_record_for_restore(monkeypatch, tmp_path):
+    cv = Canvas(manual=False); cv.install(monkeypatch)
+    gpp.ensure_review_hold(BASE, CID, H, AID, tmp_path)
+    cv.sets_stick = False
+    ok, _ = gpp.drop_unused_review_hold(BASE, CID, H, AID, tmp_path)
+    assert ok is False and gpp.state_path(tmp_path, CID, AID).exists()
