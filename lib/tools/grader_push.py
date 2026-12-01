@@ -631,6 +631,33 @@ _SENTINEL_KEYWORDS: set[str] = {
 _SENTINEL_PAREN_RE = re.compile(r"^\((.+)\)$")
 
 
+def direction_check(existing_grade: object, existing_score: object,
+                    new: object) -> tuple[str, str]:
+    """regression_check, comparing points when the grade can't be (#588, #596).
+
+    Canvas returns a grading scheme's tier ("Building") or a letter ("Solid",
+    "B") as `grade`, with the points as `score`. Against new points that grade is
+    'unknown' or 'mismatch', so every row was refused and `--regrade` updated
+    nothing. When the current grade is a tier or a letter and the new value is a
+    plain number of points, Canvas's score is compared instead. Not a percent
+    ("90%" isn't points) and not complete/incomplete, which keeps its own scale.
+    Returns (verdict, the current grade as shown in the plan)."""
+    rc = regression_check(existing_grade, new)
+    before = (str(existing_grade)
+              if existing_grade is not None and str(existing_grade) != "" else "—")
+    if rc not in ("unknown", "mismatch") or str(new).strip().endswith("%"):
+        return rc, before
+    ec, _ = normalize_grade(existing_grade)
+    nc, nr = normalize_grade(new)
+    if ec not in ("unknown", "letter") or nc != "numeric":
+        return rc, before
+    try:
+        score = float(existing_score)
+    except (TypeError, ValueError):
+        return rc, before
+    return ("regression" if nr < score else "ok"), f"{before} ({score:g} pts)"
+
+
 def validate_grade_for_grading_type(grade: str | None, grading_type: str | None) -> tuple[str, str]:
     """Issue #99: validate a posted_grade against the assignment's
     grading_type BEFORE the PUT. Canvas accepts arbitrary strings and
@@ -2340,12 +2367,8 @@ def main() -> int:
             # for HELD rows (those don't write the grade). Skip when --allow-lower
             # is set (logged inline so the bypass is auditable).
             existing = existing_by_uid.get(uid, {}) if uid is not None else {}
-            existing_grade = existing.get("grade")
-            before_repr = (str(existing_grade)
-                           if existing_grade is not None and str(existing_grade) != ""
-                           else "—")
+            rc, before_repr = direction_check(existing.get("grade"), existing.get("score"), grade)
             if not comment_only_row:
-                rc = regression_check(existing_grade, grade)
                 if rc == "regression" and not args.allow_lower:
                     print(f"  ⛔ [REGRESSION] {key}: uid={uid}: {before_repr} → {grade}  "
                           f"— refusing to LOWER (pass --allow-lower to permit)")
