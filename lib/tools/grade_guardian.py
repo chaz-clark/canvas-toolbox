@@ -1086,10 +1086,40 @@ CANVAS_WRITERS = {
 _TOOL_RUN = re.compile(r"(?:^|[\s\"'/])lib/tools/([\w-]+\.py)\b")
 
 
+def _on(a: str | None) -> str:
+    return f" on {a}" if a else ""
+
+
+def _accommodation_sentence(name: str, seg: str, a: str | None, c: str) -> str | None:
+    """What an accommodation run changes, for one student, never named (#610)."""
+    if name == "student_quiz_time_extension.py":
+        return f"Give one student extra time on timed quizzes in {c}."
+    if name == "student_late_accommodation.py":
+        if re.search(r"--remove\b", seg):
+            return f"Remove one student's late work or moved dates{_on(a)} in {c}."
+        shift = re.search(r"--shift-by-days[= ]+(-?\d+)", seg)
+        if shift:
+            n = int(shift.group(1))
+            later = "later" if n >= 0 else "earlier"
+            return f"Move one student's due dates {abs(n)} day{'s' if abs(n) != 1 else ''} {later}{_on(a)} in {c}."
+        return f"Let one student submit late{_on(a)} in {c}."
+    if name == "exempt_by_date.py":
+        if re.search(r"--undo\b", seg):
+            return f"Take back one student's excused assignments in {c}."
+        return f"Excuse one student from assignments in {c}."
+    if name == "submit_on_behalf.py":
+        return f"Submit work for one student{_on(a)} in {c}."
+    if name == "apply_sas_accommodations.py":
+        return f"Apply a student's accommodation letter in {c}."
+    return None
+
+
 def canvas_write_ask(cmd: str) -> str | None:
     """A permission-prompt reason when a command runs a Canvas-writing tool with a
     flag that makes it write, else None. A shortened flag counts (argparse accepts
-    `--app` for `--apply`); so does `--flag=value`."""
+    `--app` for `--apply`); so does `--flag=value`. The prompt says in plain words
+    what changes, and where (#610): a tool family's own sentence, else one naming the
+    course. No tool or flag names, no issue numbers."""
     for seg in re.split(r"\|\||&&|[;|\n]", cmd.replace("\\", "/")):
         m = _TOOL_RUN.search(seg)
         if not m or m.group(1) not in CANVAS_WRITERS:
@@ -1100,10 +1130,14 @@ def canvas_write_ask(cmd: str) -> str | None:
                     if t == f or (len(t) >= 4 and f.startswith(t))), None)
         if flags and not hit:
             continue
-        what = f"{name} {hit}" if hit else name
-        return (f"This changes Canvas ({what}). Allow only if the agent has told you what "
-                "it will change and you want it now; Deny to stop. The AI can't click this "
-                "for you (#413).")
+        aid = _AID.search(seg)
+        a, c = _mirror_names(aid.group(1) if aid else None, seg)
+        sentence = _accommodation_sentence(name, seg, a if aid else None, c)
+        if sentence:
+            return (f"{sentence} They see the change right away.\n"
+                    "Allow makes the change; Deny changes nothing.")
+        return (f"This changes {c} in Canvas. Allow only if you've been told what it will "
+                "change and want it now; Deny changes nothing.")
     return None
 
 

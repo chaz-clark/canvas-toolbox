@@ -60,7 +60,7 @@ def test_every_listed_flag_is_one_the_tool_really_has(name):
 ])
 def test_a_write_run_asks(cmd):
     reason = gg.ask_reason("Bash", {"command": cmd})
-    assert reason and "This changes Canvas" in reason
+    assert reason and "Allow" in reason and "Deny" in reason  # a plain prompt (#610)
 
 
 @pytest.mark.parametrize("cmd", [
