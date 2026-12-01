@@ -566,76 +566,121 @@ def test_create_apply_into_two_modules(monkeypatch, tmp_path):
 # Publishing makes an item visible to students, so the read-back is the judge:
 # a lost reply is checked in Canvas, never claimed done or re-sent blindly.
 
-def _run_publish(monkeypatch, argv, existing=None, put_ok=True, back_published=True):
+def _run_publish(monkeypatch, argv, matches=(), outcome="ok", back_published=True,
+                 guard_calls=None):
     puts = []
     monkeypatch.setattr(sc, "CANVAS_API_TOKEN", "t")
     monkeypatch.setattr(sc, "CANVAS_BASE_URL", "https://x")
-    monkeypatch.setattr(sc.guard, "enforce", lambda **k: None)
-    monkeypatch.setattr(sc, "find_existing", lambda cid, kind, title: existing)
+    monkeypatch.setattr(sc.guard, "enforce",
+                        lambda **k: guard_calls.append(k) if guard_calls is not None else None)
+    monkeypatch.setattr(sc, "find_all_by_title", lambda cid, kind, title: list(matches))
 
     def fake_put(ep, form):
         puts.append((ep, form))
-        return ({"published": True}, "") if put_ok else (None, "no answer")
+        return outcome, ("" if outcome == "ok" else "HTTP 400" if outcome == "refused"
+                         else "ConnectionError")
 
-    monkeypatch.setattr(sc, "_put", fake_put)
+    monkeypatch.setattr(sc, "_put_form", fake_put)
     monkeypatch.setattr(sc, "_get", lambda ep: None if back_published is None
                         else {"published": back_published})
     monkeypatch.setattr(sys, "argv", ["canvas_shell_create.py", "--course-id", "1", *argv])
     return sc.main(), puts
 
 
-def test_publish_dry_run_writes_nothing(monkeypatch):
+_UNPUB = [{"id": 9, "published": False}]
+_APPLY = ["--publish", "assignment", "--title", "Lab 3", "--apply"]
+
+
+def test_publish_preview_writes_nothing(monkeypatch, capsys):
     rc, puts = _run_publish(monkeypatch, ["--publish", "assignment", "--title", "Lab 3"],
-                            existing={"id": 9, "published": False})
+                            matches=_UNPUB)
     assert rc == 0 and puts == []
+    assert "PREVIEW" in capsys.readouterr().out
 
 
-def test_publish_apply_publishes_and_reads_back(monkeypatch, capsys):
-    rc, puts = _run_publish(monkeypatch,
-                            ["--publish", "assignment", "--title", "Lab 3", "--apply"],
-                            existing={"id": 9, "published": False})
+def test_publish_apply_publishes_form_encoded_and_reads_back(monkeypatch, capsys):
+    rc, puts = _run_publish(monkeypatch, _APPLY, matches=_UNPUB)
     assert rc == 0
-    assert puts == [("/courses/1/assignments/9", {"assignment": {"published": True}})]
-    assert "published" in capsys.readouterr().out
+    assert puts == [("/courses/1/assignments/9", {"assignment[published]": "true"})]
+    assert "Done" in capsys.readouterr().out
+
+
+def test_publish_runs_the_course_check_in_write_mode(monkeypatch):
+    calls = []
+    _run_publish(monkeypatch, [*_APPLY, "--allow-enrolled"], matches=_UNPUB, guard_calls=calls)
+    assert calls and calls[0]["mode"] == "write" and calls[0]["allow_override"] is True
+
+
+def test_publish_preview_runs_the_course_check_in_read_mode(monkeypatch):
+    calls = []
+    _run_publish(monkeypatch, ["--publish", "assignment", "--title", "Lab 3"],
+                 matches=_UNPUB, guard_calls=calls)
+    assert calls and calls[0]["mode"] == "read"
 
 
 def test_publish_already_published_sends_nothing(monkeypatch, capsys):
-    rc, puts = _run_publish(monkeypatch,
-                            ["--publish", "assignment", "--title", "Lab 3", "--apply"],
-                            existing={"id": 9, "published": True})
+    rc, puts = _run_publish(monkeypatch, _APPLY, matches=[{"id": 9, "published": True}])
     assert rc == 0 and puts == []
     assert "already published" in capsys.readouterr().out
 
 
-def test_publish_read_back_still_unpublished_exits_1(monkeypatch):
-    rc, _ = _run_publish(monkeypatch,
-                         ["--publish", "assignment", "--title", "Lab 3", "--apply"],
-                         existing={"id": 9, "published": False}, back_published=False)
-    assert rc == 1
+def test_publish_shared_title_stops_and_lists_them(monkeypatch, capsys):
+    rc, puts = _run_publish(monkeypatch, _APPLY,
+                            matches=[{"id": 9, "published": False},
+                                     {"id": 10, "published": False}])
+    assert rc == 1 and puts == []
+    out = capsys.readouterr().out
+    assert "9" in out and "10" in out and "Nothing was published" in out
 
 
-def test_publish_lost_reply_that_landed_is_done(monkeypatch, capsys):
-    rc, puts = _run_publish(monkeypatch,
-                            ["--publish", "assignment", "--title", "Lab 3", "--apply"],
-                            existing={"id": 9, "published": False},
-                            put_ok=False, back_published=True)
+def test_publish_read_back_still_unpublished_is_not_done(monkeypatch, capsys):
+    rc, _ = _run_publish(monkeypatch, _APPLY, matches=_UNPUB, back_published=False)
+    assert rc == 1 and "Not done" in capsys.readouterr().out
+
+
+def test_publish_refused_is_not_done_even_if_read_back_fails(monkeypatch, capsys):
+    rc, puts = _run_publish(monkeypatch, _APPLY, matches=_UNPUB,
+                            outcome="refused", back_published=None)
+    assert rc == 1 and len(puts) == 1
+    out = capsys.readouterr().out
+    assert "Not done" in out and "refused" in out
+
+
+def test_publish_no_answer_that_landed_is_done(monkeypatch, capsys):
+    rc, puts = _run_publish(monkeypatch, _APPLY, matches=_UNPUB,
+                            outcome="no answer", back_published=True)
     assert rc == 0 and len(puts) == 1  # sent once, never again
     assert "reading it back" in capsys.readouterr().out
 
 
-def test_publish_lost_reply_that_did_not_land_exits_1(monkeypatch):
-    rc, puts = _run_publish(monkeypatch,
-                            ["--publish", "assignment", "--title", "Lab 3", "--apply"],
-                            existing={"id": 9, "published": False},
-                            put_ok=False, back_published=False)
+def test_publish_no_answer_that_did_not_land_is_not_done(monkeypatch, capsys):
+    rc, puts = _run_publish(monkeypatch, _APPLY, matches=_UNPUB,
+                            outcome="no answer", back_published=False)
     assert rc == 1 and len(puts) == 1
+    assert "Not done" in capsys.readouterr().out
+
+
+def test_publish_no_answer_and_failed_read_back_is_unsure(monkeypatch, capsys):
+    rc, puts = _run_publish(monkeypatch, _APPLY, matches=_UNPUB,
+                            outcome="no answer", back_published=None)
+    assert rc == 1 and len(puts) == 1
+    assert "Unsure" in capsys.readouterr().out
+
+
+def test_publish_answer_but_failed_read_back_is_unsure(monkeypatch, capsys):
+    rc, _ = _run_publish(monkeypatch, _APPLY, matches=_UNPUB, back_published=None)
+    assert rc == 1 and "Unsure" in capsys.readouterr().out
 
 
 def test_publish_no_matching_item_exits_1(monkeypatch):
-    rc, puts = _run_publish(monkeypatch,
-                            ["--publish", "assignment", "--title", "Nope", "--apply"],
-                            existing=None)
+    rc, puts = _run_publish(monkeypatch, ["--publish", "assignment", "--title", "Nope",
+                                          "--apply"])
     assert rc == 1 and puts == []
+
+
+def test_publish_missing_quiz_points_to_new_quizzes(monkeypatch, capsys):
+    _run_publish(monkeypatch, ["--publish", "quiz", "--title", "Quiz 1"])
+    assert "--publish assignment" in capsys.readouterr().out
 
 
 def test_publish_requires_title(monkeypatch):
@@ -649,35 +694,34 @@ def test_publish_is_exclusive_with_place(monkeypatch):
     assert rc == 2
 
 
+def test_publish_is_exclusive_with_draft(monkeypatch, tmp_path):
+    draft_path = tmp_path / "draft.json"
+    draft_path.write_text(json.dumps(_ASSIGN_DRAFT), encoding="utf-8")
+    rc, _ = _run_publish(monkeypatch, ["--publish", "assignment", "--title", "x",
+                                       "--draft", str(draft_path)])
+    assert rc == 2
+
+
 def test_publish_page_uses_its_url(monkeypatch):
     rc, puts = _run_publish(monkeypatch,
                             ["--publish", "page", "--title", "Week 3", "--apply"],
-                            existing={"url": "week-3", "published": False})
+                            matches=[{"url": "week-3", "published": False}])
     assert rc == 0
-    assert puts == [("/courses/1/pages/week-3", {"wiki_page": {"published": True}})]
+    assert puts == [("/courses/1/pages/week-3", {"wiki_page[published]": "true"})]
 
 
 @pytest.mark.parametrize("kind,payload", [
-    ("assignment", {"assignment": {"published": True}}),
-    ("quiz", {"quiz": {"published": True}}),
-    ("page", {"wiki_page": {"published": True}}),
-    ("discussion", {"published": True}),
-    ("module", {"module": {"published": True}}),
+    ("assignment", {"assignment[published]": "true"}),
+    ("quiz", {"quiz[published]": "true"}),
+    ("page", {"wiki_page[published]": "true"}),
+    ("discussion", {"published": "true"}),
 ])
 def test_build_publish_payload(kind, payload):
     assert sc.build_publish_payload(kind) == payload
 
 
-def test_assignment_group_cannot_be_published(monkeypatch):
+@pytest.mark.parametrize("kind", ["module", "assignment_group"])
+def test_modules_and_assignment_groups_cannot_be_published(monkeypatch, kind):
+    """A module publish also publishes every item in it (Canvas's publish_items!)."""
     with pytest.raises(SystemExit):
-        _run_publish(monkeypatch, ["--publish", "assignment_group", "--title", "HW"])
-
-
-
-def test_publish_lost_reply_and_failed_read_back_is_unsure(monkeypatch, capsys):
-    rc, puts = _run_publish(monkeypatch,
-                            ["--publish", "assignment", "--title", "Lab 3", "--apply"],
-                            existing={"id": 9, "published": False},
-                            put_ok=False, back_published=None)
-    assert rc == 1 and len(puts) == 1
-    assert "Unsure" in capsys.readouterr().out
+        _run_publish(monkeypatch, ["--publish", kind, "--title", "Week 3"])
