@@ -149,24 +149,36 @@ def post_graded(base: str, headers: dict, aid) -> tuple[bool, str]:
     return True, ""
 
 
-def count_hidden_graded(base: str, cid: str, headers: dict, aid) -> int | None:
-    """Graded submissions not yet posted to students. Counts only; None on error."""
+def _count_submissions(base: str, cid: str, headers: dict, aid, keep) -> int | None:
+    """How many of the assignment's submissions `keep` accepts, across every page.
+    Counts only; None on error."""
     url = f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions"
     params: dict | None = {"per_page": 100}
-    hidden = 0
+    n = 0
     try:
         while url:
             r = requests.get(url, headers=headers, params=params, timeout=_TIMEOUT)
             if r.status_code >= 400:
                 return None
-            for s in r.json():
-                if s.get("workflow_state") == "graded" and not s.get("posted_at"):
-                    hidden += 1
+            n += sum(1 for s in r.json() if keep(s))
             url = r.links.get("next", {}).get("url")
             params = None
     except Exception:
         return None
-    return hidden
+    return n
+
+
+def count_hidden_graded(base: str, cid: str, headers: dict, aid) -> int | None:
+    """Graded submissions not yet posted to students. Counts only; None on error."""
+    return _count_submissions(base, cid, headers, aid, lambda s: (
+        s.get("workflow_state") == "graded" and not s.get("posted_at")))
+
+
+def count_posted(base: str, cid: str, headers: dict, aid) -> int | None:
+    """Submissions already posted, whatever their grading state: a new grade or comment
+    on one shows to the student at once, even on a review hold (L51, #603). A
+    resubmission over a posted grade reads 'submitted' and still counts."""
+    return _count_submissions(base, cid, headers, aid, lambda s: bool(s.get("posted_at")))
 
 
 # ---------------------------------------------------------------------------
@@ -219,6 +231,9 @@ def do_status(base, cid, headers, aid, spath) -> int:
     state = read_state(spath)
     print(f"Posting policy: {_name(current)}")
     print(f"Graded but hidden from students: {hidden if hidden is not None else 'unknown'}")
+    posted = count_posted(base, cid, headers, aid)
+    print("Already posted, so a new grade or comment shows at once: "
+          f"{posted if posted is not None else 'unknown'}")
     if state:
         print(f"Recorded hold: yes (previous policy: "
               f"{_name(state.get('previous_post_manually'))}, since {state.get('held_at')})")
@@ -258,7 +273,7 @@ def do_hold(base, cid, headers, aid, spath, apply: bool) -> int:
         return 1
     write_state(spath, cid, aid, False)
     print("✓ Now MANUAL (verified). Grades and comments written from here stay "
-          "hidden until --release.")
+          "hidden until --release, except on submissions already posted.")
     return 0
 
 
@@ -283,12 +298,14 @@ def ensure_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, str]:
     if current is True:
         if not read_state(spath):
             write_state(spath, cid, aid, True)
-        return True, "already MANUAL — grades will stay hidden until released"
+        return True, ("already MANUAL — grades will stay hidden until grades are posted, "
+                      "except on submissions already posted")
     ok, err = _set_and_verify(base, cid, headers, aid, True)
     if not ok:
         return False, err
     write_state(spath, cid, aid, False)
-    return True, f"{SWITCHED} — grades will stay hidden until released"
+    return True, (f"{SWITCHED} — grades will stay hidden until grades are posted, "
+                  "except on submissions already posted")
 
 
 def drop_unused_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, str]:
