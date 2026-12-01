@@ -120,10 +120,15 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def changed_paths(repo: Path, args: list[str]) -> list[str]:
-    """Every path touched by the commits in range, deduped. Uses --name-only over
-    the RANGE (not the worktree) so a file added and later deleted is still caught —
-    it is in the history being published either way."""
-    out = _git(repo, "log", "--format=", "--name-only", *args)
+    """Every path added or changed by the commits in range, deduped. Uses
+    --name-only over the RANGE (not the worktree) so a file added and later deleted
+    is still caught — the commit that added it lists it, and it is in the history
+    being published either way.
+
+    Deletions are left out (--diff-filter=d, #587): a commit that only removes a
+    file sends no content of it, and blocking it left `--no-verify` as the only way
+    to stop tracking a file committed by mistake."""
+    out = _git(repo, "log", "--format=", "--name-only", "--diff-filter=d", *args)
     return sorted({ln.strip() for ln in out.splitlines() if ln.strip()})
 
 

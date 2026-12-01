@@ -209,6 +209,42 @@ def test_deleting_the_file_later_still_blocks(tmp_path):
     assert r.returncode == 1, "worktree is clean but history still carries it"
 
 
+def _published_keymap(tmp_path):
+    """A repo whose origin already has grading/.keymap.json (committed by mistake
+    and pushed before the hook existed). Returns (repo, sha already on origin)."""
+    repo = _repo(tmp_path)
+    (repo / "grading").mkdir()
+    (repo / "grading" / ".keymap.json").write_text("{}", encoding="utf-8")
+    _git(repo, "add", "-f", "grading/.keymap.json")
+    _git(repo, "commit", "-qm", "committed by mistake")
+    first = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    _git(repo, "push", "-q", "origin", "HEAD:refs/heads/main")
+    return repo, first
+
+
+def test_removing_an_already_published_file_from_tracking_passes(tmp_path):
+    """#587: the safe fix (untrack the file, ignore it) sends no protected content,
+    only the deletion and the .gitignore. Blocking it left --no-verify as the only
+    way through."""
+    repo, first = _published_keymap(tmp_path)
+    _git(repo, "rm", "-q", "--cached", "grading/.keymap.json")
+    (repo / ".gitignore").write_text("grading/.keymap.json\n", encoding="utf-8")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-qm", "stop tracking the keymap")
+    sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    r = _run_hook(repo, sha, first)
+    assert r.returncode == 0, r.stderr
+
+
+def test_changing_an_already_published_file_still_blocks(tmp_path):
+    repo, first = _published_keymap(tmp_path)
+    (repo / "grading" / ".keymap.json").write_text('{"S-A": "file.docx"}', encoding="utf-8")
+    _git(repo, "commit", "-qam", "updated keymap")
+    sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    r = _run_hook(repo, sha, first)
+    assert r.returncode == 1 and "PUSH BLOCKED" in r.stderr
+
+
 def test_course_local_pattern_blocks_through_the_real_hook(tmp_path):
     """The Brightspace case end-to-end: a consumer's own name-bearing file, at a
     path no shipped pattern knows, blocked because the git layer reads the same
