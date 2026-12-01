@@ -258,7 +258,7 @@ def main() -> int:
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="bypass canvas_course_guard for your own enrolled course")
     ap.add_argument("--post", action="store_true",
-                    help="release grades after updating Canvas if the assignment posts manually")
+                    help="post grades after updating Canvas if the assignment posts manually")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     args = ap.parse_args()
     note_old_flag()

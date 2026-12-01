@@ -117,7 +117,7 @@ def main() -> int:
     ap.add_argument("--comment-column", default=None)
     add_update_flag(ap, action="store_true", help="actually write (else dry-run)")
     ap.add_argument("--yes", action="store_true",
-                    help="post without the interactive prompt. Allowed here (comments "
+                    help="send without the interactive prompt. Allowed here (comments "
                          "are instructor-authored, not AI-drafted): use once the "
                          "instructor has reviewed the previews and consents. NO terminal.")
     ap.add_argument("--allow-enrolled", action="store_true",
@@ -135,7 +135,7 @@ def main() -> int:
     headers = {"Authorization": f"Bearer {tok}"}
     aid = args.assignment_id
 
-    print("ⓘ This posts INSTRUCTOR-authored comments (no grade change). AI-drafted "
+    print("ⓘ This sends INSTRUCTOR-authored comments (no grade change). AI-drafted "
           "feedback must go through grader_push.py (HG-5 review gate) — not here.\n")
 
     rows, key_col, com_col = load_comment_rows(args.csv, args.key_column, args.comment_column)
@@ -163,7 +163,7 @@ def main() -> int:
 
     decision = standing_push_decision(args.yes, sys.stdin.isatty())
     if decision == "needs-yes":
-        print(f"\nThis would post {len(plan)} instructor comment(s) to the LIVE course {cid}.")
+        print(f"\nThis would send {len(plan)} instructor comment(s) to the LIVE course {cid}.")
         print(
             "\nⓘ Non-interactive run. These are INSTRUCTOR-authored comments (not "
             "AI-drafted), so --yes IS allowed. If the instructor has reviewed the "
@@ -195,7 +195,7 @@ def main() -> int:
             print(f"  ⛔ user {p['uid']}: HTTP {resp.status_code} {resp.text[:120]}",
                   file=sys.stderr)
             failed += 1
-    print(f"\nPosted {posted} comment(s), failed {failed}. Grades unchanged.")
+    print(f"\nSent {posted} comment(s), failed {failed}. Grades unchanged.")
     return 1 if failed else 0
 
 

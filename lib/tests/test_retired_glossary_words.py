@@ -34,6 +34,12 @@ RETIRED = {
     # not the retired word; so is the git pre-push hook (see GIT_HOOK).
     "push": (re.compile(r"(?<!git )(?<!--)\bpush(?:ed|es|ing|able)?\b", re.I),
              'update Canvas / update grades in Canvas (write "git push" when it is git)'),
+    # Making held grades visible is "post grades" (#607). The --release flag stays (2.x).
+    "release": (re.compile(r"(?<!--)\breleas(?:e|ed|es|ing)\b", re.I), "post grades"),
+    # A comment is sent; "post" means only making grades visible (#607).
+    "post (a comment)": (re.compile(r"\bpost(?:ed|s|ing)?\b(?:\s+\S+){0,3}\s+comments?\b"
+                                    r"|\bcomments?\b(?:\s+\S+){0,2}\s+post(?:ed|s|ing)?\b", re.I),
+                         "send / sent"),
 }
 
 # The git pre-push hook, named the ways the tools name it. Removed before
@@ -49,6 +55,12 @@ ALLOWLIST = {
     ('grade_guardian.py', 'push'): 2,              # 'push' names the review gate's second checkpoint (an identifier)
     ('grader_push.py', 'push'): 2,                 # .push_log.md regexes still read older `pushed to assignment` lines
     ('sandbox_new_quiz_fixtures.py', 'push'): 1,   # answer text in a sandbox quiz, not a message
+    ('cb_report_bug.py', 'post (a comment)'): 1,   # a GitHub issue comment, not a Canvas one
+    ('course_engagement_audit.py', 'release'): 1,  # the Rust build folder target/release
+    ('fix_group_override_recalc.py', 'release'): 1,  # the Rust build folder target/release
+    ('grade_guardian.py', 'release'): 3,           # the release checkpoint's name; its prompt text is #610
+    ('update_roadmap_votes.py', 'release'): 1,     # a feature named "Module release scheduler"
+    ('vote_feature.py', 'release'): 1,             # a feature named "Module release scheduler"
 }
 
 

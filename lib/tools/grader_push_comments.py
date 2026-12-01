@@ -219,11 +219,11 @@ def main() -> int:
                     help="Convention base path (e.g. grading/p1t1_combined/ai_log). Reads "
                          "feedback/_pass1/uid-*.md.")
     ap.add_argument("--assignment-id", required=True, type=int,
-                    help="Canvas assignment id to post comments against.")
+                    help="Canvas assignment id to send comments to.")
     ap.add_argument("--course-id", default=None,
                     help="Override CANVAS_COURSE_ID env var.")
     add_update_flag(ap, action="store_true",
-                    help="Actually post (default: dry-run preview).")
+                    help="Actually send (default: dry-run preview).")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="Bypass canvas_course_guard for enrolled-course writes.")
     ap.add_argument("--disclosure", default=None, choices=sorted(DISCLOSURE_TAGS),
@@ -400,7 +400,7 @@ def main() -> int:
               f"{len(collisions)} uid(s) have recent non-self thread activity. Review before --update.")
 
     if not args.update:
-        print(f"\nDry run — nothing posted. Re-run with --update to send to Canvas.")
+        print(f"\nDry run — nothing sent. Re-run with --update to send to Canvas.")
         return 0
     if not pushable:
         print("\nNothing to send to Canvas.")
@@ -423,7 +423,7 @@ def main() -> int:
             print("Aborted (collision guard).")
             return 1
     if not args.yes:
-        if input(f"\nType 'update canvas' to post {len(pushable)} comment(s) to LIVE course {cid}: "
+        if input(f"\nType 'update canvas' to send {len(pushable)} comment(s) to LIVE course {cid}: "
                  ).strip().lower() != "update canvas":
             print("Aborted.")
             return 1
@@ -451,7 +451,7 @@ def main() -> int:
                     new_id = (sc_list[-1] if sc_list else {}).get("id")
                 except (ValueError, TypeError):
                     new_id = None
-                print(f"  user_id={row['uid']} → {len(row['comment'])} chars posted")
+                print(f"  user_id={row['uid']} → {len(row['comment'])} chars sent")
                 # Idempotency log entry — matches grader_push's format so
                 # --retract can find it.
                 key = f"uid-{row['uid']}"
