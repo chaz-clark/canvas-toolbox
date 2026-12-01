@@ -40,6 +40,7 @@ def _req(method: str, url: str, **kwargs):
     """Every Canvas call goes through the shared retry rules (#445, #616)."""
     return _cr.request(method, url, client=requests, **kwargs)
 
+
 try:
     from _env_loader import force_utf8_console, load_env
 except ImportError:
@@ -177,7 +178,8 @@ def main() -> int:
             fixed += 1
         else:
             failed += 1
-            print(f"    FAILED to re-post assignment {aid} user_id {uid}", file=sys.stderr)
+            print(f"    Not done: couldn't send the existing grade again for assignment {aid}, "
+                  f"user_id {uid} (Canvas refused it or didn't answer).", file=sys.stderr)
     print(f"\n✓ Re-posted {fixed} grade(s) to force the transition"
           + (f"; {failed} failed." if failed else "."))
     return 0 if not failed else 2

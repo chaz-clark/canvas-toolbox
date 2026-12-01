@@ -96,3 +96,60 @@ def test_stuck_grade_check_read_retries(monkeypatch):
 def test_sending_the_same_grade_again_retries(monkeypatch):
     calls = _answers(monkeypatch, "put", [DROP, _R(200)])
     assert gaw.repost_grade("https://c", "1", {}, 7, 5, "3") is True and len(calls) == 2
+
+
+# --- a refusal is sent once, for every helper (#616 review) --------------------
+
+def test_a_refused_policy_switch_is_sent_once(monkeypatch):
+    calls = _answers(monkeypatch, "post", [_R(403)])
+    assert gpp.set_post_manually("https://c", {}, 7, True)[0] is False and len(calls) == 1
+
+
+def test_refused_posting_is_sent_once(monkeypatch):
+    calls = _answers(monkeypatch, "post", [_R(403)])
+    assert gpp.post_graded("https://c", {}, 7)[0] is False and len(calls) == 1
+
+
+def test_a_refused_role_map_read_is_sent_once(monkeypatch):
+    calls = _answers(monkeypatch, "get", [_R(403)])
+    with pytest.raises(requests.HTTPError):
+        gdc._get_paged("https://c", {}, "/courses/1/users")
+    assert len(calls) == 1
+
+
+def test_a_refused_stuck_grade_read_is_sent_once(monkeypatch):
+    calls = _answers(monkeypatch, "get", [_R(403)])
+    with pytest.raises(requests.HTTPError):
+        gaw.fetch_submissions("https://c", "1", {}, 7)
+    assert len(calls) == 1
+
+
+def test_a_refused_same_grade_send_is_sent_once(monkeypatch):
+    calls = _answers(monkeypatch, "put", [_R(403)])
+    assert gaw.repost_grade("https://c", "1", {}, 7, 5, "3") is False and len(calls) == 1
+
+
+def test_a_gateway_timeout_on_posting_is_retried(monkeypatch):
+    """The case safe_to_repeat matters for: a 502/504 on a POST would otherwise be
+    'unsure' and never sent again."""
+    ok = _R(200, {"data": {"postAssignmentGrades": {"progress": {"_id": 1}}}})
+    calls = _answers(monkeypatch, "post", [_R(504), ok])
+    assert gpp.post_graded("https://c", {}, 7)[0] is True and len(calls) == 2
+
+
+def test_a_switch_that_landed_with_every_reply_lost_is_done(monkeypatch, tmp_path):
+    """Attempt 1 lands, its reply is lost, the retries get 504: read back and record
+    it, so the review hold can still be dropped (#616 review)."""
+    _answers(monkeypatch, "post", [requests.ReadTimeout("lost"), _R(504), _R(504), _R(504)])
+    reads = [_R(200, {"post_manually": False}), _R(200, {"post_manually": True})]
+    monkeypatch.setattr(requests, "get", lambda *a, **k: reads.pop(0))
+    ok, _ = gpp.ensure_review_hold("https://c", "1", {}, 7, tmp_path)
+    assert ok and gpp.read_state(gpp.state_path(tmp_path, "1", 7))["previous_post_manually"] is False
+
+
+def test_a_switch_that_didnt_land_still_fails(monkeypatch, tmp_path):
+    _answers(monkeypatch, "post", [_R(403)])
+    reads = [_R(200, {"post_manually": False}), _R(200, {"post_manually": False})]
+    monkeypatch.setattr(requests, "get", lambda *a, **k: reads.pop(0))
+    ok, _ = gpp.ensure_review_hold("https://c", "1", {}, 7, tmp_path)
+    assert not ok and gpp.read_state(gpp.state_path(tmp_path, "1", 7)) is None

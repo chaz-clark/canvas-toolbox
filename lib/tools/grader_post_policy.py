@@ -70,7 +70,9 @@ import _canvas_retry as _cr  # retry through a dropped connection (#445, #616)
 def _req(method: str, url: str, **kwargs):
     """Every Canvas call goes through the shared retry rules (#445, #616)."""
     return _cr.request(method, url, client=requests, **kwargs)
-from dotenv import load_dotenv
+
+
+from dotenv import load_dotenv  # noqa: E402
 
 import canvas_course_guard as guard
 from __toolbox_version__ import __version__
@@ -224,13 +226,15 @@ def _name(manual: bool | None) -> str:
 
 def _set_and_verify(base, cid, headers, aid, manual: bool) -> tuple[bool, str]:
     ok, err = set_post_manually(base, headers, aid, manual)
+    # Read it back even when the switch didn't get a clean answer: a switch that
+    # landed before its reply was lost is done, and must be recorded (#616).
+    back = get_post_manually(base, cid, headers, aid)
+    if back is manual:
+        return True, ""
     if not ok:
         return False, err
-    back = get_post_manually(base, cid, headers, aid)
-    if back is not manual:
-        return False, (f"Canvas reported success but the policy reads back as "
-                       f"{_name(back)}. Check Gradebook -> Grade Posting Policy.")
-    return True, ""
+    return False, (f"Canvas reported success but the policy reads back as "
+                   f"{_name(back)}. Check Gradebook -> Grade Posting Policy.")
 
 
 def do_status(base, cid, headers, aid, spath) -> int:
