@@ -89,6 +89,14 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
   assignment list can't be read, the run stops with "Nothing was changed"; an
   assignment it can't read is not done, and after 3 in a row with no answer the run
   stops and lists what it didn't try.
+- **Submitting on a student's behalf and dropped connections** (since 2.21.10, #445):
+  `submit_on_behalf` never sends the submission or the comment twice (a second
+  submission is a second attempt in the student's record; a second comment is a second
+  copy, lesson L50). A lost reply is settled by reading the student's submission back.
+  If it can't be confirmed it says **UNSURE**: tell the instructor to check the
+  student's submission (or its comments) in SpeedGrader before running it again. A
+  file upload whose reply was lost is sent again, which may leave an extra, unsubmitted
+  copy in the student's files, the same as running it again would.
 - **Canvas write lessons that bite here:** overrides + due-date changes need the full
   `due_at`/`lock_at`/`unlock_at` trio, and a group override sometimes needs a forced
   recalc before Canvas honors it (`fix_group_override_recalc.py`).
