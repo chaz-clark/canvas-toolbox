@@ -72,6 +72,14 @@ have already succeeded.
    live API.
 5. End an interrupted task with a plain done / not done / unsure summary.
 
+**One stop rule for every tool that changes Canvas (#606):** a run stops after 3 calls
+in a row get no answer, or are still busy after their retries. A refusal is an answer:
+it never counts toward the stop, and a change Canvas answers (done or refused) starts
+the count again. A read that answers doesn't, since Canvas can take reads and still not
+take changes. The run then reports **Done**, **Not done**, **Unsure** and **Not tried**
+(glossary: Changing Canvas). The tools below count calls, or items for the ones that
+send several calls per item; the rule is the same.
+
 `canvas_sync` does steps 1–3 itself since 2.15.0 (#445). It retries a read or an
 update through a dropped connection, printing one "trying again" line per pause. It
 never re-sends a create that may have reached Canvas. Its closing lines tell you what to say:
@@ -90,8 +98,7 @@ advice differs from `canvas_sync`'s: **both lists are safe to run again** as the
 Its only creates are a new page and its link into a module. When a reply to one is
 cut, it looks for it (the page by title, the link in its module) after 5 and 20 seconds
 instead of sending it again, and the next run looks first too, so nothing is made
-twice. It stops once Canvas has failed to answer 3 times since the last change went
-through, and lists what it didn't try.
+twice. It follows the stop rule above, and lists what it didn't try.
 
 Since 2.21.2, the peer review tools do the same. `peer_review_setup` looks for a
 create whose reply was cut (the assignment by title, the rubric on the assignment)

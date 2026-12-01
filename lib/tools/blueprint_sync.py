@@ -134,10 +134,11 @@ def _http(method: str, url: str, **kwargs):
     """Every Canvas call goes through the retry rules (#445), with this module's
     `requests`, so tests' stubs apply. Each call is already tried 4 times, and an
     answer that is still "busy" (429/502/503/504) after that counts as no answer.
-    Once Canvas has failed to answer 3 times since the last change went through,
-    the rest aren't sent, so a run doesn't wait out every item. Only a change
-    getting through resets the count: a read that answers doesn't show that
-    changes will (seen on a local Canvas taking reads but no writes)."""
+    Once Canvas hasn't answered 3 times in a row, the rest aren't sent, so a run
+    doesn't wait out every item (#606: one stop rule for every tool). A change
+    Canvas answers, done or refused, starts the count again; a refusal never counts
+    toward it. A read that answers doesn't: it doesn't show that changes will (seen
+    on a local Canvas taking reads but no writes)."""
     global _no_answer_in_a_row
     if _no_answer_in_a_row >= _NO_ANSWER_LIMIT:
         raise _NoAnswer("not tried: Canvas had stopped answering")
@@ -149,7 +150,7 @@ def _http(method: str, url: str, **kwargs):
     if resp.status_code in _cr._RETRY_STATUS:
         _no_answer_in_a_row += 1
         raise _NoAnswer(f"Canvas was still busy after several tries (HTTP {resp.status_code})")
-    if method.upper() != "GET" and resp.status_code < 400:
+    if method.upper() != "GET":  # a change Canvas answered, done or refused (#606)
         _no_answer_in_a_row = 0
     return resp
 
@@ -954,8 +955,8 @@ def cmd_push():
     # Done / not done / unsure (#445). Running the update again is safe: it
     # updates in place, and checks by title (and the module) before creating.
     stopped = _no_answer_in_a_row >= _NO_ANSWER_LIMIT
-    print(f"\nUpdate stopped: Canvas failed to answer {_NO_ANSWER_LIMIT} times since the last "
-          f"change went through, so nothing more was sent." if stopped else f"\nSync complete.")
+    print(f"\nUpdate stopped: Canvas didn't answer {_NO_ANSWER_LIMIT} times in a row, so "
+          f"nothing more was sent." if stopped else f"\nSync complete.")
     print(f"  {pushed} updated, {skipped} skipped (unmapped/no-API), "
           f"{len(not_done_list)} not done, {len(unsure)} unsure")
     if not_done_list:
