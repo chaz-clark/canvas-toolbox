@@ -138,14 +138,14 @@ def correct(monkeypatch, tmp_path):
 def test_correct_preview_names_the_already_posted_student(correct, capsys):
     correct["run"]()
     out = capsys.readouterr().out
-    assert "already posted" in out and "user 1" in out and "user 2" not in out.split("already posted")[1]
+    assert "already posted" in out and "user_id=1" in out and "user_id=2" not in out.split("already posted")[1]
 
 
 def test_correct_names_them_again_after_sending(correct, capsys):
     correct["run"]("--update", "--yes")
     out = capsys.readouterr().out
     assert len(correct["puts"]) == 2                  # still sends to both
-    assert "can see" in out and "user 1" in out
+    assert "can see" in out and "user_id=1" in out
 
 
 def test_correct_on_automatic_posting_says_nothing_extra(correct, capsys):
@@ -239,11 +239,30 @@ def test_roster_names_the_already_posted_student_before_and_after(monkeypatch, t
     assert "user_id=501" in after and "user_id=502" not in after
 
 
-@pytest.mark.parametrize("flag", ["publish_now", "post"])
-def test_roster_posting_straight_to_students_says_nothing_extra(monkeypatch, tmp_path, capsys, flag):
-    """No review hold: every student sees the comment at once, so naming some is noise."""
-    puts, out = _roster(monkeypatch, tmp_path, capsys, **{flag: True})
+def test_roster_with_post_says_nothing_extra(monkeypatch, tmp_path, capsys):
+    """--post posts everything at the end: every student sees it, so naming some is noise."""
+    puts, out = _roster(monkeypatch, tmp_path, capsys, post=True)
     assert len(puts) == 2 and "already posted" not in out
+
+
+@pytest.mark.parametrize("manual, named", [(False, False), (True, True), (None, True)])
+def test_roster_publish_now_follows_the_actual_policy(monkeypatch, tmp_path, capsys, manual, named):
+    """--publish-now only skips making a review hold: on an assignment already on manual
+    posting (or one Canvas didn't answer for), grades are still held, so name them."""
+    monkeypatch.setattr(gp, "assignment_posts_manually", lambda *a: manual)
+    _, out = _roster(monkeypatch, tmp_path, capsys, publish_now=True)
+    assert ("already posted" in out) is named
+
+
+def test_roster_says_it_couldnt_tell_after_sending_too(monkeypatch, tmp_path, capsys):
+    _, out = _roster(monkeypatch, tmp_path, capsys, read_fails=True)
+    assert out.count("Couldn't read the submissions") == 2
+
+
+def test_grades_held_by_default_and_not_with_post():
+    A = lambda **k: type("A", (), dict(dict(publish_now=False, post=False), **k))()  # noqa: E731
+    assert gp.grades_held(A(), "b", "c", {}, 7) is True
+    assert gp.grades_held(A(post=True), "b", "c", {}, 7) is False
 
 
 def test_roster_says_so_when_it_cant_read_the_submissions(monkeypatch, tmp_path, capsys):

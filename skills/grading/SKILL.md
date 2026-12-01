@@ -137,8 +137,8 @@ grader_post_policy.py --assignment-id <id>                     # status: policy 
 ```
 
 After a draft push, tell the instructor plainly: the work is in SpeedGrader, students can't
-see it yet (apart from any already-posted students the run named), and release is a separate
-step they approve. **`--release --apply` is the only
+see it yet (apart from any already-posted students the run named), and posting grades is a
+separate step they approve. **`--release --apply` is the only
 student-visible step** and `grade_guardian` prompts the instructor to click before it runs;
 if posting fails it does NOT restore the policy, so the work stays hidden. It prints counts
 only and writes no grades or comments.

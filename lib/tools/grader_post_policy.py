@@ -298,13 +298,13 @@ def ensure_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, str]:
     if current is True:
         if not read_state(spath):
             write_state(spath, cid, aid, True)
-        return True, ("already MANUAL — grades will stay hidden until released, "
+        return True, ("already MANUAL — grades will stay hidden until grades are posted, "
                       "except on submissions already posted")
     ok, err = _set_and_verify(base, cid, headers, aid, True)
     if not ok:
         return False, err
     write_state(spath, cid, aid, False)
-    return True, (f"{SWITCHED} — grades will stay hidden until released, "
+    return True, (f"{SWITCHED} — grades will stay hidden until grades are posted, "
                   "except on submissions already posted")
 
 

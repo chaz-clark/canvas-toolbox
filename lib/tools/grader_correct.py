@@ -315,7 +315,7 @@ def main() -> int:
     posted_uids: set = set()
     if not args.post and assignment_posts_manually(base, cid, headers, aid) is not False:
         posted_uids = set(posted_ids((p["uid"], current.get(p["uid"])) for p in writes))
-        note_already_posted([f"user {u}" for u in sorted(posted_uids)], sent=False)
+        note_already_posted([f"user_id={u}" for u in sorted(posted_uids)], sent=False)
 
     if fatal:
         print("⛔ Fatal problems above — nothing written. Fix the CSV/roster and re-run.",
@@ -407,7 +407,7 @@ def main() -> int:
                     print(f"    (supersede note: comment {s_id} not deleted — "
                           f"{d.status_code})", file=sys.stderr)
     print(f"\nCorrected {pushed}, failed {failed}. Ledger: {log}")
-    note_already_posted([f"user {u}" for u in sorted(pushed_uids & posted_uids)], sent=True)
+    note_already_posted([f"user_id={u}" for u in sorted(pushed_uids & posted_uids)], sent=True)
 
     # Genchi Gembutsu: re-read from Canvas and confirm each value landed.
     after = {s["user_id"]: s for s in fetch_submissions(base, cid, headers, aid)}
