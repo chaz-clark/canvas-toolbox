@@ -80,7 +80,7 @@ def test_a_preview_or_a_read_doesnt_ask(cmd):
 
 def test_grader_push_keeps_its_own_review_checkpoints():
     reason = gg.ask_reason("Bash", {"command": "uv run python lib/tools/grader_push.py --challenge-dir g --update"})
-    assert reason and "Review gate" in reason
+    assert reason and reason.startswith("Send grades and comments to")  # plain prompt (#610)
 
 
 def test_the_hook_emits_an_ask_for_a_write_run():

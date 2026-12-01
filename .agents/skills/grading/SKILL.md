@@ -103,12 +103,17 @@ cannot click either for them, and you cannot self-attest.
 2. **Show the review surface in the conversation — mandatory, never skip it.** Present
    `feedback/_all_comments.md` + the per-student `<KEY>.md` and the **old→new grade
    preview** (dry-run) right here in chat. This IS the review. Do not run
-   `--mark-reviewed` until you have actually shown the comments.
+   `--mark-reviewed` until you have actually shown the comments. **Then stop and wait
+   for the instructor's reply** (#610): `grade_guardian` refuses a confirm in the same
+   turn the review was shown, with "Read the comments first, then tell me when you're
+   ready."
 3. **Attest** — run `grader_push.py --challenge-dir grading/<name> --mark-reviewed --yes`.
    The `grade_guardian` hook fires a permission **pop-up** — the instructor clicks Allow
    to attest they reviewed `_all_comments.md` (Deny if you skipped showing it, #265). The
    `.reviewed` marker records the attested state (auto-invalidates if a file changes).
-4. **Update Canvas** — run `grader_push.py --challenge-dir grading/<name> --update --yes`. The
+4. **Update Canvas** — in a later turn, after the instructor's next message (a send in
+   the same turn as the confirm is refused, #610), run
+   `grader_push.py --challenge-dir grading/<name> --update --yes`. The
    `grade_guardian` hook fires a **second** pop-up; the instructor **clicks Allow** — that
    click authorizes the write (#264). No terminal, ever.
 
@@ -150,13 +155,20 @@ immediately) — only when the instructor asks for that. Never add either on you
 ## What the code enforces (so the protocol isn't docs-only)
 
 - **`--yes` is honored on every path — including AI-drafted comments (#264).** You run
-  `--mark-reviewed --yes` then `--update --yes`. Do not tell the instructor to open a
-  terminal or type `reviewed`/`update canvas` at a shell; do not pipe answers on stdin.
+  `--mark-reviewed --yes`, then, after the instructor's next message, `--update --yes`.
+  Do not tell the instructor to open a terminal or type `reviewed`/`update canvas` at a
+  shell; do not pipe answers on stdin.
 - **The human gate is TWO in-chat pop-ups you cannot skip (#264, #265).** On the
   AI-drafted path, `grade_guardian` returns an `ask` at BOTH `--mark-reviewed` and
   `--update`, so Claude Code prompts the instructor to click at each. `--yes` does not
   bypass these — the hook fires above the tool. This is what stops an agent from running
   `--mark-reviewed --yes` and self-attesting a review the human never saw.
+- **Never back to back (#610).** Each prompt says in plain words what will change, to
+  which assignment in which course, and when students see it. The three steps (show the
+  review, confirm it, update grades in Canvas) each need their own message from the
+  instructor (glossary: Turn): a confirm in the turn the review was shown, a send in the
+  turn of the confirm, or a correction in the turn of its preview is refused, even
+  chained in one command. Show, then wait.
   (Value-only / `grader_standing` pushes don't prompt — the human is the grader there.)
 - **Duplicate-comment Andon.** Canvas *appends* comments, so re-runs stack them.
   Default mode refuses an already-graded submission; `--regrade` admits ONLY

@@ -94,8 +94,12 @@ The option that makes a tool change Canvas instead of previewing: usually `--upd
 _Avoid_: Write gate
 
 **Permission prompt**:
-What a run that changes Canvas waits on: in Claude Code, a prompt only the instructor can click; in any other AI tool, a plain yes in chat after being told what will change.
+What a run that changes Canvas waits on: in Claude Code, a prompt only the instructor can click; in any other AI tool, a plain yes in chat after being told what will change. It says in plain words what will change, where, and when students see it. Two never come in the same turn.
 _Avoid_: Pop-up, guardian ask, grade update gate
+
+**Turn**:
+Everything the AI does between two of the instructor's messages. Showing the review, confirming the review and updating grades in Canvas each need their own turn, so each comes after the instructor has read and replied.
+_Avoid_: Step (for this), round
 
 **No answer**:
 Canvas not replying at all: a dropped connection or a timeout. The change may or may not have landed.

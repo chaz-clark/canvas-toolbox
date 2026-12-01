@@ -52,13 +52,13 @@ GIT_HOOK = re.compile(r"hooks/pre-push|FERPA pre-push|Git's pre-push|^pre-push$"
 # never raise one to make a new use pass. After #483 only these stay, each on
 # purpose.
 ALLOWLIST = {
-    ('grade_guardian.py', 'push'): 2,              # 'push' names the review gate's second checkpoint (an identifier)
+    ('grade_guardian.py', 'push'): 1,              # 'push' names the review gate's second checkpoint (an identifier)
     ('grader_push.py', 'push'): 2,                 # .push_log.md regexes still read older `pushed to assignment` lines
     ('sandbox_new_quiz_fixtures.py', 'push'): 1,   # answer text in a sandbox quiz, not a message
     ('cb_report_bug.py', 'post (a comment)'): 1,   # a GitHub issue comment, not a Canvas one
     ('course_engagement_audit.py', 'release'): 1,  # the Rust build folder target/release
     ('fix_group_override_recalc.py', 'release'): 1,  # the Rust build folder target/release
-    ('grade_guardian.py', 'release'): 3,           # the release checkpoint's name; its prompt text is #610
+    ('grade_guardian.py', 'release'): 1,           # the release checkpoint's name (an identifier)
     ('update_roadmap_votes.py', 'release'): 1,     # a feature named "Module release scheduler"
     ('vote_feature.py', 'release'): 1,             # a feature named "Module release scheduler"
 }
