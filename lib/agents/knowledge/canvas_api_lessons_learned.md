@@ -520,7 +520,7 @@ Every write tool wires in `canvas_course_guard.enforce()` before any mutation. R
 
 Operations that modify Canvas emit a plan; require explicit operator confirmation; THEN apply. `--plan` default / `--apply` confirmation-gated. Reference: `module_settings_sync.py`. Pre-empts amplification of any of the 16 by giving the operator a chance to abort.
 
-### P-LL6 — Post-write verification (defends L5, L11, L48, L49)
+### P-LL6 — Post-write verification (defends L5, L11, L48, L49, L50)
 
 After any write, GET the affected resource and verify the change took. L5 (quiz points_possible) and L11 (Blueprint migration silent skips) both require post-write reads to detect. `blueprint_exception_report.py` is the post-write reader for Blueprint sync.
 
@@ -752,6 +752,16 @@ When building a new Canvas-touching tool, run through this checklist:
 **Why it matters:** a late-grace or reschedule override sent again can't make a second override for the student. `student_late_accommodation` still doesn't send one again after a lost reply: it reads the assignment's overrides back after 5 and 20 seconds (P-LL6) and counts it done only if this run's override is there: its title and dates, for this student alone. The refusal is also how `--apply` finds an override the student already has (#511).
 
 **Provenance:** local Canvas (fake data), 2026-11-30: a fake student on an assignment with no overrides, the same override sent twice, then deleted; then a run of the tool with the override's reply cut by a proxy, which read back one override. Issue #445.
+
+---
+
+### L50 — A submission comment sent twice is added twice; a proxy submission can be read back
+
+**What Canvas does:** `PUT /courses/:id/assignments/:aid/submissions/:uid` with `comment[text_comment]` adds a comment each time it's sent: the same body sent twice left two identical comments. A proxy submission (GraphQL `createSubmission` with `studentId`) shows up in `GET …/submissions/:uid`: its top-level `attempt` goes up by one and its `attachments` carry the uploaded file (`include[]=submission_history` lists every attempt).
+
+**Why it matters:** a comment write is not an update, so it must never be retried blindly, whatever its HTTP method: `_canvas_retry` treats PUT as safe to repeat unless told otherwise (`safe_to_repeat=False`). `submit_on_behalf` never sends the comment or the submission twice: after a lost reply it reads the submission back and counts the comment done only if there is one more copy of its text than before, and the submission only if a new attempt carries this file (P-LL6).
+
+**Provenance:** local Canvas (fake data), 2026-11-30: the same comment PUT twice on a fake student's submission, two comments, both deleted. A hosted sandbox course, its Test Student, 2026-11-30: two `submit_on_behalf` runs with the submission's and then the comment's reply cut by a proxy; the first was confirmed from the top-level `attempt` and `attachments`; Canvas then showed attempts 1 and 2 and two comments, one per run; the probe assignment was deleted. The local Canvas has no proxy submissions. Issue #445.
 
 ---
 

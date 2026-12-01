@@ -80,6 +80,7 @@ from pathlib import Path
 
 import requests
 
+import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from canvas_course_guard import enforce as _course_guard  # set for an intervention (#475)
 
 try:
@@ -91,6 +92,23 @@ except ImportError:
 
 _DEFAULT_MASTER = Path("grading/.deid_master.csv")
 _TIMEOUT = 30
+
+
+class Unsure(Exception):
+    """A submission or comment whose reply was lost, and that the read-back
+    couldn't confirm. It was not sent again (#445)."""
+
+
+def _req(method: str, url: str, **kwargs):
+    """Every Canvas call goes through the retry rules (#445). A create (POST)
+    whose reply was lost raises _cr.UnsureWrite and is never sent again."""
+    return _cr.request(method, url, client=requests, **kwargs)
+
+
+def _lost(r) -> bool:
+    """No reply (r is None), or a server error that isn't Canvas's "busy": the
+    write may have landed, so it's read back rather than sent again (#445)."""
+    return r is None or (r.status_code >= 500 and r.status_code not in _cr._RETRY_STATUS)
 
 
 # ---------------------------------------------------------------------------
@@ -143,6 +161,13 @@ def upload_file_to_student_submission(
     the instructor's own files, so uploading to /courses/{id}/files would not
     work. The instructor's grading permission authorizes this upload.
 
+    Dropped connections (#445): asking for a slot creates nothing, so it's
+    retried. The file send is retried from a new slot, without on_duplicate=
+    overwrite (that could replace a file of the student's own with the same name,
+    e.g. from an earlier attempt). So a send that had landed may leave an extra
+    copy in the student's files that is never submitted — the same as running it
+    again by hand, and that copy can't be found to reuse.
+
     Returns:
         Canvas file_id (integer)
     """
@@ -151,32 +176,28 @@ def upload_file_to_student_submission(
     if not file_path.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
 
-    # Step 1: Request upload URL, scoped to the student's submission files
-    r = requests.post(
-        f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}"
-        f"/submissions/{user_id}/files",
-        headers=headers,
-        data={
-            "name": file_path.name,
-            "size": file_path.stat().st_size,
-            "content_type": "application/octet-stream",
-        },
-        timeout=_TIMEOUT,
-    )
-    r.raise_for_status()
-    upload_info = r.json()
-
-    # Step 2: Upload file to Canvas storage
-    upload_url = upload_info["upload_url"]
-    upload_params = upload_info["upload_params"]
-
-    with file_path.open("rb") as f:
-        upload_response = requests.post(
-            upload_url,
-            data=upload_params,
-            files={"file": f},
-            timeout=_TIMEOUT * 2,  # File uploads can be slow
+    def slot() -> tuple[str, dict]:
+        # Step 1: Request upload URL, scoped to the student's submission files
+        r = _req(
+            "POST",
+            f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}"
+            f"/submissions/{user_id}/files",
+            headers=headers,
+            data={
+                "name": file_path.name,
+                "size": file_path.stat().st_size,
+                "content_type": "application/octet-stream",
+            },
+            timeout=_TIMEOUT, safe_to_repeat=True,
         )
+        r.raise_for_status()
+        info = r.json()
+        return info["upload_url"], info["upload_params"]
+
+    # Step 2: Upload file to Canvas storage (retried from a new slot, #445)
+    upload_response = _cr.send_file(slot, file_path, file_path.name,
+                                    "application/octet-stream", client=requests,
+                                    timeout=_TIMEOUT * 2)  # File uploads can be slow
     upload_response.raise_for_status()
 
     # Step 3: Confirm upload (returns file object)
@@ -188,11 +209,8 @@ def upload_file_to_student_submission(
 
     # Some Canvas instances return a location to GET the file object
     if "location" in file_data:
-        confirm_response = requests.get(
-            file_data["location"],
-            headers=headers,
-            timeout=_TIMEOUT,
-        )
+        confirm_response = _req("GET", file_data["location"], headers=headers,
+                                timeout=_TIMEOUT)
         confirm_response.raise_for_status()
         return confirm_response.json()["id"]
 
@@ -214,6 +232,23 @@ _PROXY_SUBMIT_MUTATION = (
 )
 
 
+def read_submission(base_url: str, course_id: str, assignment_id: int, user_id: int,
+                    token: str) -> dict:
+    """The student's submission with its comments: the before-and-after the
+    read-back compares (#445). Raises if Canvas can't be asked."""
+    r = _req("GET", f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}"
+                    f"/submissions/{user_id}",
+             headers={"Authorization": f"Bearer {token}"},
+             params={"include[]": "submission_comments"}, timeout=_TIMEOUT)
+    r.raise_for_status()
+    return r.json()
+
+
+def _comment_count(submission: dict, text: str) -> int:
+    return sum(1 for c in submission.get("submission_comments") or []
+               if (c.get("comment") or "").strip() == text.strip())
+
+
 def add_submission_comment(
     base_url: str,
     course_id: str,
@@ -221,20 +256,32 @@ def add_submission_comment(
     user_id: int,
     comment: str,
     token: str,
-) -> None:
+    before: int = 0,
+) -> str:
     """Attach an instructor comment to the student's submission.
 
     The proxy-submission mutation takes no comment, so this is a separate REST
     call on the now-existing submission (authorized by the grading permission).
+    A repeated PUT adds a second comment, so it's never sent twice (#445): a lost
+    reply is settled by reading the comments back for one more copy of this text
+    than the `before` count. Returns "sent" or "confirmed by reading it back";
+    raises Unsure if it can't be confirmed.
     """
-    r = requests.put(
-        f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}"
-        f"/submissions/{user_id}",
-        headers={"Authorization": f"Bearer {token}"},
-        data={"comment[text_comment]": comment},
-        timeout=_TIMEOUT,
-    )
-    r.raise_for_status()
+    try:
+        r = _req("PUT", f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}"
+                        f"/submissions/{user_id}",
+                 headers={"Authorization": f"Bearer {token}"},
+                 data={"comment[text_comment]": comment},
+                 timeout=_TIMEOUT, safe_to_repeat=False)
+    except _cr.UnsureWrite:
+        r = None
+    if not _lost(r):
+        r.raise_for_status()
+        return "sent"
+    if _cr.settle(lambda: _comment_count(read_submission(
+            base_url, course_id, assignment_id, user_id, token), comment) > before):
+        return "confirmed by reading it back"
+    raise Unsure("the comment may or may not have been added")
 
 
 def submit_on_behalf(
@@ -244,7 +291,8 @@ def submit_on_behalf(
     user_id: int,
     file_id: int,
     comment: str | None,
-    token: str
+    token: str,
+    before: dict | None = None,
 ) -> dict:
     """Submit an assignment on behalf of a student via the GraphQL proxy path.
 
@@ -257,41 +305,82 @@ def submit_on_behalf(
     `proxySubmitter` as the in-Canvas evidence. `file_id` must already live in the
     student's submission files (see upload_file_to_student_submission).
 
-    Returns:
-        The `submission` object from the mutation (carries `proxySubmitter`).
-    """
-    r = requests.post(
-        f"{base_url}/api/graphql",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        json={
-            "query": _PROXY_SUBMIT_MUTATION,
-            "variables": {
-                "assignmentId": str(assignment_id),
-                "studentId": str(user_id),
-                "fileIds": [str(file_id)],
-            },
-        },
-        timeout=_TIMEOUT,
-    )
-    r.raise_for_status()
-    body = r.json()
-    if body.get("errors"):  # transport/schema-level GraphQL errors
-        raise RuntimeError(f"GraphQL error: {body['errors']}")
-    result = body["data"]["createSubmission"]
-    if result.get("errors"):  # mutation-level validation errors (e.g. permission)
-        raise RuntimeError(f"createSubmission rejected: {result['errors']}")
+    A resend would make a second attempt, so the mutation is never sent twice
+    (#445). A lost reply (or a server error) is settled by reading the student's
+    submission back: done only if a new attempt (past `before`'s) carries this
+    file; otherwise Unsure. The comment follows the same rule.
 
-    submission = result["submission"]
+    Returns:
+        The `submission` object from the mutation (carries `proxySubmitter`),
+        with "comment" set to how the comment went ("sent", "confirmed by
+        reading it back") when one was given.
+    """
+    before = before or {}
+    try:
+        r = _req(
+            "POST", f"{base_url}/api/graphql",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json={
+                "query": _PROXY_SUBMIT_MUTATION,
+                "variables": {
+                    "assignmentId": str(assignment_id),
+                    "studentId": str(user_id),
+                    "fileIds": [str(file_id)],
+                },
+            },
+            timeout=_TIMEOUT,
+        )
+    except _cr.UnsureWrite:
+        r = None
+    if _lost(r):
+        submission = _settle_submission(base_url, course_id, assignment_id, user_id,
+                                        token, file_id, before.get("attempt") or 0)
+    else:
+        r.raise_for_status()
+        body = r.json()
+        if body.get("errors"):  # transport/schema-level GraphQL errors
+            raise RuntimeError(f"GraphQL error: {body['errors']}")
+        result = body["data"]["createSubmission"]
+        if result.get("errors"):  # mutation-level validation errors (e.g. permission)
+            raise RuntimeError(f"createSubmission rejected: {result['errors']}")
+        submission = result["submission"]
     if comment:
-        add_submission_comment(base_url, course_id, assignment_id, user_id, comment, token)
+        # The submission has gone through: a comment that fails must never be
+        # reported as a failed submission (a second try would be a second attempt).
+        try:
+            submission["comment"] = add_submission_comment(
+                base_url, course_id, assignment_id, user_id, comment, token,
+                before=_comment_count(before, comment))
+        except Unsure:
+            submission["comment"] = "UNSURE"
+        except requests.RequestException as exc:
+            submission["comment"] = f"not added ({exc})"
     return submission
+
+
+def _settle_submission(base_url: str, course_id: str, assignment_id: int, user_id: int,
+                       token: str, file_id: int, old_attempt: int) -> dict:
+    """After a lost reply: read the student's submission back (P-LL6, L50) and
+    count it done only if a new attempt carries this file. The proxy submitter
+    isn't read, so it's left out ("confirmed" says how this was known). Raises
+    Unsure otherwise."""
+    def landed():
+        s = read_submission(base_url, course_id, assignment_id, user_id, token)
+        ok = ((s.get("attempt") or 0) > old_attempt
+              and file_id in [a.get("id") for a in s.get("attachments") or []])
+        return s if ok else None
+    s = _cr.settle(landed)
+    if not s:
+        raise Unsure("the submission may or may not have gone through")
+    return {"_id": s.get("id"), "attempt": s.get("attempt"), "submittedAt": s.get("submitted_at"),
+            "state": s.get("workflow_state"), "proxySubmitter": None, "confirmed": True}
 
 
 def get_assignment(base_url: str, course_id: str, assignment_id: int, token: str) -> dict:
     """Fetch assignment details from Canvas."""
     headers = {"Authorization": f"Bearer {token}"}
-    r = requests.get(
-        f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}",
+    r = _req(
+        "GET", f"{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}",
         headers=headers,
         timeout=_TIMEOUT,
     )
@@ -409,8 +498,9 @@ def main() -> int:
     try:
         assignment = get_assignment(base_url, course_id, args.assignment_id, token)
         print(f"Assignment: {assignment['name']}")
-    except requests.HTTPError as e:
-        print(f"ERROR: Failed to fetch assignment: {e}", file=sys.stderr)
+    except requests.RequestException as e:
+        print(f"ERROR: couldn't read the assignment from Canvas. Nothing was submitted. "
+              f"({e})", file=sys.stderr)
         return 1
 
     # Preview mode
@@ -424,6 +514,15 @@ def main() -> int:
         print("\nRe-run with --apply to execute.")
         return 0
 
+    # What the student's submission looks like now, so a lost reply can be
+    # settled by comparing (#445). Read before anything is sent.
+    try:
+        before = read_submission(base_url, course_id, args.assignment_id, uid, token)
+    except requests.RequestException as e:
+        print(f"ERROR: couldn't read the student's submission from Canvas. Nothing was "
+              f"submitted. ({type(e).__name__})", file=sys.stderr)
+        return 1
+
     # Apply mode: Upload into the student's submission files, then proxy-submit
     print(f"\nUploading {file_path.name} into the student's submission files...")
     try:
@@ -432,7 +531,9 @@ def main() -> int:
         )
         print(f"  ✓ Uploaded (Canvas file_id: {file_id})")
     except Exception as e:
-        print(f"  ✗ Upload failed: {e}", file=sys.stderr)
+        print(f"  ✗ Upload failed: {e}. Nothing was submitted; running it again is safe "
+              f"(an unsubmitted copy of the file may be left in the student's files).",
+              file=sys.stderr)
         return 1
 
     print(f"\nSubmitting on behalf of user {uid} (GraphQL proxy)...")
@@ -445,14 +546,16 @@ def main() -> int:
             file_id,
             args.comment,
             token,
+            before=before,
         )
-        print(f"  ✓ Submitted (attempt {submission.get('attempt', '?')}, id {submission.get('_id', 'N/A')})")
-        print(f"     Submitted at: {submission.get('submittedAt', 'N/A')}")
-        print(f"     State: {submission.get('state', 'N/A')}")
-        print(f"     Proxy submitter (evidence): {submission.get('proxySubmitter', 'N/A')}")
-        if args.comment:
-            print(f"     Comment added: {args.comment}")
-        print("\n✓ Submission complete! Assignment now appears in SpeedGrader.")
+    except Unsure:
+        print("  UNSURE: Canvas's reply was lost, or it answered with a server error, and "
+              "the submission couldn't be confirmed. Check the student's submission in "
+              "SpeedGrader before running it again: if it went through, running it again "
+              "would make a second attempt.", file=sys.stderr)
+        print(f"  The file was uploaded{'; the comment wasn' + chr(39) + 't sent' if args.comment else ''}.",
+              file=sys.stderr)
+        return 1
     except Exception as e:
         print(f"  ✗ Submission failed: {e}", file=sys.stderr)
         print(
@@ -461,6 +564,27 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+    print(f"  ✓ Submitted (attempt {submission.get('attempt', '?')}, id {submission.get('_id', 'N/A')})")
+    print(f"     Submitted at: {submission.get('submittedAt', 'N/A')}")
+    print(f"     State: {submission.get('state', 'N/A')}")
+    if submission.get("confirmed"):
+        print("     Submission confirmed by reading it back: a new attempt with this file "
+              "(the proxy submitter wasn't read)")
+    else:
+        print(f"     Proxy submitter (evidence): {submission.get('proxySubmitter', 'N/A')}")
+    if args.comment and str(submission.get("comment", "")).startswith("not added"):
+        print(f"  The submission went through, but the comment wasn't added: "
+              f"{submission['comment'][10:]}. Add it in SpeedGrader (don't submit again).",
+              file=sys.stderr)
+        return 1
+    if args.comment and submission.get("comment") == "UNSURE":
+        print(f"  UNSURE: the comment's reply was lost and it couldn't be confirmed. Check "
+              f"the submission's comments in SpeedGrader before adding it again (a second "
+              f"try would add a second copy).", file=sys.stderr)
+        return 1
+    if args.comment:
+        print(f"     Comment added ({submission.get('comment')}): {args.comment}")
+    print("\n✓ Submission complete! Assignment now appears in SpeedGrader.")
 
     return 0
 

@@ -128,8 +128,10 @@ def send_file(start, local_path, filename: str, content_type: str, *,
     """Step 2 of a Canvas file upload (the file itself), retried like an update.
 
     `start()` asks Canvas for an upload slot and returns (upload_url,
-    upload_params); it must ask with on_duplicate=overwrite, so a send that had
-    already landed is replaced by the next one, not doubled. Each attempt starts
+    upload_params); it should ask with on_duplicate=overwrite, so a send that had
+    already landed is replaced by the next one, not doubled. A caller that can't
+    overwrite (submit_on_behalf: it could replace the student's own file) accepts
+    an extra copy instead. Each attempt starts
     again from a new slot and reopens the file, so a retry sends the whole file,
     not whatever a used-up file handle has left. Returns the last send's response."""
     http = client or requests
