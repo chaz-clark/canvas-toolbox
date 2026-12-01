@@ -81,8 +81,7 @@ except ImportError:
 from grader_push import (
     _env_canvas,
     fetch_submissions,
-    assignment_posts_manually,
-    post_assignment_grades,
+    post_after_update,
 )
 
 
@@ -365,11 +364,9 @@ def main() -> int:
             failed += 1
     print(f"\nUpdated {pushed} in Canvas, failed {failed}.")
 
-    if args.post and pushed and assignment_posts_manually(base, cid, headers, aid):
-        ok, detail = post_assignment_grades(base, cid, headers, aid)
-        print(f"  {'released' if ok else '⛔ release failed'}: {detail}")
+    checked = post_after_update(base, cid, headers, aid) if (args.post and pushed) else True
 
-    return 1 if failed else 0
+    return 1 if (failed or not checked) else 0
 
 
 if __name__ == "__main__":
