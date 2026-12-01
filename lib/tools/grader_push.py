@@ -387,6 +387,37 @@ def find_deprecated_disclosure_tags(comment_files: list) -> list:
     return violations
 
 
+def resolve_prefix(arg: str | None, challenge_name: str, fbdir: Path) -> tuple:
+    """The key prefix of this run's comment files: (prefix, message, stop) (#589).
+
+    Each comment file is `feedback/<key>.md`, key = `<PREFIX>-<hash>`. The default
+    prefix (the folder name, uppercased) can miss them: a folder named `S5_fa26`
+    gives `S5-FA26` while the keys say `S5`, or the keys were made with a short
+    `--prefix` (#596). Missing them is never harmless: the run then looks
+    grades-only, so the instructor confirms a review of grades alone, the
+    consensus check is skipped, and edits to the comments don't re-lock the
+    review, while the review sheet still sends those comments.
+
+    So: no comment files, or some matching, keeps the prefix. Otherwise one shared
+    prefix is used (with a note saying so); more than one, or a `--prefix` that
+    matches none, stops the run naming what's there."""
+    want = arg or challenge_name.upper().replace("_", "-")
+    # A key ends in a hash (or, from older runs, a number): `all-comments.md` isn't one.
+    found = sorted({f.stem.rsplit("-", 1)[0] for f in fbdir.glob("*-*.md")
+                    if not f.name.startswith("_")
+                    and re.fullmatch(r"[0-9A-Fa-f]{4,}", f.stem.rsplit("-", 1)[1])})
+    if not found or any(fbdir.glob(f"{want}-*.md")):
+        return want, None, False
+    named = ", ".join(f"{x}-…" for x in found)
+    if not arg and len(found) == 1:
+        return found[0], (f"Comment files in {fbdir.name}/ are named {found[0]}-…, not "
+                          f"{want}-…; using those (--prefix chooses another)."), False
+    return want, (f"\n⛔ No comment files in {fbdir.name}/ are named {want}-…, but some are "
+                  f"named {named}. Without the right prefix this run would look grades-only "
+                  f"and its comments would skip review. Pass --prefix with the one this run "
+                  f"sends (e.g. --prefix {found[0]}). Nothing was marked or changed."), True
+
+
 def push_precheck(challenge: Path, fbdir: Path, prefix: str, reviewed: Path,
                   challenge_dir_arg: str) -> tuple:
     """Issue #213 (Fix 2): the required review gate as one testable checkpoint.
@@ -1457,7 +1488,8 @@ def main() -> int:
                          "in multi-output assignments. Default: .review.csv")
     ap.add_argument("--prefix", default=None,
                     help="Key prefix for the feedback files to gate on (auto-invalidate mtime check). "
-                         "Default: uppercased basename of --challenge-dir.")
+                         "Default: uppercased basename of --challenge-dir, or, if no comment file "
+                         "matches that, the one prefix the comment files in feedback/ share.")
     add_update_flag(ap, action="store_true",
                     help="Actually write to Canvas (default: dry-run). Refuses without --mark-reviewed.")
     ap.add_argument("--post", action="store_true",
@@ -1606,9 +1638,14 @@ def main() -> int:
     if not challenge.is_dir():
         print(f"--challenge-dir {challenge} does not exist.", file=sys.stderr)
         return 1
-    prefix = args.prefix or challenge.name.upper().replace("_", "-")
-
     fbdir = challenge / "feedback"
+    # #589: the retract and class-list comment paths don't read comment files.
+    prefix, prefix_msg, prefix_stop = resolve_prefix(args.prefix, challenge.name, fbdir)
+    if prefix_stop and not (args.retract or args.roster_csv):
+        print(prefix_msg, file=sys.stderr)
+        return 1
+    if prefix_msg and not prefix_stop:
+        print(prefix_msg)
     reviewed = challenge / ".reviewed"
 
     # --- mark-reviewed mode (no Canvas call) ---
