@@ -66,7 +66,9 @@ def _canvas(monkeypatch, put_answers, reads=()):
 
 
 def _send(before=0):
-    return gp.send_once("https://c.test", "42", {}, "7", 900001, DATA, before=before)
+    outcome, info, _answered = gp.send_once("https://c.test", "42", {}, "7", 900001, DATA,
+                                            before=before)
+    return outcome, info
 
 
 LANDED = {"entered_score": 3.0, "score": 3.0, "entered_grade": "3",
@@ -144,14 +146,27 @@ def test_a_grade_is_read_back_before_any_late_deduction():
 def test_three_in_a_row_with_no_answer_stops_the_run():
     o = gp.RunOutcomes()
     for k, out in (("A", "sent"), ("B", "unsure"), ("C", "busy"), ("D", "no answer")):
-        o.record(k, out)
+        o.record(k, out, answered=False)
     assert o.stopped
+
+
+def test_a_server_error_that_answered_or_a_confirmed_write_starts_the_count_again():
+    """Only no answer and busy count (#606's rule); a confirmed write is done, as in
+    the accommodation tools."""
+    o = gp.RunOutcomes()
+    o.record("A", "no answer", answered=False)
+    o.record("B", "busy", answered=False)
+    o.record("C", "unsure", answered=True)        # Canvas answered 500
+    o.record("D", "no answer", answered=False)
+    o.record("E", "confirmed", answered=False)
+    o.record("F", "no answer", answered=False)
+    assert not o.stopped
 
 
 def test_a_refusal_breaks_the_streak():
     o = gp.RunOutcomes()
     for k, out in (("A", "unsure"), ("B", "busy"), ("C", "refused"), ("D", "no answer")):
-        o.record(k, out)
+        o.record(k, out, answered=out == "refused")
     assert not o.stopped
 
 
@@ -176,3 +191,72 @@ def test_a_clean_run_reports_done_only(capsys):
     assert o.report() is False
     out = capsys.readouterr().out
     assert "Done: 1" in out and "Unsure" not in out and "Not tried" not in out
+
+
+def test_the_answer_is_reported_with_the_outcome(monkeypatch):
+    _canvas(monkeypatch, [502], reads=[LANDED])
+    assert gp.send_once("https://c.test", "42", {}, "7", 1, DATA, before=0)[2] is False
+    _canvas(monkeypatch, [500], reads=[LANDED])
+    assert gp.send_once("https://c.test", "42", {}, "7", 1, DATA, before=0)[2] is True
+
+
+def test_two_grades_it_cant_classify_never_match():
+    assert gp.grade_landed({"entered_grade": "Building", "grade": "Building"}, "Solid") is False
+    assert gp.grade_landed({"entered_grade": "Solid"}, "Solid") is False
+
+
+def test_the_not_done_message_says_it_plainly_first(capsys):
+    gp.say_outcome("A-1", "busy", "HTTP 503")
+    gp.say_outcome("A-2", "no answer", "ConnectionError")
+    gp.say_outcome("A-3", "unsure", "not found by reading it back")
+    out = capsys.readouterr().out
+    assert "Not done A-1: Canvas was still busy after several tries (HTTP 503)" in out
+    assert "Not done A-2: Canvas didn't answer after several tries (ConnectionError)" in out
+    assert "Unsure A-3:" in out and "UNSURE" not in out and "NOT DONE" not in out
+
+
+def test_before_count_is_none_for_a_student_missing_from_the_read():
+    assert gp.copies_before({1: ["x"]}, 2, "x") is None
+    assert gp.copies_before(None, 1, "x") is None
+    assert gp.copies_before({1: ["x", "y", "x"]}, 1, "x") == 2
+
+
+# --- taking back a comment -----------------------------------------------------
+
+def _retract(monkeypatch, tmp_path, answers):
+    """Fake grading folder: two keys whose comments were logged (fake data)."""
+    log = tmp_path / ".push_log.md"
+    log.write_text("- K-1: comment 11 updated on assignment 7\n"
+                   "- K-2: comment 12 updated on assignment 7\n")
+    import json
+    (tmp_path / ".keymap.json").write_text(json.dumps({"map": {"K-1": "f1", "K-2": "f2"}}))
+    monkeypatch.setattr(gp, "resolve_challenge_dir", lambda *a, **k: tmp_path)
+    monkeypatch.setattr(gp, "fetch_submissions", lambda *a, **k: [])
+    monkeypatch.setattr(gp, "resolve_user_id", lambda fname, subs: {"f1": 1, "f2": 2}[fname])
+    monkeypatch.setattr(gp, "guard_enforce", None)
+    seq = list(answers)
+
+    def delete(url, **k):
+        a = seq.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return _R(a)
+    monkeypatch.setattr(gp.requests, "delete", delete)
+    args = type("A", (), dict(assignment_id="7", retract_keys=None, update=True, yes=True,
+                              challenge_dir=str(tmp_path), allow_enrolled=False))()
+    rc = gp._retract_main("https://c.test", "42", {}, args, log, "K")
+    return rc, log.read_text()
+
+
+def test_take_back_counts_not_found_as_already_gone(monkeypatch, tmp_path, capsys):
+    rc, log = _retract(monkeypatch, tmp_path, [404, 200])
+    assert rc == 0
+    assert "K-1: comment 11 retracted" in log and "K-2: comment 12 retracted" in log
+
+
+def test_take_back_survives_canvas_not_answering(monkeypatch, tmp_path, capsys):
+    down = requests.ConnectionError("Failed to establish a new connection")
+    rc, log = _retract(monkeypatch, tmp_path, [down] * 4 + [200])
+    out = capsys.readouterr().out
+    assert rc != 0 and "K-2: comment 12 retracted" in log and "K-1: comment 11 retracted" not in log
+    assert "Not done" in out

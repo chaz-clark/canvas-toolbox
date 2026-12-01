@@ -233,6 +233,25 @@ def test_denies_bypass_script_regardless_of_body_key():
         assert evaluate("Write", {"file_path": "/tmp/p.py", key: body}) is not None, key
 
 
+@pytest.mark.parametrize("call", [
+    '_cr.request("PUT", url, client=requests, data={"submission[posted_grade]": "90"})',
+    "_req('PUT', url, data={'comment[text_comment]': 'hi'})",
+    'requests.request("POST", url, data={"submission[posted_grade]": "90"})',
+])
+def test_denies_a_bypass_that_passes_the_method_as_a_word(call):
+    """#605: grader_push writes through the shared retry wrapper (_req / _cr.request
+    with "PUT" as a word). A bypass copying that shape must be caught too."""
+    body = ('url = "https://x.instructure.com/api/v1/courses/1/assignments/2/submissions/3"\n'
+            + call + "\n")
+    assert evaluate("Write", {"file_path": "/tmp/p.py", "content": body}) is not None
+
+
+def test_a_read_through_the_wrapper_is_not_a_write():
+    body = ('url = "https://x.instructure.com/api/v1/courses/1/assignments/2/submissions/3"\n'
+            '_req("GET", url)\n')
+    assert evaluate("Write", {"file_path": "/tmp/p.py", "content": body}) is None
+
+
 def test_denies_edit_that_introduces_a_canvas_write():
     body = 'requests.post("https://x.instructure.com/api/v1/courses/1/assignments/2/submissions/3")'
     assert evaluate("Edit", {"file_path": "grading/kc3/hack.py", "new_string": body}) is not None

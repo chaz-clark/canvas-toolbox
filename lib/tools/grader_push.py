@@ -1338,18 +1338,16 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
                 outcomes.not_tried.append(f"user_id={uid}")
                 continue
             body = {"comment[text_comment]": append_disclosure_tag(comment, disclosure_kind)}
-            text = body["comment[text_comment]"]
-            before = (None if comments_before is None else
-                      sum(1 for c in comments_before.get(str(uid), []) if c.strip() == text.strip()))
+            before = copies_before(comments_before, str(uid), body["comment[text_comment]"])
             was_sent = _HOLD.get("sent", False)
             _HOLD["sent"] = True  # from here a write may have landed: keep the review hold (#604)
-            outcome, info = send_once(base, cid, headers, args.assignment_id, uid, body,
-                                      before=before)
+            outcome, info, answered = send_once(base, cid, headers, args.assignment_id, uid,
+                                                body, before=before)
             if outcome in ("refused", "busy", "no answer"):
                 _HOLD["sent"] = was_sent  # Canvas didn't take it: nothing landed
             resp = info if outcome in ("sent", "refused", "busy") else None
             why = f"HTTP {resp.status_code}" if resp is not None else str(info)
-            outcomes.record(f"user_id={uid}", outcome, why)
+            outcomes.record(f"user_id={uid}", outcome, why, answered=answered)
             if outcome in ("sent", "confirmed"):
                 if outcome == "confirmed":
                     new_id = info
@@ -1365,15 +1363,13 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
                          f"{args.assignment_id} (grade untouched)\n")
                 posted += 1
                 sent_uids.append(uid)
-            elif outcome == "refused":
-                print(f"  ERROR user_id={uid}: {resp.status_code} {resp.text[:120]}")
-                print("\n⛔ 4xx — STOP (P-003). Investigate before re-running.")
-                refused_stop = True
-            elif outcome == "unsure":
-                print(f"  UNSURE user_id={uid}: Canvas didn't answer and reading it back "
-                      f"couldn't confirm it ({info}). Not sent again.")
             else:
-                print(f"  NOT DONE user_id={uid}: {why} ({outcome}).")
+                say_outcome(f"user_id={uid}", outcome,
+                            f"{why}: {resp.text[:120]}" if outcome == "refused" else why)
+                if outcome == "refused":
+                    print(f"\n⛔ Canvas refused user_id={uid}. STOP (P-003). Investigate "
+                          "before running it again.")
+                    refused_stop = True
     print(f"\nPosted {posted}/{len(todo)} roster comment(s). Logged to {log}.")
     note_already_posted([f"user_id={u}" for u in sent_uids if u in posted_uids], sent=True)
     if unread and sent_uids:
@@ -1506,13 +1502,21 @@ def _retract_main(base: str, cid: str, headers: dict, args,
     failed: list[str] = []
     with log.open("a", encoding="utf-8") as lg:
         for key, uid, comment_id in rows_to_delete:
-            resp = _req("DELETE",
-                f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}"
-                f"/submissions/{uid}/comments/{comment_id}",
-                headers=headers, timeout=_TIMEOUT,
-            )
-            if resp.status_code < 400:
-                print(f"  retracted {key} comment={comment_id}")
+            try:
+                resp = _req("DELETE",
+                    f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}"
+                    f"/submissions/{uid}/comments/{comment_id}",
+                    headers=headers, timeout=_TIMEOUT,
+                )
+            except requests.RequestException as e:  # no answer, after the retries (#605)
+                say_outcome(f"{key} comment={comment_id}", "no answer", type(e).__name__)
+                failed.append(f"{key}/{comment_id}")
+                continue
+            # A delete that landed before its reply was lost comes back "not found" when
+            # it's retried: the comment is gone, so that counts as taken back (#605).
+            if resp.status_code < 400 or resp.status_code == 404:
+                gone = " (already gone)" if resp.status_code == 404 else ""
+                print(f"  retracted {key} comment={comment_id}{gone}")
                 lg.write(f"- {key}: comment {comment_id} retracted from assignment "
                          f"{args.assignment_id}\n")
                 retracted += 1
@@ -1551,12 +1555,36 @@ def grade_landed(sub: dict | None, entered) -> bool:
     else:
         current = sub.get("entered_grade") or sub.get("grade")
     have, want = normalize_grade(current), normalize_grade(entered)
+    if "unknown" in (have[0], want[0]):
+        return False  # a grade it can't classify can't be confirmed (#605)
     return have[0] == want[0] and (have[0] == "empty" or have[1] == want[1])
 
 
 def _copies(sub: dict, text: str) -> list:
     return [c for c in sub.get("submission_comments") or []
             if (c.get("comment") or "").strip() == text.strip()]
+
+
+def copies_before(comments_before: dict | None, uid, text: str) -> int | None:
+    """How many copies of `text` the student's submission had before the run, or None
+    when that wasn't read (the read failed, or the student wasn't in it): a lost
+    comment is then Unsure, never confirmed by counting (#605)."""
+    if comments_before is None or uid not in comments_before:
+        return None
+    return sum(1 for c in comments_before[uid] if c.strip() == str(text).strip())
+
+
+def say_outcome(label, outcome: str, why) -> None:
+    """One plain line for a write that wasn't done, the code after it (#460, #605)."""
+    if outcome == "busy":
+        print(f"  Not done {label}: Canvas was still busy after several tries ({why}).")
+    elif outcome == "no answer":
+        print(f"  Not done {label}: Canvas didn't answer after several tries ({why}).")
+    elif outcome == "unsure":
+        print(f"  Unsure {label}: Canvas didn't answer, and reading it back couldn't "
+              f"confirm it ({why}). Not sent again.")
+    elif outcome == "refused":
+        print(f"  Not done {label}: Canvas refused it ({why}).")
 
 
 def read_submission(base: str, cid: str, headers: dict, aid, uid) -> dict:
@@ -1567,12 +1595,13 @@ def read_submission(base: str, cid: str, headers: dict, aid, uid) -> dict:
 
 
 def send_once(base: str, cid: str, headers: dict, aid, uid, data: dict, *,
-              before: int | None) -> tuple[str, object]:
+              before: int | None) -> tuple[str, object, bool]:
     """Send one student's grade and/or comment exactly once (#605, #445).
 
     A comment sent twice is added twice (L50), so the write is never sent again.
     `before` is how many copies of this comment's text the submission had before
-    (None if that couldn't be read). Returns (outcome, info):
+    (None if that couldn't be read). Returns (outcome, info, answered), where
+    `answered` is False when Canvas gave no answer at all:
       "sent"       answered; info is the response
       "refused"    a 4xx; info is the response
       "busy"       still 429/503 after the retries: Canvas didn't take it
@@ -1587,18 +1616,19 @@ def send_once(base: str, cid: str, headers: dict, aid, uid, data: dict, *,
     except _cr.UnsureWrite:
         resp = None
     except requests.RequestException as e:  # never connected, after the retries
-        return "no answer", type(e).__name__
+        return "no answer", type(e).__name__, False
+    answered = resp is not None
     if resp is not None:
         if resp.status_code < 400:
-            return "sent", resp
+            return "sent", resp, True
         if resp.status_code in (429, 503):
-            return "busy", resp
+            return "busy", resp, False
         if resp.status_code < 500:
-            return "refused", resp
+            return "refused", resp, True
     grade = data.get("submission[posted_grade]")
     text = data.get("comment[text_comment]")
     if text is not None and before is None:
-        return "unsure", "the comments before couldn't be read"
+        return "unsure", "the comments before couldn't be read", answered
 
     def look():
         sub = read_submission(base, cid, headers, aid, uid)
@@ -1609,15 +1639,17 @@ def send_once(base: str, cid: str, headers: dict, aid, uid, data: dict, *,
         found = _copies(sub, text)
         return found[-1] if len(found) > before else None
     found = _cr.settle(look)
-    return ("confirmed", found.get("id")) if found else ("unsure", "not found by reading it back")
+    if found:
+        return "confirmed", found.get("id"), answered
+    return "unsure", "not found by reading it back", answered
 
 
 class RunOutcomes:
     """Done / Not done / Unsure / Not tried for one run (glossary: Changing Canvas).
-    The run stops after 3 calls in a row with no answer or busy; a refusal, or a
-    call Canvas answered, starts the count again (#606's rule, #605)."""
+    The run stops after 3 calls in a row with no answer or busy. A refusal, a call
+    Canvas answered (even with a server error), or a write confirmed by reading it
+    back starts the count again (#606's rule, #605; as the accommodation tools)."""
     NO_ANSWER_LIMIT = 3
-    _NO_ANSWER = {"confirmed", "unsure", "busy", "no answer"}
 
     def __init__(self):
         self.done, self.confirmed, self.unsure = [], [], []
@@ -1625,7 +1657,7 @@ class RunOutcomes:
         self.not_tried: list[str] = []
         self.streak = 0
 
-    def record(self, key, outcome: str, why: str = "") -> None:
+    def record(self, key, outcome: str, why: str = "", *, answered: bool = True) -> None:
         if outcome in ("sent", "confirmed"):
             self.done.append(key)
             if outcome == "confirmed":
@@ -1634,7 +1666,8 @@ class RunOutcomes:
             self.unsure.append(key)
         else:
             self.not_done.append((key, why or outcome))
-        self.streak = self.streak + 1 if outcome in self._NO_ANSWER else 0
+        no_answer = outcome in ("busy", "no answer") or (outcome == "unsure" and not answered)
+        self.streak = self.streak + 1 if no_answer else 0
 
     @property
     def stopped(self) -> bool:
@@ -2119,15 +2152,21 @@ def _main() -> int:
         data = {"submission[posted_grade]": grade}
         if comment:
             data["comment[text_comment]"] = comment
-        resp = requests.put(
-            f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}/submissions/{args.test_user}",
-            headers=headers, data=data, timeout=_TIMEOUT)
-        if resp.status_code < 400:
-            j = resp.json()
-            print(f"  OK — status {resp.status_code}; submission.grade now = {j.get('grade')}")
-        else:
-            print(f"  ERROR {resp.status_code}: {resp.text[:200]}")
-        return 0 if resp.status_code < 400 else 2
+        # Sent once, like every grade-and-comment write (#605): no before-count here,
+        # so a lost reply is Unsure rather than sent again.
+        outcome, info, _answered = send_once(base, cid, headers, args.assignment_id,
+                                             args.test_user, data,
+                                             before=None if comment else 0)
+        if outcome == "sent":
+            j = info.json()
+            print(f"  OK — status {info.status_code}; submission.grade now = {j.get('grade')}")
+            return 0
+        if outcome == "confirmed":
+            print("  OK — Canvas didn't answer; confirmed by reading it back")
+            return 0
+        why = f"HTTP {info.status_code}" if outcome in ("refused", "busy") else info
+        say_outcome(f"user {args.test_user}", outcome, why)
+        return 2
 
     review = challenge / args.review
     if not review.exists():
@@ -2579,10 +2618,16 @@ def _main() -> int:
                     s_uid = uid_by_key.get(s_key)
                     if s_uid is None:
                         continue
-                    resp = _req("DELETE",
-                        f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}"
-                        f"/submissions/{s_uid}/comments/{s_comment_id}",
-                        headers=headers, timeout=_TIMEOUT)
+                    try:
+                        resp = _req("DELETE",
+                            f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}"
+                            f"/submissions/{s_uid}/comments/{s_comment_id}",
+                            headers=headers, timeout=_TIMEOUT)
+                    except requests.RequestException as e:  # no answer, after the retries
+                        print(f"  (replace note: {s_key} comment {s_comment_id} not deleted — "
+                              f"Canvas didn't answer ({type(e).__name__}); the new one will "
+                              "still be sent)")
+                        continue
                     if resp.status_code < 400 or resp.status_code == 404:
                         print(f"  superseded {s_key}: deleted prior comment {s_comment_id}")
                         lg.write(f"- {s_key}: comment {s_comment_id} superseded (regrade) on "
@@ -2616,9 +2661,6 @@ def _main() -> int:
                   "whose reply is lost will be reported as Unsure, not sent again.")
     with log.open("a", encoding="utf-8") as lg:
         for key, uid, grade, comment, _ in pushable:
-            if refused_stop or outcomes.stopped:
-                outcomes.not_tried.append(key)
-                continue
             # Issue #72: held rows post the qualitative comment but
             # WITHHOLD the grade write. --comments-only makes EVERY row behave that
             # way (comment posts, grade untouched) — reusing the hold path so the
@@ -2732,20 +2774,23 @@ def _main() -> int:
                 row_meta = key_to_row.get(key, {})
                 if not (row_meta.get("group_mirror_of") or "").strip():
                     data["comment[group_comment]"] = "true"
+            if refused_stop or outcomes.stopped:  # only rows that passed their checks
+                outcomes.not_tried.append(key)
+                continue
             was_sent = _HOLD.get("sent", False)
             _HOLD["sent"] = True  # from here a write may have landed: keep the review hold (#604)
             text = data.get("comment[text_comment]")
-            before = None
-            if text is not None and comments_before is not None:
-                before = sum(1 for c in comments_before.get(int(uid), [])
-                             if c.strip() == str(text).strip())
-            outcome, info = send_once(base, cid, headers, args.assignment_id, uid, data,
-                                      before=before if text is not None else 0)
+            # A shared-grade group comment lands on every member's submission, so counting
+            # copies can't tell whose landed: never confirm one that way (#605).
+            before = (0 if text is None else None if is_shared_group_mode
+                      else copies_before(comments_before, int(uid), text))
+            outcome, info, answered = send_once(base, cid, headers, args.assignment_id, uid,
+                                                data, before=before)
             if outcome in ("refused", "busy", "no answer"):
                 _HOLD["sent"] = was_sent  # Canvas didn't take it: nothing landed
             resp = info if outcome in ("sent", "refused", "busy") else None
             why = (f"HTTP {resp.status_code}" if resp is not None else str(info))
-            outcomes.record(key, outcome, why)
+            outcomes.record(key, outcome, why, answered=answered)
             if outcome == "confirmed":
                 print(f"  {key}: Canvas didn't answer; confirmed by reading it back")
             if outcome in ("sent", "confirmed"):
@@ -2786,17 +2831,14 @@ def _main() -> int:
                     if new_id is not None:
                         lg.write(f"- {key}: comment {new_id} updated on assignment "
                                  f"{args.assignment_id}\n")
-            elif outcome == "refused":
-                # P-003 stop on a refusal — surface and stop rather than retry blindly
-                print(f"  ERROR {key}: {resp.status_code} {resp.text[:120]}")
-                print(f"\n⛔ Canvas refused {key}. STOP (P-003). Don't retry blindly. "
-                      f"Investigate, then re-run; the grading log skips what was done.")
-                refused_stop = True
-            elif outcome == "unsure":
-                print(f"  UNSURE {key}: Canvas didn't answer and reading it back couldn't "
-                      f"confirm it ({info}). Not sent again.")
             else:
-                print(f"  NOT DONE {key}: {why} ({outcome}).")
+                say_outcome(key, outcome,
+                            f"{why}: {resp.text[:120]}" if outcome == "refused" else why)
+                if outcome == "refused":
+                    # P-003 stop on a refusal — surface and stop rather than retry blindly
+                    print(f"\n⛔ Canvas refused {key}. STOP (P-003). Don't retry blindly. "
+                          f"Investigate, then re-run; the grading log skips what was done.")
+                    refused_stop = True
     summary_line = (f"Posted {commented}/{len(pushable)} comments (grades untouched)"
                     if args.comments_only else f"Updated {pushed}/{len(pushable)} in Canvas")
     if held:
