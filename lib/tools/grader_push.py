@@ -1295,9 +1295,13 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
     with log.open("a", encoding="utf-8") as lg:
         for uid, comment in todo:
             body = {"comment[text_comment]": append_disclosure_tag(comment, disclosure_kind)}
+            was_sent = _HOLD.get("sent", False)
+            _HOLD["sent"] = True  # from here a write may have landed: keep the hold (#604)
             resp = requests.put(
                 f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}/submissions/{uid}",
                 headers=headers, data=body, timeout=_TIMEOUT)
+            if 400 <= resp.status_code < 500:
+                _HOLD["sent"] = was_sent  # Canvas refused it: nothing landed
             if resp.status_code < 400:
                 try:
                     sc = (resp.json() or {}).get("submission_comments") or []
@@ -1468,11 +1472,12 @@ def _retract_main(base: str, cid: str, headers: dict, args,
     return 0
 
 
-def assignment_posts_manually(base: str, cid: str, headers: dict, assignment_id) -> bool:
+def assignment_posts_manually(base: str, cid: str, headers: dict, assignment_id) -> bool | None:
     """True if the assignment uses a MANUAL posting policy. Under manual posting,
     grades written via the API are ENTERED but not released — `posted_at` stays null,
     students can't see them, and the gradebook reads 'needs grading' (issue #199).
-    Verified on Canvas: the push payload is correct; the posting policy is the gate."""
+    Verified on Canvas: the push payload is correct; the posting policy is the gate.
+    None when Canvas can't be read: a failed read is never a "no" (#580, #604)."""
     try:
         r = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{assignment_id}",
                          headers=headers, timeout=_TIMEOUT)
@@ -1480,7 +1485,20 @@ def assignment_posts_manually(base: str, cid: str, headers: dict, assignment_id)
             return bool(r.json().get("post_manually"))
     except Exception:
         pass
-    return False
+    return None
+
+
+def report_posting(manual: bool | None, *, pushed: int, aid) -> None:
+    """After an update, tell the instructor whether students can see what was sent."""
+    if manual is None:
+        print(f"\n⚠️  Couldn't read the assignment's posting policy from Canvas, so I can't "
+              f"tell whether students can see the {pushed} grade(s) just updated. Check the "
+              "assignment in SpeedGrader or the Gradebook.")
+    elif manual:
+        print(f"\n📝 {pushed} grade(s) are ENTERED but NOT posted — students can't see them "
+              "yet. Review in SpeedGrader, then release: "
+              f"grader_post_policy.py --assignment-id {aid} --release --apply "
+              "(or the Gradebook 'Post grades' action). To abandon the draft: --restore --apply.")
 
 
 def post_assignment_grades(base: str, cid: str, headers: dict, assignment_id) -> tuple[bool, str]:
@@ -1849,7 +1867,6 @@ def _main() -> int:
     # The file-keyed .review.csv path can't see a student with no submission; this posts
     # comment-only straight to /submissions/<user_id>. Grade untouched; guardian pop-up gates it.
     if args.roster_csv:
-        _HOLD["sent"] = True
         return push_roster_comments(args, base, cid, headers, challenge, disclosure_kind)
 
     # --- one-shot Test Student validation ---
@@ -2473,10 +2490,13 @@ def _main() -> int:
                 row_meta = key_to_row.get(key, {})
                 if not (row_meta.get("group_mirror_of") or "").strip():
                     data["comment[group_comment]"] = "true"
-            _HOLD["sent"] = True  # from here a write may have landed: keep the hold
+            was_sent = _HOLD.get("sent", False)
+            _HOLD["sent"] = True  # from here a write may have landed: keep the hold (#604)
             resp = requests.put(
                 f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}/submissions/{uid}",
                 headers=headers, data=data, timeout=_TIMEOUT)
+            if 400 <= resp.status_code < 500:
+                _HOLD["sent"] = was_sent  # Canvas refused it: nothing landed
             if resp.status_code < 400:
                 if hold_token:
                     print(f"  held {key}: {hold_token} (comment posted; grade {grade} withheld)")
@@ -2534,16 +2554,14 @@ def _main() -> int:
     # posted_at stays null, students can't see them, and the gradebook reads "needs
     # grading". The push payload is correct (verified on Canvas); the posting policy
     # is the gate. Detect it so hidden grades are never silently shipped as done.
-    if pushed and args.update and assignment_posts_manually(base, cid, headers, args.assignment_id):
-        if args.post:
+    if pushed and args.update:
+        manual = assignment_posts_manually(base, cid, headers, args.assignment_id)
+        if manual and args.post:
             ok, detail = post_assignment_grades(base, cid, headers, args.assignment_id)
             print(f"  ✅ Released grades to students {detail}" if ok
                   else f"  ⚠️  Post-grades FAILED {detail} — use the Gradebook 'Post grades' action.")
         else:
-            print(f"\n📝 {pushed} grade(s) are ENTERED but NOT posted — students can't see them "
-                  "yet. Review in SpeedGrader, then release: "
-                  f"grader_post_policy.py --assignment-id {args.assignment_id} --release --apply "
-                  "(or the Gradebook 'Post grades' action). To abandon the draft: --restore --apply.")
+            report_posting(manual, pushed=pushed, aid=args.assignment_id)
 
     # Issue #226: a resubmission-after-grading can leave workflow_state stuck at
     # "submitted" even though the grade posted (Canvas doesn't always transition on

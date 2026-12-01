@@ -1143,10 +1143,34 @@ def test_assignment_posts_manually_false(monkeypatch):
     assert assignment_posts_manually("b", "c", {}, 1) is False
 
 
-def test_assignment_posts_manually_defaults_false_on_error(monkeypatch):
-    """A failed lookup must not warn spuriously — default to False."""
+def test_assignment_posts_manually_is_unknown_on_error(monkeypatch):
+    """#604: a failed read is not a "no" (#580's rule) — it's unknown, so the
+    caller can say it couldn't tell instead of silently skipping the note."""
     monkeypatch.setattr(_GP.requests, "get", lambda *a, **k: _Resp(500, None, "err"))
-    assert assignment_posts_manually("b", "c", {}, 1) is False
+    assert assignment_posts_manually("b", "c", {}, 1) is None
+
+
+def test_assignment_posts_manually_is_unknown_when_canvas_doesnt_answer(monkeypatch):
+    def boom(*a, **k):
+        raise _GP.requests.ConnectionError("down")
+    monkeypatch.setattr(_GP.requests, "get", boom)
+    assert assignment_posts_manually("b", "c", {}, 1) is None
+
+
+def test_posting_note_says_when_the_policy_cant_be_read(capsys):
+    _GP.report_posting(None, pushed=3, aid=7)
+    out = capsys.readouterr().out
+    assert "couldn't read" in out.lower() and "3" in out
+
+
+def test_posting_note_for_manual_says_entered_not_posted(capsys):
+    _GP.report_posting(True, pushed=3, aid=7)
+    assert "NOT posted" in capsys.readouterr().out
+
+
+def test_posting_note_for_automatic_says_nothing(capsys):
+    _GP.report_posting(False, pushed=3, aid=7)
+    assert capsys.readouterr().out == ""
 
 
 def test_post_assignment_grades_ok(monkeypatch):

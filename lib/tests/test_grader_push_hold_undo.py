@@ -80,6 +80,46 @@ def test_a_failed_switch_back_says_how_to_finish(monkeypatch, capsys):
     assert "still on manual posting" in err and "--restore --apply" in err
 
 
+def _roster(monkeypatch, tmp_path, update, put_status=200):
+    (tmp_path / "r.csv").write_text("user_id,comment\n900003,Nice work (fake)\n", encoding="utf-8")
+    calls = []
+
+    class R:
+        status_code = put_status
+        text = ""
+        def json(self):
+            return {"submission_comments": [{"id": 1}]}
+
+    def put(*a, **k):
+        calls.append(_GP._HOLD.get("sent"))
+        return R()
+    monkeypatch.setattr(_GP.requests, "put", put)
+    args = type("A", (), dict(roster_csv=str(tmp_path / "r.csv"), force=False, update=update,
+                              yes=True, assignment_id="7"))()
+    _GP.push_roster_comments(args, "b", "42", {}, tmp_path, "ai")
+    return calls
+
+
+def test_roster_comments_mark_sent_before_the_write_goes_out(monkeypatch, tmp_path):
+    assert _roster(monkeypatch, tmp_path, update=True) == [True]
+
+
+def test_a_roster_dry_run_sends_nothing_so_the_hold_can_go(monkeypatch, tmp_path):
+    assert _roster(monkeypatch, tmp_path, update=False) == []
+    assert not _GP._HOLD.get("sent")
+
+
+def test_a_comment_canvas_refused_was_not_sent(monkeypatch, tmp_path):
+    _roster(monkeypatch, tmp_path, update=True, put_status=404)
+    assert not _GP._HOLD.get("sent")
+
+
+def test_a_comment_canvas_failed_on_may_have_landed(monkeypatch, tmp_path):
+    """A 5xx after the write went out: it may have landed, so the hold stays."""
+    _roster(monkeypatch, tmp_path, update=True, put_status=502)
+    assert _GP._HOLD.get("sent") is True
+
+
 @pytest.fixture(autouse=True)
 def _clean_hold():
     _GP._HOLD.clear()
