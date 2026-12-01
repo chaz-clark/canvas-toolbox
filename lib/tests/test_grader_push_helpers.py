@@ -1154,6 +1154,7 @@ def test_assignment_posts_manually_is_unknown_when_canvas_doesnt_answer(monkeypa
     def boom(*a, **k):
         raise _GP.requests.ConnectionError("down")
     monkeypatch.setattr(_GP.requests, "get", boom)
+    monkeypatch.setattr(_GP._cr.time, "sleep", lambda s: None)  # retried, without the pauses (#605)
     assert assignment_posts_manually("b", "c", {}, 1) is None
 
 
