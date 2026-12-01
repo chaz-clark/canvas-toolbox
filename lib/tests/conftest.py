@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 from dotenv import dotenv_values
@@ -37,6 +38,47 @@ CANVAS_SANDBOX_ID = _env.get("CANVAS_SANDBOX_ID", "")
 
 if not CANVAS_BASE_URL.startswith("http"):
     CANVAS_BASE_URL = "https://" + CANVAS_BASE_URL
+
+# ---------------------------------------------------------------------------
+# No real Canvas from a unit test (#578)
+#
+# #577: two tests read a stray local course folder and sent its dates to the real
+# Canvas with the maintainer's token; nothing landed only because the toolkit's
+# .env has no course id. A request to a Canvas address now fails the test, unless
+# it uses the sandbox fixtures. Patched at the transport, so tests that stub
+# requests.get/post are unaffected; pytest.fail is a BaseException, so a tool's
+# `except Exception` can't swallow it.
+# ---------------------------------------------------------------------------
+_REPO = Path(__file__).resolve().parents[2]
+_CANVAS_HOSTS = {h for h in (urlparse(CANVAS_BASE_URL).hostname,) if h}
+_LIVE_FIXTURES = {"sandbox_env", "sandbox_pull", "canvas_headers"}
+
+
+def _is_canvas(host: str | None) -> bool:
+    host = (host or "").lower()
+    return host in _CANVAS_HOSTS or host == "instructure.com" or host.endswith(".instructure.com")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_canvas(request, monkeypatch):
+    """Live sandbox tests run from the sandbox folder; every other test that
+    sends a request to Canvas fails with a plain message."""
+    if _LIVE_FIXTURES & set(request.fixturenames):
+        _skip_if_sandbox_unset()
+        monkeypatch.chdir(request.getfixturevalue("sandbox_workdir"))
+        return
+    import requests.adapters
+    real_send = requests.adapters.HTTPAdapter.send
+
+    def send(self, req, *args, **kwargs):
+        host = urlparse(req.url).hostname
+        if _is_canvas(host):
+            pytest.fail(f"this test tried to reach Canvas at {host} ({req.method} "
+                        f"{urlparse(req.url).path}); stub the call, or use the sandbox "
+                        f"fixtures (#578)", pytrace=False)
+        return real_send(self, req, *args, **kwargs)
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+
 
 MISSING = [k for k, v in {
     "CANVAS_API_TOKEN": CANVAS_API_TOKEN,
@@ -102,16 +144,28 @@ def sandbox_env():
 
 
 @pytest.fixture(scope="session")
-def sandbox_pull(sandbox_env, tmp_path_factory):
-    """Run a full --pull against the sandbox once per session. Returns index."""
+def sandbox_workdir(tmp_path_factory):
+    """Where the live sandbox tests run (#578): a temp folder with the toolkit's
+    lib/ linked in, so their relative paths (lib/tools/…, course/, .canvas/) work
+    without writing a course mirror into the toolkit checkout."""
+    d = tmp_path_factory.mktemp("sandbox")
+    (d / "lib").symlink_to(_REPO / "lib", target_is_directory=True)
+    return d
+
+
+@pytest.fixture(scope="session")
+def sandbox_pull(sandbox_env, sandbox_workdir):
+    """Run a full --pull against the sandbox once per session, in the sandbox
+    folder. Returns index."""
     result = subprocess.run(
         [sys.executable, "lib/tools/canvas_sync.py", "--pull", "--quiet"],
         env=sandbox_env,
         capture_output=True,
         text=True,
+        cwd=sandbox_workdir,
     )
     assert result.returncode == 0, f"Sandbox pull failed:\n{result.stderr}"
-    index = json.loads(Path(".canvas/index.json").read_text())
+    index = json.loads((sandbox_workdir / ".canvas/index.json").read_text())
     return index
 
 
