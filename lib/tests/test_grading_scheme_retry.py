@@ -26,7 +26,7 @@ _TIERS = "Pass:80,Fail:0"
 
 class _Resp:
     def __init__(self, status=200, body=None):
-        self.status_code, self.headers = status, {}
+        self.status_code, self.headers, self.links = status, {}, {}
         self._body = {} if body is None else body
         self.text = json.dumps(self._body)
 
@@ -66,9 +66,53 @@ def test_a_title_search_that_fails_is_not_no_such_scheme(monkeypatch):
 
 
 def test_a_submissions_read_that_fails_is_not_zero_scored(monkeypatch):
-    monkeypatch.setattr(gss, "_get", lambda *a, **k: None)
+    _canvas(monkeypatch, lambda m, u, k: _Resp(500, {}))
     with pytest.raises(gss.ReadFailed):
         gss.scored_count("1", 9)
+
+
+def _two_pages(monkeypatch, second):
+    """150 submissions: page 1 has 100 without a score, page 2 is `second`."""
+    first_url = "https://x/api/v1/courses/1/assignments/10/submissions"
+
+    def route(method, url, kwargs):
+        if url == first_url:
+            r = _Resp(200, [{"score": None}] * 100)
+            r.headers["Link"] = f'<{first_url}?page=bookmark:2>; rel="next"'
+            r.links = {"next": {"url": first_url + "?page=bookmark:2"}}
+            return r
+        return second
+    return _canvas(monkeypatch, route)
+
+
+def test_scored_work_past_the_first_100_submissions_is_counted(monkeypatch):
+    """#581: only page 1 was read, so this counted 0 and got past --convert-graded."""
+    _two_pages(monkeypatch, _Resp(200, [{"score": None}] * 49 + [{"score": 4.0}]))
+    assert gss.scored_count("1", 10) == 1
+
+
+def test_a_second_page_that_fails_is_a_failed_read_not_a_partial_count(monkeypatch):
+    _two_pages(monkeypatch, _Resp(500, {}))
+    with pytest.raises(gss.ReadFailed):
+        gss.scored_count("1", 10)
+
+
+def test_attaching_is_refused_when_the_only_score_is_on_page_two(monkeypatch, capsys):
+    course = _Course()
+    first_url = "https://x/api/v1/courses/1/assignments/10/submissions"
+
+    def route(method, url, kwargs):
+        if method == "GET" and url == first_url:
+            r = _Resp(200, [{"score": None}] * 100)
+            r.links = {"next": {"url": first_url + "?page=bookmark:2"}}
+            return r
+        if method == "GET" and url.startswith(first_url + "?page="):
+            return _Resp(200, [{"score": None}] * 49 + [{"score": 4.0}])
+        return _Course.route(course, method, url, kwargs)
+    monkeypatch.setattr(course, "route", route)
+    rc, calls, out = _run(monkeypatch, capsys, course, "--assignment-ids", "10")
+    assert rc == 2 and "1 scored submission" in out and "REFUSING to attach" in out
+    assert not any(m == "PUT" and u.endswith("/assignments/10") for m, u in calls)
 
 
 class _Course:

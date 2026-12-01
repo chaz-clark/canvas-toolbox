@@ -184,6 +184,6 @@ def test_read_back_understands_the_key_canvas_actually_returns():
 
 
 def test_scored_count_counts_only_submissions_with_a_score(monkeypatch):
-    monkeypatch.setattr(grading_scheme_setup, "_get", lambda ep: [
+    monkeypatch.setattr(grading_scheme_setup, "_get_all", lambda ep, **k: [
         {"score": 4.0}, {"score": 0}, {"score": None}, {}])
     assert grading_scheme_setup.scored_count("1", 9) == 2

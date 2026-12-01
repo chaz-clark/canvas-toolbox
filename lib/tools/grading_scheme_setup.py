@@ -131,6 +131,29 @@ def _get(endpoint: str) -> list | dict | None:
         return None
 
 
+def _get_all(endpoint: str) -> list:
+    """Every page of a list, following Canvas's `next` links (P-LL7, #581).
+    Raises ReadFailed if any page can't be read: a partial list must never pass
+    for the whole one."""
+    url: str | None = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
+    params: dict | None = {"per_page": 100}
+    out: list = []
+    seen: set = set()
+    while url and url not in seen:
+        seen.add(url)
+        try:
+            resp = _cr.request("GET", url, headers=_headers(), params=params,
+                               timeout=_TIMEOUT, client=requests)
+            page = resp.json() if resp.status_code < 400 else None
+        except Exception:
+            page = None
+        if not isinstance(page, list):
+            raise ReadFailed(f"couldn't read {endpoint}")
+        out += page
+        url, params = resp.links.get("next", {}).get("url"), None
+    return out
+
+
 def _post(endpoint: str, payload: dict) -> tuple[dict | None, str]:
     """Returns (json, error_text). Canvas error bodies name the real cause
     (permissions, duplicate title), so they are surfaced rather than swallowed.
@@ -250,10 +273,12 @@ def scored_count(course_id: str, assignment_id: int) -> int:
     """Submissions already carrying a score. Switching grading_type makes Canvas
     REINTERPRET those scores (a 4/4 'complete' can read as 100% = top tier), so a
     count is what the operator must see before converting (#372). Raises ReadFailed
-    if they can't be read: 0 would get past --convert-graded."""
-    subs = _get(f"/courses/{course_id}/assignments/{assignment_id}/submissions")
-    if not isinstance(subs, list):
-        raise ReadFailed(f"couldn't read assignment {assignment_id}'s submissions")
+    if they can't be read: 0 would get past --convert-graded. Every page is read:
+    scored work past the first 100 submissions used to go uncounted (#581)."""
+    try:
+        subs = _get_all(f"/courses/{course_id}/assignments/{assignment_id}/submissions")
+    except ReadFailed:
+        raise ReadFailed(f"couldn't read assignment {assignment_id}'s submissions") from None
     return sum(1 for x in subs if isinstance(x, dict) and x.get("score") is not None)
 
 
