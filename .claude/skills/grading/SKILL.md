@@ -121,6 +121,13 @@ old policy recorded in `.canvas/`) *before* writing anything. Grades and comment
 entered and visible to the instructor in SpeedGrader, hidden from students. If the policy
 can't be read or the hold doesn't stick, the push aborts with nothing written (fail closed).
 
+**Except on a submission already posted** (a regrade over a grade the student has seen, or
+over a placeholder 0 posted earlier): Canvas shows a new grade or comment there at once,
+whatever the posting policy (L51). `grader_push`, `grader_correct` and `grader_push_comments`
+still send to those students, but name each one by key or user id in the preview and again
+after sending, and the status counts them as already posted. Tell the instructor plainly
+which students will see the change straight away, before they approve the run.
+
 ```
 grader_push.py ... --mark-reviewed ... --update          # holds first; entered but hidden
                                                          # (review in SpeedGrader)
@@ -130,7 +137,8 @@ grader_post_policy.py --assignment-id <id>                     # status: policy 
 ```
 
 After a draft push, tell the instructor plainly: the work is in SpeedGrader, students can't
-see it yet, and release is a separate step they approve. **`--release --apply` is the only
+see it yet (apart from any already-posted students the run named), and release is a separate
+step they approve. **`--release --apply` is the only
 student-visible step** and `grade_guardian` prompts the instructor to click before it runs;
 if posting fails it does NOT restore the policy, so the work stays hidden. It prints counts
 only and writes no grades or comments.

@@ -105,6 +105,9 @@ except ImportError:
 from grader_push import (  # noqa: E402
     DISCLOSURE_TAGS,
     append_disclosure_tag,
+    assignment_posts_manually,
+    note_already_posted,
+    posted_ids,
     resolve_disclosure_kind,
     strip_disclosure_tag,
     fetch_active_filter,
@@ -379,6 +382,13 @@ def main() -> int:
         suffix = f"  [{', '.join(marks)}]" if marks else ""
         print(f"  user_id={row['uid']:<10}  {len(row['comment'])} chars{suffix}")
 
+    # #603: where grades are held (manual posting, or unknown), name the students
+    # whose submission is already posted: they see the comment at once.
+    posted_uids: set = set()
+    if assignment_posts_manually(base, cid, headers, args.assignment_id) is not False:
+        posted_uids = set(posted_ids((row["uid"], thread.get(row["uid"])) for row in pushable))
+        note_already_posted([f"user_id={u}" for u in sorted(posted_uids)], sent=False)
+
     if locked_resubmit:
         print(f"\n  ⚠️  availability guard (issue #63): assignment is locked "
               f"({lock_state.get('reason', 'unknown')}); {len(locked_resubmit)} comment(s) "
@@ -423,6 +433,7 @@ def main() -> int:
     log = task_dir / ".push_log.md"
     pushed = 0
     failed: list[int] = []
+    sent_uids: list[int] = []
     with log.open("a", encoding="utf-8") as lg:
         for row in pushable:
             # The chosen tag replaces any tag already typed into the staged block,
@@ -447,6 +458,7 @@ def main() -> int:
                 lg.write(f"- {key}: comment {new_id or '?'} updated on assignment "
                          f"{args.assignment_id}\n")
                 pushed += 1
+                sent_uids.append(row["uid"])
             else:
                 print(f"  ERROR user_id={row['uid']}: {resp.status_code} {resp.text[:120]}")
                 failed.append(row["uid"])
@@ -456,6 +468,7 @@ def main() -> int:
                     break
 
     print(f"\nSent {pushed}/{len(pushable)} comment(s) to Canvas. Logged to {log} (gitignored).")
+    note_already_posted([f"user_id={u}" for u in sorted(posted_uids & set(sent_uids))], sent=True)
     if failed:
         return 2
     return 0

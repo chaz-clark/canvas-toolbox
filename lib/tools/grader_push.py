@@ -971,6 +971,9 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
                     "graded_at": s.get("graded_at"),
                     "submitted_at": s.get("submitted_at"),
                     "workflow_state": s.get("workflow_state"),
+                    # #603, L51: a submission already posted shows a new grade or
+                    # comment at once, whatever the posting policy.
+                    "posted_at": s.get("posted_at"),
                 }
                 for s in batch
             ]
@@ -1281,6 +1284,18 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
     if not todo:
         print("Nothing to post.")
         return 0
+    # #603: under the review hold, name the students who'll see this at once anyway
+    # (a placeholder 0 posted earlier makes a non-submitter's submission posted).
+    posted_uids: set = set()
+    if not (getattr(args, "publish_now", False) or getattr(args, "post", False)):
+        try:
+            by_uid = {str(s["user_id"]): s for s in
+                      fetch_submissions(base, cid, headers, args.assignment_id)}
+            posted_uids = set(posted_ids((u, by_uid.get(str(u))) for u, _ in todo))
+            note_already_posted([f"user_id={u}" for u in sorted(posted_uids)], sent=False)
+        except requests.RequestException:
+            print("\n⚠️  Couldn't read the submissions from Canvas, so I can't tell which "
+                  "students would see these comments at once (already posted).")
     print(f"Disclosure tag on comments: {DISCLOSURE_TAGS[disclosure_kind]!r} "
           f"(--disclosure {disclosure_kind}). For an instructor-written note to a "
           "non-submitter, pass --disclosure script.")
@@ -1292,6 +1307,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
         print("Aborted.")
         return 1
     posted, failed = 0, []
+    sent_uids: list = []
     with log.open("a", encoding="utf-8") as lg:
         for uid, comment in todo:
             body = {"comment[text_comment]": append_disclosure_tag(comment, disclosure_kind)}
@@ -1312,6 +1328,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
                 lg.write(f"- roster-{uid}: comment {new_id} updated on assignment "
                          f"{args.assignment_id} (grade untouched)\n")
                 posted += 1
+                sent_uids.append(uid)
             else:
                 print(f"  ERROR user_id={uid}: {resp.status_code} {resp.text[:120]}")
                 failed.append(uid)
@@ -1319,6 +1336,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
                     print("\n⛔ 4xx — STOP (P-003). Investigate before re-running.")
                     break
     print(f"\nPosted {posted}/{len(todo)} roster comment(s). Logged to {log}.")
+    note_already_posted([f"user_id={u}" for u in sent_uids if u in posted_uids], sent=True)
     return 0 if not failed else 1
 
 
@@ -1470,6 +1488,29 @@ def _retract_main(base: str, cid: str, headers: dict, args,
         print(f"Failed: {failed}")
         return 2
     return 0
+
+
+def posted_ids(pairs) -> list:
+    """The ids (a key or a user id, as the tool shows them) whose submission is already
+    posted. `pairs` is (id, submission dict or None). A new grade or comment on a posted
+    submission shows to the student at once, whatever the posting policy (L51, #603)."""
+    return [i for i, s in pairs if (s or {}).get("posted_at")]
+
+
+def note_already_posted(ids: list, *, sent: bool) -> None:
+    """Name each already-posted submission before the write and after it (#603). The
+    run still sends to them: the review was done before sending. But neither a review
+    hold nor a manual posting policy hides a change to a posted submission."""
+    if not ids:
+        return
+    names = ", ".join(str(i) for i in ids)
+    if sent:
+        print(f"\n⚠️  {len(ids)} went to a submission already posted, so those students "
+              f"can see the change now: {names}.")
+    else:
+        print(f"\n⚠️  {len(ids)} of these submission(s) are already posted, so the student "
+              "sees a new grade or comment at once; holding grades (manual posting) can't hide it: "
+              f"{names}.")
 
 
 def assignment_posts_manually(base: str, cid: str, headers: dict, assignment_id) -> bool | None:
@@ -2003,7 +2044,8 @@ def _main() -> int:
                             "entered_score": s.get("entered_score"),
                             "graded_at": s.get("graded_at"),
                             "submitted_at": s.get("submitted_at"),
-                            "workflow_state": s.get("workflow_state")}
+                            "workflow_state": s.get("workflow_state"),
+                            "posted_at": s.get("posted_at")}
         for s in subs if s.get("user_id") is not None
     }
 
@@ -2252,6 +2294,12 @@ def _main() -> int:
     pushable = [p for p in plan if p[4]]
     extra2 = (f" ({_skip_n} already done, skipped)" if _skip_n else "")
     print(f"\n{len(pushable)}/{len(plan)} ready to send to Canvas{extra2}.")
+    # #603: under the review hold, name the students who'll see this at once anyway.
+    holding = not (args.publish_now or args.post)
+    posted_keys = set(posted_ids(
+        (p[0], existing_by_uid.get(int(p[1]))) for p in pushable if p[1] is not None)) \
+        if holding else set()
+    note_already_posted(sorted(posted_keys), sent=False)
     if hold_by_key:
         by_tok: dict[str, int] = {}
         for tok in hold_by_key.values():
@@ -2370,6 +2418,8 @@ def _main() -> int:
 
     pushed = 0
     pushed_uids: set = set()  # #226: verify workflow_state transition after push
+    sent_posted: list[str] = []  # #603: sent to a submission already posted
+    pushed_posted = 0            # ...of which grades (visible, not held)
     held = 0
     commented = 0            # --comments-only: comment posted, grade untouched
     regressions_skipped = 0
@@ -2498,6 +2548,9 @@ def _main() -> int:
             if 400 <= resp.status_code < 500:
                 _HOLD["sent"] = was_sent  # Canvas refused it: nothing landed
             if resp.status_code < 400:
+                if key in posted_keys:
+                    sent_posted.append(key)
+                    pushed_posted += 0 if (hold_token or args.comments_only) else 1
                 if hold_token:
                     print(f"  held {key}: {hold_token} (comment posted; grade {grade} withheld)")
                     lg.write(f"- {key}: HELD {hold_token} for assignment "
@@ -2549,6 +2602,7 @@ def _main() -> int:
         summary_line += (f"; {grade_type_skipped} grade-type row(s) skipped "
                          f"(see [HOLD] / [INVALID-GRADE] / [OUTSIDE-POINTS] / [NOT-GRADED] above)")
     print(f"\n{summary_line}. Logged to {log} (keyed, gitignored).")
+    note_already_posted(sent_posted, sent=True)
 
     # Issue #199: a MANUAL posting policy ENTERS grades but does not release them —
     # posted_at stays null, students can't see them, and the gradebook reads "needs
@@ -2560,8 +2614,8 @@ def _main() -> int:
             ok, detail = post_assignment_grades(base, cid, headers, args.assignment_id)
             print(f"  ✅ Released grades to students {detail}" if ok
                   else f"  ⚠️  Post-grades FAILED {detail} — use the Gradebook 'Post grades' action.")
-        else:
-            report_posting(manual, updated=pushed, aid=args.assignment_id)
+        elif pushed - pushed_posted:  # already-posted grades were named above (#603)
+            report_posting(manual, updated=pushed - pushed_posted, aid=args.assignment_id)
 
     # Issue #226: a resubmission-after-grading can leave workflow_state stuck at
     # "submitted" even though the grade posted (Canvas doesn't always transition on

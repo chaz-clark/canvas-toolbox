@@ -83,7 +83,9 @@ from grader_push import (
     fetch_active_filter,
     fetch_submissions,
     normalize_grade,
+    note_already_posted,
     post_assignment_grades,
+    posted_ids,
     regression_check,
     resolve_disclosure_kind,
     validate_grade_for_grading_type,
@@ -308,6 +310,12 @@ def main() -> int:
     if any(p["comment"] for p in writes):
         print(f"Disclosure tag on comments: {DISCLOSURE_TAGS[disclosure_kind]!r} "
               f"(--disclosure {disclosure_kind}).")
+    # #603: where grades are held (manual posting, or unknown), name the students
+    # whose submission is already posted: they see this change at once.
+    posted_uids: set = set()
+    if not args.post and assignment_posts_manually(base, cid, headers, aid) is not False:
+        posted_uids = set(posted_ids((p["uid"], current.get(p["uid"])) for p in writes))
+        note_already_posted([f"user {u}" for u in sorted(posted_uids)], sent=False)
 
     if fatal:
         print("⛔ Fatal problems above — nothing written. Fix the CSV/roster and re-run.",
@@ -399,6 +407,7 @@ def main() -> int:
                     print(f"    (supersede note: comment {s_id} not deleted — "
                           f"{d.status_code})", file=sys.stderr)
     print(f"\nCorrected {pushed}, failed {failed}. Ledger: {log}")
+    note_already_posted([f"user {u}" for u in sorted(pushed_uids & posted_uids)], sent=True)
 
     # Genchi Gembutsu: re-read from Canvas and confirm each value landed.
     after = {s["user_id"]: s for s in fetch_submissions(base, cid, headers, aid)}
