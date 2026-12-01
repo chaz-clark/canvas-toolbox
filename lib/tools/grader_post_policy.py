@@ -64,6 +64,12 @@ except ImportError:
         pass  # No-op if _env_loader not available
 
 import requests
+import _canvas_retry as _cr  # retry through a dropped connection (#445, #616)
+
+
+def _req(method: str, url: str, **kwargs):
+    """Every Canvas call goes through the shared retry rules (#445, #616)."""
+    return _cr.request(method, url, client=requests, **kwargs)
 from dotenv import load_dotenv
 
 import canvas_course_guard as guard
@@ -98,8 +104,8 @@ def get_post_manually(base: str, cid: str, headers: dict, aid) -> bool | None:
     """The assignment's posting policy: True = MANUAL, False = AUTOMATIC,
     None = unknown (call failed). Unknown is never treated as automatic."""
     try:
-        r = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{aid}",
-                         headers=headers, timeout=_TIMEOUT)
+        r = _req("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}",
+                 headers=headers, timeout=_TIMEOUT)
         if r.status_code >= 400:
             return None
         value = r.json().get("post_manually")
@@ -114,10 +120,11 @@ def set_post_manually(base: str, headers: dict, aid, manual: bool) -> tuple[bool
              "input: {assignmentId: $a, postManually: $m}) "
              "{ postPolicy { postManually } errors { message } } }")
     try:
-        r = requests.post(f"{base}/api/graphql", headers=headers,
-                          json={"query": query,
-                                "variables": {"a": str(aid), "m": bool(manual)}},
-                          timeout=_TIMEOUT)
+        # Setting the policy again changes nothing, and _set_and_verify reads it back.
+        r = _req("POST", f"{base}/api/graphql", safe_to_repeat=True, headers=headers,
+                 json={"query": query,
+                       "variables": {"a": str(aid), "m": bool(manual)}},
+                 timeout=_TIMEOUT)
         body = r.json() or {}
     except Exception as e:
         return False, str(e)
@@ -135,10 +142,11 @@ def post_graded(base: str, headers: dict, aid) -> tuple[bool, str]:
              "input: {assignmentId: $a, gradedOnly: $go}) "
              "{ progress { _id state } errors { message } } }")
     try:
-        r = requests.post(f"{base}/api/graphql", headers=headers,
-                          json={"query": query,
-                                "variables": {"a": str(aid), "go": True}},
-                          timeout=_TIMEOUT)
+        r = _req("POST", f"{base}/api/graphql", safe_to_repeat=True,  # posting twice is harmless
+                 headers=headers,
+                 json={"query": query,
+                       "variables": {"a": str(aid), "go": True}},
+                 timeout=_TIMEOUT)
         body = r.json() or {}
     except Exception as e:
         return False, str(e)
@@ -157,7 +165,7 @@ def _count_submissions(base: str, cid: str, headers: dict, aid, keep) -> int | N
     n = 0
     try:
         while url:
-            r = requests.get(url, headers=headers, params=params, timeout=_TIMEOUT)
+            r = _req("GET", url, headers=headers, params=params, timeout=_TIMEOUT)
             if r.status_code >= 400:
                 return None
             n += sum(1 for s in r.json() if keep(s))
