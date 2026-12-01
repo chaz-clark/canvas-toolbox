@@ -66,11 +66,12 @@ def test_parse_push_specs_ignores_malformed_lines():
 
 
 def test_range_args_handles_a_new_branch():
-    """The case a naive `remote..local` gets wrong. With no base, exclude what's
-    already published anywhere rather than walking all history and blocking on an
-    ancient commit that isn't being pushed."""
+    """The case a naive `remote..local` gets wrong. With no base, exclude what the
+    remote being pushed to already has (#587: not what ANY remote has — a new empty
+    remote receives commits that only origin had)."""
+    assert range_args("abc", _NULL, "b") == ["abc", "--not", "--remotes=b"]
     assert range_args("abc", _NULL) == ["abc", "--not", "--remotes"]
-    assert range_args("abc", "def") == ["def..abc"]
+    assert range_args("abc", "def", "b") == ["def..abc"]
 
 
 # --- path matching -----------------------------------------------------------
@@ -167,9 +168,11 @@ def test_reports_no_git_outside_a_repo(tmp_path):
 
 # --- end to end, through the real hook process -------------------------------
 
-def _run_hook(repo, local_sha, remote_sha):
+def _run_hook(repo, local_sha, remote_sha, remote="origin"):
+    """Git runs the hook as `pre-push <remote name> <url>`."""
     return subprocess.run(
-        [sys.executable, str(HOOK)], cwd=str(repo), text=True, capture_output=True,
+        [sys.executable, str(HOOK), remote, f"/remotes/{remote}"], cwd=str(repo),
+        text=True, capture_output=True,
         input=f"refs/heads/main {local_sha} refs/heads/main {remote_sha}\n")
 
 
@@ -209,12 +212,18 @@ def test_deleting_the_file_later_still_blocks(tmp_path):
     assert r.returncode == 1, "worktree is clean but history still carries it"
 
 
+_KEYMAP = "".join(
+    f'"K-{i:04d}": {{"file": "submission_{i}.txt", "user_id": {900000 + i}}},\n'
+    for i in range(1, 9))
+_KEYMAP = "{\n" + _KEYMAP + "}\n"
+
+
 def _published_keymap(tmp_path):
     """A repo whose origin already has grading/.keymap.json (committed by mistake
     and pushed before the hook existed). Returns (repo, sha already on origin)."""
     repo = _repo(tmp_path)
     (repo / "grading").mkdir()
-    (repo / "grading" / ".keymap.json").write_text("{}", encoding="utf-8")
+    (repo / "grading" / ".keymap.json").write_text(_KEYMAP, encoding="utf-8")
     _git(repo, "add", "-f", "grading/.keymap.json")
     _git(repo, "commit", "-qm", "committed by mistake")
     first = _git(repo, "rev-parse", "HEAD").stdout.strip()
@@ -234,6 +243,56 @@ def test_removing_an_already_published_file_from_tracking_passes(tmp_path):
     sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
     r = _run_hook(repo, sha, first)
     assert r.returncode == 0, r.stderr
+    assert "history" in r.stderr  # says the file stays in what was already pushed
+
+
+def _untracked(repo):
+    _git(repo, "rm", "-q", "--cached", "grading/.keymap.json")
+    (repo / ".gitignore").write_text("grading/.keymap.json\n", encoding="utf-8")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-qm", "stop tracking the keymap")
+    return _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+
+def test_untracking_then_pushing_to_a_new_remote_still_blocks(tmp_path):
+    """Review of #587: a new, empty remote receives the commit that added the file,
+    even though origin already had it. Only what THIS remote has is excluded."""
+    repo, _ = _published_keymap(tmp_path)
+    sha = _untracked(repo)
+    _git(tmp_path, "init", "--bare", "-q", str(tmp_path / "b.git"))
+    _git(repo, "remote", "add", "b", str(tmp_path / "b.git"))
+    r = _run_hook(repo, sha, _NULL, remote="b")
+    assert r.returncode == 1 and "PUSH BLOCKED" in r.stderr
+
+
+def test_untracking_passes_with_the_content_scan_on(tmp_path):
+    repo, first = _published_keymap(tmp_path)
+    (repo / ".claude").mkdir()
+    (repo / ".claude" / "ferpa_scan_content").write_text("", encoding="utf-8")
+    sha = _untracked(repo)
+    r = _run_hook(repo, sha, first)
+    assert r.returncode == 0, r.stderr
+
+
+def test_a_local_only_file_moved_to_an_unprotected_path_blocks(tmp_path):
+    """Review of #587: a rename with new content reads as a delete plus an add; the
+    content goes out under a name no pattern matches."""
+    repo, first = _published_keymap(tmp_path)
+    _git(repo, "mv", "grading/.keymap.json", "notes.json")
+    (repo / "notes.json").write_text(_KEYMAP.replace("}\n", '"note": 1}\n'), encoding="utf-8")
+    _git(repo, "commit", "-qam", "moved")
+    sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    r = _run_hook(repo, sha, first)
+    assert r.returncode == 1 and "PUSH BLOCKED" in r.stderr
+
+
+def test_a_plain_rename_of_a_local_only_file_blocks(tmp_path):
+    repo, first = _published_keymap(tmp_path)
+    _git(repo, "mv", "grading/.keymap.json", "keymap-copy.json")
+    _git(repo, "commit", "-qm", "renamed")
+    sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    r = _run_hook(repo, sha, first)
+    assert r.returncode == 1
 
 
 def test_changing_an_already_published_file_still_blocks(tmp_path):
@@ -424,3 +483,27 @@ def test_an_env_template_does_not_block_the_push(tmp_path):
     _git(repo, "commit", "-qm", "template")
     sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
     assert _run_hook(repo, sha, _NULL).returncode == 0
+
+
+def test_installed_hook_tells_the_remotes_apart_on_a_real_push(tmp_path):
+    """Review of #587: git passes the remote's name to the hook; the installed
+    script must hand it on, or a new remote is checked as if it were origin."""
+    repo, _ = _published_keymap(tmp_path)
+    toolkit = repo / "canvas-toolbox" / "lib" / "tools"
+    toolkit.mkdir(parents=True)
+    for mod in ("ferpa_pre_push.py", "grade_guardian.py"):
+        (toolkit / mod).write_text((_TOOLS_DIR / mod).read_text(encoding="utf-8"),
+                                   encoding="utf-8")
+    (repo / ".git" / "info" / "exclude").write_text("canvas-toolbox/\n", encoding="utf-8")
+    ensure_pre_push_hook(repo, "canvas-toolbox", apply=True)
+    _untracked(repo)
+
+    ok = _git(repo, "push", "origin", "HEAD:refs/heads/main")
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert "history" in ok.stderr
+
+    _git(tmp_path, "init", "--bare", "-q", str(tmp_path / "b.git"))
+    _git(repo, "remote", "add", "b", str(tmp_path / "b.git"))
+    r = _git(repo, "push", "b", "HEAD:refs/heads/main")
+    assert r.returncode != 0, "a new remote would receive the file's first commit"
+    assert "PUSH BLOCKED" in (r.stdout + r.stderr)
