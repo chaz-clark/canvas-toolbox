@@ -939,6 +939,15 @@ def _target_label(var: str) -> str:
 
 
 def _mirror_names(aid: str | None, cmd: str = "") -> tuple[str, str]:
+    """Names for a prompt, never an error: a broken mirror must not cost the prompt
+    (#610 review). See _mirror_names_or_raise."""
+    try:
+        return _mirror_names_or_raise(aid, cmd)
+    except Exception:  # noqa: BLE001 — any shape of file; the prompt still asks
+        return (f"assignment {aid}" if aid else "this assignment"), "this course"
+
+
+def _mirror_names_or_raise(aid: str | None, cmd: str = "") -> tuple[str, str]:
     """('Lab 3', 'DS 250') from the course folder's mirror, for a prompt (#610). Never
     calls Canvas: a hook runs before every tool call. The course is named only when the
     mirror is for the course in the folder's .env. Falls back to "assignment <id>" and
@@ -1086,31 +1095,72 @@ CANVAS_WRITERS = {
 _TOOL_RUN = re.compile(r"(?:^|[\s\"'/])lib/tools/([\w-]+\.py)\b")
 
 
+def _flag(seg: str, flag: str) -> tuple[bool, str | None]:
+    """(given, value) for a flag the way argparse takes it: the full name, a prefix of
+    4+ characters (`--und` for `--undo`), or `--flag=value` (#610 review)."""
+    toks = seg.split()
+    for i, t in enumerate(toks):
+        name, _, val = t.partition("=")
+        if name.startswith("--") and len(name) >= 4 and flag.startswith(name):
+            if not val and i + 1 < len(toks) and not toks[i + 1].startswith("--"):
+                val = toks[i + 1]
+            return True, val or None
+    return False, None
+
+
 def _on(a: str | None) -> str:
     return f" on {a}" if a else ""
 
 
 def _accommodation_sentence(name: str, seg: str, a: str | None, c: str) -> str | None:
-    """What an accommodation run changes, for one student, never named (#610)."""
+    """What an accommodation run changes, for one student, never named, and when they
+    see it (#610). Built from the flags the run actually uses."""
+    def given(f):
+        return _flag(seg, f)[0]
+
+    def value(f):
+        return _flag(seg, f)[1]
     if name == "student_quiz_time_extension.py":
-        return f"Give one student extra time on timed quizzes in {c}."
+        parts = []
+        if given("--multiplier"):
+            parts.append("a time extension on timed quizzes")
+        if given("--extra-attempts"):
+            n = value("--extra-attempts") or "1"
+            parts.append(f"{n} more attempt{'' if n == '1' else 's'}")
+        if given("--extend-from-end-at"):
+            parts.append(f"{value('--extend-from-end-at') or 'more'} more minutes on a quiz "
+                         "they've started")
+        if given("--manually-unlock"):
+            parts.append("an unlocked quiz")
+        what = ", ".join(parts) or "a time extension on timed quizzes"
+        return (f"Give one student {what} in {c}.", "It applies the next time they open the quiz.")
     if name == "student_late_accommodation.py":
-        if re.search(r"--remove\b", seg):
-            return f"Remove one student's late work or moved dates{_on(a)} in {c}."
-        shift = re.search(r"--shift-by-days[= ]+(-?\d+)", seg)
-        if shift:
-            n = int(shift.group(1))
-            later = "later" if n >= 0 else "earlier"
-            return f"Move one student's due dates {abs(n)} day{'s' if abs(n) != 1 else ''} {later}{_on(a)} in {c}."
-        return f"Let one student submit late{_on(a)} in {c}."
+        if given("--remove"):
+            return (f"Take away one student's late grace or rescheduled dates{_on(a)} in {c}.",
+                    "Their dates go back to the class's dates right away.")
+        try:
+            n = int(value("--shift-by-days") or 0)
+        except ValueError:
+            n = 0
+        if n:
+            return (f"Reschedule one student's dates (available from, due and until) {abs(n)} "
+                    f"day{'s' if abs(n) != 1 else ''} {'later' if n > 0 else 'earlier'}{_on(a)} "
+                    f"in {c}.", "They see the new dates right away.")
+        return (f"Let one student submit late{_on(a)} in {c}.",
+                "They can submit after the due date right away; the work still shows as late.")
     if name == "exempt_by_date.py":
-        if re.search(r"--undo\b", seg):
-            return f"Take back one student's excused assignments in {c}."
-        return f"Excuse one student from assignments in {c}."
+        if given("--undo"):
+            return (f"Take back all of one student's excused assignments in {c}.",
+                    "Those assignments count toward their grade again right away.")
+        return (f"Excuse one student from the chosen assignments in {c}.",
+                "Those assignments stop counting toward their grade right away.")
     if name == "submit_on_behalf.py":
-        return f"Submit work for one student{_on(a)} in {c}."
+        extra = ", with a comment they'll see" if given("--comment") else ""
+        return (f"Submit work for one student{_on(a)} in {c}{extra}.",
+                "It shows as their submission right away.")
     if name == "apply_sas_accommodations.py":
-        return f"Apply a student's accommodation letter in {c}."
+        return (f"Apply the accommodation letters in this file, for each student it lists, in {c}.",
+                "Each student sees their changes right away.")
     return None
 
 
@@ -1132,12 +1182,13 @@ def canvas_write_ask(cmd: str) -> str | None:
             continue
         aid = _AID.search(seg)
         a, c = _mirror_names(aid.group(1) if aid else None, seg)
-        sentence = _accommodation_sentence(name, seg, a if aid else None, c)
-        if sentence:
-            return (f"{sentence} They see the change right away.\n"
-                    "Allow makes the change; Deny changes nothing.")
-        return (f"This changes {c} in Canvas. Allow only if you've been told what it will "
-                "change and want it now; Deny changes nothing.")
+        said = _accommodation_sentence(name, seg, a if aid else None, c)
+        if said:
+            sentence, when = said
+            return f"{sentence} {when}\nAllow makes the change; Deny changes nothing."
+        return (f"This changes {c} in Canvas. Students may see it right away.\n"
+                "Allow only if you've been told what it will change and want it now; "
+                "Deny changes nothing.")
     return None
 
 
