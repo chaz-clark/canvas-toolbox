@@ -67,7 +67,10 @@ _WRITE_VERB = re.compile(
     r"requests\.(put|post)\b"
     r"|httpx?\.(put|post)\b"
     r"|\b(curl|wget)\b[^\n]*-X\s*(PUT|POST)"
-    r"|\.(put|post)\(",  # generic client.put(/.post(
+    r"|\.(put|post)\("  # generic client.put(/.post(
+    # The method passed as a word: requests.request("PUT", …), and the shared retry
+    # wrapper the sanctioned writers use, _cr.request("PUT", …) / _req("PUT", …) (#605).
+    r"""|\b(request|_req)\(\s*["'](put|post)["']""",
     re.IGNORECASE,
 )
 

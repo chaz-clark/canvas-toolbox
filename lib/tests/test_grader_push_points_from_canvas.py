@@ -67,6 +67,7 @@ def test_the_assignment_read_carries_points_and_rubric(monkeypatch):
             "rubric_settings": {"points_possible": 10}, "rubric": CANVAS}
 
     class _R:
+        status_code = 200
         def raise_for_status(self): pass
         def json(self): return body
     monkeypatch.setattr(gp.requests, "get", lambda *a, **k: _R())
@@ -114,6 +115,7 @@ def test_a_rubric_without_settings_is_totalled_from_its_criteria(monkeypatch):
             "rubric": CANVAS}
 
     class _R:
+        status_code = 200
         def raise_for_status(self): pass
         def json(self): return body
     monkeypatch.setattr(gp.requests, "get", lambda *a, **k: _R())
