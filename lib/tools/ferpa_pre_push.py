@@ -42,7 +42,8 @@ FILENAMES ARE WITHHELD FROM OUTPUT
   tells the operator how to list them locally.
 
 HOW GIT INVOKES IT
-  Installed at `.git/hooks/pre-push` by cb_update. Git pipes
+  Installed at `.git/hooks/pre-push` by cb_update. Git runs it as
+  `pre-push <remote name> <url>` (the hook script passes both on) and pipes
   `<local ref> <local sha> <remote ref> <remote sha>` lines on stdin. Exit non-zero
   blocks the push. Fails OPEN on internal error — a guardrail must never brick a repo.
 
@@ -101,15 +102,20 @@ def parse_push_specs(stdin_text: str) -> list[tuple[str, str]]:
     return out
 
 
-def range_args(local_sha: str, remote_sha: str) -> list[str]:
+def range_args(local_sha: str, remote_sha: str,
+               remote_name: str | None = None) -> list[str]:
     """`git log` args for the commits this push would publish.
 
     New branch (remote all-zeros) is the case a naive `remote..local` gets wrong —
-    there is no base, so `--not --remotes` excludes everything already published
-    anywhere rather than walking the repo's entire history and blocking on an
-    ancient commit that is not being pushed."""
+    there is no base, so exclude what the remote being pushed to already has rather
+    than walking the repo's entire history. Only THAT remote (#587): a new, empty
+    remote receives commits that only origin had, so `--remotes` (any remote) would
+    wave through a protected file origin already holds. Without a name (git passes
+    one; a bare URL matches no remote-tracking refs and so checks everything) it
+    falls back to any remote."""
     if remote_sha == _NULL_SHA:
-        return [local_sha, "--not", "--remotes"]
+        return [local_sha, "--not",
+                f"--remotes={remote_name}" if remote_name else "--remotes"]
     return [f"{remote_sha}..{local_sha}"]
 
 
@@ -119,12 +125,38 @@ def _git(repo: Path, *args: str) -> str:
     return r.stdout if r.returncode == 0 else ""
 
 
+def _name_status(repo: Path, args: list[str]) -> list[list[str]]:
+    """`git log --name-status` rows over the range, split on tabs. Rename detection
+    is forced on (`-M`), whatever the user's diff.renames says, so a moved file
+    reads as `R<score> old new` rather than a delete plus an add."""
+    out = _git(repo, "log", "--format=", "--name-status", "-M", *args)
+    return [ln.split("\t") for ln in out.splitlines() if "\t" in ln]
+
+
 def changed_paths(repo: Path, args: list[str]) -> list[str]:
-    """Every path touched by the commits in range, deduped. Uses --name-only over
-    the RANGE (not the worktree) so a file added and later deleted is still caught —
-    it is in the history being published either way."""
-    out = _git(repo, "log", "--format=", "--name-only", *args)
-    return sorted({ln.strip() for ln in out.splitlines() if ln.strip()})
+    """Every path whose content the commits in range send, deduped. Read over the
+    RANGE (not the worktree) so a file added and later deleted is still caught —
+    the commit that added it lists it, and it is in the history being published
+    either way.
+
+    A plain deletion is left out (#587): a commit that only removes a file sends
+    none of its content, and blocking it left `--no-verify` as the only way to stop
+    tracking a file committed by mistake. A RENAME counts both paths: the content
+    goes out under the new name, which may match no pattern, so the old name is what
+    gives it away. A rewrite too heavy for git to call a rename sends new content,
+    which only the content scan can judge (as with a copy)."""
+    paths = set()
+    for row in _name_status(repo, args):
+        if row[0].startswith("D"):
+            continue
+        paths.update(p.strip() for p in row[1:] if p.strip())
+    return sorted(paths)
+
+
+def deleted_paths(repo: Path, args: list[str]) -> list[str]:
+    """Paths the range stops tracking (plain deletions)."""
+    return sorted({row[1].strip() for row in _name_status(repo, args)
+                   if row[0].startswith("D") and len(row) > 1})
 
 
 class _EitherMatches:
@@ -217,7 +249,7 @@ def format_block(path_hits: list[str], content_hits: list[str],
         "WHAT TO DO — in order:",
         "",
         "  1. See which files, locally:",
-        "       git log --format= --name-only <your-branch> | sort -u",
+        "       git log --format= --name-only -M --diff-filter=d <your-branch> | sort -u",
         "",
         "  2. If they should never have been committed, the SAFEST fix — no history",
         "     rewriting, nothing destructive:",
@@ -248,9 +280,9 @@ f="$(git rev-parse --show-toplevel)/{subdir}/lib/tools/ferpa_pre_push.py"
 # often the Microsoft Store stub: on PATH, but it only prints an install prompt
 # and exits non-zero, so probe each candidate instead of trusting `command -v`.
 for py in python3 python py; do
-  "$py" -c "" </dev/null >/dev/null 2>&1 && exec "$py" "$f"
+  "$py" -c "" </dev/null >/dev/null 2>&1 && exec "$py" "$f" "$@"
 done
-command -v uv >/dev/null 2>&1 && exec uv run --no-project python "$f"
+command -v uv >/dev/null 2>&1 && exec uv run --no-project python "$f" "$@"
 echo "GIT PUSH BLOCKED: canvas-toolbox FERPA guard found no working Python (tried python3, python, py, uv)." >&2
 exit 1
 """
@@ -294,6 +326,8 @@ def main() -> int:
     if load_zone2 is None:
         return 0                            # no pattern source → fail open
     repo = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel").strip() or ".")
+    # Git runs the hook as `pre-push <remote name> <url>`.
+    remote_name = next((a for a in sys.argv[1:2] if not a.startswith("-")), None)
     try:
         specs = parse_push_specs(sys.stdin.read())
     except (OSError, ValueError):
@@ -311,16 +345,21 @@ def main() -> int:
     scan_on = (repo / _SCAN_CONTENT_FLAG).exists()
     roster = _load_roster(repo) if scan_on else []
 
-    path_hits, content_hits = [], []
+    path_hits, content_hits, untracked = [], [], []
     for local_sha, remote_sha in specs:
-        args = range_args(local_sha, remote_sha)
+        args = range_args(local_sha, remote_sha, remote_name)
         paths = changed_paths(repo, args)
         path_hits += match_paths(paths, path_re)
+        untracked += match_paths(deleted_paths(repo, args), path_re)
         if scan_on:
             rest = [p for p in paths if p not in set(path_hits)]
             content_hits += scan_content(repo, args, rest, roster)
 
     if not (path_hits or content_hits):
+        if untracked:
+            print(f"  Note: this git push stops tracking {len(set(untracked))} local-only "
+                  "file(s). That keeps them out of future commits, but a copy sent by an "
+                  "earlier git push stays in the remote's history.", file=sys.stderr)
         return 0
     print(format_block(sorted(set(path_hits)), sorted(set(content_hits)), scan_on),
           file=sys.stderr)
