@@ -86,7 +86,7 @@ What a tool that changes Canvas does unless told to make the change: it shows wh
 _Avoid_: Dry run
 
 **Course check**:
-The check before any change to Canvas that the course is this course folder's and whether students are enrolled in it; a change it can't check is refused.
+The check, before any change to Canvas, that the course belongs to this course folder and whether students are enrolled in it. A change it can't check is refused.
 _Avoid_: Course guard (in prose), safety check
 
 **Write flag**:
@@ -115,11 +115,11 @@ _Avoid_: Settle, verify (alone), re-check
 
 **Done**:
 A change the run made and Canvas confirmed, by its answer or by reading it back.
-_Avoid_: Complete, completed, success
+_Avoid_: Complete (for a change), completed, success
 
 **Not done**:
-A change Canvas refused or didn't take; nothing landed.
-_Avoid_: Incomplete, not completed, failed
+A change Canvas refused, or that reading back showed never landed.
+_Avoid_: Incomplete (for a change), not completed, failed
 
 **Unsure**:
 A change that may have landed and couldn't be confirmed by reading it back; check Canvas before sending it again.
@@ -245,7 +245,7 @@ _Avoid_: Upload, turn-in, artifact
 
 **Comment**:
 A note on a submission, from the instructor, a TA, or the student.
-_Avoid_: Feedback (for the Canvas object), message
+_Avoid_: Feedback (for the Canvas object)
 
 **Attempt**:
 One try within a submission; turning work in again makes a new attempt.
@@ -341,7 +341,7 @@ _Avoid_: Code review (alone), approval
 
 **Review finding**:
 One thing a reviewer reports, tied to a rule or a spec line; a lead to check, not a verdict.
-_Avoid_: Finding (that's an audit's), comment, issue
+_Avoid_: Finding (that's an audit's), comment (that's Canvas's), issue
 
 ### Toolkit and installation
 
@@ -520,11 +520,11 @@ The rule that no AI-drafted grade or comment reaches a student until the instruc
 _Avoid_: Approval step, human-in-the-loop (alone)
 
 **AI-drafted**:
-Written by the AI and not yet reviewed: a grade or comment it proposed.
+Written by the AI and not yet reviewed: a grade or comment it wrote.
 _Avoid_: Draft (alone, for this), suggested, proposed
 
 **Review**:
-The instructor, or a TA they authorized, reading every AI-drafted grade and comment before students can see them: in the tool before sending, or in SpeedGrader while they are held.
+The instructor, or a TA they authorized, reading every AI-drafted grade and comment before students can see them: in the tool before sending, or in SpeedGrader while they are held (a submission already posted can't be held).
 _Avoid_: Review surface, check (alone)
 
 **Review before sending**:
@@ -545,7 +545,7 @@ _Avoid_: Push word, magic word
 
 **Update grades in Canvas**:
 Sending reviewed grades and comments to students' submissions in Canvas. Whether students see them yet depends on the posting policy and on whether the submission was already posted.
-_Avoid_: Push, grade push, upload, post
+_Avoid_: Push, grade push, upload, post (that's Post grades)
 
 **Grades only**:
 An update that sends grades and no comment, whether the comments were left out on purpose or never written.
@@ -569,11 +569,11 @@ _Avoid_: Retract (in prose), unsend, delete (alone)
 
 **Held grade**:
 A grade entered in Canvas but hidden from students, on a submission not yet posted, because the assignment's posting policy is manual, whoever set it that way.
-_Avoid_: Draft (alone: a draft comment, or AI-drafted text), draft grade, hidden grade, unposted grade
+_Avoid_: Draft (alone), draft grade, hidden grade, unposted grade
 
 **Review hold**:
-The switch to a manual posting policy that a grade update makes before sending, so what it sends is held until the instructor posts grades. It is recorded, so the posting policy can be put back. The tools' flag for it is `--hold`.
-_Avoid_: Draft mode, draft (alone: a draft comment, or AI-drafted text), hold (alone, for this switch)
+The switch to a manual posting policy that a grade update makes before sending, so what it sends is held until the instructor posts grades, except on a submission already posted. It is recorded, so the posting policy can be put back. The tools' flag for it is `--hold`.
+_Avoid_: Draft mode, draft (alone), hold (alone, for this switch)
 
 **Post grades**:
 Making an assignment's held grades visible to students, as Canvas's Post grades action does; after a review hold, the posting policy then goes back to what it was. The tools' flag for it is `--release`.
@@ -584,15 +584,15 @@ Ending a review hold without posting grades: the posting policy goes back to wha
 _Avoid_: Restore, abandon, undo
 
 **Grade kept back**:
-One student's grade left unsent while their comment goes out, until they reply with what's missing.
-_Avoid_: Hold, withheld grade, held grade (that's a sent one)
+One student's grade left unsent while their comment goes out, until they reply with what's missing. A feedback file asks for it with a `HOLD_<…>` marker in its heading.
+_Avoid_: Hold (alone), withheld grade, held grade (that's a sent one)
 
 **Lower a grade**:
 An update that would replace a grade in Canvas with a smaller one. Refused unless the instructor says so for that run.
 _Avoid_: Regression, downgrade
 
 **Grading log**:
-The local record of what each update sent to Canvas, per assignment and de-id key; a key already in it is not sent again unless the instructor says so.
+The local record (`.push_log.md` in the grading folder) of what each update sent to Canvas, per assignment and de-id key; a key already in it is not sent again unless the instructor says so.
 _Avoid_: Push log
 
 **Disclosure tag**:
@@ -625,10 +625,10 @@ _Avoid_: Correction
 
 **Andon**:
 A built-in stop that halts a run when something is wrong (e.g. a comment would be sent twice), rather than letting it continue.
-_Avoid_: Warning, check
+_Avoid_: Warning, check (alone)
 
 **Voicing profile**:
-A course's written description of the instructor's feedback voice, which every student-facing draft follows.
+A course's written description of the instructor's feedback voice, which all AI-drafted student-facing text follows.
 _Avoid_: Tone guide, persona, style, voice profile
 
 ### Per-student interventions

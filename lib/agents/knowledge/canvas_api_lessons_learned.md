@@ -763,11 +763,13 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **Provenance:** local Canvas (fake data), 2026-11-30: the same comment PUT twice on a fake student's submission, two comments, both deleted. A hosted sandbox course, its Test Student, 2026-11-30: two `submit_on_behalf` runs with the submission's and then the comment's reply cut by a proxy; the first was confirmed from the top-level `attempt` and `attachments`; Canvas then showed attempts 1 and 2 and two comments, one per run; the probe assignment was deleted. The local Canvas has no proxy submissions. Issue #445.
 
+---
+
 ### L51 — A submission already posted stays posted: a manual posting policy doesn't hide later grades or comments on it
 
 **What Canvas does:** posting is per submission, not per grade. Once a submission is posted (`posted_at` set, by an automatic policy or by posting), switching the assignment to a manual policy doesn't unpost it. A resubmission keeps the same `posted_at`, and a new grade or comment written to it afterwards shows to the student at once. Under the same manual policy, a submission never posted stays hidden, as L20 says. The policy's hidden count (`count_hidden_graded`) counts only the second kind.
 
-**Why it matters:** a review hold is promised to keep what a run sends hidden until the instructor posts grades. For a regrade over a grade students have already seen, or over a placeholder 0 posted earlier, that promise is false: the new grade and the AI-drafted comment reach the student immediately, and the status says nothing about them. Check each target submission's `posted_at` before writing, and say which students will see the change at once (#603).
+**Why it matters:** a review hold is promised to keep what a run sends hidden until the instructor posts grades. For a regrade over a grade students have already seen, or over a placeholder 0 posted earlier, that promise is false: the new grade and the AI-drafted comment reach the student immediately, and the status says nothing about them. The defense, not built yet, is #603.
 
 **Provenance:** issue #603 (a hosted course: `grader_push --comments-only` and `grader_correct` under a hold reached students whose placeholder 0 was posted weeks earlier). Reproduced on the local Canvas (fake data), 2026-11-30, assignment 134: fake student 2 graded 1/4 under an automatic policy (posted), resubmitted, the assignment switched to manual with `grader_post_policy --hold`, then graded 3/4 with a comment via `grader_correct`. Reading as the student showed 3 and the new comment, with `posted_at` unchanged. Fake student 3, first graded during the hold, saw no score and no comment. `--status` reported 1 hidden. Issue #596 part 3.
 
