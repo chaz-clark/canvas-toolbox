@@ -236,7 +236,7 @@ def test_the_update_stops_when_canvas_stops_answering(monkeypatch, tmp_path, cap
     out = capsys.readouterr().out
     # 3 items tried 4 times each, then nothing more is sent
     assert sum(1 for m, _ in calls if m == "PUT") == 12
-    assert "Update stopped: Canvas failed to answer 3 times since the last change went through" in out
+    assert "Update stopped: Canvas didn't answer 3 times in a row, so nothing more was sent" in out
     # the 5 pages and the module's published state
     assert "Not done: 6" in out
     assert (tmp_path / ".canvas" / "blueprint_log.md").exists()
@@ -310,3 +310,23 @@ def test_a_pull_that_loses_canvas_stops_with_a_plain_message(monkeypatch, tmp_pa
     assert "Canvas didn't answer after several tries" in out
     assert "refresh from Canvas stopped partway" in out
     assert not (tmp_path / ".canvas" / "blueprint_index.json").exists()
+
+
+def test_a_refused_change_starts_the_count_again(monkeypatch, tmp_path, capsys):
+    """#606: one stop rule for every tool. A refusal is an answer, so it doesn't count
+    toward the stop and starts the count again, as in grader_push (#605)."""
+    _course(monkeypatch, tmp_path, mapped=6)
+
+    def route(method, url, kwargs):  # pages 2 and 5 refused, the rest get no answer
+        if method == "GET":
+            return _Resp(200, [])
+        if url.endswith(("/pages/page-2", "/pages/page-5")):
+            return _Resp(403, {})
+        return requests.exceptions.ConnectionError("down")
+    calls = _canvas(monkeypatch, route)
+    bs.cmd_push()
+    out = capsys.readouterr().out
+    # never 3 in a row with no answer: all 6 pages were tried
+    pages = {u for m, u in calls if m == "PUT" and "/pages/" in u}
+    assert len(pages) == 6 and "Update stopped" not in out
+
