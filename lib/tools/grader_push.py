@@ -1316,7 +1316,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
         print("\nDry run — nothing written. Add --update to post.")
         return 0
     if not args.yes and not require_typed_confirmation(
-            f"\nType 'update canvas' to post {len(todo)} comment(s) to LIVE course {cid}: ", "update canvas"):
+            f"\nType 'update canvas' to send {len(todo)} comment(s) to LIVE course {cid}: ", "update canvas"):
         print("Aborted.")
         return 1
     posted = 0
@@ -1370,7 +1370,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
                     print(f"\n⛔ Canvas refused user_id={uid}. STOP (P-003). Investigate "
                           "before running it again.")
                     refused_stop = True
-    print(f"\nPosted {posted}/{len(todo)} roster comment(s). Logged to {log}.")
+    print(f"\nSent {posted}/{len(todo)} roster comment(s). Logged to {log}.")
     note_already_posted([f"user_id={u}" for u in sent_uids if u in posted_uids], sent=True)
     if unread and sent_uids:
         print(_CANT_TELL_POSTED)
@@ -1878,7 +1878,7 @@ def _main() -> int:
                     help="Skip the default review-first draft: do NOT hold the assignment on "
                          "MANUAL posting, so grades and comments are student-visible the "
                          "moment they are written (on an AUTOMATIC-policy assignment). "
-                         "Without this flag --update holds first; release with "
+                         "Without this flag --update holds first; post grades with "
                          "grader_post_policy.py --release --apply after reviewing in SpeedGrader.")
     ap.add_argument("--yes", action="store_true",
                     help="Skip the terminal confirmation prompt — honored on ALL paths, "
@@ -1901,7 +1901,7 @@ def _main() -> int:
     ap.add_argument("--force", action="store_true",
                     help="Re-send keys already in the per-assignment log, .push_log.md (default: skip keys already sent).")
     ap.add_argument("--default-comment", default="",
-                    help="Comment to post when a row's feedback file has no '## Comment to student' block "
+                    help="Comment to send when a row's feedback file has no '## Comment to student' block "
                          "(e.g. a short line for a completion-only output).")
     ap.add_argument("--grade-only", action="store_true",
                     help="Send the grade with NO comment (e.g. the consequential layer in a multi-output flow).")
@@ -1909,10 +1909,10 @@ def _main() -> int:
                     help="Send comments with NO grade change — add or FIX feedback on ALREADY-GRADED "
                          "work without touching the grade. Bypasses the regrade gate (you're not "
                          "re-grading) and SUPERSEDES a prior grader comment for the same key (deletes "
-                         "the old, posts fresh) so re-runs never stack. Still requires the grade_guardian "
+                         "the old, sends a fresh one) so re-runs never stack. Still requires the grade_guardian "
                          "pop-up. Mutually exclusive with --grade-only.")
     ap.add_argument("--roster-csv",
-                    help="Post comment-only to students BY user_id — a CSV with a `user_id` column "
+                    help="Send comment-only to students BY user_id — a CSV with a `user_id` column "
                          "plus a `comment` (inline) or `comment_file` (path) column. Reaches "
                          "NON-SUBMITTERS (a 0 / no-submission student the file-keyed run can't see, "
                          "since they have no submission file). Grade untouched; still gated by the "
@@ -1965,7 +1965,7 @@ def _main() -> int:
     ap.add_argument("--no-hold-tokens", action="store_true",
                     help="Issue #72: ignore `· HOLD_<DIM>` markers in per-student feedback "
                          "headings. By default, a heading like '# KEY · 4 · UPDATES · HOLD_HOURS' "
-                         "causes grader_push to POST the comment but WITHHOLD the grade write "
+                         "causes grader_push to SEND the comment but WITHHOLD the grade write "
                          "(student must reply with the missing self-reported value first). "
                          "Pass this flag for cohorts where the convention doesn't apply.")
     ap.add_argument("--allow-single-pass", action="store_true",
@@ -1989,12 +1989,12 @@ def _main() -> int:
                          "second grader comment (Canvas appends, never replaces — the "
                          "4-comments-per-student bug). --regrade admits ONLY genuine "
                          "resubmissions (not unchanged already-graded work), and supersedes "
-                         "the prior grader comment (deletes it, then re-posts ONE) instead of "
+                         "the prior grader comment (deletes it, then sends ONE) instead of "
                          "stacking. Grade value updates as normal.")
     ap.add_argument("--auto-fix-workflow", action="store_true",
                     help="Issue #226: after updating grades in Canvas, if a grade just sent is still "
                          "workflow_state 'submitted' (Canvas didn't transition — common after a "
-                         "resubmission), idempotently re-post the SAME grade to force "
+                         "resubmission), idempotently send the SAME grade again to force "
                          "'submitted' -> 'graded'. Never changes a grade value.")
     ap.add_argument("--allow-lower", action="store_true",
                     help="Issue #96: explicit opt-out from the regression-direction gate. By "
@@ -2174,7 +2174,7 @@ def _main() -> int:
             return 2
         comment = "" if args.grade_only else (
             "Test comment from the grading tool — please ignore. "
-            "Validating that grade + comment post correctly (grader_push.py).")
+            "Validating that grade + comment are sent correctly (grader_push.py).")
         print(f"TEST update → course {cid}, assignment {args.assignment_id}, user {args.test_user}")
         print(f"  grade={grade}")
         print(f'  comment={chr(34)+comment+chr(34) if comment else "(none — grade only)"}')
@@ -2364,7 +2364,7 @@ def _main() -> int:
             regrade_skipped += 1
             mark, why = "SKIP", f"  ({gate_reason})"
         elif hold:
-            mark, why = "HOLD", f"  ({hold} — comment will post; grade withheld)"
+            mark, why = "HOLD", f"  ({hold} — comment will be sent; grade withheld)"
         elif ok:
             mark, why = "OK ", ""
         else:
@@ -2436,7 +2436,7 @@ def _main() -> int:
               "(roster-keyed, no regrade gate).", file=sys.stderr)
         print("   Use:  grader_standing.py --csv <user_id,grade> --assignment-id "
               f"{args.assignment_id} --update --allow-enrolled", file=sys.stderr)
-        print("   (To post COMMENTS to this column instead, re-run with --comments-only.)",
+        print("   (To send COMMENTS to this column instead, re-run with --comments-only.)",
               file=sys.stderr)
         return 1
     # The resubmit-language check is still gated by the flags; only the
@@ -2556,7 +2556,7 @@ def _main() -> int:
         by_tok: dict[str, int] = {}
         for tok in hold_by_key.values():
             by_tok[tok] = by_tok.get(tok, 0) + 1
-        print(f"  {sum(by_tok.values())} held (issue #72; comment posts, grade withheld): "
+        print(f"  {sum(by_tok.values())} held (issue #72; comment sent, grade withheld): "
               f"{', '.join(f'{k}={v}' for k, v in sorted(by_tok.items()))}")
     if not args.update:
         print("Dry run — nothing written. Re-run with --update to send to Canvas.")
@@ -2672,7 +2672,7 @@ def _main() -> int:
                                  f"assignment {args.assignment_id}\n")
                     else:
                         print(f"  (supersede note: {s_key} comment {s_comment_id} not deleted "
-                              f"— {resp.status_code}; the re-post will still land)")
+                              f"— {resp.status_code}; the new comment will still be sent)")
 
     pushed = 0
     pushed_uids: set = set()  # #226: verify workflow_state transition after push
@@ -2795,7 +2795,7 @@ def _main() -> int:
                     # point is the qualitative note. Skip rather than
                     # silently posting nothing.
                     label = f"HOLD {hold_token}" if hold_token else "comments-only"
-                    print(f"  SKIP {key}: {label} but no comment to post")
+                    print(f"  SKIP {key}: {label} but no comment to send")
                     continue
                 data["comment[text_comment]"] = comment
             else:
@@ -2836,12 +2836,12 @@ def _main() -> int:
                     sent_posted.append(key)
                     sent_grades_posted += 0 if (hold_token or args.comments_only) else 1
                 if hold_token:
-                    print(f"  held {key}: {hold_token} (comment posted; grade {grade} withheld)")
+                    print(f"  held {key}: {hold_token} (comment sent; grade {grade} withheld)")
                     lg.write(f"- {key}: HELD {hold_token} for assignment "
                              f"{args.assignment_id} (grade {grade} withheld)\n")
                     held += 1
                 elif args.comments_only:
-                    print(f"  commented {key}: comment posted (grade untouched)")
+                    print(f"  commented {key}: comment sent (grade untouched)")
                     lg.write(f"- {key}: comment-only posted to assignment "
                              f"{args.assignment_id} (grade untouched)\n")
                     commented += 1
@@ -2877,10 +2877,10 @@ def _main() -> int:
                     print(f"\n⛔ Canvas refused {key}. STOP (P-003). Don't retry blindly. "
                           f"Investigate, then re-run; the grading log skips what was done.")
                     refused_stop = True
-    summary_line = (f"Posted {commented}/{len(pushable)} comments (grades untouched)"
+    summary_line = (f"Sent {commented}/{len(pushable)} comments (grades untouched)"
                     if args.comments_only else f"Updated {pushed}/{len(pushable)} in Canvas")
     if held:
-        summary_line += f"; held {held} (comment posted; grade withheld — clear the HOLD_<DIM> token + re-run)"
+        summary_line += f"; held {held} (comment sent; grade withheld — clear the HOLD_<DIM> token + re-run)"
     if regressions_skipped:
         summary_line += (f"; {regressions_skipped} regression/mismatch row(s) skipped "
                          f"(see [REGRESSION] / [MISMATCH] / [UNKNOWN-CLASS] above; "
@@ -2918,7 +2918,7 @@ def _main() -> int:
                     fixed = sum(1 for s in stuck
                                 if repost_grade(base, cid, headers, args.assignment_id,
                                                 s["user_id"], s.get("grade")))
-                    print(f"   ✓ re-posted the existing grade for {fixed}/{len(stuck)} to force "
+                    print(f"   ✓ sent the existing grade again for {fixed}/{len(stuck)} to force "
                           "the transition.")
                 else:
                     print("   Fix: uv run python lib/tools/grader_audit_workflow.py "

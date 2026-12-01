@@ -244,8 +244,8 @@ One student's (or group's) turned-in work for one assignment, across all their a
 _Avoid_: Upload, turn-in, artifact
 
 **Comment**:
-A note on a submission, from the instructor, a TA, or the student.
-_Avoid_: Feedback (for the Canvas object)
+A note on a submission, from the instructor, a TA, or the student. A comment is sent; posting is only for grades.
+_Avoid_: Feedback (for the Canvas object), post (a comment)
 
 **Attempt**:
 One try within a submission; turning work in again makes a new attempt.

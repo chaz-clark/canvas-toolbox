@@ -333,11 +333,11 @@ def do_release(base, cid, headers, aid, spath, apply: bool) -> int:
         return 2
     previous = bool(state.get("previous_post_manually"))
     hidden = count_hidden_graded(base, cid, headers, aid)
-    print(f"Release would POST {hidden if hidden is not None else '?'} graded "
-          f"submission(s) to students (grades AND comments become visible), "
-          f"then restore the policy to {_name(previous)}.")
+    print(f"Posting grades would show {hidden if hidden is not None else '?'} graded "
+          f"submission(s) to students (they see grades AND comments), "
+          f"then put the policy back to {_name(previous)}.")
     if not apply:
-        print("\nDry run — re-run with --apply to release.")
+        print("\nDry run — re-run with --apply to post grades.")
         return 0
     ok, err = post_graded(base, headers, aid)
     if not ok:
@@ -398,7 +398,7 @@ def do_restore(base, cid, headers, aid, spath, apply: bool) -> int:
 def main(argv: list[str] | None = None) -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(
-        description="Hold graded work hidden for review, then release it "
+        description="Hold graded work hidden for review, then post grades "
                     "(Canvas posting policy). Writes no grades or comments.",
         # Whole flags only: grade_guardian matches them by name, so `--upd` must not
         # reach Canvas as --update without the instructor's pop-up (#493).
