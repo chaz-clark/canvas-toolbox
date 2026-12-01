@@ -393,8 +393,8 @@ def resolve_prefix(arg: str | None, challenge_name: str, fbdir: Path) -> tuple:
     Each comment file is `feedback/<key>.md`, key = `<PREFIX>-<hash>`. The default
     prefix (the folder name, uppercased) can miss them: a folder named `S5_fa26`
     gives `S5-FA26` while the keys say `S5`, or the keys were made with a short
-    `--prefix` (#596). Missing them is never harmless: the run then looks
-    grades-only, so the instructor confirms a review of grades alone, the
+    `--prefix` (#596). Missing them is never harmless: the run is then treated as
+    value-only, so the instructor confirms a review of grades alone, the
     consensus check is skipped, and edits to the comments don't re-lock the
     review, while the review sheet still sends those comments.
 
@@ -413,9 +413,11 @@ def resolve_prefix(arg: str | None, challenge_name: str, fbdir: Path) -> tuple:
         return found[0], (f"Comment files in {fbdir.name}/ are named {found[0]}-…, not "
                           f"{want}-…; using those (--prefix chooses another)."), False
     return want, (f"\n⛔ No comment files in {fbdir.name}/ are named {want}-…, but some are "
-                  f"named {named}. Without the right prefix this run would look grades-only "
-                  f"and its comments would skip review. Pass --prefix with the one this run "
-                  f"sends (e.g. --prefix {found[0]}). Nothing was marked or changed."), True
+                  f"named {named}. Without the right prefix this run would be treated as value-only "
+                  f"(grades with no comments) and its comments would skip review. Pass --prefix "
+                  f"with the one this run sends (e.g. --prefix {found[0]}); a file there that "
+                  f"isn't a comment can be moved out of {fbdir.name}/. "
+                  f"Nothing was marked or changed."), True
 
 
 def push_precheck(challenge: Path, fbdir: Path, prefix: str, reviewed: Path,

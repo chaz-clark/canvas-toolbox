@@ -2,7 +2,7 @@
 
 The default prefix is the folder name uppercased (`S5_fa26` → `S5-FA26`), but the
 comment files are named by their keys (`S5-1A2B3C.md`, or a short prefix like
-`M4E-`, #596). When none matched, the run looked grades-only: the instructor
+`M4E-`, #596). When none matched, the run was treated as value-only: the instructor
 confirmed a review of grades alone, the consensus check was skipped, and the
 review sheet still sent the comments. Codes and content here are fake.
 """
@@ -60,6 +60,7 @@ def test_more_than_one_prefix_stops_and_names_them(tmp_path):
     fb = _fb(tmp_path, "KC1-1A2B3C.md", "KC2-4D5E6F.md")
     prefix, msg, stop = resolve_prefix(None, "S5_fa26", fb)
     assert stop and "KC1-…" in msg and "KC2-…" in msg and "--prefix KC1" in msg
+    assert "moved out of feedback/" in msg  # a stray note isn't a comment file
 
 
 def test_a_prefix_that_matches_nothing_stops(tmp_path):
@@ -89,7 +90,7 @@ def _s5_run(tmp_path):
 
 
 def test_mark_reviewed_on_a_term_suffix_folder_reviews_the_comments(monkeypatch, capsys, tmp_path):
-    """The reported run: before, this marked a grades-only review (rc 0) with the
+    """The reported run: before, this marked a value-only review (rc 0) with the
     comments unseen and no consensus check. Now the consensus check applies."""
     ch = _s5_run(tmp_path)
     rc, out = _main(monkeypatch, capsys, ["--challenge-dir", str(ch), "--mark-reviewed", "--yes"])
