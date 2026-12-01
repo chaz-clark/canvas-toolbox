@@ -105,6 +105,12 @@ def _req(method: str, url: str, **kwargs):
     return _cr.request(method, url, client=requests, **kwargs)
 
 
+def _lost(r) -> bool:
+    """No reply (r is None), or a server error that isn't Canvas's "busy": the
+    write may have landed, so it's read back rather than sent again (#445)."""
+    return r is None or (r.status_code >= 500 and r.status_code not in _cr._RETRY_STATUS)
+
+
 # ---------------------------------------------------------------------------
 # Pure helpers
 # ---------------------------------------------------------------------------
@@ -156,10 +162,11 @@ def upload_file_to_student_submission(
     work. The instructor's grading permission authorizes this upload.
 
     Dropped connections (#445): asking for a slot creates nothing, so it's
-    retried. The file send is retried from a new slot: a send that had landed
-    leaves an extra copy in the student's files that is never submitted (a
-    submission file can't be overwritten) — the same as running it again by hand,
-    and that copy can't be found to reuse.
+    retried. The file send is retried from a new slot, without on_duplicate=
+    overwrite (that could replace a file of the student's own with the same name,
+    e.g. from an earlier attempt). So a send that had landed may leave an extra
+    copy in the student's files that is never submitted — the same as running it
+    again by hand, and that copy can't be found to reuse.
 
     Returns:
         Canvas file_id (integer)
@@ -268,7 +275,7 @@ def add_submission_comment(
                  timeout=_TIMEOUT, safe_to_repeat=False)
     except _cr.UnsureWrite:
         r = None
-    if r is not None and not (r.status_code >= 500 and r.status_code not in _cr._RETRY_STATUS):
+    if not _lost(r):
         r.raise_for_status()
         return "sent"
     if _cr.settle(lambda: _comment_count(read_submission(
@@ -325,20 +332,9 @@ def submit_on_behalf(
         )
     except _cr.UnsureWrite:
         r = None
-    if r is None or (r.status_code >= 500 and r.status_code not in _cr._RETRY_STATUS):
-        old = before.get("attempt") or 0
-
-        def landed():
-            s = read_submission(base_url, course_id, assignment_id, user_id, token)
-            ok = ((s.get("attempt") or 0) > old
-                  and file_id in [a.get("id") for a in s.get("attachments") or []])
-            return s if ok else None
-        s = _cr.settle(landed)
-        if not s:
-            raise Unsure("the submission may or may not have gone through")
-        submission = {"_id": s.get("id"), "attempt": s.get("attempt"),
-                      "submittedAt": s.get("submitted_at"), "state": s.get("workflow_state"),
-                      "proxySubmitter": "(confirmed by reading it back)"}
+    if _lost(r):
+        submission = _settle_submission(base_url, course_id, assignment_id, user_id,
+                                        token, file_id, before.get("attempt") or 0)
     else:
         r.raise_for_status()
         body = r.json()
@@ -349,13 +345,35 @@ def submit_on_behalf(
             raise RuntimeError(f"createSubmission rejected: {result['errors']}")
         submission = result["submission"]
     if comment:
+        # The submission has gone through: a comment that fails must never be
+        # reported as a failed submission (a second try would be a second attempt).
         try:
             submission["comment"] = add_submission_comment(
                 base_url, course_id, assignment_id, user_id, comment, token,
                 before=_comment_count(before, comment))
         except Unsure:
             submission["comment"] = "UNSURE"
+        except requests.RequestException as exc:
+            submission["comment"] = f"not added ({exc})"
     return submission
+
+
+def _settle_submission(base_url: str, course_id: str, assignment_id: int, user_id: int,
+                       token: str, file_id: int, old_attempt: int) -> dict:
+    """After a lost reply: read the student's submission back (P-LL6, L50) and
+    count it done only if a new attempt carries this file. The proxy submitter
+    isn't read, so it's left out ("confirmed" says how this was known). Raises
+    Unsure otherwise."""
+    def landed():
+        s = read_submission(base_url, course_id, assignment_id, user_id, token)
+        ok = ((s.get("attempt") or 0) > old_attempt
+              and file_id in [a.get("id") for a in s.get("attachments") or []])
+        return s if ok else None
+    s = _cr.settle(landed)
+    if not s:
+        raise Unsure("the submission may or may not have gone through")
+    return {"_id": s.get("id"), "attempt": s.get("attempt"), "submittedAt": s.get("submitted_at"),
+            "state": s.get("workflow_state"), "proxySubmitter": None, "confirmed": True}
 
 
 def get_assignment(base_url: str, course_id: str, assignment_id: int, token: str) -> dict:
@@ -480,8 +498,9 @@ def main() -> int:
     try:
         assignment = get_assignment(base_url, course_id, args.assignment_id, token)
         print(f"Assignment: {assignment['name']}")
-    except requests.HTTPError as e:
-        print(f"ERROR: Failed to fetch assignment: {e}", file=sys.stderr)
+    except requests.RequestException as e:
+        print(f"ERROR: couldn't read the assignment from Canvas. Nothing was submitted. "
+              f"({e})", file=sys.stderr)
         return 1
 
     # Preview mode
@@ -534,6 +553,8 @@ def main() -> int:
               "the submission couldn't be confirmed. Check the student's submission in "
               "SpeedGrader before running it again: if it went through, running it again "
               "would make a second attempt.", file=sys.stderr)
+        print(f"  The file was uploaded{'; the comment wasn' + chr(39) + 't sent' if args.comment else ''}.",
+              file=sys.stderr)
         return 1
     except Exception as e:
         print(f"  ✗ Submission failed: {e}", file=sys.stderr)
@@ -546,7 +567,16 @@ def main() -> int:
     print(f"  ✓ Submitted (attempt {submission.get('attempt', '?')}, id {submission.get('_id', 'N/A')})")
     print(f"     Submitted at: {submission.get('submittedAt', 'N/A')}")
     print(f"     State: {submission.get('state', 'N/A')}")
-    print(f"     Proxy submitter (evidence): {submission.get('proxySubmitter', 'N/A')}")
+    if submission.get("confirmed"):
+        print("     Submission confirmed by reading it back: a new attempt with this file "
+              "(the proxy submitter wasn't read)")
+    else:
+        print(f"     Proxy submitter (evidence): {submission.get('proxySubmitter', 'N/A')}")
+    if args.comment and str(submission.get("comment", "")).startswith("not added"):
+        print(f"  The submission went through, but the comment wasn't added: "
+              f"{submission['comment'][10:]}. Add it in SpeedGrader (don't submit again).",
+              file=sys.stderr)
+        return 1
     if args.comment and submission.get("comment") == "UNSURE":
         print(f"  UNSURE: the comment's reply was lost and it couldn't be confirmed. Check "
               f"the submission's comments in SpeedGrader before adding it again (a second "

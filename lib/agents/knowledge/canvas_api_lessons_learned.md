@@ -757,11 +757,11 @@ When building a new Canvas-touching tool, run through this checklist:
 
 ### L50 — A submission comment sent twice is added twice; a proxy submission can be read back
 
-**What Canvas does:** `PUT /courses/:id/assignments/:aid/submissions/:uid` with `comment[text_comment]` adds a comment each time it's sent: the same body sent twice left two identical comments. A proxy submission (GraphQL `createSubmission` with `studentId`) shows up in `GET …/submissions/:uid?include[]=submission_history`: the attempt number goes up by one and the new attempt carries the uploaded file under `attachments`.
+**What Canvas does:** `PUT /courses/:id/assignments/:aid/submissions/:uid` with `comment[text_comment]` adds a comment each time it's sent: the same body sent twice left two identical comments. A proxy submission (GraphQL `createSubmission` with `studentId`) shows up in `GET …/submissions/:uid`: its top-level `attempt` goes up by one and its `attachments` carry the uploaded file (`include[]=submission_history` lists every attempt).
 
 **Why it matters:** a comment write is not an update, so it must never be retried blindly, whatever its HTTP method: `_canvas_retry` treats PUT as safe to repeat unless told otherwise (`safe_to_repeat=False`). `submit_on_behalf` never sends the comment or the submission twice: after a lost reply it reads the submission back and counts the comment done only if there is one more copy of its text than before, and the submission only if a new attempt carries this file (P-LL6).
 
-**Provenance:** local Canvas (fake data), 2026-11-30: the same comment PUT twice on a fake student's submission, two comments, both deleted. Hosted DS sandbox course, its Test Student, 2026-11-30: two `submit_on_behalf` runs with the submission's and then the comment's reply cut by a proxy; Canvas showed attempts 1 and 2 and two comments, one per run; the probe assignment was then deleted. The local Canvas has no proxy submissions. Issue #445.
+**Provenance:** local Canvas (fake data), 2026-11-30: the same comment PUT twice on a fake student's submission, two comments, both deleted. A hosted sandbox course, its Test Student, 2026-11-30: two `submit_on_behalf` runs with the submission's and then the comment's reply cut by a proxy; the first was confirmed from the top-level `attempt` and `attachments`; Canvas then showed attempts 1 and 2 and two comments, one per run; the probe assignment was deleted. The local Canvas has no proxy submissions. Issue #445.
 
 ---
 

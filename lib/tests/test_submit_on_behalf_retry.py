@@ -72,6 +72,8 @@ class _Canvas:
     def route(self, method, url, kwargs):
         base = url.split("?")[0]
         if method == "GET" and base.endswith("/assignments/9"):
+            if "assignment" in self.drop:
+                return requests.exceptions.ConnectionError("down")
             return _Resp(200, {"id": 9, "name": "Essay"})
         if method == "GET" and base == SUB:
             return _Resp(500, {}) if "read" in self.fail else _Resp(200, self._sub())
@@ -83,9 +85,15 @@ class _Canvas:
                 self.drop.discard("file")
                 return requests.exceptions.ConnectionError("Connection aborted.")
             self.files += 1
+            if "file" in self.cut:  # the file landed; its reply is lost
+                self.cut.discard("file")
+                return requests.exceptions.ConnectionError("Connection aborted.")
             return _Resp(201, {"id": 30 + self.files})
         if method == "POST" and base == f"{BASE}/api/graphql":
             self.mutations += 1
+            if "gql_errors" in self.fail:
+                return _Resp(200, {"data": {"createSubmission": {"submission": None, "errors": [
+                    {"attribute": "studentId", "message": "not allowed"}]}}})
             if "gql_lost_before" in self.cut:
                 self.cut.discard("gql_lost_before")
                 return requests.exceptions.ReadTimeout("the reply never came")
@@ -95,9 +103,13 @@ class _Canvas:
             body = {"data": {"createSubmission": {"submission": {
                 "_id": "77", "attempt": self.attempt, "submittedAt": "x", "state": "submitted",
                 "proxySubmitter": "Instructor"}, "errors": None}}}
+            if "gql500" in self.fail:
+                return _Resp(500, {})
             return self._maybe("gql", _Resp(200, body))
         if method == "PUT" and base == SUB:
             self.puts += 1
+            if "comment403" in self.fail:
+                return _Resp(403, {"errors": "unauthorized"})
             if "comment_lost_before" in self.cut:
                 self.cut.discard("comment_lost_before")
                 return requests.exceptions.ReadTimeout("the reply never came")
@@ -160,6 +172,7 @@ def test_a_lost_submission_reply_is_confirmed_by_reading_back(monkeypatch, capsy
     rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas, comment="via Slack")
     assert rc == 0 and canvas.mutations == 1 and canvas.attempt == 1
     assert "confirmed by reading it back" in out and canvas.comments == ["via Slack"]
+    assert "Proxy submitter (evidence): (confirmed" not in out  # it wasn't read
 
 
 def test_a_lost_submission_that_doesnt_read_back_is_unsure_and_not_sent_again(
@@ -169,6 +182,7 @@ def test_a_lost_submission_that_doesnt_read_back_is_unsure_and_not_sent_again(
     rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas, comment="via Slack")
     assert rc == 1 and canvas.mutations == 1 and canvas.attempt == 0
     assert "UNSURE" in out and "second attempt" in out and canvas.puts == 0
+    assert "was uploaded" in out and "comment wasn't sent" in out
 
 
 def test_a_lost_comment_reply_is_confirmed_by_reading_back(monkeypatch, capsys, tmp_path):
@@ -201,3 +215,44 @@ def test_a_submission_that_cant_be_read_first_submits_nothing(monkeypatch, capsy
     rc, calls, out = _run(monkeypatch, capsys, tmp_path, canvas)
     assert rc == 1 and canvas.slots == 0 and canvas.mutations == 0
     assert "Nothing was submitted" in out
+
+
+
+def test_a_file_send_that_landed_before_its_reply_was_lost_submits_the_second_copy(
+        monkeypatch, capsys, tmp_path):
+    canvas = _Canvas()
+    canvas.cut.add("file")
+    rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas)
+    assert rc == 0 and canvas.files == 2 and canvas.attachments == [32] and canvas.attempt == 1
+
+
+def test_a_submission_server_error_is_read_back(monkeypatch, capsys, tmp_path):
+    canvas = _Canvas()
+    canvas.fail.add("gql500")
+    rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas)
+    assert rc == 0 and canvas.mutations == 1 and "confirmed by reading it back" in out
+
+
+def test_a_submission_canvas_refuses_is_a_failure_not_unsure(monkeypatch, capsys, tmp_path):
+    canvas = _Canvas()
+    canvas.fail.add("gql_errors")
+    rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas)
+    assert rc == 1 and "UNSURE" not in out and "not allowed" in out
+
+
+def test_a_refused_comment_doesnt_call_the_submission_failed(monkeypatch, capsys, tmp_path):
+    """The submission went through: telling the instructor to submit again would
+    make a second attempt."""
+    canvas = _Canvas()
+    canvas.fail.add("comment403")
+    rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas, comment="via Slack")
+    assert rc == 1 and canvas.attempt == 1
+    assert "Submission failed" not in out and "submit manually" not in out
+    assert "comment wasn't added" in out
+
+
+def test_an_assignment_read_that_gives_up_submits_nothing(monkeypatch, capsys, tmp_path):
+    canvas = _Canvas()
+    canvas.drop.add("assignment")
+    rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas)
+    assert rc == 1 and canvas.slots == 0 and "Nothing was submitted" in out
