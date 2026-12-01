@@ -44,7 +44,8 @@ def _common(monkeypatch, mod, state):
     monkeypatch.setattr(mod, "standing_push_decision", lambda *a: "go")
     monkeypatch.setattr(gp, "assignment_posts_manually", lambda *a: state["manual"])
     monkeypatch.setattr(gp, "post_assignment_grades",
-                        lambda *a: state["posts"].append(a) or (True, "(progress 1)"))
+                        lambda *a: state["posts"].append(a) or (state.get("post_ok", True),
+                                                                 "(progress 1)"))
 
 
 @pytest.fixture
@@ -112,3 +113,12 @@ def test_manual_posting_still_posts(tool, capsys):
 def test_automatic_posting_needs_nothing(tool):
     tool["manual"] = False
     assert tool["run"]() == 0 and tool["posts"] == []
+
+
+def test_a_post_canvas_didnt_do_is_said_and_exits_non_zero(tool, capsys):
+    """The grades are entered but still held: the run mustn't look done (#613 review)."""
+    tool["manual"], tool["post_ok"] = True, False
+    rc = tool["run"]()
+    err = capsys.readouterr().err
+    assert rc != 0 and len(tool["posts"]) == 1
+    assert "Canvas didn't post grades" in err and "failed" not in err
