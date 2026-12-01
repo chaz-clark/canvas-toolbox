@@ -54,7 +54,9 @@ WHAT THIS DELIBERATELY DOES NOT DO
 WHY UNPUBLISHED BY DEFAULT
   A student never sees an unpublished item. Same reasoning as every other creation
   tool in this project (peer_review_setup.py, grading_scheme_setup.py) — the instructor
-  publishes when ready, not this tool on their behalf. Assignment groups have no
+  publishes when ready, not this tool on their behalf. When they are, `--publish`
+  publishes one existing item by exact title, as its own run with its own write flag,
+  and reads it back before saying it's done. Assignment groups have no
   publish state in Canvas (they're a grading category, not visible content) — the
   unpublished-by-default reasoning doesn't apply and read-back skips that check only
   for this one kind.
@@ -88,6 +90,10 @@ Usage:
   uv run python lib/tools/canvas_shell_create.py --place assignment \\
       --title "Project 3 Compiled Report" --module-id 456789 --module-id 456791 \\
       --apply
+
+  # publish an existing item once the instructor has checked it (students see it)
+  uv run python lib/tools/canvas_shell_create.py --publish assignment \\
+      --title "Project 3 Compiled Report" --apply
 
   # then, to track it locally like anything else canvas_sync manages:
   uv run python lib/tools/canvas_sync.py --pull
@@ -185,6 +191,20 @@ def _post(endpoint: str, form: dict) -> tuple[dict | None, str]:
     try:
         resp = requests.post(f"{CANVAS_BASE_URL}/api/v1{endpoint}", headers=_headers(),
                              json=form, timeout=_TIMEOUT)
+    except Exception as e:
+        return None, str(e)
+    if resp.status_code >= 400:
+        return None, f"HTTP {resp.status_code}: {resp.text[:300]}"
+    try:
+        return resp.json(), ""
+    except Exception:
+        return None, "response was not JSON"
+
+
+def _put(endpoint: str, form: dict) -> tuple[dict | None, str]:
+    try:
+        resp = requests.put(f"{CANVAS_BASE_URL}/api/v1{endpoint}", headers=_headers(),
+                            json=form, timeout=_TIMEOUT)
     except Exception as e:
         return None, str(e)
     if resp.status_code >= 400:
@@ -360,6 +380,17 @@ _KIND_BUILDER = {
 }
 
 
+_PUBLISH_KINDS = _VALID_KINDS - _KINDS_WITHOUT_PUBLISH_STATE
+# The wrapper Canvas expects around `published` on each kind's update (PUT).
+_PUBLISH_WRAPPER = {"assignment": "assignment", "quiz": "quiz", "page": "wiki_page",
+                    "module": "module", "discussion": None}
+
+
+def build_publish_payload(kind: str) -> dict:
+    wrapper = _PUBLISH_WRAPPER[kind]
+    return {wrapper: {"published": True}} if wrapper else {"published": True}
+
+
 def build_module_item_payload(kind: str, content_id, title: str) -> dict:
     """content_id is the Canvas numeric id for quiz/assignment/discussion, or the
     page's url slug for a Page (Canvas's module-item API takes `page_url` instead
@@ -496,7 +527,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(
         description="Create a Canvas object shell (quiz, assignment, page, discussion, "
                     "module, or assignment group), unpublished — or place an "
-                    "already-existing one into one or more modules (--place).")
+                    "already-existing one into one or more modules (--place), or "
+                    "publish one (--publish).")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     ap.add_argument("--draft", default=None, metavar="PATH",
                     help="Local JSON file describing the shell to CREATE — see this "
@@ -506,9 +538,13 @@ def main() -> int:
                     help="Place an ALREADY-EXISTING item of this kind into one or "
                          "more modules (#355), instead of creating anything. "
                          "Requires --title and at least one --module-id.")
+    ap.add_argument("--publish", choices=sorted(_PUBLISH_KINDS), default=None,
+                    help="Publish an ALREADY-EXISTING item of this kind, so students "
+                         "can see it, instead of creating anything. Requires --title. "
+                         "Read back from Canvas before it reports done.")
     ap.add_argument("--title", default=None,
-                    help="Exact title of the existing item to place — only used "
-                         "with --place.")
+                    help="Exact title of the existing item to place or publish — only "
+                         "used with --place or --publish.")
     ap.add_argument("--module-id", action="append", default=[],
                     help="Place the item in this module. Repeatable — pass "
                          "--module-id more than once to place into 2+ modules "
@@ -537,14 +573,18 @@ def main() -> int:
         print("       Set the env var, or pass --course-id <id> directly.")
         return 2
 
-    if args.draft and args.place:
-        print("ERROR: --draft (create) and --place (place an existing item) are "
-              "mutually exclusive.")
+    modes = [m for m in ("draft", "place", "publish") if getattr(args, m)]
+    if len(modes) > 1:
+        print("ERROR: --draft (create), --place (place an existing item) and --publish "
+              "(publish an existing item) are mutually exclusive.")
         return 2
-    if not args.draft and not args.place:
-        print("ERROR: one of --draft or --place is required.")
+    if not modes:
+        print("ERROR: one of --draft, --place or --publish is required.")
         return 2
 
+    if args.publish:
+        return _run_publish(course_id=course_id, kind=args.publish, title=args.title,
+                            apply=args.apply, allow_enrolled=args.allow_enrolled)
     if args.place:
         return _run_place(course_id=course_id, kind=args.place, title=args.title,
                           module_ids=args.module_id, apply=args.apply,
@@ -590,6 +630,54 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
     print(f"\nNext: run `uv run python lib/tools/canvas_sync.py --pull` to track this "
           f"{kind} locally like everything else canvas_sync manages.")
     return 0
+
+
+def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
+                 allow_enrolled: bool) -> int:
+    """Publish one existing item, matched by exact title. Publishing is never sent
+    twice in a run: whatever the reply, Canvas is read back and that decides."""
+    if not title or not title.strip():
+        print("ERROR: --publish requires --title (the exact title of the existing item).")
+        return 2
+
+    print(f"Publish existing {kind}: {title}"
+          f"   ({'APPLYING' if apply else 'DRY RUN — pass --apply to write'})")
+
+    guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
+                  mode="write" if apply else "read",
+                  allow_override=allow_enrolled, label="shell-create target")
+
+    existing = find_existing(course_id, kind, title)
+    if not existing:
+        print(f"\nERROR: no existing {kind} titled {title!r} found in course {course_id}.")
+        return 1
+    id_field = _KIND_ID_FIELD.get(kind, "id")
+    ident = existing[id_field]
+    if existing.get("published"):
+        print(f"\n  {kind} ({id_field} {ident}) is already published. Nothing to do.")
+        return 0
+    print(f"\n  found unpublished {kind} ({id_field} {ident}); publishing makes it "
+          "visible to students.")
+
+    if not apply:
+        print("\nRe-run with --apply to publish it.")
+        return 0
+
+    endpoint = f"/courses/{course_id}{_KIND_ENDPOINT[kind]}/{ident}"
+    _, err = _put(endpoint, build_publish_payload(kind))
+    back = _get(endpoint)
+    if isinstance(back, dict) and back.get("published"):
+        how = "confirmed by reading it back" if err else "verified"
+        print(f"  ✓ {kind} published ({how}).")
+        return 0
+    if not isinstance(back, dict):
+        print(f"  Unsure: {err or 'Canvas answered'}, and reading it back failed. Check "
+              "in Canvas whether it is published before running again.")
+    elif err:
+        print(f"  Not done: {err}. Reading it back shows it still unpublished.")
+    else:
+        print("  Not done: Canvas answered, but reading it back shows it still unpublished.")
+    return 1
 
 
 def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
