@@ -1504,7 +1504,43 @@ def post_assignment_grades(base: str, cid: str, headers: dict, assignment_id) ->
         return False, str(e)
 
 
+# #596: a hold this run made, put back if the run ends before sending anything.
+_HOLD: dict = {}
+
+
 def main() -> int:
+    _HOLD.clear()
+    try:
+        return _main()
+    finally:
+        _undo_unused_hold()
+
+
+def _undo_unused_hold() -> None:
+    """#596 part 3: the review hold switches the assignment to MANUAL posting before
+    the run's other checks, so a run they stop (a refused regrade, a review gate, a
+    crash) left the switch behind for the instructor to undo by hand. Once any
+    grade or comment has been sent the hold stays: hidden is the safe side."""
+    h = dict(_HOLD)
+    _HOLD.clear()
+    if not h.get("switched") or h.get("sent"):
+        return
+    from grader_post_policy import undo_review_hold
+    try:
+        ok, msg = undo_review_hold(h["base"], h["cid"], h["headers"], h["aid"], h["state_dir"])
+    except Exception as e:  # noqa: BLE001 — report it; the record stays for --restore
+        ok, msg = False, str(e)
+    if ok:
+        print("↩️  Nothing was sent to Canvas, so the assignment is back to posting "
+              "grades automatically, as it was before this run.")
+    else:
+        print(f"⚠️  Nothing was sent to Canvas, but switching the assignment back to "
+              f"automatic posting didn't work ({msg}). It's still on manual posting: "
+              f"grader_post_policy.py --assignment-id {h['aid']} --restore --apply "
+              "switches it back.", file=sys.stderr)
+
+
+def _main() -> int:
     force_utf8_console()  # Fix issue #123 — Windows cp1252 console crash
 
     ap = argparse.ArgumentParser(description="Update grades and comments in Canvas (LOCAL, gated).",
@@ -1794,8 +1830,14 @@ def main() -> int:
     # we write is visible in SpeedGrader but hidden from students until released
     # (grader_post_policy.py --release). Fails closed if the policy can't be read.
     if args.update and args.test_user is None and not (args.publish_now or args.post):
-        from grader_post_policy import ensure_review_hold
+        from grader_post_policy import ensure_review_hold, read_state, state_path
+        hold_record = state_path(Path(".canvas"), cid, args.assignment_id)
+        had_record = read_state(hold_record) is not None
         held_ok, held_msg = ensure_review_hold(base, cid, headers, args.assignment_id, ".canvas")
+        new_record = read_state(hold_record) or {}
+        if not had_record and new_record.get("previous_post_manually") is False:
+            _HOLD.update(switched=True, base=base, cid=cid, headers=headers,
+                         aid=args.assignment_id, state_dir=".canvas")
         if not held_ok:
             print(f"⛔ Could not hold grades for review: {held_msg}. Nothing was written. "
                   "Fix the cause, or re-run with --publish-now to post straight to students.",
@@ -1807,6 +1849,7 @@ def main() -> int:
     # The file-keyed .review.csv path can't see a student with no submission; this posts
     # comment-only straight to /submissions/<user_id>. Grade untouched; guardian pop-up gates it.
     if args.roster_csv:
+        _HOLD["sent"] = True
         return push_roster_comments(args, base, cid, headers, challenge, disclosure_kind)
 
     # --- one-shot Test Student validation ---
@@ -2430,6 +2473,7 @@ def main() -> int:
                 row_meta = key_to_row.get(key, {})
                 if not (row_meta.get("group_mirror_of") or "").strip():
                     data["comment[group_comment]"] = "true"
+            _HOLD["sent"] = True  # from here a write may have landed: keep the hold
             resp = requests.put(
                 f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}/submissions/{uid}",
                 headers=headers, data=data, timeout=_TIMEOUT)

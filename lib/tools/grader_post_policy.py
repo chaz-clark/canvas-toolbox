@@ -286,6 +286,22 @@ def ensure_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, str]:
     return True, "switched to MANUAL (was AUTOMATIC) — grades will stay hidden until released"
 
 
+def undo_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, str]:
+    """Put back the AUTOMATIC policy a run switched to MANUAL and then sent nothing
+    under (#596): a refused or stopped run shouldn't leave the switch for the
+    instructor to undo by hand. Only a recorded AUTOMATIC → MANUAL switch is undone;
+    the record is kept if the switch back fails, so --restore still works."""
+    spath = state_path(Path(state_dir), cid, aid)
+    state = read_state(spath)
+    if not state or state.get("previous_post_manually") is not False:
+        return False, "no switch from AUTOMATIC is recorded"
+    ok, err = _set_and_verify(base, cid, headers, aid, False)
+    if not ok:
+        return False, err
+    spath.unlink(missing_ok=True)
+    return True, "back to AUTOMATIC (verified)"
+
+
 def do_release(base, cid, headers, aid, spath, apply: bool) -> int:
     state = read_state(spath)
     if not state:
