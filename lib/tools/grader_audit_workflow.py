@@ -33,6 +33,13 @@ import os
 import sys
 
 import requests
+import _canvas_retry as _cr  # retry through a dropped connection (#445, #616)
+
+
+def _req(method: str, url: str, **kwargs):
+    """Every Canvas call goes through the shared retry rules (#445, #616)."""
+    return _cr.request(method, url, client=requests, **kwargs)
+
 
 try:
     from _env_loader import force_utf8_console, load_env
@@ -75,7 +82,7 @@ def _canvas_env(course_override: str | None) -> tuple:
 def _get_paginated(url: str, headers: dict, params: dict | None = None) -> list:
     out: list = []
     while url:
-        resp = requests.get(url, headers=headers, params=params, timeout=_TIMEOUT)
+        resp = _req("GET", url, headers=headers, params=params, timeout=_TIMEOUT)
         resp.raise_for_status()
         body = resp.json()
         out.extend(body if isinstance(body, list) else [body])
@@ -97,9 +104,12 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid) -> list:
 
 def repost_grade(base: str, cid: str, headers: dict, aid, uid, grade: str) -> bool:
     """Idempotently re-post the EXISTING grade to force the state transition."""
-    resp = requests.put(
-        f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
-        headers=headers, data={"submission[posted_grade]": grade}, timeout=_TIMEOUT)
+    # The same grade with no comment: sending it twice changes nothing, so it's retried.
+    try:
+        resp = _req("PUT", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
+                    headers=headers, data={"submission[posted_grade]": grade}, timeout=_TIMEOUT)
+    except requests.RequestException:
+        return False
     return resp.status_code < 400
 
 
@@ -168,7 +178,8 @@ def main() -> int:
             fixed += 1
         else:
             failed += 1
-            print(f"    FAILED to re-post assignment {aid} user_id {uid}", file=sys.stderr)
+            print(f"    Not done: couldn't send the existing grade again for assignment {aid}, "
+                  f"user_id {uid} (Canvas refused it or didn't answer).", file=sys.stderr)
     print(f"\n✓ Re-posted {fixed} grade(s) to force the transition"
           + (f"; {failed} failed." if failed else "."))
     return 0 if not failed else 2

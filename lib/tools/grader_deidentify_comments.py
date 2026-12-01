@@ -86,6 +86,13 @@ import re
 import sys
 
 import requests
+import _canvas_retry as _cr  # retry through a dropped connection (#445, #616)
+
+
+def _get(url: str, **kwargs):
+    """Reads only, through the shared retry rules (#445, #616). This tool runs without
+    a permission prompt, so it never sends anything but GET."""
+    return _cr.request("GET", url, client=requests, **kwargs)
 
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 
@@ -168,9 +175,9 @@ def _get_paged(base: str, headers: dict, path: str, params: dict | None = None) 
     url = f"{base}/api/v1{path}"
     base_params = {**(params or {}), "per_page": 100}
     while url:
-        r = requests.get(url, headers=headers,
-                         params=base_params if "?" not in url else None,
-                         timeout=_TIMEOUT)
+        r = _get(url, headers=headers,
+                 params=base_params if "?" not in url else None,
+                 timeout=_TIMEOUT)
         r.raise_for_status()
         page = r.json()
         if isinstance(page, list):
