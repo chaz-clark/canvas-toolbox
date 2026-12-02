@@ -1164,12 +1164,89 @@ def _accommodation_sentence(name: str, seg: str, a: str | None, c: str) -> str |
     return None
 
 
+_ELSEWHERE = re.compile(r"(?:^|\s)[A-Z][A-Z0-9_]*_COURSE_ID=\S"
+                        r"|--(?:target|course|course-id|master|blueprint|all|to|migrate-from)(?![\w-])")
+
+
+def _aimed_elsewhere(name: str, seg: str) -> bool:
+    """Whether the run may write to a course other than the folder's .env one: a course
+    id set on the command, a flag choosing the course, or a tool that takes it from its
+    own file (#610 review). The prompt then doesn't name the folder's course."""
+    return bool(_ELSEWHERE.search(seg)) or name == "course_homepage_build.py"
+
+
+def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
+    """What a course-content run changes, and when students see it (#610). Only runs
+    whose effect is certain get a sentence; the rest keep the plain fallback."""
+    def given(f):
+        return _flag(seg, f)[0]
+    if name == "canvas_sync.py":
+        if given("--migrate-from") or given("--rebind"):
+            return None  # runs first in the tool, and its effect depends on its inputs
+        if given("--update") or given("--push"):
+            return (f"Update {c} in Canvas from your course folder: what you changed there "
+                    "(items, dates and settings) replaces what's in Canvas.",
+                    "Students see changes to published items right away.")
+        if given("--upload"):
+            return (f"Upload files from your course folder to {c}'s Files; a file with the same "
+                    "name is replaced.", "Students can see them unless their folder is hidden.")
+        if given("--set-todo-dates"):
+            return (f"Set to-do dates on pages in {c}.",
+                    "Students see them in their to-do list right away.")
+        return None
+    if name == "blueprint_sync.py":
+        return ("Update the Blueprint course from the Master course.",
+                "Students in the Course Sections see it only after the Course Sections are "
+                "updated from the Blueprint.")
+    if name == "canvas_shell_create.py":
+        if given("--publish"):
+            return (f"Publish an item in {c}.", "Students can see it right away.")
+        if given("--place"):
+            return (f"Place an existing item into modules in {c}.",
+                    "Students see it there if it's published.")
+        return (f"Create a new item in {c}, unpublished where Canvas allows it.",
+                "Students can't see an unpublished item.")
+    if name == "course_homepage_build.py":
+        return (f"Replace the home page of {c} with one built from your schedule.",
+                "Students see it right away.")
+    if name == "module_settings_sync.py":
+        return (f"Change module prerequisites and requirements in {c}.",
+                "Students see the new requirements right away.")
+    if name == "course_quality_check.py":
+        return (f"Delete duplicate items in {c}, keeping one of each; a deleted duplicate "
+                "assignment takes its submissions and grades with it.",
+                "Students stop seeing the extras right away.")
+    if name == "clo_catalog_import.py":
+        return (f"Add the course's outcomes from the catalog to {c}.",
+                "Students don't see outcomes on their own.")
+    if name == "export_imscc.py":
+        return (f"Export {c} from Canvas as a package file.", "Nothing in the course changes.")
+    return None
+
+
+def _write_part(name: str, seg: str) -> tuple[str, str]:
+    """(sentence, when) for one Canvas-writing part of a command (#610)."""
+    if name == "module_settings_sync.py":  # writes to the Master course unless --target
+        target = _flag(seg, "--target")[1]
+        a, c = None, (f"course {target}" if target else "the Master course")
+    elif _aimed_elsewhere(name, seg):
+        a, c = None, "the course it's aimed at"
+    else:
+        aid = _AID.search(seg)
+        a, c = _mirror_names(aid.group(1) if aid else None, seg)
+        a = a if aid else None
+    said = _accommodation_sentence(name, seg, a, c) or _content_sentence(name, seg, c)
+    return said or (f"This changes {c} in Canvas.", "Students may see it right away.")
+
+
 def canvas_write_ask(cmd: str) -> str | None:
     """A permission-prompt reason when a command runs a Canvas-writing tool with a
     flag that makes it write, else None. A shortened flag counts (argparse accepts
     `--app` for `--apply`); so does `--flag=value`. The prompt says in plain words
-    what changes, and where (#610): a tool family's own sentence, else one naming the
-    course. No tool or flag names, no issue numbers."""
+    what changes, where, and when students see it (#610): a tool family's own
+    sentence, else one naming the course. No tool or flag names, no issue numbers.
+    A chained command lists every change."""
+    parts = []
     for seg in re.split(r"\|\||&&|[;|\n]", cmd.replace("\\", "/")):
         m = _TOOL_RUN.search(seg)
         if not m or m.group(1) not in CANVAS_WRITERS:
@@ -1180,16 +1257,19 @@ def canvas_write_ask(cmd: str) -> str | None:
                     if t == f or (len(t) >= 4 and f.startswith(t))), None)
         if flags and not hit:
             continue
-        aid = _AID.search(seg)
-        a, c = _mirror_names(aid.group(1) if aid else None, seg)
-        said = _accommodation_sentence(name, seg, a if aid else None, c)
-        if said:
-            sentence, when = said
-            return f"{sentence} {when}\nAllow makes the change; Deny changes nothing."
-        return (f"This changes {c} in Canvas. Students may see it right away.\n"
-                "Allow only if you've been told what it will change and want it now; "
-                "Deny changes nothing.")
-    return None
+        parts.append(_write_part(name, seg))
+    if not parts:
+        return None
+    fallback = parts[0][0].startswith("This changes ")
+    if len(parts) == 1:
+        sentence, when = parts[0]
+        if fallback:
+            return (f"{sentence} {when}\nAllow only if you've been told what it will change "
+                    "and want it now; Deny changes nothing.")
+        return f"{sentence} {when}\nAllow makes the change; Deny changes nothing."
+    lines = "\n".join(f"- {sentence} {when}" for sentence, when in parts)
+    return (f"This makes {len(parts)} changes in Canvas:\n{lines}\n"
+            "Allow makes them all; Deny changes nothing.")
 
 
 def ask_reason(tool_name: str, tool_input: dict) -> str | None:

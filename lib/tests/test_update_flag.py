@@ -111,7 +111,8 @@ def test_guardian_skips_the_same_non_ai_paths_on_both_spellings(flag):
 
 def test_guardian_asks_on_update_for_any_canvas_writer_but_not_the_toolkit_update():
     # #413: every Canvas write asks; the toolkit's own update (cb_update) isn't one.
-    assert "Allow only if you've been told what it will change" in ask_reason("Bash", {"command": "uv run python lib/tools/canvas_sync.py --update"})
+    r = ask_reason("Bash", {"command": "uv run python lib/tools/canvas_sync.py --update"})
+    assert r and "Allow" in r and "Deny" in r  # a plain prompt (#610)
     assert ask_reason("Bash", {"command": "uv run python lib/tools/cb_update.py --pull --apply"}) is None
 
 
