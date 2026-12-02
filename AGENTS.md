@@ -317,8 +317,10 @@ the `course-build` skill.
   then `--check`. A course's `.env` holds only that course's settings, and you can
   read it. If a token is pasted in chat anyway, tell them to revoke it and make a new one.
 - **Changes go through the toolbox**: edit local files, then update Canvas. If the
-  instructor says they edited in Canvas directly, refresh from Canvas (`--pull`) first,
-  since an update from stale local files overwrites those edits (local wins). When a
+  instructor says they edited in Canvas directly, refresh from Canvas (`--pull`) first.
+  An update stops on items changed in Canvas since the last refresh rather than
+  overwriting them (#646); `--overwrite <file>` replaces Canvas's version only on the
+  instructor's say-so for that file. When a
   course is finished, recommend updating the Master course from it so Canvas holds a
   preserved second copy.
 - **After a connection drop, never blindly re-run a write.** Read back state (match

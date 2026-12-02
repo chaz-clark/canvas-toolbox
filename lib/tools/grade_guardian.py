@@ -1185,8 +1185,12 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
         if given("--migrate-from") or given("--rebind"):
             return None  # runs first in the tool, and its effect depends on its inputs
         if given("--update") or given("--push"):
+            kept = ("It also replaces Canvas's version of each file named with --overwrite, "
+                    "even if it was changed in Canvas since your last refresh."
+                    if given("--overwrite") else
+                    "Items changed in Canvas since your last refresh are left alone.")  # #646
             return (f"Update {c} in Canvas from your course folder: what you changed there "
-                    "(items, dates and settings) replaces what's in Canvas.",
+                    f"(items, dates and settings) replaces what's in Canvas. {kept}",
                     "Students see changes to published items right away.")
         if given("--upload"):
             return (f"Upload files from your course folder to {c}'s Files; a file with the same "

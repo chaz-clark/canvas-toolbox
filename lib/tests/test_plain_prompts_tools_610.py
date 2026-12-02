@@ -102,7 +102,8 @@ def test_a_broken_mirror_never_costs_the_prompt(course, bad):
 CONTENT = {
     "canvas_sync.py --update":
         ("Update ABC 101 in Canvas from your course folder: what you changed there (items, dates "
-         "and settings) replaces what's in Canvas.", "Students see changes to published items right away."),
+         "and settings) replaces what's in Canvas. Items changed in Canvas since your last refresh "
+         "are left alone.", "Students see changes to published items right away."),  # #646
     "canvas_sync.py --upload syllabus.pdf":
         ("Upload files from your course folder to ABC 101's Files; a file with the same name is replaced.",
          "Students can see them unless their folder is hidden."),
