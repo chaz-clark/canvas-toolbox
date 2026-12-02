@@ -143,10 +143,16 @@ def comparable_current(sub, new):
     comes back as grade "Strong" (seen 2026-11-18: a false MISMATCH after a correct write,
     and a raise or lowering shown as "changed"). A plain number is therefore held against
     `score`; anything else (a letter, complete/incomplete, "92%" whose score is in points)
-    against `grade`, as before. On a points assignment the two agree."""
+    against `grade`, as before. On a points assignment the two agree. Both as entered,
+    before any late deduction, when Canvas says (#630, L43): on a late submission 8 shows
+    as 4, and a correction is to the grade as entered."""
     sub = sub or {}
-    if _PLAIN_NUMBER.match(str(new)) and sub.get("score") is not None:
-        return sub["score"]
+    if _PLAIN_NUMBER.match(str(new)):
+        for key in ("entered_score", "score"):
+            if sub.get(key) is not None:
+                return sub[key]
+    if sub.get("entered_grade") not in (None, ""):
+        return sub["entered_grade"]
     return sub.get("grade")
 
 
