@@ -179,7 +179,7 @@ def test_a_quiz_not_found_after_a_lost_reply_is_unsure_and_gets_nothing_more(
     course.hide.add("quizzes")
     rc, calls, out = _run(monkeypatch, capsys, tmp_path, course, "--create")
     assert rc == 1 and _posts(calls, "/courses/1/quizzes") == 1
-    assert _posts(calls, "/questions") == 0 and "UNSURE" in out
+    assert _posts(calls, "/questions") == 0 and "Unsure" in out
 
 
 def test_a_question_whose_reply_was_lost_is_not_sent_twice(monkeypatch, capsys, tmp_path):
@@ -195,7 +195,7 @@ def test_a_question_that_cant_be_confirmed_is_unsure_not_resent(monkeypatch, cap
     course.hide.add("questions")
     rc, _, out = _run(monkeypatch, capsys, tmp_path, course, "--create")
     assert rc == 1 and course.quizzes[501]["questions"] == ["Missed", "Hours"]
-    assert "UNSURE" in out and "Missed" in out.split("UNSURE")[1]
+    assert "Unsure" in out and "Missed" in out.split("Unsure")[1]
 
 
 def test_a_module_link_whose_reply_was_lost_is_not_doubled(monkeypatch, capsys, tmp_path):
@@ -247,7 +247,7 @@ def test_the_run_after_unsure_skips_the_quiz_that_landed(monkeypatch, capsys, tm
     course.cut.add(("POST", "quizzes"))
     course.hide.add("quizzes")
     rc, _, out = _run(monkeypatch, capsys, tmp_path, course, "--create")
-    assert rc == 1 and "UNSURE" in out and "reply" in out and "connection dropped" not in out
+    assert rc == 1 and "Unsure" in out and "reply" in out and "connection dropped" not in out
     assert "delete it" in out and "--rebuild --filter-extra" not in out
     course.hide.clear()
     rc, calls, out = _run(monkeypatch, capsys, tmp_path, course, "--create")

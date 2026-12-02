@@ -144,7 +144,7 @@ def test_an_assignment_not_found_after_a_cut_reply_is_unsure_and_not_sent_again(
     canvas.cut_assignment, canvas.search_lags = True, True
     rc, calls, out = _setup(monkeypatch, capsys, canvas)
     assert rc == 1 and _posts(calls, "/courses/1/assignments") == 1 and canvas.rubric_posts == 0
-    assert "UNSURE" in out and "Running the same command again is safe" in out
+    assert "Unsure" in out and "Running the same command again is safe" in out
 
 
 def test_a_cut_reply_then_a_failed_search_is_unsure_not_a_crash(monkeypatch, capsys):
@@ -160,7 +160,7 @@ def test_a_cut_reply_then_a_failed_search_is_unsure_not_a_crash(monkeypatch, cap
         return _SetupCanvas.route(canvas, method, url, kwargs)
     monkeypatch.setattr(canvas, "route", route)
     rc, calls, out = _setup(monkeypatch, capsys, canvas)
-    assert rc == 1 and _posts(calls, "/courses/1/assignments") == 1 and "UNSURE" in out
+    assert rc == 1 and _posts(calls, "/courses/1/assignments") == 1 and "Unsure" in out
 
 
 def test_a_rubric_whose_reply_was_cut_is_found_on_the_assignment(monkeypatch, capsys):

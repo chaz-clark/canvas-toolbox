@@ -1652,7 +1652,7 @@ def cmd_migrate_from(source_course_id: str, new_course_id: str,
     if not mig_id:
         if (res or {}).get("unsure"):
             # The costliest duplicate: a second whole-course copy (#445).
-            print("  UNSURE: the connection dropped while starting the copy. Canvas may "
+            print("  Unsure: the connection dropped while starting the copy. Canvas may "
                   "have started it. Check the target course's import history (Settings "
                   "→ Import Course Content) before running it again.")
             _report_unsure()
@@ -2406,7 +2406,7 @@ def cmd_push(target: Optional[str] = None):
         else:
             if len(_UNSURE) > unsure_before:
                 # A create in this file may have landed: never "safe to send again".
-                print(f"    UNSURE — a create may have reached Canvas; check before updating again")
+                print(f"    Unsure — a create may have reached Canvas; check before updating again")
                 unsure_files.append(filepath_str)
             else:
                 print(f"    FAILED — hash not updated, will retry on the next update")

@@ -703,7 +703,7 @@ def cmd_push():
                     # Never sent again (#445): look for it by title instead.
                     page_url, action = _cr.settle(page_by_title), "created"
                     if not page_url:
-                        print(f"    UNSURE: the page may have been created before the connection dropped")
+                        print(f"    Unsure: the page may have been created before the connection dropped")
                         unsure.append(master_fp)
                         continue
                     print(f"    (the connection dropped, but the page is in Canvas: it was created)")
@@ -750,7 +750,7 @@ def cmd_push():
                         print(f"    {action.upper()} → {page_url} (linked to module; the "
                               f"connection dropped, but the link is in Canvas)")
                     else:
-                        print(f"    {action.upper()} → {page_url}; UNSURE whether it was linked to the module")
+                        print(f"    {action.upper()} → {page_url}; Unsure whether it was linked to the module")
                         unsure.append(link)
                     continue
                 except _cr.requests.RequestException as exc:

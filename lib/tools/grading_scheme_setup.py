@@ -50,7 +50,7 @@ Exit codes:
   0  created (or already present) and verified
   1  Canvas did not apply the write, read-back disagreed, Canvas couldn't be asked
      (for an existing scheme, or for the scored work on an assignment), or a create
-     whose reply was lost couldn't be confirmed (UNSURE). Running again is safe.
+     whose reply was lost couldn't be confirmed (Unsure). Running again is safe.
   2  configuration / validation error
 """
 
@@ -439,7 +439,7 @@ def main() -> int:
             # Never sent again (#445): look for it by title instead.
             created, err = _cr.settle(lambda: find_existing(course_id, args.title)), ""
             if not created:
-                print(f"\nUNSURE: the connection dropped while creating {args.title!r}, and "
+                print(f"\nUnsure: the connection dropped while creating {args.title!r}, and "
                       f"it couldn't be confirmed in Canvas. Running the same command again is "
                       f"safe: it looks for the title first and never makes a second copy.")
                 return 1

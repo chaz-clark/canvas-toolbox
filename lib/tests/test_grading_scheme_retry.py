@@ -188,7 +188,7 @@ def test_a_scheme_not_found_after_a_cut_reply_is_unsure_and_not_sent_again(monke
     course.cut_create, course.search_lags = True, True
     rc, calls, out = _run(monkeypatch, capsys, course)
     assert rc == 1 and course.posts == 1
-    assert "UNSURE" in out and "couldn't be confirmed in Canvas" in out
+    assert "Unsure" in out and "couldn't be confirmed in Canvas" in out
     assert "Running the same command again is safe" in out
 
 
@@ -234,7 +234,7 @@ def test_the_next_run_after_unsure_reuses_the_scheme_that_landed(monkeypatch, ca
     course = _Course()
     course.cut_create, course.search_lags = True, True
     rc, _, out = _run(monkeypatch, capsys, course)
-    assert rc == 1 and "UNSURE" in out
+    assert rc == 1 and "Unsure" in out
     course.search_lags = False  # the next run, once Canvas lists it
     rc, _, out = _run(monkeypatch, capsys, course)
     assert rc == 0 and course.posts == 1 and len(course.schemes) == 1

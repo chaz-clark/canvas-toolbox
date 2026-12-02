@@ -36,6 +36,8 @@ RETIRED = {
              'update Canvas / update grades in Canvas (write "git push" when it is git)'),
     # Making held grades visible is "post grades" (#607). The --release flag stays (2.x).
     "release": (re.compile(r"(?<!--)\breleas(?:e|ed|es|ing)\b", re.I), "post grades"),
+    # A change that may have landed is "Unsure", not shouted (#609).
+    "UNSURE": (re.compile(r"(?<![_A-Za-z])UNSURE(?![_A-Za-z])"), "Unsure"),
     # A comment is sent; "post" means only making grades visible (#607).
     "post (a comment)": (re.compile(r"\bpost(?:ed|s|ing)?\b(?:\s+\S+){0,3}\s+comments?\b"
                                     r"|\bcomments?\b(?:\s+\S+){0,2}\s+post(?:ed|s|ing)?\b", re.I),
@@ -152,7 +154,6 @@ SKILLS = REPO_ROOT / "skills"
 SKILL_RETIRED = {
     **RETIRED,
     "dry run": (re.compile(r"\bdry[ -]run", re.I), "preview"),
-    "UNSURE": (re.compile(r"\bUNSURE\b"), "Unsure"),
     "value-only": (re.compile(r"\bvalue-only\b", re.I), "grades only"),
     "challenge (for an assignment)": (re.compile(r"\bchallenge(?!-dir)\b", re.I),
                                       "assignment / grading folder"),

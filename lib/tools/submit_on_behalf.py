@@ -352,7 +352,7 @@ def submit_on_behalf(
                 base_url, course_id, assignment_id, user_id, comment, token,
                 before=_comment_count(before, comment))
         except Unsure:
-            submission["comment"] = "UNSURE"
+            submission["comment"] = "unsure"
         except requests.RequestException as exc:
             submission["comment"] = f"not added ({exc})"
     return submission
@@ -549,7 +549,7 @@ def main() -> int:
             before=before,
         )
     except Unsure:
-        print("  UNSURE: Canvas's reply was lost, or it answered with a server error, and "
+        print("  Unsure: Canvas's reply was lost, or it answered with a server error, and "
               "the submission couldn't be confirmed. Check the student's submission in "
               "SpeedGrader before running it again: if it went through, running it again "
               "would make a second attempt.", file=sys.stderr)
@@ -577,8 +577,8 @@ def main() -> int:
               f"{submission['comment'][10:]}. Add it in SpeedGrader (don't submit again).",
               file=sys.stderr)
         return 1
-    if args.comment and submission.get("comment") == "UNSURE":
-        print(f"  UNSURE: the comment's reply was lost and it couldn't be confirmed. Check "
+    if args.comment and submission.get("comment") == "unsure":
+        print(f"  Unsure: the comment's reply was lost and it couldn't be confirmed. Check "
               f"the submission's comments in SpeedGrader before adding it again (a second "
               f"try would add a second copy).", file=sys.stderr)
         return 1

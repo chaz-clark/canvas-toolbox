@@ -824,7 +824,7 @@ def main() -> int:
     not_tried: list[int] = []
     streak = 0  # assignments in a row Canvas didn't answer (#445)
     tags = {"done": "[OK ]", "already": "[OK ]", "repaired": "[FIXED]", "skipped": "[SKIP]",
-            "not done": "[FAIL]", "unsure": "[UNSURE]", "none": "[--]", "would": "[DRY]"}
+            "not done": "[FAIL]", "unsure": "[Unsure]", "none": "[--]", "would": "[DRY]"}
     for n, aid in enumerate(assignment_ids):
         if args.apply and streak >= _NO_ANSWER_LIMIT:
             # Canvas has stopped answering: don't wait out every assignment (#445).
