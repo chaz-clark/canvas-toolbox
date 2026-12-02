@@ -16,7 +16,7 @@ audits structure against an 8-framework instructional-design stack, and applies
 instructor-approved changes via the Canvas REST API.
 
 **This is**: a toolkit for managing Canvas courses as code (mirror, edit, audit,
-push), an 8-framework audit engine, and a multi-course orchestration system.
+update Canvas), an 8-framework audit engine, and a multi-course orchestration system.
 Tool-agnostic (any LLM tool that reads AGENTS.md); built for BYU-Idaho but
 institution-agnostic.
 
@@ -42,7 +42,7 @@ playbook (tools, gates, order of operations) so you don't operate from half-memo
 
 | Skill | Load it for | Examples |
 |---|---|---|
-| **`grading`** | Any grade that could reach a student | fetch → consensus → review → push; `grader_standing`; disclosure menu |
+| **`grading`** | Any grade that could reach a student | fetch → consensus → review → update grades in Canvas; `grader_standing`; disclosure menu |
 | **`course-build`** | Making Canvas match local content | `canvas_sync`, `blueprint_sync`, module settings, offline/`.imscc` |
 | **`audit`** | Read-mostly course-design analysis | `course_audit`, quality check, 8 frameworks, rubric coverage/quality |
 | **`accommodations`** | Per-student interventions | time extensions, late grace, SAS letters, overrides, exemptions, submit-on-behalf |
@@ -76,13 +76,13 @@ the old file for older toolkits). The list above is Canvas filenames; a course o
 another LMS has different name-bearing files, and `grade_guardian` enforces only what
 it knows about — an installed hook covering none of your files is worse than no hook.
 `cb_update` prints the active pattern count so "present" can't be read as "covered". A
-`!`-prefixed line exempts instructor-authored FILES (`RUBRIC.md` and
-`assignment_spec.md` are exempt by default) from a directory pattern; it can never
+line starting with `!` lets instructor-authored FILES through a directory pattern
+(`RUBRIC.md` and `assignment_spec.md` are let through by default); it can never
 lift the built-in list above.
 
 **The git layer is guarded too.** `grade_guardian` stops *you* reading these; it
-cannot see `git push`, and a push can't be undone. `cb_update` installs a
-`pre-push` hook reading that same pattern file, which checks the commit RANGE —
+cannot see `git push`, and a git push can't be undone. `cb_update` installs the
+git push check (a `pre-push` hook) reading that same pattern file, which checks the commit RANGE —
 history is what gets published, and a later commit deleting a file doesn't unpublish
 it. Path checks run by default; content scans (uid→name maps, roster surnames) are
 opt-in via `.claude/ferpa_scan_content`, because surname matching false-positives on
@@ -203,8 +203,8 @@ surface the blocker to the instructor. **Do not route around it, and do not stac
 the human," not "add a flag." (Deep grading protocol: the `grading` skill.)
 
 The one carve-out: an **explicit, specific instruction from the instructor** to use
-that flag for *this* operation on *this* course ("push the approved date changes to
-423164 with `--allow-enrolled`") *is* getting the human. Confirm the scope back to
+that flag for *this* operation on *this* course ("update 423164 with the approved date
+changes, with `--allow-enrolled`") *is* getting the human. Confirm the scope back to
 them, then run it with the flag. What's barred is the agent reaching for the flag on
 its own judgment, or treating a vague "sounds good" as authorization.
 
@@ -238,7 +238,7 @@ reports false failures from missing modules.
 **Audience = non-technical instructors and TAs.** Complete actions *for* them; never hand an
 instructor a terminal command to copy-paste, `cd` into, or type a confirmation at.
 If a tool refuses non-interactive input, that's a signal to find the sanctioned
-non-interactive path (e.g. grader_standing's `--yes` for value-only pushes) or to
+non-interactive path (e.g. grader_standing's `--yes` for a grades-only update) or to
 surface a plain-language choice — not to send a non-technical user to a terminal.
 The exception is a genuine human-review gate on **AI-drafted** grades (grader_push
 HG-5), where the instructor's terminal confirmation is the point; there, do the
@@ -305,8 +305,8 @@ the `course-build` skill.
   put a course ID in the token file (the loader ignores it by design). Two sanctioned
   tools touch it, and you never read it yourself: `cb_enter_token.py --popup` asks for
   the token in a password window on the instructor's screen, checks it with Canvas and
-  saves it (`--open` is the fallback where no popup exists); `cb_secure_token.py` (dry
-  run first, then `--apply`) moves a token already in a `.env` into it.
+  saves it (`--open` is the fallback where no popup exists); `cb_secure_token.py` (a
+  preview first, then `--apply`) moves a token already in a `.env` into it.
 - **A Canvas token is never asked for in chat** (#462). First tell the instructor a
   token popup is about to open and to paste their Canvas token (Account → Settings →
   New Access Token) into it. Then run
@@ -316,10 +316,11 @@ the `course-build` skill.
   No popup on that computer: `--open` opens the token file for them to paste into,
   then `--check`. A course's `.env` holds only that course's settings, and you can
   read it. If a token is pasted in chat anyway, tell them to revoke it and make a new one.
-- **Changes go through the toolbox**: edit local files, then push. If the instructor
-  says they edited in Canvas directly, `--pull` first, since a push from stale local
-  files overwrites those edits (local wins). When a course is finished, recommend
-  pushing it to the Master course so Canvas holds a preserved second copy.
+- **Changes go through the toolbox**: edit local files, then update Canvas. If the
+  instructor says they edited in Canvas directly, refresh from Canvas (`--pull`) first,
+  since an update from stale local files overwrites those edits (local wins). When a
+  course is finished, recommend updating the Master course from it so Canvas holds a
+  preserved second copy.
 - **After a connection drop, never blindly re-run a write.** Read back state (match
   by title) to learn what already landed, resume only what didn't, retry a bounded
   number of times, then stop and report done / not done / unsure.
@@ -469,7 +470,7 @@ issue (no GitHub account needed) — title prefix `bug:` or `enhancement:`. **`l
 holds durable session lessons; a lesson referenced a second time is the signal to
 file it as an enhancement. Bias toward surfacing (one skippable line at the end of a
 response) when a tool exits non-zero unexpectedly, output feels off, or the user
-wants unimplemented behavior. Don't surface when a FERPA/push gate fires correctly or
+wants unimplemented behavior. Don't surface when a FERPA gate or the review gate fires correctly or
 the user supplied wrong inputs.
 
 **Security issues are NOT bugs** — a PII leak, an exposed token, or a bypassed FERPA
