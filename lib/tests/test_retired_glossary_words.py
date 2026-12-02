@@ -164,8 +164,6 @@ SKILL_RETIRED = {
 # Today's uses, per (skill, word). Lower a count when a rename removes uses; never
 # raise one to make a new use pass.
 SKILL_ALLOWLIST = {
-    ("accommodations", "Zone 2"): 1, ("accommodations", "dry run"): 1,
-    ("accommodations", "UNSURE"): 1,
     ("audit", "Zone 2"): 1, ("audit", "push"): 3,
     ("course-build", "push"): 12, ("course-build", "dry run"): 1, ("course-build", "UNSURE"): 2,
     ("ferpa-deid", "Zone 1"): 1, ("ferpa-deid", "Zone 2"): 4,
