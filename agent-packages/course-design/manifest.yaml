@@ -111,6 +111,16 @@ tools:
   effect: canvas_content_write
   data_class: course_configuration
   approval: always
+- id: peer-review-assign
+  command: lib/tools/peer_review_assign.py
+  effect: canvas_content_write
+  data_class: course_configuration
+  approval: always
+- id: peer-review-setup
+  command: lib/tools/peer_review_setup.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
 - id: module-settings-sync
   command: lib/tools/module_settings_sync.py
   effect: canvas_content_write
