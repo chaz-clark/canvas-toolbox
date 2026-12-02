@@ -24,10 +24,10 @@ in Canvas by hand break the chain. The rule for the instructor, in plain languag
 1. **Preferred:** make changes locally (or ask the agent to) and update Canvas. Canvas stays
    in step with the local files.
 2. **If they edited in Canvas anyway:** refresh from Canvas (`canvas_sync.py --pull`)
-   *before* any local edit or update. An update stops on any item changed in Canvas
-   since the last refresh and says so, rather than erasing the Canvas edit (#646). It
-   replaces Canvas's version only with `--overwrite <file>`, and only when the
-   instructor says so for that file.
+   *before* any local edit or update. An update leaves alone any item changed in
+   Canvas since the last refresh and says so (Not tried), rather than erasing the Canvas
+   edit (#646). It replaces Canvas's version only with `--overwrite <file>`, and only
+   when the instructor says so for that file.
 3. **Preserve it:** once the course is in its final state, update the **Master** course
    from it (and the Blueprint from the Master, via `blueprint_sync`). The Master is a
    preserved second copy in Canvas; the course folder stays the source of truth. A course

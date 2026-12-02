@@ -5,8 +5,8 @@ Local mirror of a Canvas course. Pulls instructor-authored content into a
 folder structure, tracks content hashes, and pushes changes back to Canvas.
 
 Source of truth: local files. Canvas is the delivery target.
-Conflict rule: an update sends what changed locally, but stops on an item changed in
-Canvas since the last refresh (#646) unless --overwrite names it. To accept a Canvas
+Conflict rule: an update sends what changed locally, but leaves alone an item changed
+in Canvas since the last refresh (#646) unless --overwrite names it. To accept a Canvas
 edit, use --pull (no path) to re-sync the full course, or --pull <path> for one file.
 
 Usage:
@@ -143,6 +143,9 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {CANVAS_API_TOKEN}", "Content-Type": "application/json"}
 
 
+_LAST_GET_ERROR = ""  # Canvas's text for the last refused GET (#646)
+
+
 def _get(endpoint: str, params: Optional[dict] = None) -> list | dict:
     """GET with automatic pagination."""
     url = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
@@ -150,6 +153,8 @@ def _get(endpoint: str, params: Optional[dict] = None) -> list | dict:
     while url:
         resp = _http("GET", url, headers=_headers(), params=params, timeout=20)
         if resp.status_code >= 400:
+            global _LAST_GET_ERROR
+            _LAST_GET_ERROR = resp.text[:200]  # #646: "does not exist" → the rebind hint
             print(f"  ERROR {resp.status_code}: {resp.text[:200]}")
             return []
         data = resp.json()
@@ -218,9 +223,11 @@ def _file_hash(path: Path) -> str:
 # --- Did Canvas change since the last refresh? (#646) -------------------------------
 # A refresh records each item's text as Canvas held it ("canvas_hash"); an update
 # compares Canvas's text now with it before sending, and records it again by reading
-# the item back after a successful send (Canvas tidies HTML and dates, so the course
-# folder's file is not what Canvas holds). Hashing the text, not the file, keeps
-# Windows line endings out of it.
+# the item back after each send Canvas answered (Canvas tidies HTML and dates, so the
+# course folder's file is not what Canvas holds). Hashing the text, not the file,
+# keeps Windows line endings out of it. An item with no recorded version (refreshed
+# before this check, rebound to another course, or a read-back that failed) is sent
+# unchecked, as before #646, and the run says so; it's checked from then on.
 
 def _text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
@@ -259,98 +266,131 @@ def _canvas_text(kind: str, meta: dict) -> Optional[str]:
 
 
 def _version_checks(kind: str, meta: dict) -> list:
-    """(what to read, where its version is recorded, the refresh's file hash)."""
-    checks = [(kind, "canvas_hash", "hash")]
-    if kind == "NewQuiz" and meta.get("settings_path"):
-        checks.append(("newquiz_sidecar", "sidecar_canvas_hash", "sidecar_hash"))
+    """(what to read, where its version is recorded). A New Quiz's questions only
+    count when this run may send them."""
+    checks = [(kind, "canvas_hash")]
+    if kind == "NewQuiz" and meta.get("settings_path") and newquiz_write_enabled():
+        checks.append(("newquiz_sidecar", "sidecar_canvas_hash"))
     return checks
 
 
-def _canvas_check(kind: str, meta: dict, recorded: str, refreshed: str) -> str:
-    """same / changed / mismatch / unreadable / no_answer. `mismatch` is an index from
-    before this check: Canvas's text is compared with the refresh's file hash (as
-    written, LF or CRLF), so a difference may be Canvas tidying, not an edit."""
+def _canvas_check(kind: str, meta: dict, recorded: str) -> str:
+    """same / changed / unchecked (no recorded version) / unreadable / missing / no_answer."""
+    global _LAST_GET_ERROR
+    if not meta.get(recorded):
+        return "unchecked"
+    _LAST_GET_ERROR = ""
     try:
         text = _canvas_text(kind, meta)
     except _cr.requests.RequestException:
         return "no_answer"
     if text is None:
-        return "unreadable"
-    now = _text_hash(text)
-    if meta.get(recorded):
-        return "same" if now == meta[recorded] else "changed"
-    if meta.get(refreshed) in (now, _text_hash(text.replace("\n", "\r\n"))):
-        return "same"
-    return "mismatch"
+        return "missing" if "does not exist" in _LAST_GET_ERROR.lower() else "unreadable"
+    return "same" if _text_hash(text) == meta[recorded] else "changed"
 
 
 _NOT_SENT = {
-    "changed": "Not updated: this was changed in Canvas since your last refresh, so I "
-               "left Canvas's version alone.",
-    "mismatch": "Not updated: Canvas's copy doesn't match your last refresh (that refresh "
-                "was before this check existed), so it may have been changed in Canvas "
-                "since your last refresh.",
-    "unreadable": "Not updated: I couldn't read Canvas's copy to check whether it "
-                  "changed, so I didn't send it. Safe to run again.",
-    "no_answer": "Not updated: Canvas didn't answer when I checked whether it changed. "
+    "changed": "Not tried: this was changed in Canvas since your last refresh, so I left "
+               "Canvas's version alone.",
+    "unreadable": "Not tried: I couldn't read Canvas's copy to check whether it changed, "
+                  "so I didn't send it.",
+    "missing": "Not tried: Canvas says this item doesn't exist in this course, so I "
+               "didn't send it.",
+    "no_answer": "Not tried: Canvas didn't answer when I checked whether it changed. "
                  "Safe to run again.",
 }
 
 
-def _ok_to_send(label: str, kind: str, meta: dict, overwrite: list) -> str:
-    """Check one item before it's sent; print why not. Returns the status."""
-    if any(Path(o).as_posix() == Path(label).as_posix() for o in overwrite):
-        print("    Sending anyway, replacing Canvas's version, as asked (--overwrite).")
-        return "same"
-    for k, recorded, refreshed in _version_checks(kind, meta):
-        status = _canvas_check(k, meta, recorded, refreshed)
-        if status != "same":
+def _ok_to_send(label: str, kind: str, meta: dict, overwrite: list, used: set) -> str:
+    """Check one item before it's sent, and print why not. Returns "same" or
+    "unchecked" (send it), or the reason it isn't sent."""
+    for o in overwrite:
+        if Path(o).as_posix() == Path(label).as_posix():
+            used.add(o)
+            print("    Sending anyway, replacing Canvas's version, as asked (--overwrite).")
+            return "same"
+    result = "same"
+    for k, recorded in _version_checks(kind, meta):
+        status = _canvas_check(k, meta, recorded)
+        if status == "unchecked":
+            result = "unchecked"
+        elif status != "same":
             print(f"    {_NOT_SENT[status]}")
-            if status in ("changed", "mismatch"):
-                print(f"    Refresh it from Canvas and make your change again, or run the "
-                      f"update again with --overwrite {label} to replace Canvas's version.")
+            if status == "missing":
+                _hint_rebind(_LAST_GET_ERROR)
+            if status == "changed":
+                print(f"    Refresh it from Canvas (--pull {label}) and make your change "
+                      f"again, or run the update again with --overwrite {label} to "
+                      f"replace Canvas's version.")
             return status
-    return "same"
+    return result
 
 
 def _record_canvas_version(kind: str, entry: dict) -> None:
-    """After a successful send, record what Canvas holds now (read back)."""
-    for k, recorded, _ in _version_checks(kind, entry):
+    """After a send Canvas answered, record what Canvas holds now (read back)."""
+    for k, recorded in _version_checks(kind, entry):
         try:
             text = _canvas_text(k, entry)
         except _cr.requests.RequestException:
             text = None
         if text is None:
-            entry.pop(recorded, None)  # unknown: the next update compares the older way
+            entry.pop(recorded, None)  # unknown: the next update sends it unchecked
         else:
             entry[recorded] = _text_hash(text)
 
 
-def _held_back(label: str, kind: str, meta: dict, overwrite: list,
-               changed: list, unchecked: list) -> bool:
-    """For the homepage and syllabus: True (and noted) when the item isn't sent."""
-    status = _ok_to_send(label, kind, meta, overwrite)
-    if status == "same":
+def _share_page_version(index: dict, entry: dict) -> None:
+    """A page tracked twice (the home page and a module item, or two modules) holds
+    one version in Canvas: what was just recorded for one copy holds for the others."""
+    url, version = entry.get("page_url"), entry.get("canvas_hash")
+    if not url:
+        return
+    others = [m for m in index.get("files", {}).values() if m.get("type") == "Page"]
+    if index.get("homepage"):
+        others.append(index["homepage"])
+    for m in others:
+        if m is not entry and m.get("page_url") == url:
+            if version:
+                m["canvas_hash"] = version
+            else:
+                m.pop("canvas_hash", None)
+
+
+def _left_alone(label: str, kind: str, meta: dict, overwrite: list, used: set,
+                run: dict) -> bool:
+    """For the home page and syllabus: True (and noted) when the item isn't sent."""
+    status = _ok_to_send(label, kind, meta, overwrite, used)
+    if status in ("same", "unchecked"):
+        if status == "unchecked":
+            run["unchecked"].append(label)
         return False
-    (changed if status in ("changed", "mismatch") else unchecked).append(label)
+    run["changed" if status == "changed" else "not_checked"].append(label)
     return True
 
 
 _VERSION_CHECKED = ("Page", "Assignment", "Discussion", "Quiz", "NewQuiz")
 
 
-def _report_not_updated(changed: list, unchecked: list) -> None:
-    if changed:
-        print(f"Not updated because Canvas changed since your last refresh: {len(changed)} "
-              f"file(s). Refresh them from Canvas first, or run the update again with "
-              f"--overwrite for each one you want to replace:")
-        for f in changed[:10]:
+def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
+    if run["changed"]:
+        print(f"Not tried because it was changed in Canvas since your last refresh: "
+              f"{len(run['changed'])} file(s). Refresh each from Canvas (--pull <file>) and "
+              f"make your change again, or run the update again with --overwrite <file> "
+              f"for each one to replace Canvas's version:")
+        for f in run["changed"][:10]:
             print(f"  - {f}")
-    if unchecked:
-        print(f"Not updated because Canvas couldn't be checked: {len(unchecked)} file(s). "
-              f"Safe to run again:")
-        for f in unchecked[:10]:
+    if run["not_checked"]:
+        print(f"Not tried because Canvas couldn't be checked: {len(run['not_checked'])} file(s):")
+        for f in run["not_checked"][:10]:
             print(f"  - {f}")
+    if run["unchecked"]:
+        print(f"Sent without checking for changes in Canvas: {len(run['unchecked'])} file(s) "
+              f"had no recorded Canvas version (refreshed before this check existed, or "
+              f"rebound to this course). They're checked from now on.")
+    for o in overwrite:
+        if o not in used:
+            print(f"--overwrite {o} matched no item changed in the course folder, so "
+                  f"nothing was replaced for it.")
 
 
 def _course_pushable_hash(path: Path) -> str:
@@ -2342,14 +2382,15 @@ def _push_discussion(filepath: Path, meta: dict) -> bool:
 
 
 def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
-    """Push changed local files to Canvas. Optionally filter to a module folder.
+    """Update Canvas with changed local files. Optionally filter to a module folder.
 
-    Each item is checked first: one changed in Canvas since the last refresh is not
-    sent unless named in `overwrite` (#646)."""
+    Each item is checked first: one changed in Canvas since the last refresh is left
+    alone unless named in `overwrite` (#646)."""
     _check_env()
     overwrite = overwrite or []
-    changed_in_canvas: list = []  # not sent: Canvas changed since the last refresh
-    not_checked: list = []        # not sent: Canvas couldn't be read for the check
+    used: set = set()  # --overwrite paths that matched an item
+    # Not tried: changed in Canvas / Canvas couldn't be checked; and sent unchecked.
+    run: dict = {"changed": [], "not_checked": [], "unchecked": []}
 
     index = _load_index()
     files = index.get("files", {})
@@ -2368,9 +2409,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
             current_hash = _file_hash(homepage_path)
             if current_hash != homepage_meta.get("hash"):
                 print(f"  [Homepage] {homepage_path}")
-            if current_hash != homepage_meta.get("hash") and not _held_back(
-                    str(homepage_path), "homepage", homepage_meta, overwrite,
-                    changed_in_canvas, not_checked):
+            if current_hash != homepage_meta.get("hash") and not _left_alone(
+                    str(homepage_path), "homepage", homepage_meta, overwrite, used, run):
                 body = homepage_path.read_text(encoding="utf-8")
                 page_url = homepage_meta.get("page_url", "front-page")
                 try:
@@ -2388,6 +2428,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
                 elif resp.status_code < 400:
                     index["homepage"]["hash"] = current_hash
                     _record_canvas_version("homepage", index["homepage"])
+                    _share_page_version(index, index["homepage"])
                     pushed_course_level.append("Homepage")
                     print(f"    OK")
                 else:
@@ -2446,9 +2487,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
             current_hash = _file_hash(syllabus_path)
             if current_hash != syllabus_meta.get("hash"):
                 print(f"  [Syllabus] {syllabus_path}")
-            if current_hash != syllabus_meta.get("hash") and not _held_back(
-                    str(syllabus_path), "syllabus", syllabus_meta, overwrite,
-                    changed_in_canvas, not_checked):
+            if current_hash != syllabus_meta.get("hash") and not _left_alone(
+                    str(syllabus_path), "syllabus", syllabus_meta, overwrite, used, run):
                 body = syllabus_path.read_text(encoding="utf-8")
                 url = f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}"
                 try:
@@ -2488,8 +2528,9 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
             push_candidates[filepath_str] = (path, meta)
 
     if not push_candidates:
-        print(_push_summary(pushed_course_level))
-        _report_not_updated(changed_in_canvas, not_checked)
+        if pushed_course_level or not (run["changed"] or run["not_checked"]):
+            print(_push_summary(pushed_course_level))
+        _report_not_tried(run, overwrite, used)
         return
 
     # Commit-style log prompt
@@ -2527,10 +2568,11 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
         unsure_before = len(_UNSURE)
         no_answer = False
         if item_type in _VERSION_CHECKED:
-            status = _ok_to_send(filepath_str, item_type, meta, overwrite)
-            if status != "same":
-                (changed_in_canvas if status in ("changed", "mismatch")
-                 else not_checked).append(filepath_str)
+            status = _ok_to_send(filepath_str, item_type, meta, overwrite, used)
+            if status == "unchecked":
+                run["unchecked"].append(filepath_str)
+            elif status != "same":
+                run["changed" if status == "changed" else "not_checked"].append(filepath_str)
                 no_answer_in_a_row = no_answer_in_a_row + 1 if status == "no_answer" else 0
                 continue
 
@@ -2571,9 +2613,16 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
                 if sidecar.exists():
                     index["files"][filepath_str]["sidecar_hash"] = _file_hash(sidecar)
             _record_canvas_version(item_type, index["files"][filepath_str])
+            if item_type == "Page":
+                _share_page_version(index, index["files"][filepath_str])
             print(f"    OK")
             pushed += 1
         else:
+            if not no_answer and item_type in _VERSION_CHECKED:
+                # Part of a send may have landed (a quiz's dates refused after its
+                # settings went in): record Canvas's version so it isn't mistaken
+                # for a change made in Canvas next time (#646).
+                _record_canvas_version(item_type, index["files"][filepath_str])
             if len(_UNSURE) > unsure_before:
                 # A create in this file may have landed: never "safe to send again".
                 print(f"    Unsure — a create may have reached Canvas; check before updating again")
@@ -2583,8 +2632,9 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
                 not_done.append(filepath_str)
 
     _save_index(index)
-    held = set(changed_in_canvas) | set(not_checked)
-    _log_push(summary, comment, [f for f in push_candidates if f not in held], direction="update")
+    left_alone = set(run["changed"]) | set(run["not_checked"])
+    _log_push(summary, comment, [f for f in push_candidates if f not in left_alone],
+              direction="update")
     print(f"\nUpdated {pushed}/{len(push_candidates)} files in Canvas.")
     if not_done:
         # Done / not done / unsure (#445). An update is safe to repeat: the next run
@@ -2598,7 +2648,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
               f"check them in Canvas before updating again:")
         for f in unsure_files[:10]:
             print(f"  - {f}")
-    _report_not_updated(changed_in_canvas, not_checked)
+    _report_not_tried(run, overwrite, used)
     _report_unsure()
     print(f"Logged to {PUSH_LOG}")
 
@@ -2786,6 +2836,12 @@ def cmd_pull(target: str):
     files = index.get("files", {})
 
     matches = {k: v for k, v in files.items() if target in k}
+    # The home page and syllabus live outside index["files"]; they refresh one at a
+    # time too, so "refresh it from Canvas" works for every item an update checks (#646).
+    for key in ("homepage", "syllabus"):
+        entry = index.get(key)
+        if entry and target in entry.get("filepath", ""):
+            matches[entry["filepath"]] = dict(entry, type=key, _key=key)
     if not matches:
         print(f"No tracked file matching: {target}")
         return
@@ -2793,37 +2849,30 @@ def cmd_pull(target: str):
     for filepath_str, meta in matches.items():
         path = Path(filepath_str)
         item_type = meta.get("type")
+        entry = index[meta["_key"]] if meta.get("_key") else index["files"][filepath_str]
         print(f"Pulling {filepath_str} from Canvas...")
-
-        if item_type == "Page":
-            page_url = meta.get("page_url")
-            body = _pull_page(CANVAS_COURSE_ID, page_url)
-            if body is not None:
-                path.write_text(body, encoding="utf-8")
-                index["files"][filepath_str]["hash"] = _file_hash(path)
-                index["files"][filepath_str]["canvas_hash"] = _text_hash(body)  # #646
-                print(f"  OK — local file updated from Canvas")
-            else:
-                print(f"  ERROR — could not fetch page {page_url}")
-
-        elif item_type == "Assignment":
-            data = _pull_assignment(CANVAS_COURSE_ID, meta["canvas_id"])
-            if data:
-                path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
-                index["files"][filepath_str]["hash"] = _file_hash(path)
-                index["files"][filepath_str]["canvas_hash"] = _text_hash(_item_text("Assignment", data))
-                print(f"  OK — local file updated from Canvas")
-
-        elif item_type == "Discussion":
-            data = _pull_discussion(CANVAS_COURSE_ID, meta["canvas_id"])
-            if data:
-                path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
-                index["files"][filepath_str]["hash"] = _file_hash(path)
-                index["files"][filepath_str]["canvas_hash"] = _text_hash(_item_text("Discussion", data))
-                print(f"  OK — local file updated from Canvas")
-
-        else:
+        if item_type not in _VERSION_CHECKED + ("homepage", "syllabus"):
             print(f"  SKIP: pull not implemented for {item_type}")
+            continue
+        try:
+            text = _canvas_text(item_type, meta)
+            sidecar = (_canvas_text("newquiz_sidecar", meta)
+                       if item_type == "NewQuiz" and meta.get("settings_path") else None)
+        except _cr.requests.RequestException as exc:
+            print(f"  Canvas didn't answer ({type(exc).__name__}); local file unchanged")
+            continue
+        if text is None:
+            print(f"  ERROR — could not read it from Canvas; local file unchanged")
+            continue
+        path.write_text(text, encoding="utf-8")
+        entry["hash"] = _file_hash(path)
+        entry["canvas_hash"] = _text_hash(text)  # #646
+        if sidecar is not None:
+            side = Path(meta["settings_path"])
+            side.write_text(sidecar, encoding="utf-8")
+            entry["sidecar_hash"] = _file_hash(side)
+            entry["sidecar_canvas_hash"] = _text_hash(sidecar)
+        print(f"  OK — local file updated from Canvas")
 
     _save_index(index)
 

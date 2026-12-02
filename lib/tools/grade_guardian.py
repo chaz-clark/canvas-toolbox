@@ -1185,9 +1185,10 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
         if given("--migrate-from") or given("--rebind"):
             return None  # runs first in the tool, and its effect depends on its inputs
         if given("--update") or given("--push"):
-            kept = ("It also replaces Canvas's version of each file named with --overwrite, "
-                    "even if it was changed in Canvas since your last refresh."
-                    if given("--overwrite") else
+            named = [Path(v).name for v in re.findall(r"--overwrite(?:=|\s+)(\S+)", seg)]
+            kept = (f"It also replaces Canvas's version of {', '.join(named[:3])}"
+                    f"{' and more' if len(named) > 3 else ''}, even if changed in Canvas "
+                    "since your last refresh." if named else
                     "Items changed in Canvas since your last refresh are left alone.")  # #646
             return (f"Update {c} in Canvas from your course folder: what you changed there "
                     f"(items, dates and settings) replaces what's in Canvas. {kept}",
