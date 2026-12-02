@@ -179,7 +179,8 @@ def test_a_chain_lists_every_change(course):
 
 # --- other grading tools, rubrics, peer review, sandbox (#610, the next family) ----
 
-HELD = "Students see them right away unless the assignment holds grades until you post them."
+HELD = ("Students see them right away unless the assignment holds grades until you post them; "
+        "students whose grades were already posted see them right away either way.")
 GRADING_TOOLS = {
     "grader_standing.py --csv s.csv --assignment-id 77 --update":
         ("Update the standing column on 'Lab 3 (fake)' in ABC 101 with the grades you computed.", HELD),
@@ -191,16 +192,17 @@ GRADING_TOOLS = {
     "grader_push_comments.py --task-dir g --assignment-id 77 --update":
         ("Send the reviewed comments on 'Lab 3 (fake)' in ABC 101.", HELD),
     "grader_audit_workflow.py --fix":
-        ("Send stuck grades again, unchanged, in ABC 101, so Canvas marks them graded.",
-         "Students see no change in their grades."),
+        ("Send stuck grades again in ABC 101, so Canvas marks them graded.",
+         "Grades stay the same, except a late submission may have its late deduction taken again."),
     "grader_quiz_clear_pending.py --apply":
-        ("Clear \"needs grading\" on quizzes in ABC 101 stuck on a question worth no points.",
-         "Students' scores don't change."),
+        ("Clear quizzes left waiting in ABC 101 on a question worth no points.",
+         "Scores normally don't change; any that do are reported."),
     "grader_quiz_mirror.py --spec s.json --create":
-        ("Create unpublished Classic copies of New Quizzes in ABC 101.", "Students can't see unpublished quizzes."),
+        ("Create unpublished Classic copies of New Quizzes in ABC 101.",
+         "Students can't see the new copies until they're published."),
     "grader_quiz_mirror.py --spec s.json --rebuild":
-        ("Delete and recreate the unpublished Classic copies of New Quizzes in ABC 101.",
-         "Students can't see unpublished quizzes."),
+        ("Delete Classic quizzes with the same titles in ABC 101 and recreate them as unpublished "
+         "copies of New Quizzes.", "Students can't see the new copies until they're published."),
     "grading_scheme_setup.py --file s.json --apply":
         ("Create a grading scheme in ABC 101.", "Students see no change until it's used."),
     "grading_scheme_setup.py --file s.json --assignment-ids 1,2 --apply":
@@ -210,13 +212,21 @@ GRADING_TOOLS = {
         ("Give some assignments in ABC 101 a copy of their shared rubric without one criterion.",
          "Students see the new rubric on those assignments right away."),
     "peer_review_schedule.py --apply":
-        ("Pair students for peer review in ABC 101.", "Students see their peer reviews to do right away."),
+        ("Pair students for peer review in the course its schedule names, if it's inside the scheduled "
+         "window.", "Students see their peer reviews to do right away."),
+    "grading_scheme_setup.py --file s.json --set-course-default --apply":
+        ("Create a grading scheme in ABC 101 and make it the course's grading scheme.",
+         "Students see their course grade shown in it right away."),
+    "sandbox_new_quiz_fixtures.py --apply --teardown --quiz-id 5":
+        ("Delete the test quiz from the sandbox course.", "Only the sandbox course changes."),
+    "sandbox_new_quiz_fixtures.py --apply --publish":
+        ("Add a test quiz to the sandbox course and publish it.", "Only the sandbox course changes."),
     "sandbox_rubric_fixtures.py --apply":
         ("Add test items to the sandbox course.", "Only the sandbox course changes."),
     "sandbox_rubric_fixtures.py --teardown":
         ("Delete the test items from the sandbox course.", "Only the sandbox course changes."),
     "sandbox_new_quiz_fixtures.py --apply":
-        ("Add test items to the sandbox course.", "Only the sandbox course changes."),
+        ("Add a test quiz to the sandbox course.", "Only the sandbox course changes."),
     "new_quiz_crud_probe.py --apply":
         ("Create, change and delete a test quiz in the sandbox course.", "Only the sandbox course changes."),
 }
@@ -240,3 +250,21 @@ def test_sending_staged_comments_isnt_taken_for_a_grade_update(course):
     assert "grades and comments" not in r and "hidden until you post them" not in r
     assert gg._grader_push_checkpoint(T + "grader_push_comments.py --update") is None
     assert gg._grader_push_checkpoint(T + "grader_push.py --challenge-dir g --update")
+
+
+
+def test_a_sandbox_tool_aimed_at_another_course_doesnt_say_sandbox(course):
+    r = _ask("sandbox_rubric_fixtures.py --course-id 4242 --apply")
+    assert "sandbox" not in r and r.startswith("This changes the course it's aimed at in Canvas.")
+
+
+def test_staged_comments_in_the_turn_of_the_confirm_are_refused(tmp_path):
+    import json as _json
+    p = tmp_path / "t.jsonl"
+    confirm = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash",
+               "input": {"command": T + "grader_push.py --challenge-dir g --mark-reviewed --yes"}}]}}
+    p.write_text(_json.dumps({"type": "user", "message": {"content": "I read them"}}) + "\n"
+                 + _json.dumps(confirm) + "\n")
+    cmd = T + "grader_push_comments.py --task-dir g --assignment-id 77 --update --yes"
+    assert gg.sequence_refusal("Bash", {"command": cmd}, str(p)) == gg._READ_FIRST
+    assert gg.sequence_refusal("Bash", {"command": cmd}, None) is None

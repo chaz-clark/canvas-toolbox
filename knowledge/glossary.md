@@ -28,6 +28,10 @@ _Avoid_: User (for a student), user number
 Canvas's built-in fake student, used by Student View; never a real student.
 _Avoid_: Test user, dummy student
 
+**Sandbox course**:
+A Canvas course for trying things out, with no real students, only the Test Student. Changing it changes nothing a student sees.
+_Avoid_: Dev course, test course (alone)
+
 ### Courses and copies
 
 **Master**:
