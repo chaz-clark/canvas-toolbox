@@ -175,3 +175,68 @@ def test_a_chain_lists_every_change(course):
     r = gg.ask_reason("Bash", {"command": T + "canvas_sync.py --update && " + T + "blueprint_sync.py --update"})
     assert "Update ABC 101 in Canvas" in r and "Update the Blueprint course" in r
     assert r.count("Allow") == 1
+
+
+# --- other grading tools, rubrics, peer review, sandbox (#610, the next family) ----
+
+HELD = "Students see them right away unless the assignment holds grades until you post them."
+GRADING_TOOLS = {
+    "grader_standing.py --csv s.csv --assignment-id 77 --update":
+        ("Update the standing column on 'Lab 3 (fake)' in ABC 101 with the grades you computed.", HELD),
+    "grader_standing.py --csv s.csv --assignment-id 77 --update --post":
+        ("Update the standing column on 'Lab 3 (fake)' in ABC 101 with the grades you computed, "
+         "then post grades.", "Students see them right away."),
+    "grader_letter_comments.py --csv c.csv --assignment-id 77 --update":
+        ("Send your own comments, with no grade change, on 'Lab 3 (fake)' in ABC 101.", HELD),
+    "grader_push_comments.py --task-dir g --assignment-id 77 --update":
+        ("Send the reviewed comments on 'Lab 3 (fake)' in ABC 101.", HELD),
+    "grader_audit_workflow.py --fix":
+        ("Send stuck grades again, unchanged, in ABC 101, so Canvas marks them graded.",
+         "Students see no change in their grades."),
+    "grader_quiz_clear_pending.py --apply":
+        ("Clear \"needs grading\" on quizzes in ABC 101 stuck on a question worth no points.",
+         "Students' scores don't change."),
+    "grader_quiz_mirror.py --spec s.json --create":
+        ("Create unpublished Classic copies of New Quizzes in ABC 101.", "Students can't see unpublished quizzes."),
+    "grader_quiz_mirror.py --spec s.json --rebuild":
+        ("Delete and recreate the unpublished Classic copies of New Quizzes in ABC 101.",
+         "Students can't see unpublished quizzes."),
+    "grading_scheme_setup.py --file s.json --apply":
+        ("Create a grading scheme in ABC 101.", "Students see no change until it's used."),
+    "grading_scheme_setup.py --file s.json --assignment-ids 1,2 --apply":
+        ("Create a grading scheme in ABC 101 and use it on the chosen assignments.",
+         "Students see those assignments' grades shown in the scheme right away."),
+    "rubric_clone_without_criterion.py --rubric-id 9 --drop x --apply":
+        ("Give some assignments in ABC 101 a copy of their shared rubric without one criterion.",
+         "Students see the new rubric on those assignments right away."),
+    "peer_review_schedule.py --apply":
+        ("Pair students for peer review in ABC 101.", "Students see their peer reviews to do right away."),
+    "sandbox_rubric_fixtures.py --apply":
+        ("Add test items to the sandbox course.", "Only the sandbox course changes."),
+    "sandbox_rubric_fixtures.py --teardown":
+        ("Delete the test items from the sandbox course.", "Only the sandbox course changes."),
+    "sandbox_new_quiz_fixtures.py --apply":
+        ("Add test items to the sandbox course.", "Only the sandbox course changes."),
+    "new_quiz_crud_probe.py --apply":
+        ("Create, change and delete a test quiz in the sandbox course.", "Only the sandbox course changes."),
+}
+
+
+@pytest.mark.parametrize("cmd,said", GRADING_TOOLS.items())
+def test_grading_tools_say_what_changes(course, cmd, said):
+    r = _ask(cmd)
+    sentence, when = said
+    assert r.startswith(f"{sentence} {when}"), r
+    assert ".py" not in r and "--" not in r and not re.search(r"#\d+", r)
+
+
+def test_rubric_recommender_keeps_the_plain_fallback(course):
+    assert _ask("rubric_recommender.py --apply").startswith("This changes ABC 101 in Canvas.")
+
+
+def test_sending_staged_comments_isnt_taken_for_a_grade_update(course):
+    """It sends comments only and doesn't hold them; the grade update's prompt said both."""
+    r = _ask("grader_push_comments.py --task-dir g --assignment-id 77 --update")
+    assert "grades and comments" not in r and "hidden until you post them" not in r
+    assert gg._grader_push_checkpoint(T + "grader_push_comments.py --update") is None
+    assert gg._grader_push_checkpoint(T + "grader_push.py --challenge-dir g --update")

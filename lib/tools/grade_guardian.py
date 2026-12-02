@@ -1053,7 +1053,7 @@ def _grader_push_checkpoint(cmd: str) -> str | None:
         return None
     if "grader_correct" in cmd:
         return "correct" if _WRITE_FLAG.search(cmd) else None
-    if "grader_push" not in cmd:
+    if not re.search(r"grader_push(?![\w])", cmd):  # not grader_push_comments (#610 review)
         return None
     if any(re.search(re.escape(f) + r"\b", cmd)
            for f in ("--grade-only", "--test-user", "--retract")):
@@ -1224,6 +1224,54 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
     return None
 
 
+_SANDBOX = "Only the sandbox course changes."
+_HELD_WHEN = "Students see them right away unless the assignment holds grades until you post them."
+
+
+def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple[str, str] | None:
+    """Grading tools besides the grading checkpoints, rubrics, peer review and the
+    sandbox fixtures: what changes, and when students see it (#610)."""
+    def given(f):
+        return _flag(seg, f)[0]
+    if name == "grader_standing.py":
+        post = given("--post")
+        return (f"Update the standing column{_on(a)} in {c} with the grades you computed"
+                f"{', then post grades' if post else ''}.",
+                "Students see them right away." if post else _HELD_WHEN)
+    if name == "grader_letter_comments.py":
+        return (f"Send your own comments, with no grade change,{_on(a)} in {c}.", _HELD_WHEN)
+    if name == "grader_push_comments.py":
+        return (f"Send the reviewed comments{_on(a)} in {c}.", _HELD_WHEN)
+    if name == "grader_audit_workflow.py":
+        return (f"Send stuck grades again, unchanged, in {c}, so Canvas marks them graded.",
+                "Students see no change in their grades.")
+    if name == "grader_quiz_clear_pending.py":
+        return (f"Clear \"needs grading\" on quizzes in {c} stuck on a question worth no points.",
+                "Students' scores don't change.")
+    if name == "grader_quiz_mirror.py":
+        what = ("Delete and recreate the unpublished Classic copies" if given("--rebuild")
+                else "Create unpublished Classic copies")
+        return (f"{what} of New Quizzes in {c}.", "Students can't see unpublished quizzes.")
+    if name == "grading_scheme_setup.py":
+        if given("--assignment-ids"):
+            return (f"Create a grading scheme in {c} and use it on the chosen assignments.",
+                    "Students see those assignments' grades shown in the scheme right away.")
+        return (f"Create a grading scheme in {c}.", "Students see no change until it's used.")
+    if name == "rubric_clone_without_criterion.py":
+        return (f"Give some assignments in {c} a copy of their shared rubric without one "
+                "criterion.", "Students see the new rubric on those assignments right away.")
+    if name == "peer_review_schedule.py":
+        return (f"Pair students for peer review in {c}.",
+                "Students see their peer reviews to do right away.")
+    if name == "sandbox_rubric_fixtures.py" and given("--teardown"):
+        return ("Delete the test items from the sandbox course.", _SANDBOX)
+    if name in ("sandbox_rubric_fixtures.py", "sandbox_new_quiz_fixtures.py"):
+        return ("Add test items to the sandbox course.", _SANDBOX)
+    if name == "new_quiz_crud_probe.py":
+        return ("Create, change and delete a test quiz in the sandbox course.", _SANDBOX)
+    return None
+
+
 def _write_part(name: str, seg: str) -> tuple[str, str]:
     """(sentence, when) for one Canvas-writing part of a command (#610)."""
     if name == "module_settings_sync.py":  # writes to the Master course unless --target
@@ -1235,7 +1283,8 @@ def _write_part(name: str, seg: str) -> tuple[str, str]:
         aid = _AID.search(seg)
         a, c = _mirror_names(aid.group(1) if aid else None, seg)
         a = a if aid else None
-    said = _accommodation_sentence(name, seg, a, c) or _content_sentence(name, seg, c)
+    said = (_accommodation_sentence(name, seg, a, c) or _content_sentence(name, seg, c)
+            or _grading_tools_sentence(name, seg, a, c))
     return said or (f"This changes {c} in Canvas.", "Students may see it right away.")
 
 
@@ -1355,7 +1404,7 @@ def _shows_review(name: str, tool_input: dict) -> bool:
     cmd = tool_input.get("command", "") or ""
     if "_all_comments.md" in cmd:
         return True
-    return ("grader_push" in cmd and not _WRITE_FLAG.search(cmd)
+    return (bool(re.search(r"grader_push(?![\w])", cmd)) and not _WRITE_FLAG.search(cmd)
             and not re.search(r"--mark-reviewed\b", cmd))
 
 
