@@ -1,58 +1,37 @@
 """
 Sprint 2 regression tests — Safe to Work In
 Covers issues: #4, #6
+
+Live: each reads the one sandbox pull a session makes (conftest.sandbox_pull),
+which first plants the local-only files a pull must keep (conftest.PULL_KEEPS).
+The sweep itself is unit-tested without Canvas in
+test_canvas_sync_metadata_sidecars.py; these check that a real pull keeps them.
 """
-import subprocess
-import sys
+import json
 from pathlib import Path
 
-from conftest import sandbox_env  # noqa: F401  (used as fixture via import)
+from conftest import PULL_KEEPS, sandbox_pull  # noqa: F401  (used as fixture via import)
+
+
+def _kept(suffix):
+    (rel,) = [r for r in PULL_KEEPS if r.endswith(suffix)]
+    return Path(rel)
 
 
 # ---------------------------------------------------------------------------
 # #4 — course_ref/ must survive --pull
 # ---------------------------------------------------------------------------
 
-def test_course_ref_survives_pull(sandbox_env):
+def test_course_ref_survives_pull(sandbox_pull):
     """#4: files in course_ref/ must not be deleted by a full --pull."""
-    test_file = Path("course_ref/_regression_test.txt")
-    test_file.parent.mkdir(exist_ok=True)
-    test_file.write_text("regression sentinel")
-
-    try:
-        result = subprocess.run(
-            [sys.executable, "lib/tools/canvas_sync.py", "--pull", "--quiet"],
-            env=sandbox_env,
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode == 0, f"Pull failed:\n{result.stderr}"
-        assert test_file.exists(), (
-            "REGRESSION #4: course_ref/ file was deleted by --pull"
-        )
-    finally:
-        test_file.unlink(missing_ok=True)
+    assert _kept(".txt").exists(), "REGRESSION #4: course_ref/ file was deleted by --pull"
 
 
-def test_questions_json_survives_pull(sandbox_env):
+def test_questions_json_survives_pull(sandbox_pull):
     """#4: *.questions.json files in course/ must not be deleted by --pull."""
-    import json
-    test_file = Path("course/_regression_test.questions.json")
-    test_file.write_text(json.dumps([{"question_name": "regression test"}]))
-
-    try:
-        result = subprocess.run(
-            [sys.executable, "lib/tools/canvas_sync.py", "--pull", "--quiet"],
-            env=sandbox_env,
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode == 0, f"Pull failed:\n{result.stderr}"
-        assert test_file.exists(), (
-            "REGRESSION #4: .questions.json file in course/ was deleted by --pull"
-        )
-    finally:
-        test_file.unlink(missing_ok=True)
+    assert _kept(".questions.json").exists(), (
+        "REGRESSION #4: .questions.json file in course/ was deleted by --pull"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -61,7 +40,6 @@ def test_questions_json_survives_pull(sandbox_env):
 
 def test_new_quiz_sidecar_created(sandbox_pull):
     """#6: NewQuiz entries in the index must have quiz_engine and settings_path."""
-    import json
     index = sandbox_pull
     new_quizzes = [
         (fp, meta) for fp, meta in index.get("files", {}).items()
@@ -92,21 +70,8 @@ def test_new_quiz_sidecar_created(sandbox_pull):
         )
 
 
-def test_new_quiz_sidecar_survives_pull(sandbox_env):
+def test_new_quiz_sidecar_survives_pull(sandbox_pull):
     """#6: .newquiz.json sidecar files must not be deleted by --pull cleanup."""
-    test_file = Path("course/_regression_test.newquiz.json")
-    test_file.write_text('{"quiz_engine": "new_quiz", "settings": {}, "items": []}')
-
-    try:
-        result = subprocess.run(
-            [sys.executable, "lib/tools/canvas_sync.py", "--pull", "--quiet"],
-            env=sandbox_env,
-            capture_output=True,
-            text=True,
-        )
-        assert result.returncode == 0, f"Pull failed:\n{result.stderr}"
-        assert test_file.exists(), (
-            "REGRESSION #6: .newquiz.json sidecar was deleted by --pull cleanup"
-        )
-    finally:
-        test_file.unlink(missing_ok=True)
+    assert _kept(".newquiz.json").exists(), (
+        "REGRESSION #6: .newquiz.json sidecar was deleted by --pull cleanup"
+    )
