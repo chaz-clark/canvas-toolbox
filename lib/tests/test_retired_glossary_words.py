@@ -165,9 +165,7 @@ SKILL_RETIRED = {
 # raise one to make a new use pass.
 SKILL_ALLOWLIST = {
     ("improve", "push"): 1,  # the kanban principle "Pull, don't push" (P-007), not a Canvas write
-    ("grading", "Zone 2"): 6, ("grading", "push"): 20, ("grading", "release"): 1,
-    ("grading", "post (a comment)"): 2, ("grading", "dry run"): 7, ("grading", "value-only"): 5,
-    ("grading", "challenge (for an assignment)"): 1, ("grading", "tier"): 1,
+    ("grading", "push"): 1,  # "push grades", a phrase instructors say that should load the skill
 }
 
 
