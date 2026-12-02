@@ -164,7 +164,6 @@ SKILL_RETIRED = {
 # Today's uses, per (skill, word). Lower a count when a rename removes uses; never
 # raise one to make a new use pass.
 SKILL_ALLOWLIST = {
-    ("audit", "Zone 2"): 1, ("audit", "push"): 3,
     ("course-build", "push"): 12, ("course-build", "dry run"): 1, ("course-build", "UNSURE"): 2,
     ("ferpa-deid", "Zone 1"): 1, ("ferpa-deid", "Zone 2"): 4,
     ("improve", "push"): 1,  # the kanban principle "Pull, don't push" (P-007), not a Canvas write
