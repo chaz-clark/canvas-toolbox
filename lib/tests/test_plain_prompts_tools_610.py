@@ -268,3 +268,19 @@ def test_staged_comments_in_the_turn_of_the_confirm_are_refused(tmp_path):
     cmd = T + "grader_push_comments.py --task-dir g --assignment-id 77 --update --yes"
     assert gg.sequence_refusal("Bash", {"command": cmd}, str(p)) == gg._READ_FIRST
     assert gg.sequence_refusal("Bash", {"command": cmd}, None) is None
+
+
+
+# --- #628: the peer-review tools change Canvas, so they ask --------------------------
+
+def test_pairing_students_asks_in_plain_words(course):
+    r = _ask("peer_review_assign.py --assignment-id 77 --group-set 3 --apply")
+    assert r.startswith("Make each group's members peer reviewers of their groupmates on "
+                        "'Lab 3 (fake)' in ABC 101. Students see their peer reviews to do")
+    assert _ask("peer_review_assign.py --assignment-id 77 --group-set 3") is None
+
+
+def test_setting_up_a_peer_review_assignment_asks_in_plain_words(course):
+    r = _ask("peer_review_setup.py --title X --rubric r.json --apply")
+    assert r.startswith("Create an unpublished peer-review assignment with a peer rubric in ABC 101. "
+                        "Students can't see it until it's published.")
