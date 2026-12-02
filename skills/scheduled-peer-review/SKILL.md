@@ -13,7 +13,7 @@ idempotent `peer_review_assign.py` tool.
 ## Ownership boundary
 
 - Canonical tools, examples, and this skill live in `canvas-toolbox`.
-- The concrete workflow belongs in the course repository at
+- The concrete workflow belongs in the course folder at
   `.github/workflows/peer-review-sync.yml`.
 - The course schedule belongs at `.canvas/peer-review-schedule.yml`.
 - Do not install either automatically through `cb_flatten` or `cb_update`.
@@ -22,15 +22,15 @@ idempotent `peer_review_assign.py` tool.
 
 ## Setup
 
-1. Confirm the course repository is a flattened toolkit install and that
+1. Confirm the course folder is a flat-layout install of the toolkit and that
    `lib/tools/peer_review_assign.py` is present.
 2. Copy `scaffold/peer-review-schedule.yml.example` to
    `.canvas/peer-review-schedule.yml` and set the assignment/group set, term
    window, lock time, and `America/Denver` (or the course's actual IANA zone).
 3. Copy `scaffold/peer-review-sync.yml.example` to
    `.github/workflows/peer-review-sync.yml`.
-4. Authenticate the GitHub CLI for the course repository, then use the
-   secret-safe helper from the course repo:
+4. Authenticate the GitHub CLI for the course folder's GitHub repository, then use
+   the secret-safe helper from the course folder:
 
    ```text
    uv run python lib/tools/github_actions_setup.py --repo OWNER/COURSE
@@ -40,14 +40,14 @@ idempotent `peer_review_assign.py` tool.
    The helper reads only `CANVAS_API_TOKEN`, `CANVAS_BASE_URL`, and
    `CANVAS_COURSE_ID` from `.env`; it writes the first two as repository
    secrets and the course ID as a repository variable. It never prints secret
-   values. Without `--apply --yes`, it is a dry run.
+   values. Without `--apply --yes`, it only previews.
 5. Run the workflow manually with `apply` unchecked and verify the counts.
 6. Validate against a real Canvas sandbox. Only then set `allow_enrolled: true`
    for an enrolled production course and enable the schedule.
 
 ## Safety properties
 
-- The schedule is dry-run by default.
+- The schedule only previews by default.
 - The local lock time is evaluated with `zoneinfo`; the GitHub cron is only a
   polling cadence, so DST changes do not require editing the workflow.
 - Runs outside the configured window or before the lock time are no-ops.
@@ -66,8 +66,8 @@ idempotent `peer_review_assign.py` tool.
   default branch, and disables them in a public repository after 60 days with no repo
   activity. A stopped schedule produces no failure to notify you about — check the
   Actions tab before each peer-review window.
-- **Verified so far (sandbox, no enrolled students):** the in-window dry run delegates
+- **Verified so far (sandbox, no enrolled students):** the in-window preview delegates
   and prints counts only; a run outside the window is a no-op that exits 0; an unknown
   assignment fails the job with exit 2. **Not yet verified:** real pairing under the
   scheduler, which needs enrolled students (see `canvas_api_lessons_learned.md` L25).
-  Do that dry run on your own course before enabling the schedule.
+  Do that preview on your own course before enabling the schedule.
