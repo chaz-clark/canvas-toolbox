@@ -38,9 +38,12 @@ idempotent `peer_review_assign.py` tool.
    ```
 
    The helper reads only `CANVAS_API_TOKEN`, `CANVAS_BASE_URL`, and
-   `CANVAS_COURSE_ID` from `.env`; it writes the first two as repository
-   secrets and the course ID as a repository variable. It never prints secret
-   values. Without `--apply --yes`, it only previews.
+   `CANVAS_COURSE_ID`. The course ID comes from `.env` only; the token and the
+   Canvas address come from `.env`, or from the token file (`~/.canvas/config`)
+   when `.env` leaves them blank, which is the usual case since 2.18.0. It
+   writes the first two as repository secrets and the course ID as a repository
+   variable. It never prints secret values, and its preview says which file
+   each value comes from. Without `--apply --yes`, it only previews.
 5. Run the workflow manually with `apply` unchecked and verify the counts.
 6. Validate against a real Canvas sandbox. Only then set `allow_enrolled: true`
    for an enrolled production course and enable the schedule.
