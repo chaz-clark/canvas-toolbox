@@ -161,6 +161,9 @@ def _push(monkeypatch, tmp_path, capsys, page_result):
     monkeypatch.setattr(cs, "_save_index", lambda index: None)
     monkeypatch.setattr(cs, "_log_push", lambda *a, **k: None)
     monkeypatch.setattr(cs, "_push_page", page_result)
+    # Canvas unchanged since the refresh (#646 has its own tests); no read-back.
+    monkeypatch.setattr(cs, "_ok_to_send", lambda *a: "same")
+    monkeypatch.setattr(cs, "_record_canvas_version", lambda *a: None)
     monkeypatch.setattr(cs, "_UNSURE", [])
     monkeypatch.setenv("CANVAS_SYNC_NO_PROMPT", "test")
     cs.cmd_push()

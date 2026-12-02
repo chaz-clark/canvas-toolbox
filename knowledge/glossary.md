@@ -134,8 +134,12 @@ A change that may have landed and couldn't be confirmed by reading it back; chec
 _Avoid_: Unknown, UNSURE, maybe
 
 **Not tried**:
-A change the run never sent, because it stopped first.
-_Avoid_: Skipped (for this), pending
+A change the run never sent: it stopped first, or a check before sending found the item changed in Canvas or couldn't read it.
+_Avoid_: Skipped (for this), pending, held back
+
+**Changed in Canvas**:
+An item Canvas holds differently from the last refresh, for example edited in Canvas since then. An update leaves it alone (Not tried) unless the instructor names it with `--overwrite`, which replaces Canvas's version.
+_Avoid_: Drift, conflict (alone), stale (for Canvas's copy)
 
 ### Canvas
 

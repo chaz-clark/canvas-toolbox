@@ -29,7 +29,7 @@ This file contains the **detailed explanations and motivating cases** for projec
 
 **Application**: Always work from local files (`course/`, `grading/`, etc.). Only query Canvas when explicitly pulling fresh state.
 
-**Caveat**: this only holds if changes are made through the toolbox. If an instructor edits in Canvas directly, `--pull` before any further local edit or push (local wins on conflict, so a stale push erases the Canvas edits). Push the finished course to the Master course as a second, preserved source of truth. See the `course-build` skill.
+**Caveat**: this only holds if changes are made through the toolbox. If an instructor edits in Canvas directly, `--pull` before any further local edit or push (an update leaves alone items changed in Canvas since the last refresh, and `--overwrite <file>` replaces them only on the instructor's say-so). Push the finished course to the Master course as a second, preserved source of truth. See the `course-build` skill.
 
 ---
 

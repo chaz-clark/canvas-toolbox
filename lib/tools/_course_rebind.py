@@ -171,6 +171,13 @@ def apply_rebind(index: dict, plan: dict, new_course_id: str) -> dict:
         entry["canvas_id"] = new
         entry.pop("module_item_id", None)
         entry.pop("module_canvas_id", None)
+        # The old course's versions (#646): the new course's items are compared with
+        # the refresh's file hash instead, and an update says when they don't match.
+        entry.pop("canvas_hash", None)
+        entry.pop("sidecar_canvas_hash", None)
+    for key in ("homepage", "syllabus"):
+        if isinstance(out.get(key), dict):
+            out[key].pop("canvas_hash", None)
     return out
 
 
