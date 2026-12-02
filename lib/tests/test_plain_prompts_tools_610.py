@@ -101,30 +101,34 @@ def test_a_broken_mirror_never_costs_the_prompt(course, bad):
 
 CONTENT = {
     "canvas_sync.py --update":
-        ("Update ABC 101 in Canvas from your course folder: the items you changed are replaced "
-         "with your local copy.", "Students see changes to published items right away."),
+        ("Update ABC 101 in Canvas from your course folder: what you changed there (items, dates "
+         "and settings) replaces what's in Canvas.", "Students see changes to published items right away."),
     "canvas_sync.py --upload syllabus.pdf":
-        ("Upload a file from your course folder to ABC 101's Files.", "Students can see it unless its folder is hidden."),
+        ("Upload files from your course folder to ABC 101's Files; a file with the same name is replaced.",
+         "Students can see them unless their folder is hidden."),
     "canvas_sync.py --set-todo-dates dates.json":
         ("Set to-do dates on pages in ABC 101.", "Students see them in their to-do list right away."),
     "blueprint_sync.py --update":
         ("Update the Blueprint course from the Master course.",
-         "Section students see it only after the Blueprint is synced to their sections."),
+         "Students in the Course Sections see it only after the Course Sections are updated from the Blueprint."),
     "canvas_shell_create.py --draft d.json --apply":
-        ("Create a new item in ABC 101, unpublished.", "Students can't see it until it's published."),
+        ("Create a new item in ABC 101, unpublished where Canvas allows it.",
+         "Students can't see an unpublished item."),
     "canvas_shell_create.py --place assignment --title X --module-id 3 --apply":
         ("Place an existing item into modules in ABC 101.", "Students see it there if it's published."),
     "canvas_shell_create.py --publish assignment --title X --apply":
         ("Publish an item in ABC 101.", "Students can see it right away."),
     "course_homepage_build.py --schedule s.md --apply":
-        ("Replace ABC 101's home page with one built from your schedule.", "Students see it right away."),
+        ("Replace the home page of the course it's aimed at with one built from your schedule.",
+         "Students see it right away."),
     "module_settings_sync.py --apply":
-        ("Change module prerequisites and completion requirements in ABC 101.",
+        ("Change module prerequisites and requirements in the Master course.",
          "Students see the new requirements right away."),
     "course_quality_check.py --fix":
-        ("Delete duplicate items in ABC 101, keeping one of each.", "Students stop seeing the extras right away."),
+        ("Delete duplicate items in ABC 101, keeping one of each; a deleted duplicate assignment "
+         "takes its submissions and grades with it.", "Students stop seeing the extras right away."),
     "clo_catalog_import.py --write":
-        ("Add the course's learning outcomes from the catalog to ABC 101.", "Students don't see outcomes on their own."),
+        ("Add the course's outcomes from the catalog to ABC 101.", "Students don't see outcomes on their own."),
     "export_imscc.py --output x.imscc":
         ("Export ABC 101 from Canvas as a package file.", "Nothing in the course changes."),
 }
@@ -142,3 +146,32 @@ def test_content_runs_not_yet_worded_keep_the_plain_fallback(course):
     for cmd in ("canvas_sync.py --rebind --apply", "sync_to_new.py --apply",
                 "canvas_quiz_questions.py quiz.json --update"):
         assert _ask(cmd).startswith("This changes ABC 101 in Canvas."), cmd
+
+
+# --- #625 review: the right branch, the right course, every part of a chain --------
+
+def test_update_wins_over_upload_and_migration_keeps_the_fallback(course):
+    assert _ask("canvas_sync.py --update --upload x.pdf").startswith("Update ABC 101 in Canvas")
+    r = _ask("canvas_sync.py --migrate-from 1 --to 2 --apply --update")
+    assert r.startswith("This changes the course it's aimed at in Canvas.")
+
+
+@pytest.mark.parametrize("cmd", [
+    "CANVAS_COURSE_ID=999 uv run python lib/tools/canvas_sync.py --update",
+    "uv run python lib/tools/course_quality_check.py --fix --master",
+    "uv run python lib/tools/course_quality_check.py --fix --course 555",
+    "uv run python lib/tools/course_quality_check.py --fix --all",
+])
+def test_a_command_aimed_at_another_course_doesnt_name_the_folders(course, cmd):
+    r = gg.ask_reason("Bash", {"command": cmd})
+    assert "ABC 101" not in r and "the course it's aimed at" in r, r
+
+
+def test_module_settings_name_their_target(course):
+    assert "in course 555." in _ask("module_settings_sync.py --apply --target 555")
+
+
+def test_a_chain_lists_every_change(course):
+    r = gg.ask_reason("Bash", {"command": T + "canvas_sync.py --update && " + T + "blueprint_sync.py --update"})
+    assert "Update ABC 101 in Canvas" in r and "Update the Blueprint course" in r
+    assert r.count("Allow") == 1
