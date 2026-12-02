@@ -18,17 +18,17 @@ write in that voice. Never make up a new one when a profile exists.**
 ## How to name the student in it
 
 **Given name plus last initial — never a full surname**, not in headers, not in
-parentheticals, not in peer mentions. This is Zone 2-Adjacent text (constitution →
+parentheticals, not in peer mentions. This is student-facing text (constitution →
 FERPA discipline): the artifact IS the student-facing text, so a name belongs in it,
 but the convention limits what accumulates in the repo and in transcripts. It is
 exposure minimization, **not** de-identification — a first name plus an initial
 usually resolves to one person in a small section, so it never makes a name safe to
 place beside a score, a rubric criterion, or a standing. That line is unconditional.
 
-Operator-facing scaffolding in a working file — what you need to locate and confirm
-the right thread before delivering into it — is not student-facing text and may carry
+Delivery details in a working file (what you need to locate and confirm
+the right thread before delivering into it) are not student-facing text and may carry
 full names. The test is necessity for navigation, not convenience: if removing it
-wouldn't make the artifact harder to find, it isn't scaffolding. It lives under an
+wouldn't make the artifact harder to find, it isn't a delivery detail. They live under an
 already-gitignored path. See the constitution's FERPA section for the full rule.
 
 ## Find the profile — two layers
@@ -38,7 +38,7 @@ A voice has two parts, and they live in two places:
 | Layer | Location | Holds |
 |---|---|---|
 | **Instructor** | `~/.canvas/FEEDBACK_VOICE.md` | What stays true across every course the instructor teaches: core principles, dial settings, banned jargon and phrases, the "never recite scores" and poka-yoke rules |
-| **Course** | `grading/FEEDBACK_VOICE.md` | Only what differs for this course: comment shapes per assignment type, template openers, tier names, course-specific rules and examples |
+| **Course** | `grading/FEEDBACK_VOICE.md` | Only what differs for this course: comment shapes per assignment type, template openers, letter grade names, course-specific rules and examples |
 
 **Load both, instructor first, then the course.** Where they conflict the **course wins**
 — it overrides, it doesn't silently merge. If only one exists, use it alone: a course
@@ -46,7 +46,7 @@ profile that stands by itself (the DS250 / ITM327 / DS460 style) is still valid,
 fresh clone or a TA on another machine isn't left without a voice.
 
 The instructor layer is the instructor's own file in their home directory — never
-committed to a course repo, and not a credential (that is `~/.canvas/config`, which you
+committed to a course folder, and not a credential (that is `~/.canvas/config`, which you
 never read). Neither layer is student PII, so both are safe to read.
 
 Fallbacks when `grading/FEEDBACK_VOICE.md` is absent, in order:
@@ -101,7 +101,7 @@ or more course profiles repeating the same rules — offer to promote:
    moves; do it for them — don't hand them a dotfile to edit.
 3. Delete those lines from the course file, leaving only what is course-specific.
 
-Never promote a rule that names a course, tier, assignment type, or tool.
+Never promote a rule that names a course, letter grade, assignment type, or tool.
 
 ## Learn from edits
 
@@ -112,7 +112,7 @@ yourself — don't leave it for someone to remember:
 1. Compare the drafts to the instructor's edited text and extract **patterns**: words they
    cut, phrasings they shortened, structure they always changed, a dial that moved.
 2. Decide the layer for each:
-   - Only makes sense for this course (a tier frame, an opener, an assignment shape) →
+   - Only makes sense for this course (a letter-grade frame, an opener, an assignment shape) →
      `grading/FEEDBACK_VOICE.md`.
    - Would hold in any course (a banned word, a tone shift) → `~/.canvas/FEEDBACK_VOICE.md`.
    - Unsure → the course file; when the same pattern shows up in a second course's
@@ -129,6 +129,6 @@ never reach the next comment.
 ## Where this plugs in
 
 - **Grading feedback** (`grader_push` comments, `grader_letter_comments` End-Letter
-  notes): draft in the profile's voice, then the usual HG-5 review/push.
+  notes): draft in the profile's voice, then the usual review gate (HG-5) and update of grades in Canvas.
 - The profile shapes *voice only* — it never changes a grade, a rubric score, or the
   HG-5 gate. Load the `grading` skill for those.

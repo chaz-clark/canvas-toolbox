@@ -169,8 +169,6 @@ SKILL_ALLOWLIST = {
     ("grading", "Zone 2"): 6, ("grading", "push"): 20, ("grading", "release"): 1,
     ("grading", "post (a comment)"): 2, ("grading", "dry run"): 7, ("grading", "value-only"): 5,
     ("grading", "challenge (for an assignment)"): 1, ("grading", "tier"): 1,
-    ("voicing", "Zone 2"): 1, ("voicing", "course repo"): 1, ("voicing", "push"): 1,
-    ("voicing", "operator-facing scaffolding"): 1, ("voicing", "tier"): 3,
 }
 
 
