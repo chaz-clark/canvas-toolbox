@@ -66,4 +66,4 @@ what should I work on", "move C-012 to in progress / done", "prioritize the boar
 - **`audit`** — an audit's output is a set of `IMPROVEMENTS.md` cards (with `src: audit
   <date>`), so findings are tracked to closure instead of filed and forgotten.
 - **Handoffs** — a received handoff's action items become cards.
-- The board is course context (no student PII) — **Zone-1**, safe to read and commit.
+- The board is course context (no student PII): **AI-readable**, safe to read and commit.

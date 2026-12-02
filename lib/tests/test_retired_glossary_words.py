@@ -140,3 +140,83 @@ def test_tool_strings_use_no_retired_word_beyond_the_allowlist():
             problems.append(f"lib/tools/{tool}: {word!r} is down to {now} (allowlist {allowed}). "
                             f"Lower ALLOWLIST[{key!r}] to {now} in this PR so it can't creep back.")
     assert not problems, "\n".join(problems)
+
+
+# --- the skills (#609) ---------------------------------------------------------
+# The playbooks the AI follows must use the words the tools print. Their prose is
+# scanned (code spans and fenced blocks are commands and flags, left out) for the
+# retired words above plus words the skills used that tool strings don't. Each
+# rename PR lowers its skill's counts; a count left above zero is on purpose.
+
+SKILLS = REPO_ROOT / "skills"
+SKILL_RETIRED = {
+    **RETIRED,
+    "dry run": (re.compile(r"\bdry[ -]run", re.I), "preview"),
+    "UNSURE": (re.compile(r"\bUNSURE\b"), "Unsure"),
+    "value-only": (re.compile(r"\bvalue-only\b", re.I), "grades only"),
+    "challenge (for an assignment)": (re.compile(r"\bchallenge(?!-dir)\b", re.I),
+                                      "assignment / grading folder"),
+    "tier": (re.compile(r"\btiers?\b", re.I), "grade name"),
+    "operator-facing scaffolding": (re.compile(r"operator-facing scaffolding", re.I),
+                                    "course context"),
+}
+
+# Today's uses, per (skill, word). Lower a count when a rename removes uses; never
+# raise one to make a new use pass.
+SKILL_ALLOWLIST = {
+    ("accommodations", "Zone 2"): 1, ("accommodations", "dry run"): 1,
+    ("accommodations", "UNSURE"): 1,
+    ("audit", "Zone 2"): 1, ("audit", "push"): 3,
+    ("course-build", "push"): 12, ("course-build", "dry run"): 1, ("course-build", "UNSURE"): 2,
+    ("ferpa-deid", "Zone 1"): 1, ("ferpa-deid", "Zone 2"): 4,
+    ("improve", "push"): 1,  # the kanban principle "Pull, don't push" (P-007), not a Canvas write
+    ("grading", "Zone 2"): 6, ("grading", "push"): 20, ("grading", "release"): 1,
+    ("grading", "post (a comment)"): 2, ("grading", "dry run"): 7, ("grading", "value-only"): 5,
+    ("grading", "challenge (for an assignment)"): 1, ("grading", "tier"): 1,
+    ("scheduled-peer-review", "course repo"): 4, ("scheduled-peer-review", "dry run"): 4,
+    ("voicing", "Zone 2"): 1, ("voicing", "course repo"): 1, ("voicing", "push"): 1,
+    ("voicing", "operator-facing scaffolding"): 1, ("voicing", "tier"): 3,
+}
+
+
+def scan_prose(text: str) -> Counter:
+    """Count retired words in a skill's prose: code spans and fenced blocks left out."""
+    text = re.sub(r"```.*?```", "", text, flags=re.S)
+    text = GIT_HOOK.sub("", re.sub(r"`[^`\n]*`", "", text))
+    return +Counter({w: len(p.findall(text)) for w, (p, _) in SKILL_RETIRED.items()})
+
+
+def scan_skills() -> dict:
+    found = {}
+    for path in sorted(SKILLS.glob("*/SKILL.md")):
+        for word, n in scan_prose(path.read_text(encoding="utf-8")).items():
+            found[(path.parent.name, word)] = n
+    return found
+
+
+def test_prose_scanner_leaves_code_out():
+    md = ("Run a dry run first, then push.\n`grader_push.py --push --dry-run`\n"
+          "```\nuv run python lib/tools/x.py --dry-run\n```\n")
+    assert scan_prose(md) == {"dry run": 1, "push": 1}
+
+
+def test_every_skill_word_is_on_a_glossary_avoid_list():
+    avoid = " ".join(line.lower() for line in GLOSSARY.read_text(encoding="utf-8").splitlines()
+                     if line.startswith("_Avoid_:"))
+    for word in SKILL_RETIRED:
+        assert word.lower() in avoid, f"{word!r} is not on any _Avoid_ line in {GLOSSARY.name}"
+
+
+def test_skills_use_no_retired_word_beyond_the_allowlist():
+    found = scan_skills()
+    problems = []
+    for key in sorted(set(found) | set(SKILL_ALLOWLIST)):
+        skill, word = key
+        now, allowed = found.get(key, 0), SKILL_ALLOWLIST.get(key, 0)
+        if now > allowed:
+            problems.append(f"skills/{skill}/SKILL.md: {now} use(s) of {word!r} (allowlist "
+                            f"{allowed}). Use the glossary term: {SKILL_RETIRED[word][1]}.")
+        elif now < allowed:
+            problems.append(f"skills/{skill}/SKILL.md: {word!r} is down to {now} (allowlist "
+                            f"{allowed}). Lower SKILL_ALLOWLIST[{key!r}] to {now} in this PR.")
+    assert not problems, "\n".join(problems)
