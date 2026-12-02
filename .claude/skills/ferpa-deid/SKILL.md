@@ -1,6 +1,6 @@
 ---
 name: ferpa-deid
-description: Use for the de-identification / re-identification WORKFLOW — building the course-wide de-id master, de-identifying submissions or a gradebook (docx/pdf/xlsx/jupyter/databricks/text/comments) before anything reaches the LLM, re-identifying keyed results back to students, and scanning for name leaks. Load this when preparing student artifacts for AI processing or turning keyed results back into a named report. The FERPA *discipline* (never read Zone-2 files) is constitutional and always applies; this skill is the *how* of the de-id machinery.
+description: Use for the de-identification / re-identification WORKFLOW — building the course-wide de-id master, de-identifying submissions or a gradebook (docx/pdf/xlsx/jupyter/databricks/text/comments) before anything reaches the LLM, re-identifying keyed results back to students, and scanning for name leaks. Load this when preparing student artifacts for AI processing or turning keyed results back into a named report. The FERPA *discipline* (never read local-only files) is constitutional and always applies; this skill is the *how* of the de-id machinery.
 ---
 
 # FERPA de-identification / re-identification
@@ -11,11 +11,11 @@ locally.
 
 > The **constitution** (AGENTS.md) is the law: the name-bearing files
 > (`.deid_master.csv`, `.keymap.json`, `.known_names.txt`, `.review.csv`,
-> `submissions_raw/`, `feedback/_grader*.csv`) are **FERPA Zone-2** and are **never**
+> `submissions_raw/`, `feedback/_grader*.csv`) are **local only (FERPA)** and are **never**
 > read or displayed — verify with `wc -l`/`ls`, never `cat`/`head`/`grep`. This
 > skill runs the de-id tools; it never bypasses that rule.
 
-## The two-zone flow
+## AI-readable and local only
 
 ```
 raw submissions (names) ──deidentify──▶ opaque keys ──▶ LLM / analysis
@@ -23,8 +23,8 @@ raw submissions (names) ──deidentify──▶ opaque keys ──▶ LLM / an
         └────────── reidentify (BY KEY, local) ◀──────────────┘
 ```
 
-- **Zone 1 (cloud-safe):** de-identified keys + grades. Fine for the LLM.
-- **Zone 2 (local only, gitignored):** the keymap/master that links keys ↔ names.
+- **AI-readable:** de-identified keys + grades. Fine for the LLM and the cloud.
+- **Local only (gitignored):** the keymap/master that links keys ↔ names.
 
 ## Building the master
 
@@ -59,7 +59,7 @@ format adapter. The standalone adapters exist for direct/one-off use:
   position / sort order — that misattributes results. If two batches share user_ids,
   that's expected; the keymap disambiguates.
 - `grader_reidentify_gradebook.py` re-identifies a de-identified gradebook.
-- Re-identified output is Zone-2 — write it outside any cloud-synced or git-tracked
+- Re-identified output is local only: write it outside any cloud-synced or git-tracked
   path (e.g. `~/Downloads/`), never back into the repo.
 
 ## Verifying no leak
