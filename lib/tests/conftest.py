@@ -153,10 +153,27 @@ def sandbox_workdir(tmp_path_factory):
     return d
 
 
+# Local-only files a full --pull must never delete (#4, #6), planted by sandbox_pull.
+PULL_KEEPS = {
+    "course_ref/regression_sentinel.txt": "regression sentinel",
+    "course/regression_sentinel.questions.json": json.dumps([{"question_name": "regression test"}]),
+    "course/regression_sentinel.newquiz.json": json.dumps({"quiz_engine": "new_quiz", "settings": {}, "items": []}),
+}
+
+
 @pytest.fixture(scope="session")
 def sandbox_pull(sandbox_env, sandbox_workdir):
     """Run a full --pull against the sandbox once per session, in the sandbox
-    folder. Returns index."""
+    folder. Returns index.
+
+    First it plants the local-only files a pull must keep (test_sprint2, #4/#6),
+    so one pull checks them all instead of a 43 s pull per test. Their names
+    don't start with `_`: the sweep keeps every `_*.json`, so a name like that
+    would pass even with the protection gone."""
+    for rel, text in PULL_KEEPS.items():
+        p = sandbox_workdir / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
     result = subprocess.run(
         [sys.executable, "lib/tools/canvas_sync.py", "--pull", "--quiet"],
         env=sandbox_env,
