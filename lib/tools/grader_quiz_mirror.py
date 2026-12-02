@@ -387,7 +387,7 @@ def main() -> int:
         no_answer_in_a_row = (no_answer_in_a_row + 1
                               if r["quiz"] == "unsure" or _no_answer(r["why"]) else 0)
         if r["quiz"] == "unsure":
-            print("     UNSURE: Canvas's reply to making the quiz didn't come back, and it "
+            print("     Unsure: Canvas's reply to making the quiz didn't come back, and it "
                   "couldn't be confirmed in Canvas. Nothing more was added to it.")
             if rebuilt:
                 print("     (the old Classic Quiz was deleted)")
@@ -409,7 +409,7 @@ def main() -> int:
         for part in r["not_done"]:
             print(f"     not done: {part}")
         for part in r["unsure"]:
-            print(f"     UNSURE: {part} (Canvas's reply didn't come back; couldn't confirm it)")
+            print(f"     Unsure: {part} (Canvas's reply didn't come back; couldn't confirm it)")
         (incomplete if r["not_done"] or r["unsure"] else done).append(title)
 
     if not write:
@@ -428,7 +428,7 @@ def main() -> int:
         for t in incomplete:
             print(f"  - {t}")
     if unsure:
-        print(f"UNSURE: {len(unsure)}. Check Canvas for each title. If it's there, delete it "
+        print(f"Unsure: {len(unsure)}. Check Canvas for each title. If it's there, delete it "
               f"(it has no questions); either way, {again}:")
         for t in unsure:
             print(f"  - {t}")

@@ -318,7 +318,7 @@ def attach_rubric(course_id: str, assignment_id: int, title: str,
         if _cr.settle(shows_rubric):
             print("  (the connection dropped, but the rubric is on the assignment: it was attached)")
             return True, ""
-        return False, ("UNSURE: the connection dropped while attaching the rubric, and it "
+        return False, ("Unsure: the connection dropped while attaching the rubric, and it "
                        "couldn't be confirmed on the assignment. Running the same command "
                        "again is safe: it attaches a rubric only to an assignment that has none.")
     if not created:
@@ -469,7 +469,7 @@ def main() -> int:
         # Never sent again (#445): look for it by title instead.
         created, err = _cr.settle(lambda: find_existing(course_id, args.title)), ""
         if not created:
-            print(f"\nUNSURE: the connection dropped while creating {args.title!r}, and it "
+            print(f"\nUnsure: the connection dropped while creating {args.title!r}, and it "
                   f"couldn't be confirmed in Canvas. Running the same command again is safe: it looks "
                   f"for the title first and never makes a second copy.")
             return 1

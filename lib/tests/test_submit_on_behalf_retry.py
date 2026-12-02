@@ -181,7 +181,7 @@ def test_a_lost_submission_that_doesnt_read_back_is_unsure_and_not_sent_again(
     canvas.cut.add("gql_lost_before")
     rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas, comment="via Slack")
     assert rc == 1 and canvas.mutations == 1 and canvas.attempt == 0
-    assert "UNSURE" in out and "second attempt" in out and canvas.puts == 0
+    assert "Unsure" in out and "second attempt" in out and canvas.puts == 0
     assert "was uploaded" in out and "comment wasn't sent" in out
 
 
@@ -198,7 +198,7 @@ def test_a_lost_comment_that_doesnt_read_back_is_unsure_and_not_sent_again(
     canvas.cut.add("comment_lost_before")
     rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas, comment="via Slack")
     assert rc == 1 and canvas.puts == 1 and canvas.comments == [] and canvas.attempt == 1
-    assert "UNSURE" in out and "comment" in out.split("UNSURE")[1]
+    assert "Unsure" in out and "comment" in out.split("Unsure")[1]
 
 
 def test_an_earlier_copy_of_the_comment_doesnt_confirm_this_one(monkeypatch, capsys, tmp_path):
@@ -206,7 +206,7 @@ def test_an_earlier_copy_of_the_comment_doesnt_confirm_this_one(monkeypatch, cap
     canvas.comments = ["via Slack"]  # from an earlier run
     canvas.cut.add("comment_lost_before")
     rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas, comment="via Slack")
-    assert rc == 1 and canvas.comments == ["via Slack"] and "UNSURE" in out
+    assert rc == 1 and canvas.comments == ["via Slack"] and "Unsure" in out
 
 
 def test_a_submission_that_cant_be_read_first_submits_nothing(monkeypatch, capsys, tmp_path):
@@ -237,7 +237,7 @@ def test_a_submission_canvas_refuses_is_a_failure_not_unsure(monkeypatch, capsys
     canvas = _Canvas()
     canvas.fail.add("gql_errors")
     rc, _, out = _run(monkeypatch, capsys, tmp_path, canvas)
-    assert rc == 1 and "UNSURE" not in out and "not allowed" in out
+    assert rc == 1 and "Unsure" not in out and "not allowed" in out
 
 
 def test_a_refused_comment_doesnt_call_the_submission_failed(monkeypatch, capsys, tmp_path):

@@ -167,7 +167,7 @@ def test_a_lost_classic_reply_is_confirmed_by_reading_back(monkeypatch, capsys):
     course.cut.add("classic")
     rc, calls, out = _run(monkeypatch, capsys, course, "--quiz-id", "1",
                           "--multiplier", "1.5", "--apply")
-    assert rc == 0 and _posts(calls, "/extensions") == 1 and "UNSURE" not in out
+    assert rc == 0 and _posts(calls, "/extensions") == 1 and "Unsure" not in out
     assert "confirmed by reading it back" in out and "Done: 1" in out
 
 

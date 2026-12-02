@@ -636,7 +636,7 @@ def main() -> int:
             if not q.get("new_quiz") and q.get("assignment_id"):
                 assignment_ids.append(q["assignment_id"])
         elif state == "unsure":
-            print(f"  [UNSURE] {label}: {what}: {detail}")
+            print(f"  [Unsure] {label}: {what}: {detail}")
             unsure.append(f"{label}: {detail}")
         else:
             print(f"  [FAIL] {label}: {what}: {detail[:200]}")
