@@ -1053,7 +1053,7 @@ def _grader_push_checkpoint(cmd: str) -> str | None:
         return None
     if "grader_correct" in cmd:
         return "correct" if _WRITE_FLAG.search(cmd) else None
-    if "grader_push" not in cmd:
+    if not re.search(r"grader_push(?![\w])", cmd):  # not grader_push_comments (#610 review)
         return None
     if any(re.search(re.escape(f) + r"\b", cmd)
            for f in ("--grade-only", "--test-user", "--retract")):
@@ -1224,6 +1224,72 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
     return None
 
 
+_SANDBOX = "Only the sandbox course changes."
+_HELD_WHEN = ("Students see them right away unless the assignment holds grades until you post "
+              "them; students whose grades were already posted see them right away either way.")
+
+
+def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple[str, str] | None:
+    """Grading tools besides the grading checkpoints, rubrics, peer review and the
+    sandbox fixtures: what changes, and when students see it (#610)."""
+    def given(f):
+        return _flag(seg, f)[0]
+    if name == "grader_standing.py":
+        post = given("--post")
+        return (f"Update the standing column{_on(a)} in {c} with the grades you computed"
+                f"{', then post grades' if post else ''}.",
+                "Students see them right away." if post else _HELD_WHEN)
+    if name == "grader_letter_comments.py":
+        return (f"Send your own comments, with no grade change,{_on(a)} in {c}.", _HELD_WHEN)
+    if name == "grader_push_comments.py":
+        return (f"Send the reviewed comments{_on(a)} in {c}.", _HELD_WHEN)
+    if name == "grader_audit_workflow.py":
+        return (f"Send stuck grades again in {c}, so Canvas marks them graded.",
+                "Grades stay the same, except a late submission may have its late deduction "
+                "taken again.")
+    if name == "grader_quiz_clear_pending.py":
+        return (f"Clear quizzes left waiting in {c} on a question worth no points.",
+                "Scores normally don't change; any that do are reported.")
+    if name == "grader_quiz_mirror.py":
+        if given("--rebuild"):
+            return (f"Delete Classic quizzes with the same titles in {c} and recreate them as "
+                    "unpublished copies of New Quizzes.",
+                    "Students can't see the new copies until they're published.")
+        return (f"Create unpublished Classic copies of New Quizzes in {c}.",
+                "Students can't see the new copies until they're published.")
+    if name == "grading_scheme_setup.py":
+        if given("--set-course-default"):
+            return (f"Create a grading scheme in {c} and make it the course's grading scheme.",
+                    "Students see their course grade shown in it right away.")
+        if given("--assignment-ids"):
+            return (f"Create a grading scheme in {c} and use it on the chosen assignments.",
+                    "Students see those assignments' grades shown in the scheme right away.")
+        return (f"Create a grading scheme in {c}.", "Students see no change until it's used.")
+    if name == "rubric_clone_without_criterion.py":
+        return (f"Give some assignments in {c} a copy of their shared rubric without one "
+                "criterion.", "Students see the new rubric on those assignments right away.")
+    if name == "peer_review_schedule.py":
+        return ("Pair students for peer review in the course its schedule names, if it's inside "
+                "the scheduled window.", "Students see their peer reviews to do right away.")
+    sandbox_tool = name in ("sandbox_rubric_fixtures.py", "sandbox_new_quiz_fixtures.py",
+                            "new_quiz_crud_probe.py")
+    if sandbox_tool and _aimed_elsewhere(name, seg):
+        return None  # aimed at a course it names: not certainly the sandbox
+    if name == "sandbox_rubric_fixtures.py":
+        if given("--teardown"):
+            return ("Delete the test items from the sandbox course.", _SANDBOX)
+        return ("Add test items to the sandbox course.", _SANDBOX)
+    if name == "sandbox_new_quiz_fixtures.py":
+        if given("--teardown"):
+            return ("Delete the test quiz from the sandbox course.", _SANDBOX)
+        if given("--publish"):
+            return ("Add a test quiz to the sandbox course and publish it.", _SANDBOX)
+        return ("Add a test quiz to the sandbox course.", _SANDBOX)
+    if name == "new_quiz_crud_probe.py":
+        return ("Create, change and delete a test quiz in the sandbox course.", _SANDBOX)
+    return None
+
+
 def _write_part(name: str, seg: str) -> tuple[str, str]:
     """(sentence, when) for one Canvas-writing part of a command (#610)."""
     if name == "module_settings_sync.py":  # writes to the Master course unless --target
@@ -1235,7 +1301,8 @@ def _write_part(name: str, seg: str) -> tuple[str, str]:
         aid = _AID.search(seg)
         a, c = _mirror_names(aid.group(1) if aid else None, seg)
         a = a if aid else None
-    said = _accommodation_sentence(name, seg, a, c) or _content_sentence(name, seg, c)
+    said = (_accommodation_sentence(name, seg, a, c) or _content_sentence(name, seg, c)
+            or _grading_tools_sentence(name, seg, a, c))
     return said or (f"This changes {c} in Canvas.", "Students may see it right away.")
 
 
@@ -1355,11 +1422,21 @@ def _shows_review(name: str, tool_input: dict) -> bool:
     cmd = tool_input.get("command", "") or ""
     if "_all_comments.md" in cmd:
         return True
-    return ("grader_push" in cmd and not _WRITE_FLAG.search(cmd)
+    return (bool(re.search(r"grader_push(?![\w])", cmd)) and not _WRITE_FLAG.search(cmd)
             and not re.search(r"--mark-reviewed\b", cmd))
 
 
+_COMMENT_SEND = re.compile(r"grader_push_comments(?![\w])")
+
+
 def _refusal_for(cmd: str, calls: list) -> str | None:
+    if _COMMENT_SEND.search(cmd) and _WRITE_FLAG.search(cmd):
+        # Staged comments are AI-drafted too: not in the turn of the confirm or the review.
+        bash = [(i.get("command", "") or "") for n, i in calls if n == "Bash"]
+        if (any(_grader_push_checkpoint(c) == "review" for c in bash)
+                or any(_shows_review(n, i) for n, i in calls)):
+            return _READ_FIRST
+        return None
     kind = _grader_push_checkpoint(cmd)
     if kind is None or "grader_post_policy" in cmd:  # posting grades has no step before it
         return None
@@ -1383,7 +1460,7 @@ def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | No
         return None
     cmd = (tool_input or {}).get("command", "") or ""
     pieces = [p for p in re.split(r"\|\||&&|[;|\n]", cmd) if p.strip()]
-    if not any(_grader_push_checkpoint(p) for p in pieces):
+    if not any(_grader_push_checkpoint(p) or _COMMENT_SEND.search(p) for p in pieces):
         return None
     calls = list(_turn_calls(transcript_path) or [])
     for piece in pieces:
