@@ -102,6 +102,18 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid) -> list:
                           headers, {"per_page": 100})
 
 
+def grade_to_resend(sub: dict) -> str | None:
+    """The grade to send again: the grade as entered, before any late deduction (#627).
+    Canvas applies the late policy to the grade it receives, so sending the shown
+    (deducted) grade takes the deduction a second time (L43)."""
+    if sub.get("entered_grade") not in (None, ""):
+        return str(sub["entered_grade"])
+    if sub.get("entered_score") is not None:
+        return f"{float(sub['entered_score']):g}"
+    g = sub.get("grade")
+    return None if g in (None, "") else str(g)
+
+
 def repost_grade(base: str, cid: str, headers: dict, aid, uid, grade: str) -> bool:
     """Idempotently re-post the EXISTING grade to force the state transition."""
     # The same grade with no comment: sending it twice changes nothing, so it's retried.
@@ -148,7 +160,7 @@ def main() -> int:
     stuck: list = []  # (aid, uid, grade)
     for aid in aids:
         for s in find_stuck_submissions(fetch_submissions(base, cid, headers, aid)):
-            stuck.append((aid, s["user_id"], s.get("grade")))
+            stuck.append((aid, s["user_id"], grade_to_resend(s)))
 
     if not stuck:
         print(f"No stuck submissions across {len(aids)} assignment(s) — every graded "
@@ -158,7 +170,7 @@ def main() -> int:
     print(f"⚠️  {len(stuck)} stuck submission(s) (grade posted but workflow_state "
           f"'submitted') across {len({a for a, _, _ in stuck})} assignment(s):")
     for aid, uid, grade in stuck:
-        print(f"    assignment {aid}  user_id {uid}  grade={grade}")
+        print(f"    assignment {aid}  user_id {uid}  grade as entered={grade}")
 
     if not args.fix:
         print("\n--check only. Re-run with --fix (--allow-enrolled) to idempotently re-post "

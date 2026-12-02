@@ -192,8 +192,8 @@ GRADING_TOOLS = {
     "grader_push_comments.py --task-dir g --assignment-id 77 --update":
         ("Send the reviewed comments on 'Lab 3 (fake)' in ABC 101.", HELD),
     "grader_audit_workflow.py --fix":
-        ("Send stuck grades again in ABC 101, so Canvas marks them graded.",
-         "Grades stay the same, except a late submission may have its late deduction taken again."),
+        ("Send stuck grades again, unchanged, in ABC 101, so Canvas marks them graded.",
+         "Students see no change in their grades."),  # true since #627 sends the grade as entered
     "grader_quiz_clear_pending.py --apply":
         ("Clear quizzes left waiting in ABC 101 on a question worth no points.",
          "Scores normally don't change; any that do are reported."),

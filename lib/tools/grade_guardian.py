@@ -1245,9 +1245,8 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
     if name == "grader_push_comments.py":
         return (f"Send the reviewed comments{_on(a)} in {c}.", _HELD_WHEN)
     if name == "grader_audit_workflow.py":
-        return (f"Send stuck grades again in {c}, so Canvas marks them graded.",
-                "Grades stay the same, except a late submission may have its late deduction "
-                "taken again.")
+        return (f"Send stuck grades again, unchanged, in {c}, so Canvas marks them graded.",
+                "Students see no change in their grades.")
     if name == "grader_quiz_clear_pending.py":
         return (f"Clear quizzes left waiting in {c} on a question worth no points.",
                 "Scores normally don't change; any that do are reported.")

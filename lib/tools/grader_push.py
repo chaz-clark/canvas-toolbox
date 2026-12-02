@@ -974,6 +974,7 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
                     "grade": s.get("grade"),
                     "score": s.get("score"),
                     "entered_score": s.get("entered_score"),  # before any late deduction
+                    "entered_grade": s.get("entered_grade"),  # as entered, for a re-send (#627)
                     # Duplicate-comment Andon + resubmission classifier: graded_at set
                     # = Canvas already graded this; submitted_at > graded_at = resubmission.
                     "graded_at": s.get("graded_at"),
@@ -2905,7 +2906,7 @@ def _main() -> int:
     # re-post the SAME grade to force "submitted" -> "graded" (never a new grade).
     if pushed and args.update and pushed_uids:
         try:
-            from grader_audit_workflow import find_stuck_submissions, repost_grade
+            from grader_audit_workflow import find_stuck_submissions, grade_to_resend, repost_grade
             time.sleep(2)  # let Canvas process the writes
             fresh = fetch_submissions(base, cid, headers, args.assignment_id)
             stuck = [s for s in find_stuck_submissions(fresh)
@@ -2917,7 +2918,7 @@ def _main() -> int:
                 if args.auto_fix_workflow:
                     fixed = sum(1 for s in stuck
                                 if repost_grade(base, cid, headers, args.assignment_id,
-                                                s["user_id"], s.get("grade")))
+                                                s["user_id"], grade_to_resend(s)))
                     print(f"   ✓ sent the existing grade again for {fixed}/{len(stuck)} to force "
                           "the transition.")
                 else:
