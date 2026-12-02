@@ -193,7 +193,7 @@ GRADING_TOOLS = {
         ("Send the reviewed comments on 'Lab 3 (fake)' in ABC 101.", HELD),
     "grader_audit_workflow.py --fix":
         ("Send stuck grades again, unchanged, in ABC 101, so Canvas marks them graded.",
-         "Students see no change in their grades."),  # true since #627 sends the grade as entered
+         "Students see no change: one the current late policy would change is left alone."),  # #627
     "grader_quiz_clear_pending.py --apply":
         ("Clear quizzes left waiting in ABC 101 on a question worth no points.",
          "Scores normally don't change; any that do are reported."),

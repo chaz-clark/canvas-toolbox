@@ -34,6 +34,7 @@ import sys
 
 import requests
 import _canvas_retry as _cr  # retry through a dropped connection (#445, #616)
+from grader_quiz_clear_pending import _same_grade, regraded_score  # the late-policy check (#627)
 
 
 def _req(method: str, url: str, **kwargs):
@@ -103,15 +104,45 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid) -> list:
 
 
 def grade_to_resend(sub: dict) -> str | None:
-    """The grade to send again: the grade as entered, before any late deduction (#627).
+    """The grade to send again: the score as entered, before any late deduction (#627).
     Canvas applies the late policy to the grade it receives, so sending the shown
-    (deducted) grade takes the deduction a second time (L43)."""
-    if sub.get("entered_grade") not in (None, ""):
-        return str(sub["entered_grade"])
-    if sub.get("entered_score") is not None:
-        return f"{float(sub['entered_score']):g}"
-    g = sub.get("grade")
-    return None if g in (None, "") else str(g)
+    (deducted) grade takes the deduction a second time (L43). Never the letter: Canvas
+    would store the scheme's score for it, not the points entered. None when there's no
+    score as entered: the student is then left alone."""
+    entered = sub.get("entered_score")
+    return None if entered is None else f"{float(entered):g}"
+
+
+def fetch_assignment_meta(base: str, cid: str, headers: dict, aid) -> dict:
+    r = _req("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}", headers=headers,
+             timeout=_TIMEOUT)
+    r.raise_for_status()
+    return r.json() or {}
+
+
+def fetch_late_policy(base: str, cid: str, headers: dict) -> dict | None:
+    """The course's late policy; {} when it never had one (Canvas answers 404), None
+    when it can't be read."""
+    try:
+        r = _req("GET", f"{base}/api/v1/courses/{cid}/late_policy", headers=headers,
+                 timeout=_TIMEOUT)
+    except requests.RequestException:
+        return None
+    if r.status_code == 404:
+        return {}
+    if r.status_code >= 400:
+        return None
+    return (r.json() or {}).get("late_policy") or {}
+
+
+def read_score(base: str, cid: str, headers: dict, aid, uid):
+    """The submission's score after the fix, for the read-back; None if unreadable."""
+    try:
+        r = _req("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
+                 headers=headers, timeout=_TIMEOUT)
+    except requests.RequestException:
+        return None
+    return (r.json() or {}).get("score") if r.status_code < 400 else None
 
 
 def repost_grade(base: str, cid: str, headers: dict, aid, uid, grade: str) -> bool:
@@ -157,10 +188,10 @@ def main() -> int:
         guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
 
     aids = args.assignment_id or fetch_assignment_ids(base, cid, headers)
-    stuck: list = []  # (aid, uid, grade)
+    stuck: list = []  # (aid, submission)
     for aid in aids:
         for s in find_stuck_submissions(fetch_submissions(base, cid, headers, aid)):
-            stuck.append((aid, s["user_id"], grade_to_resend(s)))
+            stuck.append((aid, s))
 
     if not stuck:
         print(f"No stuck submissions across {len(aids)} assignment(s) — every graded "
@@ -168,32 +199,69 @@ def main() -> int:
         return 0
 
     print(f"⚠️  {len(stuck)} stuck submission(s) (grade posted but workflow_state "
-          f"'submitted') across {len({a for a, _, _ in stuck})} assignment(s):")
-    for aid, uid, grade in stuck:
-        print(f"    assignment {aid}  user_id {uid}  grade as entered={grade}")
+          f"'submitted') across {len({a for a, _ in stuck})} assignment(s):")
+    for aid, s in stuck:
+        print(f"    assignment {aid}  user_id {s['user_id']}  grade {s.get('grade')} "
+              f"(as entered {grade_to_resend(s)})")
 
     if not args.fix:
         print("\n--check only. Re-run with --fix (--allow-enrolled) to idempotently re-post "
               "the existing grades and force the transition.")
         return 0
 
+    # #627: send each grade only when the current late policy, applied to the latest
+    # attempt, gives back exactly the grade shown now (as grader_quiz_clear_pending).
+    policy = fetch_late_policy(base, cid, headers) if any(s.get("late") for _, s in stuck) else {}
+    metas: dict = {}
+    ready, held = [], 0
+    for aid, s in stuck:
+        if aid not in metas:
+            try:
+                metas[aid] = fetch_assignment_meta(base, cid, headers, aid)
+            except requests.RequestException:
+                metas[aid] = None
+        meta, value = metas[aid], grade_to_resend(s)
+        after = (None if meta is None or value is None else
+                 regraded_score(s, policy, meta.get("points_possible"), meta.get("grading_type")))
+        if after is None or not _same_grade(after, s.get("score")):
+            held += 1
+            why = ("there's no score as entered to send" if value is None else
+                   "the assignment or the late policy couldn't be read" if after is None else
+                   f"the late policy now would make the grade {after:g}, not {s.get('score')} "
+                   "(it changed since grading, or the latest attempt is later)")
+            print(f"    left alone: assignment {aid}, user_id {s['user_id']}, because {why}. "
+                  "Mark it graded in SpeedGrader instead.")
+        else:
+            ready.append((aid, s, value))
+    if not ready:
+        print("\nNothing to fix without changing a grade. Nothing was changed.")
+        return 0
+
     if not args.yes:
-        print(f"\nThis re-posts {len(stuck)} EXISTING grade(s) to the LIVE course {cid} "
-              "(no grade values change).")
+        print(f"\nThis sends {len(ready)} grade(s) again, unchanged, to the LIVE course {cid}.")
         if input("Type 'fix' to proceed: ").strip().lower() != "fix":
             print("Aborted.")
             return 1
 
     fixed = failed = 0
-    for aid, uid, grade in stuck:
-        if repost_grade(base, cid, headers, aid, uid, grade):
-            fixed += 1
-        else:
+    for aid, s, value in ready:
+        uid = s["user_id"]
+        if not repost_grade(base, cid, headers, aid, uid, value):
             failed += 1
             print(f"    Not done: couldn't send the existing grade again for assignment {aid}, "
                   f"user_id {uid} (Canvas refused it or didn't answer).", file=sys.stderr)
-    print(f"\n✓ Re-posted {fixed} grade(s) to force the transition"
-          + (f"; {failed} failed." if failed else "."))
+            continue
+        now = read_score(base, cid, headers, aid, uid)
+        if now is None or not _same_grade(now, s.get("score")):
+            failed += 1
+            print(f"    Not done: assignment {aid}, user_id {uid}: the grade changed from "
+                  f"{s.get('score')} to {now}, or couldn't be read back. Check SpeedGrader.",
+                  file=sys.stderr)
+            continue
+        fixed += 1
+    print(f"\n✓ Sent {fixed} grade(s) again, unchanged, to force the transition"
+          + (f"; {failed} not done" if failed else "")
+          + (f"; {held} left alone." if held else "."))
     return 0 if not failed else 2
 
 
