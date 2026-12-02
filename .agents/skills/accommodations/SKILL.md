@@ -16,9 +16,9 @@ initiated for a specific student**.
 ## The identity contract
 
 Every tool here accepts `--deid-code <S-XXXXXX>` or `--user-id <n>` directly. You do
-**not** read `.deid_master.csv` to "look up" the student — that's a FERPA Zone-2
-violation. If the instructor says "give Ada extra time," ask them for Ada's
-deid_code or user_id; you never resolve the name yourself.
+**not** read `.deid_master.csv` to "look up" the student: it's local only, and reading it
+is a FERPA violation. If the instructor says "give Ada (fake name) a time extension," ask
+them for Ada's deid_code or user_id; you never resolve the name yourself.
 
 Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…for Ada."
 
@@ -39,9 +39,11 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
 ## Discipline
 
 - **A `[WARN]` about a module means the student still won't see the change.** A module that opens later wins over an earlier Available from, and a module whose prerequisites the student hasn't finished stays locked (lesson L37). Canvas has no per-student module dates, so tell the instructor the two options the tool names: change the module's Lock until date for everyone, or move the item. The line "the student needs to finish …" names where a chain of locked modules starts. The change is still written; it takes effect when the module unlocks.
-- **`--apply` is the write gate.** Every tool defaults to a dry-run preview; nothing
-  reaches Canvas until `--apply`. Preview first, confirm the target student + change,
-  then apply.
+- **`--apply` is the write gate.** Every tool defaults to a preview; nothing reaches
+  Canvas until `--apply`. Preview first, confirm the target student + change, then apply.
+  In Claude Code the run asks the instructor (a permission prompt saying what changes for
+  one student, never named). In any other AI tool, say in plain words what will change and
+  wait for a plain yes in chat before running it with `--apply` (2.20.1).
 - **`canvas_course_guard` runs, set for an intervention** (#475), in `exempt_by_date`,
   `student_late_accommodation`, `student_quiz_time_extension` and `submit_on_behalf`.
   The course the student is enrolled in (often a Blueprint-child Course Section) is
@@ -93,7 +95,7 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
   `submit_on_behalf` never sends the submission or the comment twice (a second
   submission is a second attempt in the student's record; a second comment is a second
   copy, lesson L50). A lost reply is settled by reading the student's submission back.
-  If it can't be confirmed it says **UNSURE**: tell the instructor to check the
+  If it can't be confirmed it says **Unsure**: tell the instructor to check the
   student's submission (or its comments) in SpeedGrader before running it again. If
   it says the submission went through but the comment wasn't added, add the comment in
   SpeedGrader; don't submit again. A file upload whose reply was lost is sent again,
