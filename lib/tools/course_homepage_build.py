@@ -59,6 +59,7 @@ FERPA
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 
 try:
     from _env_loader import force_utf8_console
@@ -603,7 +604,7 @@ def main() -> int:
     ap.add_argument("--output", help="Path to write the rendered HTML (default: stdout)")
     ap.add_argument("--date", help="Render the page as if today is this date "
                     "(YYYY-MM-DD; default: today). Useful for previewing.")
-    ap.add_argument("--apply", action="store_true",
+    add_write_flag(ap, "--apply", action="store_true",
                     help="Update the Canvas course's front page with the rendered HTML. "
                          "Uses CANVAS_COURSE_ID from env unless --course-id is passed. "
                          "Honors canvas_course_guard's enrolled-course write-gate.")

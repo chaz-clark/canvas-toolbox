@@ -154,6 +154,12 @@ If you don't have Windows 11 available, note that in your PR and the maintainer 
   preserved, deid before any LLM call, the salt+pseudonym pattern).
 - New tools have a `--help` that explains what they do + `--version` flag +
   some pure-logic unit tests.
+- A tool that changes Canvas declares the flag that turns writing on with
+  `add_write_flag` (`lib/tools/_write_flag.py`; `add_update_flag` for `--update`),
+  or says `WRITES_ON_EVERY_RUN = True`, and lists the same in
+  `grade_guardian.CANVAS_WRITERS`, so the instructor is asked before every run that
+  changes Canvas (#585). A new flag in such a tool that doesn't write on its own goes
+  in `lib/tests/data/canvas_writer_other_flags_585.txt`.
 - Changes that touch multiple tools are split across multiple commits where
   reasonable, not a single mega-diff.
 

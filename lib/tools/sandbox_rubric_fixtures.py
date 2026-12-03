@@ -50,6 +50,7 @@ identifiable and teardown only ever deletes fixtures it owns.
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 
 try:
     from _env_loader import force_utf8_console
@@ -450,8 +451,8 @@ def main() -> None:
     ap.add_argument("--course-id", default=None,
                     help="Course ID to seed (default: CANVAS_SANDBOX_ID from .env)")
     mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--apply", action="store_true", help="Create the fixtures (write)")
-    mode.add_argument("--teardown", action="store_true",
+    add_write_flag(mode, "--apply", action="store_true", help="Create the fixtures (write)")
+    add_write_flag(mode, "--teardown", action="store_true",
                       help="Delete all FIXTURE: assignments from the course")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="Bypass the safety guard (NOT recommended; sandbox should be safe)")

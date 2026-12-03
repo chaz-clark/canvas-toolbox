@@ -60,6 +60,7 @@ so faculty have a per-semester record of what was applied.
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 
 try:
     from _env_loader import force_utf8_console
@@ -301,7 +302,7 @@ def main() -> int:
                     help=f"SAS handoff YAML (default {str(_DEFAULT_HANDOFF)!r})")
     ap.add_argument("--audit-log", type=Path, default=_DEFAULT_AUDIT_LOG,
                     help=f"audit log path (default {str(_DEFAULT_AUDIT_LOG)!r})")
-    ap.add_argument("--apply", action="store_true",
+    add_write_flag(ap, "--apply", action="store_true",
                     help="actually invoke the downstream tools "
                          "(without this, dry-run prints planned commands)")
     args = ap.parse_args()

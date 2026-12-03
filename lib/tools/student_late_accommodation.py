@@ -91,6 +91,7 @@ accommodation primitives. Lifted from the DS 460 pilot and generalized.
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 
 try:
     from _env_loader import force_utf8_console
@@ -716,7 +717,7 @@ def main() -> int:
     ap.add_argument("--remove", action="store_true",
                     help="undo: delete the overrides this tool made for this student "
                      "alone; shared or hand-made overrides are skipped (#510)")
-    ap.add_argument("--apply", action="store_true",
+    add_write_flag(ap, "--apply", action="store_true",
                     help="actually write the change (without this, dry-run)")
     ap.add_argument("--force-recalc", dest="force_recalc", action="store_true",
                     default=False,

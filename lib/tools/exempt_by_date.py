@@ -84,6 +84,7 @@ Implements roadmap Phase 2 #10 — Global student exemption for late enrollment.
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import csv
 import os
 import sys
@@ -375,7 +376,7 @@ def main() -> int:
     scope.add_argument("--undo", action="store_true",
                       help="Remove excused status (undo previous exemptions)")
 
-    parser.add_argument("--apply", action="store_true",
+    add_write_flag(parser, "--apply", action="store_true",
                        help="Actually write changes (default is dry-run)")
 
     args = parser.parse_args()

@@ -38,6 +38,7 @@ def test_the_list_covers_every_canvas_writer_in_the_packages():
 def test_every_listed_flag_is_one_the_tool_really_has(name):
     src = (TOOLS / name).read_text()
     defined = set(re.findall(r"""add_argument\(\s*['"](--[\w-]+)""", src))
+    defined |= set(re.findall(r"""add_write_flag\(\s*[\w.]+\s*,\s*['"](--[\w-]+)""", src))  # #585
     if "add_update_flag" in src:
         defined |= {"--update", "--push"}
     assert set(gg.CANVAS_WRITERS[name]) <= defined, name

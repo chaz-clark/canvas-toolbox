@@ -21,6 +21,7 @@ Example:
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import os
 import subprocess
 import sys
@@ -167,7 +168,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Run scheduled peer-review pairing safely.")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     ap.add_argument("--config", required=True, type=Path)
-    ap.add_argument("--apply", action="store_true", help="Delegate the Canvas write.")
+    add_write_flag(ap, "--apply", action="store_true", help="Delegate the Canvas write.")
     ap.add_argument("--now", help="Testing only: ISO datetime, interpreted as UTC if naive.")
     args = ap.parse_args()
 

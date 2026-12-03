@@ -69,6 +69,7 @@ developed here.
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 
 try:
     from _env_loader import force_utf8_console
@@ -819,7 +820,7 @@ def main() -> None:
                     version=f"canvas-toolbox {__version__}")
     ap.add_argument("--report", action="store_true",
                     help="write findings to blueprint_orphan_pages.md")
-    ap.add_argument("--apply", action="store_true",
+    add_write_flag(ap, "--apply", action="store_true",
                     help="Phase 2 cleanup of multi-suffix orphans. Default: "
                          "dry-run. Pair with --apply-write to actually mutate "
                          "Canvas (otherwise --apply just plans + prints).")

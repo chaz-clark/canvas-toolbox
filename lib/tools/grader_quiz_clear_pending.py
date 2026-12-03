@@ -43,6 +43,7 @@ NEW QUIZZES (#427) — it holds any grade that would change
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import re
 from decimal import ROUND_HALF_UP, Decimal
 import sys
@@ -319,7 +320,7 @@ def main() -> int:
     g.add_argument("--assignment-id", help="the quiz's assignment id (Classic or New Quiz)")
     g.add_argument("--quiz-id", help="the classic quiz id directly")
     ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
-    ap.add_argument("--apply", action="store_true", help="actually post the 0s (else dry-run)")
+    add_write_flag(ap, "--apply", action="store_true", help="actually post the 0s (else dry-run)")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="bypass canvas_course_guard for your own enrolled course")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")

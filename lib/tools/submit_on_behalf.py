@@ -73,6 +73,7 @@ NOTIFICATIONS (when submission succeeds)
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import csv
 import os
 import sys
@@ -429,8 +430,7 @@ def main() -> int:
     )
 
     # Execution control
-    ap.add_argument(
-        "--apply",
+    add_write_flag(ap, "--apply",
         action="store_true",
         help="Actually submit (without this, dry-run preview)",
     )

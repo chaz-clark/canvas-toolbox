@@ -53,6 +53,7 @@ Implementation plan: docs/implementation/sync_to_new.md
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import json
 import os
 import sys
@@ -1175,7 +1176,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Deploy local course content to new Canvas course (Phase 4: modules + pages + assignments + files)",
     )
-    parser.add_argument("--apply", action="store_true",
+    add_write_flag(parser, "--apply", action="store_true",
                        help="Actually create content (default is dry-run preview)")
     parser.add_argument("--resume", action="store_true",
                        help="Continue a run that stopped partway: reuse items already in the "
