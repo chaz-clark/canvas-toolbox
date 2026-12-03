@@ -340,21 +340,34 @@ def _record_canvas_version(kind: str, entry: dict) -> None:
             entry[recorded] = _text_hash(text)
 
 
-def _share_page_version(index: dict, entry: dict) -> None:
-    """A page tracked twice (the home page and a module item, or two modules) holds
-    one version in Canvas: what was just recorded for one copy holds for the others."""
-    url, version = entry.get("page_url"), entry.get("canvas_hash")
-    if not url:
-        return
-    others = [m for m in index.get("files", {}).values() if m.get("type") == "Page"]
-    if index.get("homepage"):
-        others.append(index["homepage"])
-    for m in others:
-        if m is not entry and m.get("page_url") == url:
+def _share_canvas_version(index: dict, kind: str, entry: dict) -> None:
+    """One Canvas item tracked twice (a page that's also the home page, or an item in
+    two modules) holds one version in Canvas: what was just recorded for one copy
+    holds for the others (#646, #673). Pages match by page_url, everything else by
+    type and canvas_id."""
+    if kind == "Page":
+        url = entry.get("page_url")
+        if not url:
+            return
+        others = [m for m in index.get("files", {}).values()
+                  if m.get("type") == "Page" and m.get("page_url") == url]
+        if index.get("homepage", {}).get("page_url") == url:
+            others.append(index["homepage"])
+    else:
+        cid = entry.get("canvas_id")
+        if cid is None:
+            return
+        others = [m for m in index.get("files", {}).values()
+                  if m.get("type") == kind and str(m.get("canvas_id")) == str(cid)]
+    for _, recorded in _version_checks(kind, entry):
+        version = entry.get(recorded)
+        for m in others:
+            if m is entry:
+                continue
             if version:
-                m["canvas_hash"] = version
+                m[recorded] = version
             else:
-                m.pop("canvas_hash", None)
+                m.pop(recorded, None)
 
 
 def _left_alone(label: str, kind: str, meta: dict, overwrite: list, used: set,
@@ -2429,7 +2442,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
                 elif resp.status_code < 400:
                     index["homepage"]["hash"] = current_hash
                     _record_canvas_version("homepage", index["homepage"])
-                    _share_page_version(index, index["homepage"])
+                    _share_canvas_version(index, "Page", index["homepage"])
                     pushed_course_level.append("Homepage")
                     print(f"    OK")
                 else:
@@ -2614,8 +2627,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
                 if sidecar.exists():
                     index["files"][filepath_str]["sidecar_hash"] = _file_hash(sidecar)
             _record_canvas_version(item_type, index["files"][filepath_str])
-            if item_type == "Page":
-                _share_page_version(index, index["files"][filepath_str])
+            _share_canvas_version(index, item_type, index["files"][filepath_str])
             print(f"    OK")
             pushed += 1
         else:
@@ -2624,6 +2636,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
                 # settings went in): record Canvas's version so it isn't mistaken
                 # for a change made in Canvas next time (#646).
                 _record_canvas_version(item_type, index["files"][filepath_str])
+                _share_canvas_version(index, item_type, index["files"][filepath_str])
             if len(_UNSURE) > unsure_before:
                 # A create in this file may have landed: never "safe to send again".
                 print(f"    Unsure — a create may have reached Canvas; check before updating again")
