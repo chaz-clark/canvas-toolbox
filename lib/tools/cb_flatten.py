@@ -1007,6 +1007,12 @@ def main() -> int:
              "tools that never change Canvas run without a permission "
              "prompt (#397). Ask the instructor first; this flag records their yes.",
     )
+    ap.add_argument(
+        "--tighten-grading", action="store_true",
+        help="make sure nothing new in the grading area goes into git when its "
+             ".gitignore keeps out only the files it lists (#659). Ask the instructor "
+             "first; this flag records their yes.",
+    )
     args = ap.parse_args()
 
     root: Path = args.course_root
@@ -1131,8 +1137,14 @@ def main() -> int:
     print("\nbootstrap:")
     env_status = ensure_env_stub(root, args.apply)
     print(f"  .env: {env_status}")
-    from _grading_area import describe, ensure_grading_area  # #653
-    print(f"  {describe(ensure_grading_area(root, args.apply))}")
+    from _grading_area import (SELECTIVE_ASK, describe, ensure_grading_area,
+                               tighten_grading_gitignore)  # #653, #659
+    ga = ensure_grading_area(root, args.apply)
+    if ga == "selective" and args.tighten_grading:
+        ga = tighten_grading_gitignore(root, args.apply)
+    print(f"  {describe(ga)}")
+    if ga == "selective":
+        print(SELECTIVE_ASK)
     gm_status = ensure_glossary_map(root, '', args.apply)
     print(f"  GLOSSARY-MAP.md: {gm_status}")
     if gm_status == "stale-link":

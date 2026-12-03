@@ -745,6 +745,10 @@ def main() -> int:
                     help="add the recommended allow rules to .claude/settings.json, so "
                          "toolkit tools that never change Canvas run without a "
                          "permission prompt (#397). Ask the instructor first.")
+    ap.add_argument("--tighten-grading", action="store_true",
+                    help="make sure nothing new in the grading area goes into git when "
+                         "its .gitignore keeps out only the files it lists (#659). Ask "
+                         "the instructor first; this flag records their yes.")
     ap.add_argument("--no-token-check", action="store_true",
                     help="skip the read-only GET /users/self that verifies the Canvas "
                          "token still works (the only network call cb_update makes).")
@@ -772,6 +776,8 @@ def main() -> int:
             argv.append("--apply")
         if args.allow_rules:
             argv.append("--allow-rules")
+        if args.tighten_grading:
+            argv.append("--tighten-grading")
         old_argv, sys.argv = sys.argv, [sys.argv[0], *argv]
         try:
             return _cb_flatten.main()
@@ -832,8 +838,14 @@ def main() -> int:
     print(f"\nConstitution+skills pointer in {fname}: {status}")
     print(f"GLOSSARY-MAP.md: {ensure_glossary_map(course_root, toolkit_subdir, args.apply)}")
 
-    from _grading_area import describe, ensure_grading_area  # #653
-    print(describe(ensure_grading_area(course_root, args.apply)))
+    from _grading_area import (SELECTIVE_ASK, describe, ensure_grading_area,
+                               tighten_grading_gitignore)  # #653, #659
+    ga = ensure_grading_area(course_root, args.apply)
+    if ga == "selective" and args.tighten_grading:
+        ga = tighten_grading_gitignore(course_root, args.apply)
+    print(describe(ga))
+    if ga == "selective":
+        print(SELECTIVE_ASK.replace("    ", "  ", 1))
 
     hook_status = ensure_guardian_hook(course_root, toolkit_subdir, args.apply)
     print(f"grade_guardian hook (.claude/settings.json): {hook_status}")
