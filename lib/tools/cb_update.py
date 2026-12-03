@@ -832,6 +832,9 @@ def main() -> int:
     print(f"\nConstitution+skills pointer in {fname}: {status}")
     print(f"GLOSSARY-MAP.md: {ensure_glossary_map(course_root, toolkit_subdir, args.apply)}")
 
+    from _grading_folder import describe, ensure_grading_folder  # #653
+    print(describe(ensure_grading_folder(course_root, args.apply)))
+
     hook_status = ensure_guardian_hook(course_root, toolkit_subdir, args.apply)
     print(f"grade_guardian hook (.claude/settings.json): {hook_status}")
     if hook_status in ("installed", "would-install"):

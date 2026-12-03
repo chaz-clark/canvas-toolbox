@@ -1,0 +1,99 @@
+"""Tests: every install and toolkit update sets up the grading folder (#653).
+
+Before grading, an instructor had to run a separate setup step to get `grading/`
+and its own .gitignore. Now the installer (cb_init), the flat-layout install and
+update (cb_flatten) and the nested update (cb_update) all make sure it's there.
+An existing grading/.gitignore is never touched; no roster or name file is made.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+_TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
+if str(_TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TOOLS_DIR))
+
+import _grading_folder as gf  # noqa: E402
+
+
+def test_a_new_course_folder_gets_grading_with_its_gitignore(tmp_path):
+    assert gf.ensure_grading_folder(tmp_path, apply=True) == "created"
+    assert (tmp_path / "grading" / ".gitignore").read_text() == gf.GRADING_GITIGNORE
+    assert list((tmp_path / "grading").iterdir()) == [tmp_path / "grading" / ".gitignore"]
+
+
+def test_an_existing_grading_folder_without_one_gets_it(tmp_path):
+    (tmp_path / "grading" / "lab1").mkdir(parents=True)
+    assert gf.ensure_grading_folder(tmp_path, apply=True) == "added .gitignore"
+    assert (tmp_path / "grading" / ".gitignore").is_file()
+
+
+def test_an_existing_gitignore_is_never_touched(tmp_path):
+    (tmp_path / "grading").mkdir()
+    selective = "submissions_raw/\n.keymap.json\n"
+    (tmp_path / "grading" / ".gitignore").write_text(selective)
+    assert gf.ensure_grading_folder(tmp_path, apply=True) == "present"
+    assert (tmp_path / "grading" / ".gitignore").read_text() == selective
+
+
+def test_a_preview_writes_nothing(tmp_path):
+    assert gf.ensure_grading_folder(tmp_path, apply=False) == "would-create"
+    assert not (tmp_path / "grading").exists()
+    (tmp_path / "grading").mkdir()
+    assert gf.ensure_grading_folder(tmp_path, apply=False) == "would-add .gitignore"
+    assert not (tmp_path / "grading" / ".gitignore").exists()
+
+
+def test_git_shows_nothing_from_grading_but_its_gitignore_and_the_voicing_profile(tmp_path):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    gf.ensure_grading_folder(tmp_path, apply=True)
+    g = tmp_path / "grading"
+    (g / "lab1").mkdir()
+    (g / "lab1" / ".review.csv").write_text("x")
+    (g / "notes.md").write_text("x")
+    (g / "FEEDBACK_VOICE.md").write_text("voice")
+    out = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=tmp_path,
+                         capture_output=True, text=True, check=True).stdout
+    assert sorted(line[3:] for line in out.splitlines()) == [
+        "grading/.gitignore", "grading/FEEDBACK_VOICE.md"]
+
+
+def test_grading_setup_writes_the_same_file(tmp_path):
+    from build_deid_master import ensure_grading_gitignore
+    ensure_grading_gitignore(tmp_path / "grading")
+    assert (tmp_path / "grading" / ".gitignore").read_text() == gf.GRADING_GITIGNORE
+
+
+@pytest.mark.parametrize("status,words", [
+    ("created", "created, with its own .gitignore"), ("present", "ready"),
+    ("would-create", "would create")])
+def test_the_update_says_it_in_one_plain_line(status, words):
+    line = gf.describe(status)
+    assert line.startswith("grading folder: ") and words in line and "\n" not in line
+
+
+@pytest.mark.parametrize("tool", ["cb_init.py", "cb_flatten.py", "cb_update.py"])
+def test_every_install_and_update_path_calls_it(tool):
+    src = (_TOOLS_DIR / tool).read_text(encoding="utf-8")
+    assert "ensure_grading_folder(" in src
+
+
+def test_cb_init_makes_it_and_skips_the_toolkits_own_repo(tmp_path, capsys):
+    import cb_init
+    assert cb_init.step_10_gitignore(course_root=tmp_path, is_subdir=False, mode="adopter",
+                                     check_only=False)
+    assert (tmp_path / "grading" / ".gitignore").is_file()
+    assert "grading folder: created" in capsys.readouterr().out
+    other = tmp_path / "toolkit"
+    other.mkdir()
+    cb_init.step_10_gitignore(course_root=other, is_subdir=False, mode="maintainer",
+                              check_only=False)
+    assert not (other / "grading").exists()
+
+
+def test_the_helper_needs_only_the_standard_library():
+    src = (_TOOLS_DIR / "_grading_folder.py").read_text(encoding="utf-8")
+    imports = [ln for ln in src.splitlines() if ln.startswith(("import ", "from "))]
+    assert imports == ["from __future__ import annotations", "from pathlib import Path"]
