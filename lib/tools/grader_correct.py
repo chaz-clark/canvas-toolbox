@@ -79,6 +79,7 @@ from grader_push import (
     append_disclosure_tag,
     assignment_posts_manually,
     comments_to_supersede,
+    split_by_attempt,
     DISCLOSURE_TAGS,
     fetch_active_filter,
     fetch_submissions,
@@ -390,19 +391,25 @@ def main() -> int:
             if not p["comment"]:
                 continue
             try:
-                sc = (resp.json() or {}).get("submission_comments") or []
+                sub_after = resp.json() or {}
+                sc = sub_after.get("submission_comments") or []
                 new_id = (sc[-1] if sc else {}).get("id")
-            except (ValueError, TypeError):
-                new_id = None
+            except (ValueError, TypeError, AttributeError):
+                sub_after, new_id = {}, None
             if new_id is None:
                 continue
             lg.write(f"- {key}: comment {new_id} updated on assignment {aid}\n")
             # Supersede: delete this tool's earlier correction comment(s) for the same
             # student only after the new one landed, so a failed post never leaves
             # the student with nothing.
-            for s_key, s_id in comments_to_supersede(prior, {key}):
-                if s_id == new_id:
-                    continue
+            # Only one on the same attempt (#654): Canvas's answer carries the
+            # submission's comments, so a correction note on an earlier attempt is kept.
+            earlier_notes = [c for c in comments_to_supersede(prior, {key}) if c[1] != new_id]
+            replace, kept = split_by_attempt(earlier_notes, {key: uid}, {int(uid): sub_after})
+            for _k, k_id, earlier in kept:
+                print(f"    kept the correction note {k_id}: "
+                      + ("it's on an earlier attempt" if earlier else "I couldn't tell its attempt"))
+            for s_key, s_id in replace:
                 d = requests.delete(f"{url}/comments/{s_id}", headers=headers,
                                     timeout=_TIMEOUT)
                 if d.status_code < 400 or d.status_code == 404:

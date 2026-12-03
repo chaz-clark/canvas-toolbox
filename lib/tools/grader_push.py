@@ -317,10 +317,10 @@ def _on_current_attempt(comment: dict, sub: dict) -> bool | None:
     made, turned_in = _parse_canvas_ts(comment.get("created_at")), _parse_canvas_ts(sub.get("submitted_at"))
     if made is None or turned_in is None:
         return None
-    return made >= turned_in
+    return made > turned_in  # a tie keeps the comment: a second one beats a lost one
 
 
-def split_by_attempt(supersede: list, uid_by_key: dict, subs_by_uid: dict | None):
+def split_by_attempt(to_replace: list, uid_by_key: dict, subs_by_uid: dict | None):
     """Of the logged comments a run would replace, which are on the attempt the new
     comment goes on, and which are on an earlier one (#654). Returns (replace, keep):
     replace = [(key, comment_id)]; keep = [(key, comment_id, earlier: bool)], where
@@ -333,9 +333,9 @@ def split_by_attempt(supersede: list, uid_by_key: dict, subs_by_uid: dict | None
     A logged comment Canvas no longer has is in neither list. Reads only each
     comment's id, attempt and time; nothing from it is printed."""
     if subs_by_uid is None:
-        return [], [(k, c, False) for (k, c) in supersede]
+        return [], [(k, c, False) for (k, c) in to_replace]
     replace, keep = [], []
-    for key, comment_id in supersede:
+    for key, comment_id in to_replace:
         uid = uid_by_key.get(key)
         sub = subs_by_uid.get(int(uid)) if uid is not None else None
         if sub is None:
@@ -1040,6 +1040,7 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
                     "graded_at": s.get("graded_at"),
                     "submitted_at": s.get("submitted_at"),
                     "workflow_state": s.get("workflow_state"),
+                    "attempt": s.get("attempt"),  # a new comment goes on it (#654)
                     # #603, L51: a submission already posted shows a new grade or
                     # comment at once, whatever the posting policy.
                     "posted_at": s.get("posted_at"),
@@ -2358,6 +2359,7 @@ def _main() -> int:
                             "graded_at": s.get("graded_at"),
                             "submitted_at": s.get("submitted_at"),
                             "workflow_state": s.get("workflow_state"),
+                            "attempt": s.get("attempt"),
                             "posted_at": s.get("posted_at")}
         for s in subs if s.get("user_id") is not None
     }
@@ -2748,12 +2750,13 @@ def _main() -> int:
                               "still be sent)")
                         continue
                     if resp.status_code < 400 or resp.status_code == 404:
-                        print(f"  replaced {s_key}: deleted the earlier comment {s_comment_id}")
+                        print(f"  Replaced {s_key}'s earlier comment ({s_comment_id}).")
                         lg.write(f"- {s_key}: comment {s_comment_id} superseded (regrade) on "
                                  f"assignment {args.assignment_id}\n")
                     else:
-                        print(f"  (replace note: {s_key} comment {s_comment_id} not deleted "
-                              f"— {resp.status_code}; the new comment will still be sent)")
+                        print(f"  Couldn't delete {s_key}'s earlier comment, so the new one "
+                              f"goes beside it (comment {s_comment_id}, Canvas answered "
+                              f"{resp.status_code}).")
 
     pushed = 0
     pushed_uids: set = set()  # #226: verify workflow_state transition after push
@@ -2893,6 +2896,12 @@ def _main() -> int:
                 row_meta = key_to_row.get(key, {})
                 if not (row_meta.get("group_mirror_of") or "").strip():
                     data["comment[group_comment]"] = "true"
+            # #654: name the attempt the comment is on, so Canvas records it (left
+            # blank, an API comment has no attempt). Not on a group comment: the
+            # group's members can be on different attempts.
+            attempt_now = _attempt(existing.get("attempt"))
+            if comment and attempt_now and "comment[group_comment]" not in data:
+                data["comment[attempt]"] = str(attempt_now)
             if refused_stop or outcomes.stopped:  # only rows that passed their checks
                 outcomes.not_tried.append(key)
                 continue

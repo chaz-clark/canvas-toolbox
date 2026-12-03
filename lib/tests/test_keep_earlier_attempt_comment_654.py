@@ -92,3 +92,34 @@ def test_the_replace_step_reads_canvas_and_says_what_it_keeps():
     block = src[i:i + 2600]
     assert "split_by_attempt(" in block and "include_comments=True" in block
     assert "comment on the earlier attempt; the new one" in block
+
+
+def test_a_sent_comment_names_its_attempt_except_on_a_group_comment():
+    src = (_TOOLS_DIR / "grader_push.py").read_text(encoding="utf-8")
+    i = src.index("# #654: name the attempt the comment is on")
+    block = src[i:i + 600]
+    assert 'data["comment[attempt]"] = str(attempt_now)' in block
+    assert '"comment[group_comment]" not in data' in block
+    assert '"attempt": s.get("attempt")' in src  # read with the submissions
+
+
+def test_a_grade_correction_keeps_its_note_on_an_earlier_attempt():
+    src = (_TOOLS_DIR / "grader_correct.py").read_text(encoding="utf-8")
+    i = src.index("Only one on the same attempt (#654)")
+    block = src[i:i + 700]
+    assert "split_by_attempt(earlier_notes, {key: uid}, {int(uid): sub_after})" in block
+    assert "for s_key, s_id in replace:" in block
+
+
+def test_a_correction_note_made_before_the_resubmission_is_kept():
+    """What grader_correct hands split_by_attempt: Canvas's answer to the update."""
+    sub_after = {"user_id": 11, "attempt": 2, "submitted_at": ATTEMPT_2_IN,
+                 "submission_comments": [{"id": 501, "attempt": None, "created_at": GRADED_1},
+                                         {"id": 777, "attempt": 2, "created_at": GRADED_2}]}
+    assert gp.split_by_attempt([("user-11", 501)], {"user-11": 11}, {11: sub_after}) == \
+        ([], [("user-11", 501, True)])
+
+
+def test_a_tie_keeps_the_comment():
+    subs = {11: _sub(11, 2, ATTEMPT_2_IN, (501, None, ATTEMPT_2_IN))}
+    assert gp.split_by_attempt([("KC-A", 501)], UIDS, subs) == ([], [("KC-A", 501, True)])
