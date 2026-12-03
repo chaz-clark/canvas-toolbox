@@ -46,6 +46,19 @@ def test_a_canvas_criterion_missing_from_rubric_md_is_named(tmp_path):
         "'Evidence | sources' is in the Canvas rubric but not in RUBRIC.md"]
 
 
+def test_another_outputs_rubric_is_not_compared(tmp_path):
+    # A multi-output task: RUBRIC.md is the main output's; the completion assignment
+    # grades from its own one-criterion rubric. Same rule as the points check.
+    completion = [{"description": "Submitted", "points": 1,
+                   "ratings": [{"description": "Yes", "points": 1}]}]
+    assert rm.rubric_grading_gaps(_fetched(tmp_path), completion) == []
+
+
+def test_a_canvas_criterion_named_total_is_left_out(tmp_path):
+    with_total = CANVAS + [{"description": "Total", "points": 0, "ratings": []}]
+    assert rm.rubric_grading_gaps(_fetched(tmp_path), with_total) == []
+
+
 def test_a_criterion_canvas_does_not_have_is_named_even_without_points(tmp_path):
     p = tmp_path / "RUBRIC.md"
     p.write_text("| Criterion | Checkability |\n|---|---|\n| Clarity | judgment |\n"

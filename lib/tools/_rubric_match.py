@@ -124,7 +124,10 @@ def rubric_grading_gaps(rubric_md: Path, canvas_rubric: list[dict]) -> list[str]
     """Why RUBRIC.md can't be graded per criterion against the Canvas rubric (#665):
     a Canvas criterion missing from RUBRIC.md, a RUBRIC.md criterion missing from
     Canvas, or a criterion with no ratings. Empty when it can, when there is no
-    Canvas rubric, or when RUBRIC.md doesn't exist yet (the caller says so)."""
+    Canvas rubric, or when RUBRIC.md doesn't exist yet (the caller says so). As in
+    rubric_md_mismatches, a RUBRIC.md that shares no criterion with the Canvas rubric
+    is another output's rubric (a multi-output task) and isn't compared. A Canvas
+    criterion named Total is left out, as total rows are in RUBRIC.md."""
     if not canvas_rubric or not rubric_md.is_file():
         return []
     lines = rubric_md.read_text(encoding="utf-8").splitlines()
@@ -132,7 +135,10 @@ def rubric_grading_gaps(rubric_md: Path, canvas_rubric: list[dict]) -> list[str]
     if rows is None:
         return ["RUBRIC.md has no criteria table (a table with a Criterion column)"]
     canvas = {_criterion_key(c.get("description")): c.get("description") for c in canvas_rubric}
+    canvas = {k: v for k, v in canvas.items() if k not in ("total", "totals")}
     mine = {key: name.replace("\\|", "|") for name, key, _ in rows}
+    if not any(k in canvas for k in mine):
+        return []
     out = [f"{canvas[k]!r} is in the Canvas rubric but not in RUBRIC.md"
            for k in canvas if k not in mine]
     out += [f"{mine[k]!r} is in RUBRIC.md but isn't a criterion of the Canvas rubric"
@@ -146,6 +152,6 @@ def rubric_grading_gaps(rubric_md: Path, canvas_rubric: list[dict]) -> list[str]
 # What the instructor is told when rubric_grading_gaps finds something (both tools).
 RUBRIC_GAPS_HEAD = ("\n⛔ This assignment grades from its rubric in Canvas, and RUBRIC.md "
                     "doesn't match it, so each criterion can't get a rating. {done}:")
-RUBRIC_GAPS_FIX = ("   Bring the Canvas rubric in again with grader_rubric_fetch.py (move the old "
-                   "RUBRIC.md aside first, then copy back any notes you want to keep), or fix "
-                   "the rubric in Canvas. Then run this again.")
+RUBRIC_GAPS_FIX = ("   Bring the rubric in from Canvas again (move the old RUBRIC.md aside first, "
+                   "then copy back any notes you want to keep), or fix the rubric in Canvas. "
+                   "Then run this again. (Tool: grader_rubric_fetch.py.)")

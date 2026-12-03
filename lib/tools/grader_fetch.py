@@ -1401,8 +1401,8 @@ def main() -> int:
         rubric_md = cd / "RUBRIC.md"
         if not rubric_md.is_file():
             print("Note: this assignment grades from its rubric in Canvas, and there's no "
-                  "RUBRIC.md yet. Bring the rubric in with grader_rubric_fetch.py before "
-                  "grading, so each criterion gets a rating.")
+                  "RUBRIC.md yet. Bring the rubric in from Canvas before grading, so each "
+                  "criterion gets a rating. (Tool: grader_rubric_fetch.py.)")
         else:
             gaps = rubric_grading_gaps(rubric_md, asg_meta["rubric"])
             if gaps:
