@@ -136,7 +136,8 @@ which students will see the change straight away, before they approve the run.
 ```
 grader_push.py ... --mark-reviewed ... --update          # holds first; entered but hidden
                                                          # (review in SpeedGrader)
-grader_post_policy.py --assignment-id <id> --release --apply   # post graded work, restore old policy
+grader_post_policy.py --assignment-id <id> --release --apply   # post graded work; stays manual
+                                    # (--after-posting put-back puts the old policy back)
 grader_post_policy.py --assignment-id <id> --restore --apply   # OR abandon: restore without posting
 grader_post_policy.py --assignment-id <id>                     # status: policy + hidden count (read-only)
 ```

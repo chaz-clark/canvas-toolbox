@@ -16,8 +16,12 @@ WHAT THIS DOES (it writes no grades and no comments)
   --hold      Switch the assignment to MANUAL posting and remember what it was.
               Run this BEFORE `grader_push`.
   --release   Post the graded submissions to students (the same action as the
-              Gradebook "Post grades" button), then restore the policy recorded
-              by --hold. This is the moment students can see grades + comments.
+              Gradebook "Post grades" button). This is the moment students can see
+              grades + comments. Afterwards the assignment stays on MANUAL posting,
+              so a grade sent later (a resubmission's) is held for review too
+              (#656). `--after-posting put-back` instead puts back the policy
+              recorded by --hold; a course sets its own default with
+              CANVAS_AFTER_POSTING=put-back in .env. An explicit flag always wins.
   --restore   Put the policy back WITHOUT posting (abandon the draft). Hidden
               grades stay hidden; Canvas does not post them on a policy change.
 
@@ -336,7 +340,21 @@ def drop_unused_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, s
     return True, "back to AUTOMATIC (verified)"
 
 
-def do_release(base, cid, headers, aid, spath, apply: bool) -> int:
+AFTER_POSTING = ("stay-manual", "put-back")
+DEFAULT_AFTER_POSTING = "stay-manual"
+
+
+def resolve_after_posting(arg: str | None) -> str:
+    """What posting grades leaves the posting policy as (#656): the flag wins, else
+    the course's CANVAS_AFTER_POSTING, else stay-manual. An unknown value in .env
+    falls back to the default rather than stopping a run; the run says which it did."""
+    value = (arg or os.environ.get("CANVAS_AFTER_POSTING") or DEFAULT_AFTER_POSTING)
+    value = value.strip().lower()
+    return value if value in AFTER_POSTING else DEFAULT_AFTER_POSTING
+
+
+def do_release(base, cid, headers, aid, spath, apply: bool,
+               after_posting: str = DEFAULT_AFTER_POSTING) -> int:
     state = read_state(spath)
     if not state:
         print("REFUSED: no recorded hold for this assignment, so there is nothing "
@@ -344,10 +362,12 @@ def do_release(base, cid, headers, aid, spath, apply: bool) -> int:
               "Gradebook 'Post grades' action or grader_push --post.")
         return 2
     previous = bool(state.get("previous_post_manually"))
+    put_back = after_posting == "put-back"
     hidden = count_hidden_graded(base, cid, headers, aid)
+    after = (f"then put the policy back to {_name(previous)}" if put_back else
+             "and leave the assignment on MANUAL posting, so grades sent later are held too")
     print(f"Posting grades would show {hidden if hidden is not None else '?'} graded "
-          f"submission(s) to students (they see grades AND comments), "
-          f"then put the policy back to {_name(previous)}.")
+          f"submission(s) to students (they see grades AND comments), {after}.")
     if not apply:
         print("\nDry run — re-run with --apply to post grades.")
         return 0
@@ -368,7 +388,14 @@ def do_release(base, cid, headers, aid, spath, apply: bool) -> int:
               "restored; check the Gradebook, then re-run --release.")
         return 1
     print("✓ Posted to students (verified: 0 graded submissions hidden).")
-    if previous is False:
+    if not put_back:
+        if get_post_manually(base, cid, headers, aid) is False:
+            print("The assignment had been switched to AUTOMATIC posting outside this run; "
+                  "it's left as it is, so grades sent from now on show at once.")
+        else:
+            print("Policy left MANUAL: grades sent from now on stay hidden until you post "
+                  "them, except on submissions already posted.")
+    elif previous is False:
         ok, err = _set_and_verify(base, cid, headers, aid, False)
         if not ok:
             print(f"ERROR restoring policy: {err}\nGrades are posted; set the policy "
@@ -426,9 +453,14 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--hold", action="store_true",
                       help="Switch to MANUAL posting and remember the old policy")
     mode.add_argument("--release", action="store_true",
-                      help="Post graded work to students, then restore the policy")
+                      help="Post graded work to students; the assignment stays on manual "
+                           "posting unless --after-posting put-back")
     mode.add_argument("--restore", action="store_true",
                       help="Restore the policy WITHOUT posting")
+    ap.add_argument("--after-posting", choices=AFTER_POSTING, default=None,
+                    help="With --release: stay-manual (default; a course may set "
+                         "CANVAS_AFTER_POSTING in .env) keeps the assignment on manual "
+                         "posting, put-back puts back the policy from before the hold.")
     ap.add_argument("--apply", action="store_true",
                     help="Write to Canvas. Without this the run is a dry run.")
     ap.add_argument("--allow-enrolled", action="store_true",
@@ -453,7 +485,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.hold:
         return do_hold(CANVAS_BASE_URL, cid, headers, aid, spath, args.apply)
     if args.release:
-        return do_release(CANVAS_BASE_URL, cid, headers, aid, spath, args.apply)
+        return do_release(CANVAS_BASE_URL, cid, headers, aid, spath, args.apply,
+                          resolve_after_posting(args.after_posting))
     if args.restore:
         return do_restore(CANVAS_BASE_URL, cid, headers, aid, spath, args.apply)
     return do_status(CANVAS_BASE_URL, cid, headers, aid, spath)

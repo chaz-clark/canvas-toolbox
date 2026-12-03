@@ -588,7 +588,7 @@ The switch to a manual posting policy that a grade update makes before sending, 
 _Avoid_: Draft mode, draft (alone), hold (alone, for this switch)
 
 **Post grades**:
-Making an assignment's held grades visible to students, as Canvas's Post grades action does; after a review hold, the posting policy then goes back to what it was. The tools' flag for it is `--release`.
+Making an assignment's held grades visible to students, as Canvas's Post grades action does. After a review hold, the assignment stays on a manual posting policy, so grades sent later are held too, unless the instructor (or the course's setting) chooses to put the posting policy back. The tools' flag for it is `--release`.
 _Avoid_: Release, released, publish
 
 **Drop the hold**:

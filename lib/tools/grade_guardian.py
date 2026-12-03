@@ -1021,8 +1021,17 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
                 "was. Grades already held stay hidden until you post them.\n"
                 "Allow drops the hold; Deny keeps it.")
     if "grader_post_policy" in cmd:  # posting grades
-        return (f"Post grades for {a} in {c}: students see their comments and grades now.\n"
-                "Allow posts them; Deny keeps them held.")
+        # #656: what posting leaves the posting policy as. Without the flag it's the
+        # course's setting (stay manual unless .env says put back), not read here.
+        if re.search(r"--after-posting[ =]put-back\b", cmd):
+            after = "Then the posting policy goes back to what it was before the hold."
+        elif re.search(r"--after-posting[ =]stay-manual\b", cmd):
+            after = "The assignment stays on manual posting, so grades sent later are held too."
+        else:
+            after = ("The assignment stays on manual posting, so grades sent later are held "
+                     "too, unless this course is set to put the policy back.")
+        return (f"Post grades for {a} in {c}: students see their comments and grades now. "
+                f"{after}\nAllow posts them; Deny keeps them held.")
     # the send (the update checkpoint)
     what = "comments" if re.search(r"--comments-only\b", cmd) else "grades and comments"
     if re.search(r"--post(?![\w-])", cmd):
