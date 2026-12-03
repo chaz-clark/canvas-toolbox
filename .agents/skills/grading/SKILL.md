@@ -182,8 +182,9 @@ grades immediately) — only when the instructor asks for that. Never add either
   (Grades only through `grader_standing`: the human computed them, and the prompt says so.)
 - **Duplicate-comment Andon.** Canvas *appends* comments, so re-runs stack them.
   Default mode refuses an already-graded submission; `--regrade` admits ONLY
-  genuine resubmissions and *supersedes* (deletes old grader comments) rather than
-  appending.
+  genuine resubmissions. A comment is replaced (the toolkit's earlier one deleted) only
+  on the same attempt; the comment on an earlier attempt stays, and the new attempt's
+  comment goes beside it (#654).
 - **When rows are SKIPPED, read why — never reach for the API.** grader_push skips
   rows already updated (send again with `--regrade`), rows that would LOWER an existing
   grade (`--allow-lower`), and inactive/Test students (#61 — `--include-inactive`). The
@@ -198,7 +199,7 @@ grades immediately) — only when the instructor asks for that. Never add either
 - **Add or FIX comments after grading → `--comments-only`.** To attach feedback to
   ALREADY-GRADED work (grade now, comment later) or replace a wrong comment, use
   `--comments-only`: it sends the comment, leaves the grade untouched, bypasses the
-  regrade gate, and *supersedes* the prior grader comment so nothing stacks. Never clear
+  regrade gate, and replaces the earlier comment on the same attempt so nothing stacks. Never clear
   grades to "get past" the gate — that's destructive and re-opens the sync-mismatch bugs.
 - **Comment on a NON-SUBMITTER (0 / no submission) → `--roster-csv`.** The file-keyed
   update can't see a student with no submission file. `--roster-csv <user_id,comment>`
