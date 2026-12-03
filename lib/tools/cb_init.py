@@ -787,16 +787,22 @@ grading/
 quality_report.md
 """
 
+    from _grading_area import describe, ensure_grading_area  # #653
+    grading_line = describe(ensure_grading_area(course_root, apply=not check_only))
+
     if gitignore_path.exists():
         print(f"Step 10/14: ✓ .gitignore exists at {gitignore_path} — skipping.")
+        print(f"  {grading_line}")
         return True
 
     if check_only:
         print(f"Step 10/14: would create .gitignore at {gitignore_path}")
+        print(f"  {grading_line}")
         return True
 
     gitignore_path.write_text(gitignore_content, encoding="utf-8")
     print(f"  ✓ Created .gitignore at {gitignore_path}")
+    print(f"  {grading_line}")
     return True
 
 
@@ -981,6 +987,8 @@ def step_14_slash_commands(*, course_root: Path, check_only: bool) -> bool:
 
     if target_dir.exists() and all((target_dir / f).exists() for f in expected_files):
         print(f"Step 14/14: ✓ Slash commands exist at {target_dir} — skipping.")
+        # #653: the guardian hook on every run, not only when commands are copied.
+        _install_guardian_hook(course_root=course_root, check_only=check_only)
         return True
 
     if check_only:

@@ -1131,6 +1131,8 @@ def main() -> int:
     print("\nbootstrap:")
     env_status = ensure_env_stub(root, args.apply)
     print(f"  .env: {env_status}")
+    from _grading_area import describe, ensure_grading_area  # #653
+    print(f"  {describe(ensure_grading_area(root, args.apply))}")
     gm_status = ensure_glossary_map(root, '', args.apply)
     print(f"  GLOSSARY-MAP.md: {gm_status}")
     if gm_status == "stale-link":

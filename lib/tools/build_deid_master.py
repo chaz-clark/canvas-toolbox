@@ -367,15 +367,13 @@ def ensure_grading_gitignore(grading_dir: Path) -> None:
     """Make sure `<grading_dir>/.gitignore` exists with `*` content so the
     directory's contents are git-ignored even if the operator forgot to add
     `grading/` to their main .gitignore. Defense-in-depth for FERPA tier 2.
+    The same file every install writes (#653): one source for its content.
     """
+    from _grading_area import GRADING_GITIGNORE
     grading_dir.mkdir(parents=True, exist_ok=True)
     gi = grading_dir / ".gitignore"
     if not gi.exists():
-        gi.write_text("# Auto-written by build_deid_master.py — FERPA tier 2\n"
-                      "# Every file in this directory is gitignored EXCEPT\n"
-                      "# this .gitignore itself and FEEDBACK_VOICE.md (the\n"
-                      "# instructor's own voice profile — no student data).\n"
-                      "*\n!.gitignore\n!FEEDBACK_VOICE.md\n", encoding="utf-8")
+        gi.write_text(GRADING_GITIGNORE, encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
