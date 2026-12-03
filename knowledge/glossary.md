@@ -511,8 +511,12 @@ _Avoid_: Operator-facing scaffolding, context, notes
 
 ### Grading
 
+**Grading area**:
+The course folder's `grading/` folder: it holds every grading folder, and nothing in it goes into git except its own `.gitignore` and the voicing profile. Every install and toolkit update makes sure it's there.
+_Avoid_: Grading folder (that's one assignment's), grading dir
+
 **Grading folder**:
-The local working folder for grading one assignment. The tools' flag for it is `--challenge-dir`, an old name.
+The local working folder for grading one assignment, inside the grading area. The tools' flag for it is `--challenge-dir`, an old name.
 _Avoid_: Challenge dir, challenge (for an assignment), assignment dir
 
 **Feedback file**:

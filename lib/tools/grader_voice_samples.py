@@ -242,7 +242,7 @@ def out_path_refusal(path: Path) -> str | None:
             "Save them under grading/ (the default), or another ignored folder.")
 
 
-def _ensure_grading_folder(path: Path) -> None:
+def _ensure_grading_area(path: Path) -> None:
     """Make sure the default output is ignored by git before anything is read.
     A new grading/ folder gets its own .gitignore (the same one grading setup writes).
     An existing grading/ whose .gitignore doesn't cover the file (the selective
@@ -319,7 +319,7 @@ def cmd_gather(base: str, headers: dict, ids: list[str], out: Path, folder_cid: 
               "the samples stay recent. Pick the ones closest to how you teach now.",
               file=sys.stderr)
         return 2
-    _ensure_grading_folder(out)
+    _ensure_grading_area(out)
     refusal = out_path_refusal(out)
     if refusal:
         print(f"Not saved: {refusal}", file=sys.stderr)
