@@ -52,10 +52,11 @@ HOW CLAUDE CODE INVOKES IT
   Registered as a PreToolUse hook (matcher `Bash|Write|Edit|Read`). Claude Code
   pipes the tool call as JSON on stdin; exit 2 blocks the call and the stderr text
   is fed back to the agent (so the denial redirects it to grader_push.py). If its
-  own check hits an error it asks instead (#648): a permission prompt, so a bug in
-  the safeguard never lets a change through unasked, and never bricks the session
-  either (the instructor can still click Allow). Unreadable input still passes:
-  there is no tool call to describe.
+  check of a step (`evaluate` or `ask_reason`) hits an error it asks instead (#648):
+  a permission prompt, so a bug there doesn't let the step through unasked, and the
+  session isn't bricked either (the instructor can still click Allow). Input that
+  isn't a tool call (unreadable, or not a JSON object) still passes: there's no step
+  to describe. An error at import (a broken pattern) still exits 1 and isn't caught.
 """
 from __future__ import annotations
 
@@ -1583,8 +1584,8 @@ def ensure_hook(settings: dict, toolkit_subdir: str = "canvas-toolbox") -> tuple
 
 
 # What the instructor is asked when the guard's own check errors (#648).
-_CHECK_FAILED = ("My safety check hit an error on this step, so I'm asking instead. "
-                 "Allow only if you know what this step does; Deny does nothing.")
+_CHECK_FAILED = ("Something went wrong while I was checking this step, so I'm asking "
+                 "instead.\nAllow only if you know what this step does; Deny changes nothing.")
 
 
 def _emit_ask(reason: str) -> None:
@@ -1608,6 +1609,8 @@ def main() -> int:
         data = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError, OSError):
         return 0  # fail open — never break the session on bad/empty input
+    if not isinstance(data, dict):
+        return 0  # not a tool call: nothing to describe (#648 review)
     tool_name, tool_input = data.get("tool_name", ""), data.get("tool_input", {})
     try:
         reason = evaluate(tool_name, tool_input)

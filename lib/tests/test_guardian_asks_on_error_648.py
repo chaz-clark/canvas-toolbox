@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 _TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
@@ -45,8 +47,9 @@ def test_an_error_in_the_prompt_check_asks(monkeypatch, capsys):
     rc, cap = _main(monkeypatch, capsys, UPDATE)
     assert rc == 0
     reason = _asked(cap.out)
-    assert reason.startswith("My safety check hit an error on this step, so I'm asking instead.")
-    assert "Deny" in reason
+    assert reason.startswith("Something went wrong while I was checking this step, so I'm "
+                             "asking instead.\nAllow only if")
+    assert reason.endswith("Deny changes nothing.")  # as every other prompt says
 
 
 def test_an_error_in_the_block_check_asks(monkeypatch, capsys):
@@ -74,11 +77,17 @@ def test_a_normal_read_only_call_is_unchanged(monkeypatch, capsys):
 def test_a_normal_write_still_gets_its_own_prompt(monkeypatch, capsys):
     rc, cap = _main(monkeypatch, capsys, UPDATE)
     assert rc == 0
-    assert not _asked(cap.out).startswith("My safety check hit an error")
+    assert not _asked(cap.out).startswith("Something went wrong while I was checking")
 
 
 def test_unreadable_input_still_passes(monkeypatch, capsys):
     rc, cap = _main(monkeypatch, capsys, "not json")
+    assert rc == 0 and cap.out == ""
+
+
+@pytest.mark.parametrize("payload", ["[1, 2]", '"text"', "null"])
+def test_json_that_isnt_a_tool_call_passes_cleanly(monkeypatch, capsys, payload):
+    rc, cap = _main(monkeypatch, capsys, payload)
     assert rc == 0 and cap.out == ""
 
 
