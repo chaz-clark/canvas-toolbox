@@ -181,7 +181,7 @@ def test_release_dry_run_posts_nothing(monkeypatch, tmp_path):
     assert cv.posts == 0 and cv.sets == []
 
 
-def test_release_put_back_posts_then_restores_automatic_and_clears_state(monkeypatch, tmp_path):
+def test_release_put_back_posts_then_puts_automatic_back_and_clears_state(monkeypatch, tmp_path):
     cv = Canvas(manual=True); cv.install(monkeypatch)
     p = gpp.state_path(tmp_path, CID, AID)
     gpp.write_state(p, CID, AID, False)
@@ -190,14 +190,43 @@ def test_release_put_back_posts_then_restores_automatic_and_clears_state(monkeyp
     assert not p.exists()
 
 
-def test_release_by_default_stays_manual_and_clears_the_hold(monkeypatch, tmp_path, capsys):
+def test_release_by_default_stays_manual_and_keeps_the_hold_recorded(monkeypatch, tmp_path, capsys):
     """#656: a resubmission graded later is held for review too."""
     cv = Canvas(manual=True); cv.install(monkeypatch)
     p = gpp.state_path(tmp_path, CID, AID)
     gpp.write_state(p, CID, AID, False)
     assert run(gpp.do_release, cv, tmp_path, True) == 0
-    assert cv.posts == 1 and cv.sets == [] and cv.manual is True and not p.exists()
+    assert cv.posts == 1 and cv.sets == [] and cv.manual is True
+    assert gpp.read_state(p)["previous_post_manually"] is False  # put back stays possible
     assert "Policy left MANUAL" in capsys.readouterr().out
+
+
+def test_after_staying_manual_a_later_update_is_held_without_a_new_switch(monkeypatch, tmp_path):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    p = gpp.state_path(tmp_path, CID, AID)
+    gpp.write_state(p, CID, AID, False)
+    assert run(gpp.do_release, cv, tmp_path, True) == 0
+    ok, msg = gpp.ensure_review_hold(BASE, CID, H, AID, tmp_path)  # the next grade update
+    assert ok and gpp.SWITCHED not in msg and cv.sets == []
+    # No switch this run, so grader_push never drops a hold it didn't make (#604).
+
+
+def test_after_staying_manual_the_policy_can_still_be_put_back(monkeypatch, tmp_path):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    p = gpp.state_path(tmp_path, CID, AID)
+    gpp.write_state(p, CID, AID, False)
+    run(gpp.do_release, cv, tmp_path, True)
+    assert run(gpp.do_restore, cv, tmp_path, True) == 0
+    assert cv.manual is False and not p.exists()
+
+
+def test_release_that_cant_read_the_policy_back_says_so(monkeypatch, tmp_path, capsys):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    p = gpp.state_path(tmp_path, CID, AID)
+    gpp.write_state(p, CID, AID, False)
+    monkeypatch.setattr(gpp, "get_post_manually", lambda *a: None)
+    assert run(gpp.do_release, cv, tmp_path, True) == 0
+    assert "Couldn't read the posting policy back" in capsys.readouterr().out
 
 
 def test_release_preview_says_what_happens_after(monkeypatch, tmp_path, capsys):
@@ -227,12 +256,13 @@ def test_release_says_so_if_the_policy_was_changed_outside_the_run(monkeypatch, 
     (None, "Put-Back ", "put-back"),
     (None, "sometimes", "stay-manual"),
 ])
-def test_the_flag_wins_then_the_course_setting_then_stay_manual(monkeypatch, flag, env, want):
+def test_the_flag_wins_then_the_course_setting_then_stay_manual(monkeypatch, capsys, flag, env, want):
     if env is None:
         monkeypatch.delenv("CANVAS_AFTER_POSTING", raising=False)
     else:
         monkeypatch.setenv("CANVAS_AFTER_POSTING", env)
     assert gpp.resolve_after_posting(flag) == want
+    assert ("isn't stay-manual or put-back" in capsys.readouterr().out) == (env == "sometimes")
 
 
 def test_main_passes_the_choice_to_posting(monkeypatch):
@@ -266,7 +296,7 @@ def test_release_leaves_manual_if_it_was_manual_before(monkeypatch, tmp_path):
     cv = Canvas(manual=True); cv.install(monkeypatch)
     p = gpp.state_path(tmp_path, CID, AID)
     gpp.write_state(p, CID, AID, True)
-    assert run(gpp.do_release, cv, tmp_path, True) == 0
+    assert gpp.do_release(BASE, CID, H, AID, p, True, "put-back") == 0
     assert cv.posts == 1 and cv.sets == [] and cv.manual is True and not p.exists()
 
 
@@ -403,14 +433,16 @@ def test_a_failed_drop_keeps_the_record_for_restore(monkeypatch, tmp_path):
     assert ok is False and gpp.state_path(tmp_path, CID, AID).exists()
 
 
-@pytest.mark.parametrize("extra,says", [
-    ("", "unless this course is set to put the policy back"),
-    (" --after-posting stay-manual", "stays on manual posting, so grades sent later are held too.\n"),
-    (" --after-posting put-back", "goes back to what it was before the hold"),
-    (" --after-posting=put-back", "goes back to what it was before the hold"),
+@pytest.mark.parametrize("extra,setting,says", [
+    ("", None, "stays on manual posting, so grades sent later are held too.\n"),
+    ("", "put-back", "goes back to what it was before the hold"),
+    (" --after-posting stay-manual", "put-back", "stays on manual posting"),
+    (" --after-posting put-back", None, "goes back to what it was before the hold"),
+    (" --after-posting=put-back", None, "goes back to what it was before the hold"),
 ])
-def test_the_posting_prompt_says_what_happens_to_the_policy(extra, says):
+def test_the_posting_prompt_says_what_happens_to_the_policy(monkeypatch, extra, setting, says):
     import grade_guardian as gg
+    monkeypatch.setattr(gg, "_course_setting", lambda name: setting)
     reason = gg.ask_reason("Bash", {"command": "uv run python lib/tools/grader_post_policy.py "
                                                f"--assignment-id 7 --release --apply{extra}"})
     assert reason.startswith("Post grades for") and says in reason

@@ -22,6 +22,8 @@ WHAT THIS DOES (it writes no grades and no comments)
               (#656). `--after-posting put-back` instead puts back the policy
               recorded by --hold; a course sets its own default with
               CANVAS_AFTER_POSTING=put-back in .env. An explicit flag always wins.
+              After staying manual the hold stays recorded, so putting the policy
+              back (--after-posting put-back on a later post, or --restore) works.
   --restore   Put the policy back WITHOUT posting (abandon the draft). Hidden
               grades stay hidden; Canvas does not post them on a policy change.
 
@@ -36,8 +38,8 @@ SAFETY
     (a 200 from the GraphQL mutation is not proof it landed).
   * canvas_course_guard runs before any write (--allow-enrolled for an enrolled
     course, same as the other writers).
-  * --release is the only student-visible action. If posting fails the policy is
-    NOT restored, so the work stays hidden and the hold stays recorded.
+  * --release is the only student-visible action. If posting fails, nothing else
+    changes: the work stays hidden and the hold stays recorded.
   * Prints counts only. No student names, ids or grades ever reach the console,
     and the state file holds only the course id, assignment id, and a boolean.
   * The posting-policy change uses Canvas's GraphQL `setAssignmentPostPolicy`
@@ -348,9 +350,14 @@ def resolve_after_posting(arg: str | None) -> str:
     """What posting grades leaves the posting policy as (#656): the flag wins, else
     the course's CANVAS_AFTER_POSTING, else stay-manual. An unknown value in .env
     falls back to the default rather than stopping a run; the run says which it did."""
-    value = (arg or os.environ.get("CANVAS_AFTER_POSTING") or DEFAULT_AFTER_POSTING)
-    value = value.strip().lower()
-    return value if value in AFTER_POSTING else DEFAULT_AFTER_POSTING
+    if arg:
+        return arg
+    value = (os.environ.get("CANVAS_AFTER_POSTING") or DEFAULT_AFTER_POSTING).strip().lower()
+    if value not in AFTER_POSTING:
+        print(f"Note: this course's CANVAS_AFTER_POSTING setting ({value!r}) isn't "
+              "stay-manual or put-back, so the assignment stays on manual posting.")
+        return DEFAULT_AFTER_POSTING
+    return value
 
 
 def do_release(base, cid, headers, aid, spath, apply: bool,
@@ -373,7 +380,7 @@ def do_release(base, cid, headers, aid, spath, apply: bool,
         return 0
     ok, err = post_graded(base, headers, aid)
     if not ok:
-        print(f"ERROR posting grades: {err}\nPolicy NOT restored; work stays "
+        print(f"ERROR posting grades: {err}\nNothing else changed: the work stays "
               "hidden and the hold stays recorded.")
         return 1
     remaining = hidden
@@ -384,18 +391,24 @@ def do_release(base, cid, headers, aid, spath, apply: bool,
             break
     if remaining != 0:
         print(f"WARNING: {remaining if remaining is not None else 'unknown'} graded "
-              "submission(s) still read as hidden after waiting. Policy NOT "
-              "restored; check the Gradebook, then re-run --release.")
+              "submission(s) still read as hidden after waiting, so the posting policy "
+              "wasn't touched; check the Gradebook, then run --release again.")
         return 1
     print("✓ Posted to students (verified: 0 graded submissions hidden).")
     if not put_back:
-        if get_post_manually(base, cid, headers, aid) is False:
+        now = get_post_manually(base, cid, headers, aid)
+        if now is False:
             print("The assignment had been switched to AUTOMATIC posting outside this run; "
                   "it's left as it is, so grades sent from now on show at once.")
+        elif now is None:
+            print("Couldn't read the posting policy back from Canvas; it was left as it "
+                  "was (manual when the grades were held). Check it with --status.")
         else:
             print("Policy left MANUAL: grades sent from now on stay hidden until you post "
                   "them, except on submissions already posted.")
-    elif previous is False:
+        # The hold stays recorded, so the policy from before it can still be put back.
+        return 0
+    if previous is False:
         ok, err = _set_and_verify(base, cid, headers, aid, False)
         if not ok:
             print(f"ERROR restoring policy: {err}\nGrades are posted; set the policy "

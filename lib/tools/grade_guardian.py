@@ -996,6 +996,20 @@ def _mirror_names_or_raise(aid: str | None, cmd: str = "") -> tuple[str, str]:
     return a_label, c_label
 
 
+def _course_setting(name: str) -> str | None:
+    """A setting from the course folder's .env, for a prompt (#656); None if absent."""
+    root = _course_root()
+    if root is None:
+        return None
+    try:
+        for ln in (root / ".env").read_text(encoding="utf-8").splitlines():
+            if ln.strip().startswith(f"{name}="):
+                return ln.split("=", 1)[1].split("#", 1)[0].strip().strip("'\"") or None
+    except OSError:
+        pass
+    return None
+
+
 _AID = re.compile(r"--assignment-id[= ]+(\d+)")
 
 
@@ -1021,17 +1035,15 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
                 "was. Grades already held stay hidden until you post them.\n"
                 "Allow drops the hold; Deny keeps it.")
     if "grader_post_policy" in cmd:  # posting grades
-        # #656: what posting leaves the posting policy as. Without the flag it's the
-        # course's setting (stay manual unless .env says put back), not read here.
-        if re.search(r"--after-posting[ =]put-back\b", cmd):
-            after = "Then the posting policy goes back to what it was before the hold."
-        elif re.search(r"--after-posting[ =]stay-manual\b", cmd):
-            after = "The assignment stays on manual posting, so grades sent later are held too."
-        else:
-            after = ("The assignment stays on manual posting, so grades sent later are held "
-                     "too, unless this course is set to put the policy back.")
-        return (f"Post grades for {a} in {c}: students see their comments and grades now. "
-                f"{after}\nAllow posts them; Deny keeps them held.")
+        # #656: what posting leaves the posting policy as: the flag, else the course's
+        # CANVAS_AFTER_POSTING, else staying manual (as grader_post_policy decides).
+        flag = re.search(r"--after-posting[ =]+(put-back|stay-manual)\b", cmd)
+        choice = flag.group(1) if flag else _course_setting("CANVAS_AFTER_POSTING")
+        after = ("then the posting policy goes back to what it was before the hold"
+                 if (choice or "").strip().lower() == "put-back" else
+                 "and the assignment stays on manual posting, so grades sent later are held too")
+        return (f"Post grades for {a} in {c}: students see their comments and grades now, "
+                f"{after}.\nAllow posts them; Deny keeps them held.")
     # the send (the update checkpoint)
     what = "comments" if re.search(r"--comments-only\b", cmd) else "grades and comments"
     if re.search(r"--post(?![\w-])", cmd):
