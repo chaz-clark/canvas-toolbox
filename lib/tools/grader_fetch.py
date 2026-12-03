@@ -1431,6 +1431,7 @@ def main() -> int:
             # #666: grading passes pick a rating per criterion when this is true.
             "use_rubric_for_grading": bool(asg_meta.get("use_rubric_for_grading")
                                            and asg_meta.get("rubric")),
+            "rubric_criteria": [c.get("description") for c in asg_meta.get("rubric") or []],
         }, indent=2), encoding="utf-8")
     except OSError:
         pass

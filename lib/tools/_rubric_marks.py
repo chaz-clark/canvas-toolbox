@@ -136,7 +136,7 @@ def totals(rows: list[dict]) -> dict[str, float]:
 
 
 def review_lines(rows: list[dict]) -> list[str]:
-    """One line per criterion for the review file, under the student's heading."""
+    """One line per criterion for All comments (_all_comments.md), under the student's heading."""
     out = []
     for r in rows:
         line = f"- {r['criterion']}: {r['rating']} ({r['points']})"
@@ -157,7 +157,8 @@ def marks_required(rubric_md: Path, assignment: dict) -> bool:
 
 
 def marks_for_sending(plan: list[tuple], explicit_grade: set[str], marks_path: Path,
-                      rubric: dict) -> tuple[list[tuple], list[str], list[str]]:
+                      rubric: dict, held=lambda grade: False
+                      ) -> tuple[list[tuple], list[str], list[str]]:
     """Before sending on an assignment that grades from its rubric: each grade sent
     is the sum of that student's marks in feedback/_marks.csv. Returns (plan with
     those grades, problems that stop the run, notes). Plan entries are
@@ -165,7 +166,8 @@ def marks_for_sending(plan: list[tuple], explicit_grade: set[str], marks_path: P
     Problems carry a stable reason word: rubric_marks_missing (no marks for the
     student, or none at all) or rubric_marks_differ (a grade typed in the review
     sheet that isn't the marks' sum). A grade from consensus that differs (a mark
-    changed in review) follows the marks, with a note."""
+    changed in review) follows the marks, with a note. A placeholder grade such as
+    "(held)" (`held(grade)` is true) is left as it is, so it's still held."""
     marks: dict = {}
     problems: list[str] = []
     if marks_path.is_file():
@@ -173,7 +175,7 @@ def marks_for_sending(plan: list[tuple], explicit_grade: set[str], marks_path: P
         problems += [f"[rubric_marks_invalid] {p}" for p in read_problems]
     out, notes = [], []
     for key, uid, grade, comment, ok in plan:
-        if not ok:
+        if not ok or held(grade):
             out.append((key, uid, grade, comment, ok))
             continue
         if key not in marks:
@@ -190,7 +192,8 @@ def marks_for_sending(plan: list[tuple], explicit_grade: set[str], marks_path: P
             problems.append(f"[rubric_marks_differ] {key}: the grade in the review sheet is "
                             f"{grade}, but the marks add up to {total}")
         elif not same:
-            notes.append(f"{key}: {total}, the sum of its marks (consensus gave {grade or '—'})")
+            notes.append(f"{key}: sends {total}, the sum of its marks (not {grade or '—'}, "
+                         "the total before a mark was changed)")
             grade = total
         out.append((key, uid, grade, comment, ok))
     return out, problems, notes

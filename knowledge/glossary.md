@@ -527,6 +527,10 @@ _Avoid_: Challenge dir, challenge (for an assignment), assignment dir
 One student's local file in the grading folder, named by de-id key, holding their grade and the comment to send.
 _Avoid_: Comment file, per-student file
 
+**All comments**:
+The one file in the grading folder (`feedback/_all_comments.md`) that gathers every student's comment, grade and rubric marks by de-id key, for reading in the review.
+_Avoid_: Review file, review surface
+
 **Consensus grading**:
 Grading the same work in three independent passes and reconciling them, instead of trusting one pass.
 _Avoid_: Multi-pass, ensemble

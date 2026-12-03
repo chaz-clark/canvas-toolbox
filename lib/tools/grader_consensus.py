@@ -33,6 +33,15 @@ WHAT IT DOES
   Previously the orchestrator (grader_grade.py) had a parallel `_aggregate_summary`
   implementation. As of 2026-06-10 that's removed and consensus owns the aggregation.
 
+  RUBRIC MARKS (#666): on an assignment that grades from its rubric in Canvas, each
+  pass also writes feedback/_pass<N>/_marks.csv (key,criterion,rating,points). This
+  combines them per criterion into feedback/_marks.csv (the rating most passes chose,
+  else the middle one by points; flagged when more than one rating apart), makes
+  each total the sum of the marks, and puts one line per criterion under each
+  heading of _all_comments.md. A mark changed in review is never overwritten: a
+  later run stops unless --rebuild-marks. After changing a mark, --refresh-marks
+  updates _all_comments.md (and nothing else) from feedback/_marks.csv.
+
   DEFAULT EXPECTS 3 GRADERS. The bulk-mode design is N=3 (the cheapest configuration
   that gives majority rule). The tool REFUSES to run if fewer than --expected
   grader CSVs are present, so a partial pass doesn't silently compute consensus
@@ -374,10 +383,26 @@ def combine_pass_marks(fb: Path, challenge: Path, pass_numbers: list[int],
 
 
 def apply_marks(fb: Path, challenge: Path, pass_numbers: list[int], keys: list[str],
-                score_by_key: dict[str, float]) -> tuple[list[dict] | None, int]:
+                score_by_key: dict[str, float], rebuild: bool = False
+                ) -> tuple[list[dict] | None, int]:
     """Combine marks, write feedback/_marks.csv and replace each total with the sum
     of the student's marks (in score_by_key). Returns (rows or None, exit code)."""
     rows, problems = combine_pass_marks(fb, challenge, pass_numbers, keys)
+    existing = fb / rmarks.MARKS_FILE
+    newest_pass = max((f.stat().st_mtime for f in fb.glob(f"_pass*/{rmarks.MARKS_FILE}")),
+                      default=0.0)
+    # Passes run again since the last consensus: their marks replace the old ones.
+    if (rows is not None and not problems and existing.is_file() and not rebuild
+            and existing.stat().st_mtime >= newest_pass):
+        with existing.open(encoding="utf-8", newline="") as f:
+            before = [{k: r.get(k, "") for k in rmarks.COMBINED_COLUMNS} for r in csv.DictReader(f)]
+        if before != rows:
+            print(f"\n⛔ {existing} was changed after consensus (a mark changed in review), "
+                  "so nothing was written: running consensus again would replace those "
+                  "changes with the passes' marks. To show the changed marks in "
+                  "_all_comments.md, run with --refresh-marks. To discard the changes and "
+                  "start again from the passes, run with --rebuild-marks.", file=sys.stderr)
+            return None, 1
     if problems:
         print("\n⛔ The rubric marks can't be combined, so nothing was written:", file=sys.stderr)
         for p in problems:
@@ -389,11 +414,13 @@ def apply_marks(fb: Path, challenge: Path, pass_numbers: list[int], keys: list[s
     if rows is None:
         meta = challenge / ".assignment_meta.json"
         try:
-            graded_from_rubric = json.loads(meta.read_text(encoding="utf-8")).get(
-                "use_rubric_for_grading")
+            m = json.loads(meta.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            graded_from_rubric = False
-        if graded_from_rubric:
+            m = {}
+        # Only when RUBRIC.md is the assignment's Canvas rubric (another output's isn't).
+        assignment = {"use_rubric_for_grading": m.get("use_rubric_for_grading"),
+                      "rubric": [{"description": d} for d in m.get("rubric_criteria") or []]}
+        if rmarks.marks_required(challenge / "RUBRIC.md", assignment):
             print("\n⚠ This assignment grades from its rubric in Canvas, and no grading pass "
                   f"wrote rubric marks (_pass<N>/{rmarks.MARKS_FILE}). Grades can't go into "
                   "Canvas without them: run the passes again, picking a rating per criterion.")
@@ -413,6 +440,32 @@ def apply_marks(fb: Path, challenge: Path, pass_numbers: list[int], keys: list[s
         for r in flagged:
             print(f"     {r['key']}: {r['criterion']} -> {r['rating']} ({r['passes']})")
     return rows, 0
+
+
+def refresh_marks(fb: Path, challenge: Path, score_max: str | None, prefix: str | None) -> int:
+    """--refresh-marks (#666): after a mark changed in feedback/_marks.csv, rebuild
+    _all_comments.md from it (each total the marks' sum, one line per criterion) and
+    the feedback files' comments. Changes nothing else."""
+    marks_path = fb / rmarks.MARKS_FILE
+    rubric = rubric_ratings(challenge / "RUBRIC.md")
+    if not marks_path.is_file() or not rubric:
+        print(f"Nothing to refresh: {marks_path} or RUBRIC.md's ratings aren't there.",
+              file=sys.stderr)
+        return 1
+    marks, problems = rmarks.read_marks(marks_path, rubric)
+    if problems:
+        print("\n⛔ feedback/_marks.csv doesn't fit RUBRIC.md, so nothing was changed:",
+              file=sys.stderr)
+        for p in problems:
+            print(f"   - {p}", file=sys.stderr)
+        return 1
+    with marks_path.open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    score_by_key = rmarks.totals(rows)
+    compiled, _ = compile_all_comments(fb, score_by_key, score_max, prefix, rows)
+    print(f"-> {fb}/_all_comments.md  ({compiled} student(s) with their marks and totals from "
+          f"{marks_path.name}; nothing else changed)")
+    return 0
 
 
 def main() -> int:
@@ -445,6 +498,12 @@ def main() -> int:
                          "a softer one-line acknowledgment. Pass when you know the cohort "
                          "is uncalibrated by design (e.g. a fresh assignment with no prior "
                          "TA grades to anchor against).")
+    ap.add_argument("--rebuild-marks", action="store_true",
+                    help="#666: rebuild feedback/_marks.csv from the passes even though a mark "
+                         "was changed in it since the last run (discards those changes).")
+    ap.add_argument("--refresh-marks", action="store_true",
+                    help="#666: after a mark changed in feedback/_marks.csv, update "
+                         "_all_comments.md from it; changes nothing else.")
     args = ap.parse_args()
 
     if args.challenge_dir:
@@ -456,6 +515,10 @@ def main() -> int:
         return 1
 
     fb = Path(args.feedback_dir)
+    if args.refresh_marks:
+        return refresh_marks(fb, Path(args.challenge_dir) if args.challenge_dir else fb.parent,
+                             args.score_max,
+                             Path(args.challenge_dir).name if args.challenge_dir else None)
     gfiles = sorted(fb.glob("_grader*.csv"))
     if args.expected < 1:
         print(f"--expected must be >= 1; got {args.expected}.", file=sys.stderr)
@@ -500,7 +563,8 @@ def main() -> int:
         only = per_pass[pn]
         challenge_dir = Path(args.challenge_dir) if args.challenge_dir else fb.parent
         score_by_key = {k: only[k]["score"] for k in sorted(only)}
-        marks_rows, rc = apply_marks(fb, challenge_dir, [pn], sorted(only), score_by_key)
+        marks_rows, rc = apply_marks(fb, challenge_dir, [pn], sorted(only), score_by_key,
+                                     args.rebuild_marks)
         if rc:
             return rc
         summary_rows = [{"key": k, "score": score_by_key[k],
@@ -629,7 +693,7 @@ def main() -> int:
     # #666: on rubric marks, each total is the sum of the combined marks.
     score_by_key = {r["key"]: r["consensus"] for r in rows}
     marks_rows, rc = apply_marks(fb, Path(args.challenge_dir) if args.challenge_dir else fb.parent,
-                                 pass_numbers, keys, score_by_key)
+                                 pass_numbers, keys, score_by_key, args.rebuild_marks)
     if rc:
         return rc
     for r, srow in zip(rows, summary_rows):

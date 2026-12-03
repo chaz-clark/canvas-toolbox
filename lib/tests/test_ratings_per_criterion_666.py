@@ -185,9 +185,73 @@ def test_no_marks_leaves_consensus_as_it_was(monkeypatch, tmp_path):
 
 def test_no_marks_on_a_rubric_graded_assignment_is_warned(monkeypatch, tmp_path, capsys):
     cd = _graded_task(tmp_path, {})
-    (cd / ".assignment_meta.json").write_text(json.dumps({"use_rubric_for_grading": True}))
+    (cd / ".assignment_meta.json").write_text(json.dumps(
+        {"use_rubric_for_grading": True, "rubric_criteria": ["Clarity", "Evidence"]}))
     assert _consensus(monkeypatch, cd) == 0
     assert "no grading pass wrote rubric marks" in capsys.readouterr().out
+
+
+def test_no_warning_when_rubric_md_is_another_outputs(monkeypatch, tmp_path, capsys):
+    cd = _graded_task(tmp_path, {})
+    (cd / ".assignment_meta.json").write_text(json.dumps(
+        {"use_rubric_for_grading": True, "rubric_criteria": ["Submitted"]}))
+    assert _consensus(monkeypatch, cd) == 0
+    assert "no grading pass wrote rubric marks" not in capsys.readouterr().out
+
+
+def test_single_pass_calibration_uses_the_marks_too(monkeypatch, tmp_path):
+    cd = _graded_task(tmp_path, {1: MARKS[1]}, totals=(9, 9, 9))
+    for pn in (2, 3):
+        (cd / "feedback" / f"_grader{pn}.csv").unlink()
+    monkeypatch.setattr(gc, "resolve_challenge_dir", lambda p, **k: Path(p))
+    monkeypatch.setattr(sys, "argv", ["grader_consensus.py", "--challenge-dir", str(cd),
+                                      "--expected", "1"])
+    assert gc.main() == 0
+    fb = cd / "feedback"
+    assert float(next(csv.DictReader((fb / "_summary.csv").open()))["score"]) == 6.0
+    assert "- Evidence: Thin (2)" in (fb / "_all_comments.md").read_text()
+
+
+def test_a_mark_changed_in_review_is_never_overwritten(monkeypatch, tmp_path, capsys):
+    cd = _graded_task(tmp_path, MARKS)
+    assert _consensus(monkeypatch, cd) == 0
+    marks = cd / "feedback" / "_marks.csv"
+    marks.write_text(marks.read_text().replace("Evidence,Thin,2", "Evidence,Strong,6"))
+    later = time.time() + 5
+    os.utime(marks, (later, later))
+    assert _consensus(monkeypatch, cd) == 1
+    assert "changed after consensus" in capsys.readouterr().err
+    assert "Evidence,Strong,6" in marks.read_text()            # kept
+    monkeypatch.setattr(sys, "argv", ["grader_consensus.py", "--challenge-dir", str(cd),
+                                      "--uncalibrated", "--rebuild-marks"])
+    assert gc.main() == 0 and "Evidence,Thin,2" in marks.read_text()
+
+
+def test_passes_run_again_replace_the_old_marks(monkeypatch, tmp_path):
+    cd = _graded_task(tmp_path, MARKS)
+    assert _consensus(monkeypatch, cd) == 0
+    later = time.time() + 5
+    for pn in (1, 2, 3):                                        # every pass now says Strong
+        f = _marks_file(cd / "feedback" / f"_pass{pn}" / "_marks.csv",
+                        [("FK-1", "Clarity", "Clear", "4"), ("FK-1", "Evidence", "Strong", "6")])
+        os.utime(f, (later, later))
+    assert _consensus(monkeypatch, cd) == 0
+    assert "Evidence,Strong,6" in (cd / "feedback" / "_marks.csv").read_text()
+
+
+def test_refresh_marks_updates_all_comments_only(monkeypatch, tmp_path):
+    cd = _graded_task(tmp_path, MARKS)
+    assert _consensus(monkeypatch, cd) == 0
+    fb = cd / "feedback"
+    marks = fb / "_marks.csv"
+    marks.write_text(marks.read_text().replace("Evidence,Thin,2", "Evidence,Strong,6"))
+    summary_before = (fb / "_summary.csv").read_text()
+    monkeypatch.setattr(sys, "argv", ["grader_consensus.py", "--challenge-dir", str(cd),
+                                      "--refresh-marks"])
+    assert gc.main() == 0
+    text = (fb / "_all_comments.md").read_text()
+    assert "## FK-1  ·  10.0\n\n- Clarity: Clear (4)\n- Evidence: Strong (6)" in text
+    assert (fb / "_summary.csv").read_text() == summary_before
 
 
 def test_a_pass_without_marks_stops_consensus(monkeypatch, tmp_path, capsys):
@@ -224,9 +288,20 @@ def test_each_grade_sent_is_the_sum_of_the_marks(tmp_path):
             ]
     out, problems, notes = rmarks.marks_for_sending(plan, set(), marks, rubric)
     assert [g for _, _, g, _, _ in out] == ["6", "10", "", "5"]
-    assert notes == ["FK-2: 10, the sum of its marks (consensus gave 8)"]
+    assert notes == ["FK-2: sends 10, the sum of its marks (not 8, the total before a mark "
+                     "was changed)"]
     assert problems == ["[rubric_marks_missing] FK-4: no rubric marks for this student in "
                         "feedback/_marks.csv"]
+
+
+def test_a_held_grade_stays_held(tmp_path):
+    rubric = _rubric(tmp_path)
+    marks = _combined(tmp_path, [("FK-1", "Clarity", "Clear", "4"), ("FK-1", "Evidence", "Thin", "2"),
+                                 ("FK-2", "Clarity", "Clear", "4"), ("FK-2", "Evidence", "Thin", "2")])
+    held = lambda g: g.strip().lower() in ("(held)", "held")       # noqa: E731
+    plan = [("FK-1", 1, "(held)", "c", True), ("FK-2", 2, "held", "c", True)]
+    out, problems, notes = rmarks.marks_for_sending(plan, {"FK-2"}, marks, rubric, held=held)
+    assert [g for _, _, g, _, _ in out] == ["(held)", "held"] and problems == [] and notes == []
 
 
 def test_a_typed_grade_that_is_not_the_marks_sum_stops(tmp_path):

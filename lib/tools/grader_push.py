@@ -13,6 +13,14 @@ WHAT IT DOES
   `posted_grade` (+ optional `comment[text_comment]`) via PUT to
   /api/v1/courses/:id/assignments/:aid/submissions/:user_id.
 
+  RUBRIC MARKS (#666): on an assignment that grades from its rubric in Canvas (and
+  whose RUBRIC.md is that rubric), each grade sent is the sum of the student's rubric
+  marks in feedback/_marks.csv, so a mark changed in review changes it. The run stops,
+  sending nothing, on [rubric_marks_missing] (a student with no marks),
+  [rubric_marks_differ] (a grade typed in the review sheet that isn't the sum) or
+  [rubric_marks_invalid] (marks that don't fit RUBRIC.md). A held placeholder such as
+  "(held)" stays held. The marks themselves aren't sent to Canvas yet (#667).
+
   FERPA: pushing instructor → Canvas is the authorized owner writing to the system
   of record — NOT disclosure to a third party — so it's allowed in the LOCAL zone.
   No student name is fetched or printed; console shows keys + grades + comment
@@ -2457,7 +2465,9 @@ def _main() -> int:
         if rmarks.marks_required(challenge / "RUBRIC.md", lock_state):
             explicit = {(r.get("key") or "") for r in rows if (r.get("final_grade") or "").strip()}
             plan, marks_problems, marks_notes = rmarks.marks_for_sending(
-                plan, explicit, fbdir / rmarks.MARKS_FILE, rubric_ratings(challenge / "RUBRIC.md"))
+                plan, explicit, fbdir / rmarks.MARKS_FILE, rubric_ratings(challenge / "RUBRIC.md"),
+                held=lambda g: bool(_SENTINEL_PAREN_RE.match(g.strip()))
+                or g.strip().lower() in _SENTINEL_KEYWORDS)
             if marks_problems:
                 print("\n⛔ This assignment grades from its rubric in Canvas, so each grade is the "
                       "sum of the student's rubric marks, and these don't fit. Nothing was sent:",
