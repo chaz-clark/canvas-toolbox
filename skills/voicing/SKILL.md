@@ -87,8 +87,33 @@ Do **not** silently invent one. Instead:
 1. Copy `FEEDBACK_VOICE.template.md` (in this skill) as the structure.
 2. Fill it from the instructor — ask about tone, openers/closers, jargon they hate,
    how blunt to be — **and** from their existing edited comments if any are available.
+   To gather those, see *Voice samples from earlier Course Sections* below.
 3. Save it to **`grading/FEEDBACK_VOICE.md`** so every future comment reuses it — that's
    the whole point. Confirm the save with the instructor.
+
+## Voice samples from earlier Course Sections
+
+`lib/tools/grader_voice_samples.py` gathers the instructor's own past comments, names
+removed, from Course Sections of this course they taught (current or concluded).
+Read-only in Canvas.
+
+1. `--find` lists the instructor's Course Sections with this course's code (id,
+   current or concluded, term).
+   Tell the instructor in plain words which you found; read nothing yet.
+2. They choose, at most 3. Then `--course-ids <id,id>` reads only their own comments
+   there (a course with another course code, or a Master, Blueprint or sandbox course,
+   is not read), leaves out every comment with a disclosure tag, removes every name (theirs
+   too), and saves `grading/voice_samples.json`: comment text grouped by course id,
+   then assignment. No student codes, scores or dates. If a name survives, nothing
+   is saved.
+3. Read that file and draft from it. A pattern seen in **more than one** course is
+   proposed for the instructor layer; one tied to this course's level or assignments
+   goes to the course layer. Show the instructor each layer's additions and write
+   each only once they agree.
+
+An AI draft pasted by hand, or sent before disclosure tags existed, has no tag and
+can't be spotted; courses taught before AI drafting began give the cleanest samples.
+Over-removal is expected: a student named "Will" also removes the word "will".
 
 ## Promoting shared rules to the instructor layer
 

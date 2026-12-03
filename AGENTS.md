@@ -299,6 +299,11 @@ the `course-build` skill.
   on one command overrides it for that id; set it only on the instructor's explicit,
   specific say-so, like `--allow-enrolled`. If the folder seems to hold more than one course, say so; one
   course per folder is the supported setup.
+  *Reading* another Course Section of the same course (current or concluded) is
+  allowed for a read-only tool that names each course id, reads only after the
+  instructor chooses them, and itself refuses a course with another course code, as
+  `grader_voice_samples.py` does (#591). Its result stays
+  in this folder, local only; nothing is written to the other course or its folder.
 - **The token lives in the token file, `~/.canvas/config`** (since 2.18.0, #462), in
   the instructor's user profile, holding only `CANVAS_API_TOKEN` and `CANVAS_BASE_URL`
   (owner-only), so each course's `.env` needs just its own `CANVAS_COURSE_ID`. Never

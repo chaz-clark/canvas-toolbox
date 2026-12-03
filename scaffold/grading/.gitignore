@@ -87,6 +87,12 @@ answer_keys/*/
 !answer_keys/.gitkeep
 
 # -----------------------------------------------------------------------------
+# Your own past comments, names removed (grader_voice_samples, #591). Removing
+# names doesn't remove every detail that could identify a student: local only.
+# -----------------------------------------------------------------------------
+voice_samples.json
+
+# -----------------------------------------------------------------------------
 # Python bytecode
 # -----------------------------------------------------------------------------
 __pycache__/

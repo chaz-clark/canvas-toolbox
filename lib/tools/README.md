@@ -56,6 +56,12 @@ Complete reference for all toolkit tools. For agent/LLM usage guidance, see [AGE
 | `new_quiz_crud_probe.py` | Sandbox-only New Quiz API fixture: create/read/update/delete one unpublished quiz and one QuestionItem, with automatic cleanup | Verifying `/api/quiz/v1` write capability before building production sync |
 | `sandbox_new_quiz_fixtures.py` | Seeds or removes a marked, unpublished sandbox New Quiz containing true/false, choice, essay, and numeric QuestionItems | Populating real API fixtures for sync and serializer testing |
 
+## Voicing Tools
+
+| Tool | Purpose | When to use |
+|---|---|---|
+| `grader_voice_samples.py` | **Read-only on Canvas; writes one local file.** Gathers the instructor's own past feedback comments from Course Sections of this course they taught (current or concluded), for drafting a voicing profile (#591). `--find` lists those Course Sections; `--course-ids` (at most 3) reads only ones with this course's code where they were the instructor, leaves out every comment with a disclosure tag, removes every name against each course's roster (held in memory only), and saves `grading/voice_samples.json`: comment text grouped by course id then assignment, no codes, scores or dates. Saves nothing if a name survives; refuses a path git would commit. Prints ids and counts only. | Drafting or refining a voicing profile from how the instructor actually writes (the `voicing` skill). |
+
 ## Shared Modules
 
 | Module | Purpose |
