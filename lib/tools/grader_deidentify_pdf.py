@@ -161,6 +161,11 @@ def scrub(text: str, terms: list[str]) -> tuple[str, int]:
     return text, n + k1 + k2 + k3 + k4 + kU
 
 
+def page_count(n: int) -> str:
+    """'1 page' or 'N pages' (#664)."""
+    return f"{n} page" if n == 1 else f"{n} pages"
+
+
 def main() -> int:
     force_utf8_console()  # Fix issue #123 — Windows cp1252 console crash
 
@@ -252,7 +257,7 @@ def main() -> int:
                                f"`ocrmypdf`), re-place into submissions_raw/, and re-run "
                                f"this adapter.\n"
                                f"2. Skip this submission and grade manually.\n\n"
-                               f"_(File had {len(pages)} pages, no extractable text.)_\n")
+                               f"_(File had {page_count(len(pages))}, no extractable text.)_\n")
                 out = outdir / f"{key}.md"
                 out.write_text(placeholder, encoding="utf-8")
                 keymap[key] = f.name
@@ -287,12 +292,12 @@ def main() -> int:
                 review_dir.mkdir(parents=True, exist_ok=True)
                 out = review_dir / f"{key}.md"
                 quarantined += 1
-            header = f"# Submission {key}\n\n_Source: PDF ({len(pages)} pages, metadata scrubbed)_\n\n"
+            header = f"# Submission {key}\n\n_Source: PDF ({page_count(len(pages))}, metadata scrubbed)_\n\n"
             out.write_text(header + "\n\n".join(page_blocks) + "\n", encoding="utf-8")
             keymap[key] = f.name
             # FERPA: print KEY + counts only
             where = "_REVIEW/" if out.parent == review_dir else ""
-            print(f"  {key}: {len(pages)} pages, {total_redactions} redactions -> {where}{out.name}")
+            print(f"  {key}: {page_count(len(pages))}, {total_redactions} redactions -> {where}{out.name}")
         except Exception as e:
             print(f"  {key}: SKIP — error ({type(e).__name__})")
             fail += 1
