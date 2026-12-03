@@ -464,9 +464,13 @@ not prose. Essentials:
 
 **Updates:** tools check the toolkit's remote once a day. If stderr says an update is
 available, tell the instructor in plain language and ask whether to update now; only on
-a yes, run the command it names. Never update silently, and never mid-task. If the
-update offers **allow rules**, ask the same way: on a yes, run it again with
-`--allow-rules`. Never add them, or widen them, on your own judgment.
+a yes, run the command it names. Never update silently, and never mid-task.
+**Allow rules are learned one tool at a time** (#559): a tool that never changes Canvas
+asks the first times; after a few allows you're told to ask the instructor once whether
+this course should remember it. Ask in plain words about what it does for their course;
+run the `--remember` or `--decline` command you're given with their answer. No answer
+means no. Don't offer the whole set (`--allow-rules`) unless they ask for it, and never
+add or widen a rule on your own judgment.
 If it says the **grading area** keeps out only the files it lists, ask the same way; on a
 yes, run it again with `--tighten-grading` (#659).
 If it says **update pings: not asked yet**, ask once per session in the words it gives; on a yes

@@ -72,9 +72,9 @@ Complete reference for all toolkit tools. For agent/LLM usage guidance, see [AGE
 
 ## Tools that always ask first
 
-A course can add **allow rules** (`cb_update --allow-rules`, on the instructor's yes, #397) so
-toolkit tools that never change Canvas run without a permission prompt. These tools
-never get one, and keep asking every time:
+Toolkit tools that never change Canvas ask the first times; after a few allows the agent
+offers to remember each one for that course (#559, Claude Code and Codex). `cb_update --allow-rules` adds them all at once, only if the instructor asks
+(#397). These tools are never offered, and keep asking every time:
 
 - **The update:** `cb_update.py`, `cb_flatten.py`, `cb_init.py`. They download new toolkit code (git pull) and run it.
 - **Writes into other course folders:** `sync_grading_protocol.py`.

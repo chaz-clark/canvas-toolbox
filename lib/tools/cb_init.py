@@ -989,6 +989,7 @@ def step_14_slash_commands(*, course_root: Path, check_only: bool) -> bool:
         print(f"Step 14/14: ✓ Slash commands exist at {target_dir} — skipping.")
         # #653: the guardian hook on every run, not only when commands are copied.
         _install_guardian_hook(course_root=course_root, check_only=check_only)
+        _install_allow_learning_hook(course_root=course_root, check_only=check_only)
         return True
 
     if check_only:
@@ -1007,10 +1008,20 @@ def step_14_slash_commands(*, course_root: Path, check_only: bool) -> bool:
     print(f"  ✓ Copied {copied_count} slash commands to {target_dir}")
 
     _install_guardian_hook(course_root=course_root, check_only=check_only)
+    _install_allow_learning_hook(course_root=course_root, check_only=check_only)
     if (course_root / "canvas-toolbox").is_dir():   # nested; flat gets it from cb_flatten
         print(f"  GLOSSARY-MAP.md: "
               f"{ensure_glossary_map(course_root, 'canvas-toolbox', apply=True)}")
     return True
+
+
+def _install_allow_learning_hook(*, course_root: Path, check_only: bool) -> None:
+    """The counting hook that offers to remember one tool at a time (#559), for Claude
+    Code and Codex. Nested layout only here; flat gets it from cb_flatten."""
+    if not (course_root / "canvas-toolbox" / "lib" / "tools" / "allow_learning.py").is_file():
+        return
+    from allow_learning import describe_hooks, ensure_hooks
+    print(f"  {describe_hooks(ensure_hooks(course_root, 'canvas-toolbox', apply=not check_only))}")
 
 
 def _install_guardian_hook(*, course_root: Path, check_only: bool) -> None:
