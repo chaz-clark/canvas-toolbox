@@ -181,13 +181,99 @@ def test_release_dry_run_posts_nothing(monkeypatch, tmp_path):
     assert cv.posts == 0 and cv.sets == []
 
 
-def test_release_posts_then_restores_automatic_and_clears_state(monkeypatch, tmp_path):
+def test_release_put_back_posts_then_puts_automatic_back_and_clears_state(monkeypatch, tmp_path):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    p = gpp.state_path(tmp_path, CID, AID)
+    gpp.write_state(p, CID, AID, False)
+    assert gpp.do_release(BASE, CID, H, AID, p, True, "put-back") == 0
+    assert cv.posts == 1 and cv.sets == [False] and cv.manual is False
+    assert not p.exists()
+
+
+def test_release_by_default_stays_manual_and_keeps_the_hold_recorded(monkeypatch, tmp_path, capsys):
+    """#656: a resubmission graded later is held for review too."""
     cv = Canvas(manual=True); cv.install(monkeypatch)
     p = gpp.state_path(tmp_path, CID, AID)
     gpp.write_state(p, CID, AID, False)
     assert run(gpp.do_release, cv, tmp_path, True) == 0
-    assert cv.posts == 1 and cv.sets == [False] and cv.manual is False
-    assert not p.exists()
+    assert cv.posts == 1 and cv.sets == [] and cv.manual is True
+    assert gpp.read_state(p)["previous_post_manually"] is False  # put back stays possible
+    assert "Policy left MANUAL" in capsys.readouterr().out
+
+
+def test_after_staying_manual_a_later_update_is_held_without_a_new_switch(monkeypatch, tmp_path):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    p = gpp.state_path(tmp_path, CID, AID)
+    gpp.write_state(p, CID, AID, False)
+    assert run(gpp.do_release, cv, tmp_path, True) == 0
+    ok, msg = gpp.ensure_review_hold(BASE, CID, H, AID, tmp_path)  # the next grade update
+    assert ok and gpp.SWITCHED not in msg and cv.sets == []
+    # No switch this run, so grader_push never drops a hold it didn't make (#604).
+
+
+def test_after_staying_manual_the_policy_can_still_be_put_back(monkeypatch, tmp_path):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    p = gpp.state_path(tmp_path, CID, AID)
+    gpp.write_state(p, CID, AID, False)
+    run(gpp.do_release, cv, tmp_path, True)
+    assert run(gpp.do_restore, cv, tmp_path, True) == 0
+    assert cv.manual is False and not p.exists()
+
+
+def test_release_that_cant_read_the_policy_back_says_so(monkeypatch, tmp_path, capsys):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    p = gpp.state_path(tmp_path, CID, AID)
+    gpp.write_state(p, CID, AID, False)
+    monkeypatch.setattr(gpp, "get_post_manually", lambda *a: None)
+    assert run(gpp.do_release, cv, tmp_path, True) == 0
+    assert "Couldn't read the posting policy back" in capsys.readouterr().out
+
+
+def test_release_preview_says_what_happens_after(monkeypatch, tmp_path, capsys):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    p = gpp.state_path(tmp_path, CID, AID)
+    gpp.write_state(p, CID, AID, False)
+    gpp.do_release(BASE, CID, H, AID, p, False)
+    assert "leave the assignment on MANUAL posting" in capsys.readouterr().out
+    gpp.do_release(BASE, CID, H, AID, p, False, "put-back")
+    assert "put the policy back to AUTOMATIC" in capsys.readouterr().out
+
+
+def test_release_says_so_if_the_policy_was_changed_outside_the_run(monkeypatch, tmp_path, capsys):
+    cv = Canvas(manual=True); cv.install(monkeypatch)
+    p = gpp.state_path(tmp_path, CID, AID)
+    gpp.write_state(p, CID, AID, False)
+    cv.manual = False  # someone switched it to automatic in Canvas after the hold
+    assert run(gpp.do_release, cv, tmp_path, True) == 0
+    assert cv.sets == [] and "switched to AUTOMATIC posting outside this run" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("flag,env,want", [
+    (None, None, "stay-manual"),
+    (None, "put-back", "put-back"),
+    ("stay-manual", "put-back", "stay-manual"),
+    ("put-back", None, "put-back"),
+    (None, "Put-Back ", "put-back"),
+    (None, "sometimes", "stay-manual"),
+])
+def test_the_flag_wins_then_the_course_setting_then_stay_manual(monkeypatch, capsys, flag, env, want):
+    if env is None:
+        monkeypatch.delenv("CANVAS_AFTER_POSTING", raising=False)
+    else:
+        monkeypatch.setenv("CANVAS_AFTER_POSTING", env)
+    assert gpp.resolve_after_posting(flag) == want
+    assert ("isn't stay-manual or put-back" in capsys.readouterr().out) == (env == "sometimes")
+
+
+def test_main_passes_the_choice_to_posting(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(gpp, "CANVAS_API_TOKEN", "t")
+    monkeypatch.setattr(gpp, "CANVAS_BASE_URL", BASE)
+    monkeypatch.setattr(gpp.guard, "enforce", lambda **k: None)
+    monkeypatch.setattr(gpp, "do_release", lambda *a: seen.setdefault("after", a[-1]) and 0)
+    monkeypatch.delenv("CANVAS_AFTER_POSTING", raising=False)
+    gpp.main(["--assignment-id", "7", "--course-id", CID, "--release", "--after-posting", "put-back"])
+    assert seen["after"] == "put-back"
 
 
 def test_release_failed_post_does_not_restore_and_keeps_state(monkeypatch, tmp_path):
@@ -210,7 +296,7 @@ def test_release_leaves_manual_if_it_was_manual_before(monkeypatch, tmp_path):
     cv = Canvas(manual=True); cv.install(monkeypatch)
     p = gpp.state_path(tmp_path, CID, AID)
     gpp.write_state(p, CID, AID, True)
-    assert run(gpp.do_release, cv, tmp_path, True) == 0
+    assert gpp.do_release(BASE, CID, H, AID, p, True, "put-back") == 0
     assert cv.posts == 1 and cv.sets == [] and cv.manual is True and not p.exists()
 
 
@@ -345,3 +431,19 @@ def test_a_failed_drop_keeps_the_record_for_restore(monkeypatch, tmp_path):
     cv.sets_stick = False
     ok, _ = gpp.drop_unused_review_hold(BASE, CID, H, AID, tmp_path)
     assert ok is False and gpp.state_path(tmp_path, CID, AID).exists()
+
+
+@pytest.mark.parametrize("extra,setting,says", [
+    ("", None, "stays on manual posting, so grades sent later are held too.\n"),
+    ("", "put-back", "goes back to what it was before the hold"),
+    (" --after-posting stay-manual", "put-back", "stays on manual posting"),
+    (" --after-posting put-back", None, "goes back to what it was before the hold"),
+    (" --after-posting=put-back", None, "goes back to what it was before the hold"),
+])
+def test_the_posting_prompt_says_what_happens_to_the_policy(monkeypatch, extra, setting, says):
+    import grade_guardian as gg
+    monkeypatch.setattr(gg, "_course_setting", lambda name: setting)
+    reason = gg.ask_reason("Bash", {"command": "uv run python lib/tools/grader_post_policy.py "
+                                               f"--assignment-id 7 --release --apply{extra}"})
+    assert reason.startswith("Post grades for") and says in reason
+    assert reason.endswith("Allow posts them; Deny keeps them held.")
