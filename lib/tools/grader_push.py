@@ -78,7 +78,9 @@ MULTI-OUTPUT SUPPORT
   --comments-only is the mirror image: post comments with NO grade change — add
   or FIX feedback on ALREADY-GRADED work (grade now, comment later; or replace a
   wrong comment). It bypasses the regrade gate (no re-grade is happening) and
-  supersedes a prior grader comment for the same key, so re-runs never stack.
+  replaces the toolkit's earlier comment for the same key on the same attempt, so
+  re-runs never stack. A comment on an earlier attempt is kept (#654): a --regrade
+  adds the new attempt's comment beside it.
   --roster-csv <user_id,comment> posts comment-only BY user_id — the way to reach
   a NON-SUBMITTER (0 / no submission), whose empty submission object still takes a
   comment even though the file-keyed push can't see them.
@@ -292,6 +294,63 @@ def comments_to_supersede(ledger: list, pushable_keys) -> list:
     """
     keys = set(pushable_keys)
     return [(k, c) for (k, c) in ledger if k in keys]
+
+
+def _attempt(value):
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _on_current_attempt(comment: dict, sub: dict) -> bool | None:
+    """Whether a comment is on the submission's current attempt; None when it can't
+    be told. Canvas records a comment's attempt only for some ways of commenting:
+    comments sent through the API (as the toolkit sends them) come back with none, even
+    on attempt 2 (seen on a local Canvas, #654). Then time decides: a comment made
+    before the current attempt was turned in belongs to an earlier attempt."""
+    old, now = _attempt(comment.get("attempt")), _attempt(sub.get("attempt"))
+    if old is not None and now is not None:
+        return old == now
+    if not sub.get("submitted_at"):
+        return True  # nothing turned in yet: the comment and the new one share that state
+    made, turned_in = _parse_canvas_ts(comment.get("created_at")), _parse_canvas_ts(sub.get("submitted_at"))
+    if made is None or turned_in is None:
+        return None
+    return made >= turned_in
+
+
+def split_by_attempt(supersede: list, uid_by_key: dict, subs_by_uid: dict | None):
+    """Of the logged comments a run would replace, which are on the attempt the new
+    comment goes on, and which are on an earlier one (#654). Returns (replace, keep):
+    replace = [(key, comment_id)]; keep = [(key, comment_id, earlier: bool)], where
+    earlier is False when it couldn't be told (kept to be safe).
+
+    A regrade of attempt 2 keeps the comment on attempt 1; a comments-only update sent
+    again on the same attempt still replaces (no stacking). `subs_by_uid` is
+    {user_id: submission with submission_comments}, or None when Canvas couldn't be
+    read: then nothing is replaced, since a second comment is better than a lost one.
+    A logged comment Canvas no longer has is in neither list. Reads only each
+    comment's id, attempt and time; nothing from it is printed."""
+    if subs_by_uid is None:
+        return [], [(k, c, False) for (k, c) in supersede]
+    replace, keep = [], []
+    for key, comment_id in supersede:
+        uid = uid_by_key.get(key)
+        sub = subs_by_uid.get(int(uid)) if uid is not None else None
+        if sub is None:
+            keep.append((key, comment_id, False))
+            continue
+        found = next((c for c in sub.get("submission_comments") or []
+                      if str(c.get("id")) == str(comment_id)), None)
+        if found is None:
+            continue
+        current = _on_current_attempt(found, sub)
+        if current:
+            replace.append((key, comment_id))
+        else:
+            keep.append((key, comment_id, current is False))
+    return replace, keep
 
 
 # Transparency disclosure (default, no opt-out): every AI-drafted feedback
@@ -1910,8 +1969,8 @@ def _main() -> int:
     ap.add_argument("--comments-only", action="store_true",
                     help="Send comments with NO grade change — add or FIX feedback on ALREADY-GRADED "
                          "work without touching the grade. Bypasses the regrade gate (you're not "
-                         "re-grading) and SUPERSEDES a prior grader comment for the same key (deletes "
-                         "the old, sends a fresh one) so re-runs never stack. Still requires the grade_guardian "
+                         "re-grading) and replaces the earlier comment for the same key on the same "
+                         "attempt (deletes the old, sends a fresh one) so re-runs never stack. Still requires the grade_guardian "
                          "pop-up. Mutually exclusive with --grade-only.")
     ap.add_argument("--roster-csv",
                     help="Send comment-only to students BY user_id — a CSV with a `user_id` column "
@@ -2642,17 +2701,37 @@ def _main() -> int:
             print("Aborted.")
             return 1
 
-    # --regrade supersede-not-stack: delete our prior grader comment(s) for the rows
-    # we're about to re-push, so each resubmission ends with ONE fresh comment, not a
-    # stacked pile. Best-effort + logged; a missing prior (fresh clone / no ledger) is
-    # a no-op. Only our own logged comment_ids are touched — never student/TA comments.
+    # Replace a comment: delete our own earlier logged comment for the rows we're about
+    # to send again, when it's on the same attempt the new one goes on, so comments
+    # never stack on one attempt. A comment on an earlier attempt is kept (#654): a
+    # regrade adds the new attempt's comment beside it. Best-effort + logged; a missing
+    # prior (fresh clone / no ledger) is a no-op. Only our own logged comment_ids are
+    # touched — never student/TA comments.
     if (args.regrade or args.comments_only) and not args.grade_only:
         supersede = comments_to_supersede(
             _read_comment_ledger(log, str(args.assignment_id)), {p[0] for p in pushable})
         if supersede:
             uid_by_key = {p[0]: p[1] for p in pushable}
-            print(f"\n♻️  --regrade: superseding {len(supersede)} prior grader comment(s) "
-                  "so each resubmission gets ONE fresh comment (not stacked):")
+            try:
+                subs_by_uid = {int(s["user_id"]): s for s in fetch_submissions(
+                    base, cid, headers, args.assignment_id, include_comments=True)
+                    if s.get("user_id") is not None}
+            except requests.RequestException:
+                subs_by_uid = None
+                print("\n⚠️  Couldn't read the comments already in Canvas, so no earlier "
+                      "comment is deleted this run; a student may see two comments instead "
+                      "of one replaced.")
+            supersede, kept = split_by_attempt(supersede, uid_by_key, subs_by_uid)
+            for k_key, _k_id, earlier in kept:
+                if earlier:
+                    print(f"  Keeping {k_key}'s comment on the earlier attempt; the new one "
+                          "goes beside it.")
+                elif subs_by_uid is not None:
+                    print(f"  Keeping {k_key}'s earlier comment: I couldn't tell which "
+                          "attempt it's on, so it isn't deleted.")
+        if supersede:
+            print(f"\n♻️  Replacing {len(supersede)} earlier comment(s) on the same attempt, "
+                  "so comments don't stack:")
             with log.open("a", encoding="utf-8") as lg:
                 for s_key, s_comment_id in supersede:
                     s_uid = uid_by_key.get(s_key)
@@ -2669,11 +2748,11 @@ def _main() -> int:
                               "still be sent)")
                         continue
                     if resp.status_code < 400 or resp.status_code == 404:
-                        print(f"  superseded {s_key}: deleted prior comment {s_comment_id}")
+                        print(f"  replaced {s_key}: deleted the earlier comment {s_comment_id}")
                         lg.write(f"- {s_key}: comment {s_comment_id} superseded (regrade) on "
                                  f"assignment {args.assignment_id}\n")
                     else:
-                        print(f"  (supersede note: {s_key} comment {s_comment_id} not deleted "
+                        print(f"  (replace note: {s_key} comment {s_comment_id} not deleted "
                               f"— {resp.status_code}; the new comment will still be sent)")
 
     pushed = 0

@@ -572,7 +572,7 @@ A submission Canvas shows as graded, with no newer attempt. A grade update skips
 _Avoid_: Already pushed, done (for this)
 
 **Replace a comment**:
-Sending a new comment and deleting the toolkit's earlier one for the same student, so comments never stack.
+Sending a new comment and deleting the toolkit's earlier one for the same student on the same attempt, so comments never stack. A comment on an earlier attempt is kept.
 _Avoid_: Supersede
 
 **Take back a comment**:
