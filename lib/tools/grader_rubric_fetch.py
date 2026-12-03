@@ -20,6 +20,13 @@ Usage:
     uv run python lib/tools/grader_rubric_fetch.py --assignment-id <id> \\
         --challenge-dir grading/<assignment>            # preview
     ... --apply                                        # write RUBRIC.md
+    ... --check     # does the existing RUBRIC.md match the Canvas rubric? (#665)
+
+--check changes nothing. On an assignment that grades from its Canvas rubric it
+runs the check grading runs when submissions are downloaded: every Canvas criterion
+in RUBRIC.md with its ratings, and no criterion Canvas doesn't have. Exit 0 when it
+matches (or the assignment doesn't grade from its rubric), 1 when there's no
+RUBRIC.md yet, 2 when they differ (each difference is named).
 """
 from __future__ import annotations
 
@@ -29,6 +36,8 @@ from datetime import date
 from pathlib import Path
 
 import requests
+
+from _rubric_match import rubric_grading_gaps, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX  # #665
 
 try:
     from _env_loader import force_utf8_console, load_env
@@ -103,6 +112,28 @@ def rubric_markdown(assignment: dict, fetched: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def check(assignment: dict, rubric_md: Path, aid) -> int:
+    """--check (#665): 0 matches or nothing to check, 1 no RUBRIC.md yet, 2 differences."""
+    if not (assignment.get("use_rubric_for_grading") and assignment.get("rubric")):
+        print(f"Assignment {aid} doesn't grade from a rubric in Canvas, so there's nothing "
+              "to check.")
+        return 0
+    if not rubric_md.is_file():
+        print(f"Assignment {aid} grades from its rubric in Canvas, and there's no "
+              f"{rubric_md} yet. Run this without --check to bring the rubric in.")
+        return 1
+    gaps = rubric_grading_gaps(rubric_md, assignment["rubric"])
+    if gaps:
+        print(RUBRIC_GAPS_HEAD.format(done="Grading stops until it does").lstrip("\n"))
+        for g in gaps:
+            print(f"   - {g}")
+        print(RUBRIC_GAPS_FIX)
+        return 2
+    print(f"RUBRIC.md matches the Canvas rubric of assignment {aid}: every criterion, "
+          "with its ratings.")
+    return 0
+
+
 def main() -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(
@@ -111,7 +142,11 @@ def main() -> int:
     ap.add_argument("--assignment-id", required=True, help="the Canvas assignment id")
     ap.add_argument("--challenge-dir", required=True, help="grading/<assignment>")
     ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
-    ap.add_argument("--apply", action="store_true", help="write RUBRIC.md (else preview)")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="write RUBRIC.md (else preview)")
+    mode.add_argument("--check", action="store_true",
+                      help="change nothing; check the existing RUBRIC.md against the Canvas "
+                           "rubric, as grading does on an assignment graded from it (#665)")
     args = ap.parse_args()
 
     tok, env_cid, base = _env_canvas()
@@ -120,10 +155,13 @@ def main() -> int:
         print("⛔ set CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID (or --course-id).",
               file=sys.stderr)
         return 2
-    task = Path(resolve_challenge_dir(args.challenge_dir, verb="writing the rubric into"))
+    task = Path(resolve_challenge_dir(
+        args.challenge_dir, verb="checking the rubric in" if args.check else "writing the rubric into"))
     assignment = fetch_assignment(base, cid, {"Authorization": f"Bearer {tok}"},
                                   args.assignment_id)
     criteria = assignment.get("rubric") or []
+    if args.check:
+        return check(assignment, task / "RUBRIC.md", args.assignment_id)
     if not criteria:
         print(f"Assignment {args.assignment_id} has no rubric in Canvas. Nothing was written. "
               "Paste the rubric into RUBRIC.md, or build one (setup Path C).")

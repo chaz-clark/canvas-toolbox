@@ -130,6 +130,8 @@ import requests
 
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 import _canvas_retry as _cr  # retry through a dropped connection; never send a comment twice (#445, #605)
+from _rubric_match import (  # by criterion name (#665)
+    rubric_md_mismatches, rubric_grading_gaps, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX)
 
 try:
     from __toolbox_version__ import __version__
@@ -844,68 +846,13 @@ def rubric_disagreement(meta: dict) -> str | None:
             "Make them match in Canvas, then run this again")
 
 
-_POINTS_COL = ("points", "pts")
-_UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
-
-
-def _md_cells(line: str) -> list[str]:
-    """A markdown table row's cells, splitting only on unescaped pipes."""
-    return [c.strip() for c in _UNESCAPED_PIPE.split(line.strip().strip("|"))]
-
-
-def _criterion_key(text) -> str:
-    r"""A criterion name compared the way grader_rubric_fetch writes it: one line,
-    single spaces, `\|` read as `|`, and an empty name as '—'."""
-    flat = " ".join(str(text or "").replace("\\|", "|").split()).strip("* ").lower()
-    return flat or "—"
-
-
-def rubric_md_mismatches(rubric_md: Path, canvas_rubric: list[dict]) -> list[str]:
-    """Criteria whose points in RUBRIC.md differ from the Canvas rubric (by name).
-    Only a RUBRIC.md whose criteria table has a Points column is compared; one
-    without points takes them from Canvas. A RUBRIC.md that shares no criterion
-    with the Canvas rubric is a different rubric (another output of the same task)
-    and isn't compared."""
-    if not canvas_rubric or not rubric_md.is_file():
+def rubric_gaps_before_sending(challenge: Path, lock_state: dict) -> list[str]:
+    """#665: the check run when submissions were downloaded, run again before
+    sending: on an assignment that grades from its Canvas rubric, RUBRIC.md must
+    match that rubric with ratings for every criterion. Other assignments: []."""
+    if not lock_state.get("use_rubric_for_grading"):
         return []
-    lines = rubric_md.read_text(encoding="utf-8").splitlines()
-    head = None
-    for i, ln in enumerate(lines):
-        cells = [c.lower() for c in _md_cells(ln)] if "|" in ln else []
-        if any(c in ("criterion", "criteria") for c in cells) and any(c in _POINTS_COL for c in cells):
-            head = (i, cells)
-            break
-    if head is None:
-        return []
-    i, cells = head
-    ci = next(k for k, c in enumerate(cells) if c in ("criterion", "criteria"))
-    pi = next(k for k, c in enumerate(cells) if c in _POINTS_COL)
-    canvas = {_criterion_key(c["description"]): c["points"] for c in canvas_rubric}
-    rows = []
-    for ln in lines[i + 1:]:
-        if "|" not in ln:
-            break
-        row = _md_cells(ln)
-        if len(row) <= max(ci, pi) or set(row[ci]) <= set("-: "):
-            continue
-        key = _criterion_key(row[ci])
-        if key in ("total", "totals"):
-            continue
-        rows.append((row[ci].strip("* "), key, row[pi]))
-    if not any(key in canvas for _, key, _ in rows):
-        return []
-    out = []
-    for name, key, pts in rows:
-        want = canvas.get(key)
-        if want is None:
-            out.append(f"{name!r} isn't a criterion of the Canvas rubric")
-            continue
-        m = re.search(r"-?\d+(?:\.\d+)?", pts)
-        if not m:
-            out.append(f"{name!r} has points {pts!r} in RUBRIC.md, not a number")
-        elif float(m.group(0)) != float(want):
-            out.append(f"{name!r} is {m.group(0)} in RUBRIC.md but {float(want):g} in Canvas")
-    return out
+    return rubric_grading_gaps(challenge / "RUBRIC.md", lock_state.get("rubric") or [])
 
 
 def truncate_comment_preview(text: str | None, limit: int = 240) -> str:
@@ -2495,6 +2442,13 @@ def _main() -> int:
                 print(f"   - {p}", file=sys.stderr)
             print("   Fix it in Canvas, or bring the Canvas rubric in again with "
                   "grader_rubric_fetch.py (move the old RUBRIC.md aside first).", file=sys.stderr)
+            return 2
+        gaps = rubric_gaps_before_sending(challenge, lock_state)
+        if gaps:
+            print(RUBRIC_GAPS_HEAD.format(done="Nothing was sent"), file=sys.stderr)
+            for g in gaps:
+                print(f"   - {g}", file=sys.stderr)
+            print(RUBRIC_GAPS_FIX, file=sys.stderr)
             return 2
 
     # Submission-type boundary (#268): grader_push is keyed on submission FILES. A

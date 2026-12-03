@@ -122,6 +122,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
+from _rubric_match import rubric_grading_gaps, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX  # #665
 
 import requests
 
@@ -1393,6 +1394,23 @@ def main() -> int:
               f"{args.assignment_id} (metadata lookup). Check CANVAS_COURSE_ID + "
               "token scope.", file=sys.stderr)
         return 2
+
+    # #665: an assignment that grades from its Canvas rubric is graded per criterion
+    # (#583), so RUBRIC.md must match the rubric before any submission is downloaded.
+    if asg_meta.get("use_rubric_for_grading") and asg_meta.get("rubric"):
+        rubric_md = cd / "RUBRIC.md"
+        if not rubric_md.is_file():
+            print("Note: this assignment grades from its rubric in Canvas, and there's no "
+                  "RUBRIC.md yet. Bring the rubric in with grader_rubric_fetch.py before "
+                  "grading, so each criterion gets a rating.")
+        else:
+            gaps = rubric_grading_gaps(rubric_md, asg_meta["rubric"])
+            if gaps:
+                print(RUBRIC_GAPS_HEAD.format(done="Nothing was downloaded"), file=sys.stderr)
+                for g in gaps:
+                    print(f"   - {g}", file=sys.stderr)
+                print(RUBRIC_GAPS_FIX, file=sys.stderr)
+                return 2
 
     # Cache the assignment's grading rules (grading_type, points_possible, name) —
     # NO student data, so Zone-1. Lets offline tools (grader_reidentify) validate
