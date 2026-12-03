@@ -51,8 +51,12 @@ WHAT IT DOES NOT DO (honest limits)
 HOW CLAUDE CODE INVOKES IT
   Registered as a PreToolUse hook (matcher `Bash|Write|Edit|Read`). Claude Code
   pipes the tool call as JSON on stdin; exit 2 blocks the call and the stderr text
-  is fed back to the agent (so the denial redirects it to grader_push.py). Fails
-  OPEN on any internal error — a guardrail must never brick the session.
+  is fed back to the agent (so the denial redirects it to grader_push.py). If its
+  check of a step (`evaluate` or `ask_reason`) hits an error it asks instead (#648):
+  a permission prompt, so a bug there doesn't let the step through unasked, and the
+  session isn't bricked either (the instructor can still click Allow). Input that
+  isn't a tool call (unreadable, or not a JSON object) still passes: there's no step
+  to describe. An error at import (a broken pattern) still exits 1 and isn't caught.
 """
 from __future__ import annotations
 
@@ -1579,6 +1583,11 @@ def ensure_hook(settings: dict, toolkit_subdir: str = "canvas-toolbox") -> tuple
     return settings, True
 
 
+# What the instructor is asked when the guard's own check errors (#648).
+_CHECK_FAILED = ("Something went wrong while I was checking this step, so I'm asking "
+                 "instead.\nAllow only if you know what this step does; Deny changes nothing.")
+
+
 def _emit_ask(reason: str) -> None:
     """Print the PreToolUse JSON that forces Claude Code to prompt the instructor
     (permissionDecision 'ask'). Exit 0 accompanies it — stdout JSON drives the
@@ -1600,8 +1609,14 @@ def main() -> int:
         data = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError, OSError):
         return 0  # fail open — never break the session on bad/empty input
+    if not isinstance(data, dict):
+        return 0  # not a tool call: nothing to describe (#648 review)
     tool_name, tool_input = data.get("tool_name", ""), data.get("tool_input", {})
-    reason = evaluate(tool_name, tool_input)
+    try:
+        reason = evaluate(tool_name, tool_input)
+    except Exception:  # noqa: BLE001 — a bug in the check asks, never passes (#648)
+        _emit_ask(_CHECK_FAILED)
+        return 0
     if reason:
         print(reason, file=sys.stderr)
         return 2
@@ -1612,7 +1627,10 @@ def main() -> int:
     if refusal:
         print(refusal, file=sys.stderr)
         return 2
-    ask = ask_reason(tool_name, tool_input)
+    try:
+        ask = ask_reason(tool_name, tool_input)
+    except Exception:  # noqa: BLE001 — a bug in the check asks, never passes (#648)
+        ask = _CHECK_FAILED
     if ask:
         _emit_ask(ask)
     return 0
