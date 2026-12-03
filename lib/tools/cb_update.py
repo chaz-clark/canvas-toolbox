@@ -853,6 +853,8 @@ def main() -> int:
         print("  ↳ this repo's guardian was missing or out of date (an old launch "
               "line could leave it off on Windows) — agents could hand-write "
               "Canvas writes / bypass gates. Now enforced at create/edit/run.")
+    from allow_learning import describe_hooks, ensure_hooks  # #559
+    print(describe_hooks(ensure_hooks(course_root, toolkit_subdir, args.apply)))
     if ensure_allow_rules is None:
         print("recommended allow rules (.claude/settings.json): skipped"
               f"{' (nothing was added)' if args.allow_rules else ''}")

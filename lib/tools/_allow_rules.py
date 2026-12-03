@@ -89,12 +89,12 @@ def explain(status: str, n: int, flag_hint: str) -> list[str]:
     keep = ("Tools that change Canvas, and the update itself, keep asking first "
             "(lib/tools/README.md lists them).")
     if status == "offer":
-        return [f"  ↳ {n} toolkit tools that never change Canvas (they read from Canvas, "
-                "de-identify, grade or audit, and write files here; the grading ones send "
-                "de-identified work to the AI service) can run without a permission "
-                f"prompt. Ask the instructor; on a yes, run the update again with "
-                f"{flag_hint}. On a no, nothing changes; this is asked again on the next "
-                f"update. {keep}"]
+        # #559: not offered as a bundle any more; each tool asks the first times, then
+        # the agent offers to remember that one tool for this course (allow_learning).
+        return [f"  ↳ {n} toolkit tools that never change Canvas ask the first times; after "
+                "a few allows the agent offers to remember each one for this course. Don't "
+                f"offer these as a bundle; {flag_hint} adds them all at once only if the "
+                f"instructor asks for that. {keep}"]
     if status in ("added", "would-add"):
         return [f"  ↳ {n} toolkit tools that never change Canvas "
                 f"{'now' if status == 'added' else 'would'} run without a permission "

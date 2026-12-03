@@ -1157,6 +1157,8 @@ def main() -> int:
     if hook_status == "installed":
         print("    ↳ Canvas grade/comment writes must now go through "
               "grader_push.py / grader_standing.py — enforced at the harness.")
+    from allow_learning import describe_hooks, ensure_hooks  # #559
+    print(f"  {describe_hooks(ensure_hooks(root, '', args.apply))}")
     rules_status, rules_n = ensure_allow_rules(root, root, "uv run python lib/tools/",
                                                args.apply, args.allow_rules)
     print(f"  recommended allow rules (.claude/settings.json): {rules_status}")
