@@ -198,6 +198,13 @@ grades immediately) — only when the instructor asks for that. Never add either
   criterion different points from the Canvas rubric. Fix the grade, or fix the
   assignment or rubric in Canvas (then `grader_rubric_fetch.py` for a fresh `RUBRIC.md`);
   tell the instructor which numbers disagree. Never edit the points to make a grade fit.
+- **An assignment graded from its Canvas rubric needs a matching `RUBRIC.md` (#665).**
+  When the assignment grades from its rubric, `grader_fetch` downloads nothing, and
+  `grader_push` sends nothing, until `RUBRIC.md` has every Canvas criterion with its
+  ratings and no criterion Canvas lacks (each criterion gets a rating, #583). It names
+  each difference; bring the rubric in again with `grader_rubric_fetch.py` (move the
+  old `RUBRIC.md` aside first), or the instructor fixes the rubric in Canvas.
+  `grader_rubric_fetch.py --check` runs the same check on its own and changes nothing.
 - **Add or FIX comments after grading → `--comments-only`.** To attach feedback to
   ALREADY-GRADED work (grade now, comment later) or replace a wrong comment, use
   `--comments-only`: it sends the comment, leaves the grade untouched, bypasses the
