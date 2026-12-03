@@ -73,8 +73,7 @@ Complete reference for all toolkit tools. For agent/LLM usage guidance, see [AGE
 ## Tools that always ask first
 
 Toolkit tools that never change Canvas ask the first times; after a few allows the agent
-offers to remember each one for that course (the allow-learning hook, #559, Claude Code
-and Codex). `cb_update --allow-rules` adds them all at once, only if the instructor asks
+offers to remember each one for that course (#559, Claude Code and Codex). `cb_update --allow-rules` adds them all at once, only if the instructor asks
 (#397). These tools are never offered, and keep asking every time:
 
 - **The update:** `cb_update.py`, `cb_flatten.py`, `cb_init.py`. They download new toolkit code (git pull) and run it.

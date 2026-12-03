@@ -1161,7 +1161,8 @@ def main() -> int:
     print(f"  {describe_hooks(ensure_hooks(root, '', args.apply))}")
     rules_status, rules_n = ensure_allow_rules(root, root, "uv run python lib/tools/",
                                                args.apply, args.allow_rules)
-    print(f"  recommended allow rules (.claude/settings.json): {rules_status}")
+    from _allow_rules import status_label
+    print(f"  recommended allow rules (.claude/settings.json): {status_label(rules_status)}")
     for line in explain_allow_rules(rules_status, rules_n, "--allow-rules"):
         print("  " + line)
     pp_status = ensure_pre_push_hook(root, args.apply)

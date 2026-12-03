@@ -3,7 +3,13 @@
 
 A toolkit tool that never changes Canvas asks permission the first times it runs in
 a course. After the instructor has allowed it OFFER_AT times here, the agent is told
-to ask them, once, in plain words, whether this course should remember that. On a
+to ask them, once, in plain words, whether this course should remember that.
+
+A run counts as allowed only when the instructor was asked and it then ran: a
+PermissionRequest hook (both Claude Code and Codex fire it only when a prompt is
+about to be shown) notes the command, and the PostToolUse hook counts it when it
+completes. A run nobody was asked about (an existing rule, auto mode, a `cat` of
+the file) isn't counted; a note left by a denied prompt expires. On a
 yes only that tool's allow rule is added, to this course folder only: Claude Code's
 `.claude/settings.json`, and Codex's `.codex/rules/canvas-toolbox.rules` when the
 course has a `.codex/` folder. On a no, or no answer, it isn't offered again here.
@@ -28,9 +34,11 @@ import argparse
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 OFFER_AT = 3
+ASKED_FOR = 30 * 60  # seconds a prompt's note waits for its run to complete
 STATE_FILE = "canvas-toolbox-allow.json"
 CODEX_RULES = Path(".codex") / "rules" / "canvas-toolbox.rules"
 # The update tools download and run new code, and sync_grading_protocol writes into
@@ -38,7 +46,9 @@ CODEX_RULES = Path(".codex") / "rules" / "canvas-toolbox.rules"
 # whose other names are Canvas writers the manifests already leave out).
 _ALWAYS_ASK = {"cb_update.py", "cb_flatten.py", "cb_init.py", "sync_grading_protocol.py"}
 _LOCAL_EFFECTS = {"read", "local_write"}
-_TOOL_RUN = re.compile(r"(?:^|[\s\"'/])lib/tools/([\w-]+\.py)\b")
+# A run of a toolkit tool (python … lib/tools/<tool>.py), not a mention of the file.
+_TOOL_RUN = re.compile(r"(?:^|[\s;&|(])(?:uv\s+run\s+(?:--?\S+\s+)*)?(?:python3?|py)"
+                       r"\s+(?:-\S+\s+)*[\"']?(?:\S*/)?lib/tools/([\w-]+\.py)\b")
 
 
 # --- where things are ------------------------------------------------------------
@@ -98,6 +108,7 @@ def load_state(root: Path) -> dict:
     if not isinstance(data, dict):
         data = {}
     data.setdefault("counts", {})
+    data.setdefault("asked", {})
     for k in ("offered", "declined", "remembered"):
         data.setdefault(k, [])
     return data
@@ -115,19 +126,12 @@ def claude_rule(prefix: str, tool: str) -> str:
     return f"Bash({prefix}{tool} *)"
 
 
-def _claude_allow(root: Path) -> list:
-    try:
-        s = json.loads(Path(root, ".claude", "settings.json").read_text(encoding="utf-8"))
-        return list((s.get("permissions") or {}).get("allow") or [])
-    except (OSError, ValueError, AttributeError):
-        return []
-
-
 # --- the hook ----------------------------------------------------------------------
 
 def offer_text(tool: str, prefix: str) -> str:
     here = prefix.replace("uv run python ", "")
-    return (f"The instructor has now allowed {tool} {OFFER_AT} times in this course. Ask "
+    return (f"The instructor has now been asked {OFFER_AT} times in this course to allow "
+            f"{tool}, and allowed it each time. Ask "
             "them once, in plain words about what it does for their course (not the tool "
             "name): should this course remember that, so it doesn't ask again? It never "
             "changes Canvas. On a yes, run `uv run python "
@@ -135,16 +139,41 @@ def offer_text(tool: str, prefix: str) -> str:
             f"{here}allow_learning.py --decline {tool}`. No answer means no; don't ask again.")
 
 
-def on_command(command: str, root: Path, prefix: str, toolkit_root: Path) -> str | None:
-    """Count one completed run; return the text for the agent when it's time to offer."""
+def _tool(command: str, toolkit_root: Path) -> str | None:
     m = _TOOL_RUN.search(command or "")
-    if not m:
-        return None
-    tool = m.group(1)
-    if tool not in eligible(toolkit_root) or claude_rule(prefix, tool) in _claude_allow(root):
-        return None
+    return m.group(1) if m and m.group(1) in eligible(toolkit_root) else None
+
+
+def on_asked(command: str, root: Path, toolkit_root: Path, now: float | None = None) -> None:
+    """A permission prompt is about to be shown for this command: note it."""
+    tool = _tool(command, toolkit_root)
+    if not tool:
+        return
     state = load_state(root)
     if tool in state["offered"] or tool in state["declined"] or tool in state["remembered"]:
+        return
+    now = time.time() if now is None else now
+    state["asked"] = {c: t for c, t in state["asked"].items() if now - t < ASKED_FOR}
+    state["asked"][command] = now
+    save_state(root, state)
+
+
+def on_command(command: str, root: Path, prefix: str, toolkit_root: Path,
+               now: float | None = None) -> str | None:
+    """Count one completed run the instructor was asked about; return the text for the
+    agent when it's time to offer."""
+    tool = _tool(command, toolkit_root)
+    if not tool:
+        return None
+    state = load_state(root)
+    now = time.time() if now is None else now
+    asked_at = state["asked"].pop(command, None)
+    if asked_at is None or now - asked_at >= ASKED_FOR:
+        if asked_at is not None:
+            save_state(root, state)
+        return None  # ran without a prompt (a rule, auto mode), or a stale note
+    if tool in state["offered"] or tool in state["declined"] or tool in state["remembered"]:
+        save_state(root, state)
         return None
     state["counts"][tool] = state["counts"].get(tool, 0) + 1
     offer = state["counts"][tool] >= OFFER_AT
@@ -159,11 +188,15 @@ def run_hook(stdin_text: str) -> str:
     """Hook entry: whatever happens, never block and never fail the command."""
     try:
         event = json.loads(stdin_text or "{}")
-        if not isinstance(event, dict) or event.get("tool_name") not in ("Bash", None):
+        if not isinstance(event, dict) or event.get("tool_name") != "Bash":
             return ""
         command = (event.get("tool_input") or {}).get("command", "")
         root, prefix = layout()
-        text = on_command(command, root, prefix, Path(__file__).resolve().parents[2])
+        toolkit_root = Path(__file__).resolve().parents[2]
+        if event.get("hook_event_name") == "PermissionRequest":
+            on_asked(command, root, toolkit_root)
+            return ""  # no decision: the normal prompt is shown
+        text = on_command(command, root, prefix, toolkit_root)
     except Exception:  # noqa: BLE001 — a counting hook must never get in the way
         return ""
     if not text:
@@ -205,6 +238,9 @@ def remember(tool: str, root: Path, prefix: str, toolkit_root: Path) -> list[str
             rules.parent.mkdir(parents=True, exist_ok=True)
             rules.write_text(before + line, encoding="utf-8")
         done.append("Codex (after Codex restarts)")
+    if not done:
+        raise ValueError("Couldn't write the rule: .claude/settings.json isn't valid JSON "
+                         "and this course has no Codex folder. Nothing was remembered.")
     state = load_state(root)
     if tool not in state["remembered"]:
         state["remembered"].append(tool)
@@ -240,45 +276,57 @@ def codex_hook_command(toolkit_subdir: str) -> str:
             'if "$py" -c ""; then exec "$py" "$f" --hook; fi; done; exit 0\'')
 
 
-def _add_post_hook(settings: dict, command: str) -> bool:
-    post = settings.setdefault("hooks", {}).setdefault("PostToolUse", [])
-    for entry in post:
-        for h in entry.get("hooks", []):
-            if "allow_learning.py" in (h.get("command") or ""):
-                return False
-    post.append({"matcher": "Bash", "hooks": [{"type": "command", "command": command,
-                                                "timeout": 30}]})
-    return True
+_EVENTS = ("PermissionRequest", "PostToolUse")
+
+
+def _add_hooks(settings: dict, command: str) -> bool:
+    changed = False
+    for event in _EVENTS:
+        entries = settings.setdefault("hooks", {}).setdefault(event, [])
+        if any("allow_learning.py" in (h.get("command") or "")
+               for entry in entries for h in entry.get("hooks", [])):
+            continue
+        entries.append({"matcher": "Bash", "hooks": [{"type": "command", "command": command,
+                                                       "timeout": 30}]})
+        changed = True
+    return changed
+
+
+def uses_codex(root: Path) -> bool:
+    """Codex is on this computer, or the course already has a Codex folder."""
+    return Path(root, ".codex").is_dir() or (Path.home() / ".codex").is_dir()
 
 
 def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
     """Add the counting hook for Claude Code (.claude/settings.json) and Codex
     (.codex/hooks.json). Never overwrites a file it can't read. Returns a status."""
     changed = []
-    for rel, command, label in (
-            (Path(".claude", "settings.json"), claude_hook_command(toolkit_subdir), "Claude Code"),
-            (Path(".codex", "hooks.json"), codex_hook_command(toolkit_subdir), "Codex")):
+    targets = [(Path(".claude", "settings.json"), claude_hook_command(toolkit_subdir), "Claude Code")]
+    if uses_codex(root):
+        targets.append((Path(".codex", "hooks.json"), codex_hook_command(toolkit_subdir), "Codex"))
+    for rel, command, label in targets:
         path = Path(root, rel)
         try:
             data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         except (OSError, ValueError):
             continue
-        if not isinstance(data, dict) or not _add_post_hook(data, command):
+        if not isinstance(data, dict) or not _add_hooks(data, command):
             continue
         changed.append(label)
         if apply:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    tail = "" if Path(root, ".git").is_dir() else "; not a git folder, so nothing is counted"
     if not changed:
-        return "present"
-    return ("added for " if apply else "would add for ") + " and ".join(changed)
+        return "present" + tail
+    return ("added for " if apply else "would add for ") + " and ".join(changed) + tail
 
 
 def describe_hooks(status: str) -> str:
     line = ("tools that never change Canvas: ask the first times, then offer to remember "
             f"each one for this course after {OFFER_AT} allows")
-    if status == "present":
-        return f"{line} (ready)"
+    if status.startswith("present"):
+        return f"{line} ({status.replace('present', 'ready', 1)})"
     if "Codex" in status and status.startswith("added"):
         return (f"{line} ({status}). In Codex the instructor approves this once: "
                 "open /hooks and trust it.")
@@ -289,6 +337,11 @@ def describe_hooks(status: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="allow_learning.py", description=__doc__.split("\n\n")[0])
+    try:
+        from __toolbox_version__ import __version__
+    except ImportError:
+        __version__ = "0.0.0+unknown"
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--hook", action="store_true", help="read one hook event on stdin")
     g.add_argument("--remember", metavar="TOOL", help="the instructor said yes for TOOL")
@@ -296,7 +349,10 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--status", action="store_true", help="show the counts (tool names only)")
     args = ap.parse_args(argv)
     if args.hook:
-        out = run_hook(sys.stdin.read())
+        try:
+            out = run_hook(sys.stdin.read())
+        except Exception:  # noqa: BLE001 — undecodable input never fails the command
+            out = ""
         if out:
             print(out)
         return 0

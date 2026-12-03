@@ -1346,6 +1346,19 @@ def _write_part(name: str, seg: str) -> tuple[str, str]:
     return said or (f"This changes {c} in Canvas.", "Students may see it right away.")
 
 
+_REMEMBER = re.compile(r"lib/tools/allow_learning\.py\b.*--remember[ =]+([\w-]+\.py)")
+
+
+def remember_ask(cmd: str) -> str | None:
+    """#559: remembering a tool for this course is the instructor's decision, so it's a
+    permission prompt in Claude Code: their click is the yes, not the agent's word."""
+    m = _REMEMBER.search(cmd.replace("\\", "/"))
+    if not m:
+        return None
+    return (f"Let this course run {m.group(1)} without asking from now on. It never changes "
+            "Canvas.\nAllow remembers it for this course only; Deny keeps it asking.")
+
+
 def canvas_write_ask(cmd: str) -> str | None:
     """A permission-prompt reason when a command runs a Canvas-writing tool with a
     flag that makes it write, else None. A shortened flag counts (argparse accepts
@@ -1391,7 +1404,7 @@ def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     kind = _grader_push_checkpoint(cmd)
     if kind:
         return _checkpoint_reason(kind, cmd)
-    return canvas_write_ask(cmd)
+    return canvas_write_ask(cmd) or remember_ask(cmd)
 
 
 # ---------------------------------------------------------------------------

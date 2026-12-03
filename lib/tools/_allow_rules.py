@@ -84,6 +84,11 @@ def ensure_allow_rules(course_root: Path, toolkit_root: Path, run_prefix: str,
     return "added", len(missing)
 
 
+def status_label(status: str) -> str:
+    """The update's one-word status, in words that don't suggest offering the bundle."""
+    return {"offer": "learned one at a time (none added as a set)"}.get(status, status)
+
+
 def explain(status: str, n: int, flag_hint: str) -> list[str]:
     """Plain-language lines for the update report."""
     keep = ("Tools that change Canvas, and the update itself, keep asking first "
