@@ -9,6 +9,7 @@ the fixture is no longer needed.
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import sys
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -311,7 +312,7 @@ def publish(quiz_id: int) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
-    parser.add_argument("--apply", action="store_true")
+    add_write_flag(parser, "--apply", action="store_true")
     parser.add_argument("--yes", action="store_true")
     parser.add_argument("--teardown", action="store_true")
     parser.add_argument("--publish", action="store_true")

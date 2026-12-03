@@ -12,6 +12,7 @@ The probe refuses any course other than CANVAS_SANDBOX_ID and requires --apply
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import os
 import sys
 from datetime import datetime, timezone
@@ -219,7 +220,7 @@ def main() -> int:
     force_utf8_console()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
-    parser.add_argument("--apply", action="store_true", help="perform the sandbox writes")
+    add_write_flag(parser, "--apply", action="store_true", help="perform the sandbox writes")
     parser.add_argument("--yes", action="store_true", help="confirm the proposed probe")
     args = parser.parse_args()
 

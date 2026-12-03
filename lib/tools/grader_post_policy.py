@@ -56,6 +56,7 @@ EXIT CODES
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import json
 import os
 import sys
@@ -474,7 +475,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="With --release: stay-manual (default; a course may set "
                          "CANVAS_AFTER_POSTING in .env) keeps the assignment on manual "
                          "posting, put-back puts back the policy from before the hold.")
-    ap.add_argument("--apply", action="store_true",
+    add_write_flag(ap, "--apply", action="store_true",
                     help="Write to Canvas. Without this the run is a dry run.")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="Proceed even if the course has enrolled students")

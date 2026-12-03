@@ -44,6 +44,7 @@ Items NOT pulled (Canvas-generated, not instructor-authored):
 """
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import hashlib
 import json
 import os
@@ -3135,11 +3136,11 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
                              "local state to the copy. Use for an EMPTY new course.")
     parser.add_argument("--to", metavar="NEW_COURSE_ID",
                         help="Target course id for --migrate-from")
-    parser.add_argument("--apply", action="store_true",
+    add_write_flag(parser, "--apply", action="store_true",
                         help="Write changes for --rebind / --migrate-from "
                              "(both are dry-run by default)")
-    parser.add_argument("--upload", metavar="PATH", help="Upload a local file or folder to Canvas Files")
-    parser.add_argument("--set-todo-dates", metavar="FILE",
+    add_write_flag(parser, "--upload", metavar="PATH", help="Upload a local file or folder to Canvas Files")
+    add_write_flag(parser, "--set-todo-dates", metavar="FILE",
                          help="Batch-set Page todo_date from a JSON file of "
                               "{page_url: iso_date_or_null} (null clears it)")
     parser.add_argument("--folder", default="course_assets", metavar="FOLDER",

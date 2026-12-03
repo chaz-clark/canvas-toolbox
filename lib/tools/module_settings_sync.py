@@ -46,6 +46,7 @@ Usage:
 """
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import os
 import re
 import sys
@@ -438,7 +439,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", action="version",
                     version=f"canvas-toolbox {__version__}")
-    ap.add_argument("--apply", action="store_true",
+    add_write_flag(ap, "--apply", action="store_true",
                     help="write changes to the target (default is read-only plan)")
     ap.add_argument("--policy", choices=["chain-complete", "graded-work-only"],
                     default="chain-complete",

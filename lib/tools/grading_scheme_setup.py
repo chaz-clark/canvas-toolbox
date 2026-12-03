@@ -57,6 +57,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 
 try:
     from _env_loader import force_utf8_console
@@ -358,7 +359,7 @@ def main() -> int:
     ap.add_argument("--target", default="CANVAS_COURSE_ID",
                     help="Env var holding the course id (default CANVAS_COURSE_ID)")
     ap.add_argument("--course-id", default=None, help="Literal course id; overrides --target")
-    ap.add_argument("--apply", action="store_true",
+    add_write_flag(ap, "--apply", action="store_true",
                     help="Write to Canvas. Without this the run is a dry run.")
     ap.add_argument("--set-course-default", action="store_true",
                     help="Also point the course's grading_standard_id at this scheme")

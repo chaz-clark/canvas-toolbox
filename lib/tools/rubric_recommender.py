@@ -57,6 +57,7 @@ outcomes_quality_knowledge.md / taxonomy_explorer_knowledge.md (Bloom verb lists
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 
 try:
     from _env_loader import force_utf8_console
@@ -472,7 +473,7 @@ def main() -> None:
                    help="Output format: json (Canvas rubric structure) or yaml (teaching sheet format for NGAI). "
                         "If not specified, defaults to human-readable text (or JSON if --json flag is set)")
     ap.add_argument("--report", default=None, metavar="PATH", help="Write output to PATH")
-    ap.add_argument("--apply", action="store_true",
+    add_write_flag(ap, "--apply", action="store_true",
                     help="WRITE the recommended rubrics to Canvas (guard-checked). "
                          "Default is plan-only.")
     ap.add_argument("--allow-enrolled", action="store_true",

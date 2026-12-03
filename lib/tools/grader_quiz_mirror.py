@@ -64,6 +64,7 @@ can be mirrored.
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 
 try:
     from _env_loader import force_utf8_console
@@ -295,8 +296,8 @@ def main() -> int:
                     help="Path to mirror spec JSON (or YAML if pyyaml installed). See module docstring for shape.")
     ap.add_argument("--filter-extra", default=None,
                     help="Additional substring filter on source assignment name (e.g. 'Week 7') to mirror just one.")
-    ap.add_argument("--create", action="store_true", help="Actually create mirrors (default: dry-run).")
-    ap.add_argument("--rebuild", action="store_true",
+    add_write_flag(ap, "--create", action="store_true", help="Actually create mirrors (default: dry-run).")
+    add_write_flag(ap, "--rebuild", action="store_true",
                     help="Delete existing Classic mirrors with matching titles + recreate clean.")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="Bypass canvas_course_guard for enrolled-course writes.")

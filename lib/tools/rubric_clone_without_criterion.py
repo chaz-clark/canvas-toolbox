@@ -85,6 +85,7 @@ def without_criterion(criteria: list[dict], name_or_id: str) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 import argparse  # noqa: E402
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import sys  # noqa: E402
 
 import requests  # noqa: E402
@@ -198,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="comma-separated assignment ids that move to the copy; the rest stay")
     ap.add_argument("--title", default=None, help="the copy's title (default: '<old> (without …)')")
     ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
-    ap.add_argument("--apply", action="store_true", help="make the change (else preview)")
+    add_write_flag(ap, "--apply", action="store_true", help="make the change (else preview)")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="write to a course with students, on the instructor's explicit say-so")
     args = ap.parse_args(argv)

@@ -26,6 +26,7 @@ Usage:
 """
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import json
 import os
 import re
@@ -1606,7 +1607,7 @@ def main():
     parser.add_argument("--blueprint", action="store_true", help="Check BLUEPRINT_COURSE_ID")
     parser.add_argument("--all",       action="store_true", help="Check all three courses")
     parser.add_argument("--course",    metavar="ID",        help="Check a specific course ID")
-    parser.add_argument("--fix",       action="store_true", help="Auto-fix duplicate issues (deletes extras)")
+    add_write_flag(parser, "--fix",       action="store_true", help="Auto-fix duplicate issues (deletes extras)")
     parser.add_argument("--dry-run",   action="store_true", help="Show what --fix would do without changing Canvas")
     parser.add_argument("--files",     action="store_true",
                         help="Files audit: orphans, broken references, duplicates "

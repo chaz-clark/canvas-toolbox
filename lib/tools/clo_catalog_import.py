@@ -46,6 +46,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import html
 import json
 import os
@@ -262,7 +263,7 @@ def main() -> int:
                     help="Restrict to a catalog by title substring (e.g. 2026-2027) or id. Default: newest catalog that has the course.")
     ap.add_argument("--course-id", default=None, help="Target Canvas course id (write mode)")
     ap.add_argument("--target", default=None, help="Env var naming the target course id, e.g. CANVAS_SANDBOX_ID")
-    ap.add_argument("--write", action="store_true", help="Actually create outcomes (default: preview only)")
+    add_write_flag(ap, "--write", action="store_true", help="Actually create outcomes (default: preview only)")
     ap.add_argument("--allow-enrolled", action="store_true", help="Override the course guard for a course with students / blueprint")
     ap.add_argument("--json", action="store_true", help="Machine-readable output")
     ap.add_argument("--save-local", nargs="?", const="course", default=None, metavar="DIR",

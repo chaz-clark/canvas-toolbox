@@ -81,6 +81,7 @@ Resolves SAS catalog keys: extra_time_1.5x, extra_time_2.0x
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 
 try:
     from _env_loader import force_utf8_console
@@ -476,7 +477,7 @@ def main() -> int:
                          "end date (requires --quiz-id)")
     ap.add_argument("--master", type=Path, default=_DEFAULT_MASTER,
                     help=f"deid master path (default {str(_DEFAULT_MASTER)!r})")
-    ap.add_argument("--apply", action="store_true",
+    add_write_flag(ap, "--apply", action="store_true",
                     help="actually write the change (without this, dry-run)")
     ap.add_argument("--force-recalc", dest="force_recalc", action="store_true",
                     default=True,

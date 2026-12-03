@@ -13,6 +13,10 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
+# Every run changes Canvas (it starts a course export), so there is no write flag to
+# declare; grade_guardian asks before each run (#585).
+WRITES_ON_EVERY_RUN = True
+
 # ~/.canvas/config holds the shared, rotating token and ONLY _env_loader
 # reads it (#293). A bare load_dotenv() sees .env alone, so a repo whose
 # .env carries no token resolves to an empty bearer and 401s as though the

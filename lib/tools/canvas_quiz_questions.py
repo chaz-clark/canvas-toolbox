@@ -62,6 +62,7 @@ Notes:
 """
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import json
 import os
 import sys
@@ -335,7 +336,7 @@ Exit codes:
     )
     add_update_flag(parser, metavar="FILE", help="Clear existing + create from file (idempotent)")
     parser.add_argument("--list",  metavar="FILE", help="List current questions in Canvas")
-    parser.add_argument("--clear", metavar="FILE", help="Delete all existing questions")
+    add_write_flag(parser, "--clear", metavar="FILE", help="Delete all existing questions")
     parser.add_argument("--mode", choices=["student_view", "instructor_view"],
                        default="instructor_view",
                        help="Access mode: student_view (no answers) or instructor_view (with answers). Default: instructor_view")

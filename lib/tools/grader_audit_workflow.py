@@ -29,6 +29,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import os
 import sys
 
@@ -165,7 +166,7 @@ def main() -> int:
                     help="Assignment id to scan (repeatable).")
     ap.add_argument("--all-assignments", action="store_true",
                     help="Scan every assignment in the course.")
-    ap.add_argument("--fix", action="store_true",
+    add_write_flag(ap, "--fix", action="store_true",
                     help="Re-post the EXISTING grade to force 'submitted' -> 'graded'. "
                          "Default is --check (report only).")
     ap.add_argument("--yes", "-y", action="store_true", help="Skip the fix confirmation.")

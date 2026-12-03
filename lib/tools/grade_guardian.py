@@ -1093,9 +1093,12 @@ def _grader_push_checkpoint(cmd: str) -> str | None:
 # Every tool that changes Canvas (approval: always in the agent packages), with the
 # flags that make it write. A run with one asks the instructor for a click (#413):
 # updates no longer wait for approval, so each Canvas write is where they decide.
-# () means every run writes. grader_push has its own checkpoints above; canvas_pages
-# is a shared module, not a command. test_grade_guardian_canvas_writers.py keeps this
-# list matched to the agent packages and to each tool's own flags.
+# () means every run writes (the tool says WRITES_ON_EVERY_RUN = True). grader_push has
+# its own checkpoints above; canvas_pages is a shared module, not a command. Each tool
+# declares its write flags itself, with add_write_flag (_write_flag.py) or
+# add_update_flag, next to the code that writes (#585);
+# test_tools_declare_write_flags_585.py fails when this table and those declarations
+# differ, or when a tool gains a flag that sounds like writing without declaring it.
 _U = ("--update", "--push")
 CANVAS_WRITERS = {
     "apply_sas_accommodations.py": ("--apply",), "blueprint_orphan_pages.py": ("--apply",),
