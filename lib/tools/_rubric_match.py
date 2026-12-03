@@ -92,32 +92,66 @@ _HEADING_NUMBER = re.compile(r"^\d+[.)]\s+")
 _HEADING_POINTS = re.compile(r"\s*\([^()]*\bpoints?\)\s*$", re.IGNORECASE)
 
 
-def _rated_criteria(lines: list[str]) -> set[str]:
-    """Keys of the criteria that have a ratings table in RUBRIC.md: a heading naming
-    the criterion (as grader_rubric_fetch writes it, `## 2. Name (5 points)`)
-    followed, before the next heading, by a table with Rating and Points columns
-    and at least one row with a number for its points."""
-    rated: set[str] = set()
+def _ratings_by_criterion(lines: list[str]) -> dict[str, list[tuple[str, float]]]:
+    """Each criterion's ratings in RUBRIC.md, as (rating name, points), keyed by the
+    criterion's name key: a heading naming the criterion (as grader_rubric_fetch
+    writes it, `## 2. Name (5 points)`) followed, before the next heading, by a
+    table with Rating and Points columns. A row counts only with a number for its
+    points (a row of dashes, or a stray line, doesn't); a ratings table with no
+    Points column can't be scored, so it gives none."""
+    found: dict[str, list[tuple[str, float]]] = {}
     current = None
-    points_at = None          # the ratings table's Points column, once its header is seen
+    cols = None               # (rating column, points column), once the header is seen
     for ln in lines:
         m = _HEADING.match(ln)
         if m:
             name = _HEADING_POINTS.sub("", _HEADING_NUMBER.sub("", m.group(1)))
-            current, points_at = _criterion_key(name), None
+            current, cols = _criterion_key(name), None
             continue
         if current is None or "|" not in ln:
             continue
-        cells = [c.lower() for c in _md_cells(ln)]
-        if points_at is None:
-            if "rating" in cells or "ratings" in cells:
-                points_at = next((k for k, c in enumerate(cells) if c in _POINTS_COL), -1)
+        raw = _md_cells(ln)
+        cells = [c.lower() for c in raw]
+        if cols is None:
+            ri = next((k for k, c in enumerate(cells) if c in ("rating", "ratings")), None)
+            if ri is not None:
+                cols = (ri, next((k for k, c in enumerate(cells) if c in _POINTS_COL), -1))
             continue
-        # A rating is a row with a number in the Points column (a row of dashes, or a
-        # stray line, isn't). A ratings table with no Points column can't be scored.
-        if 0 <= points_at < len(cells) and re.fullmatch(r"-?\d+(?:\.\d+)?", cells[points_at]):
-            rated.add(current)
-    return rated
+        ri, pi = cols
+        if 0 <= pi < len(cells) and ri < len(cells) and re.fullmatch(r"-?\d+(?:\.\d+)?", cells[pi]):
+            rating = " ".join(raw[ri].replace("\\|", "|").split()).strip("* ")
+            found.setdefault(current, []).append((rating, float(cells[pi])))
+    return found
+
+
+def _rated_criteria(lines: list[str]) -> set[str]:
+    """Keys of the criteria that have at least one rating in RUBRIC.md."""
+    return set(_ratings_by_criterion(lines))
+
+
+def rubric_ratings(rubric_md: Path) -> dict[str, dict]:
+    """RUBRIC.md's criteria for grading per criterion (#666), keyed by name key:
+    {"name": criterion name, "ratings": [(rating name, points), ...] highest first,
+    "range": True when its section says "Points are a range" (as grader_rubric_fetch
+    writes for a Canvas range criterion)}. Criteria with no ratings are left out;
+    empty when there's no RUBRIC.md."""
+    if not rubric_md.is_file():
+        return {}
+    lines = rubric_md.read_text(encoding="utf-8").splitlines()
+    names = {key: name.replace("\\|", "|") for name, key, _ in (_criteria_rows(lines, False) or [])}
+    ranges, current = set(), None
+    for ln in lines:
+        m = _HEADING.match(ln)
+        if m:
+            current = _criterion_key(_HEADING_POINTS.sub("", _HEADING_NUMBER.sub("", m.group(1))))
+        elif current and "points are a range" in ln.lower():
+            ranges.add(current)
+    out = {}
+    for key, ratings in _ratings_by_criterion(lines).items():
+        if key in names:
+            out[key] = {"name": names[key], "range": key in ranges,
+                        "ratings": sorted(ratings, key=lambda r: r[1], reverse=True)}
+    return out
 
 
 def rubric_grading_gaps(rubric_md: Path, canvas_rubric: list[dict]) -> list[str]:

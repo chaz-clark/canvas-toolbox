@@ -291,6 +291,10 @@ _Avoid_: Dimension, category, requirement (that's a module's)
 One level within a criterion, worth a number of points.
 _Avoid_: Band, level
 
+**Rubric marks**:
+The rating picked for each criterion of a rubric for one student. On an assignment that grades from its rubric in Canvas, the grade is their sum, and a grade changes by changing a mark.
+_Avoid_: Criterion scores, rubric assessment (Canvas's API name)
+
 **Outcome**:
 A learning goal tracked across assignments through rubrics.
 _Avoid_: Objective, competency (unless the course names it so)
@@ -522,6 +526,10 @@ _Avoid_: Challenge dir, challenge (for an assignment), assignment dir
 **Feedback file**:
 One student's local file in the grading folder, named by de-id key, holding their grade and the comment to send.
 _Avoid_: Comment file, per-student file
+
+**All comments**:
+The one file in the grading folder (`feedback/_all_comments.md`) that gathers every student's comment, grade and rubric marks by de-id key, for reading in the review.
+_Avoid_: Review file, review surface
 
 **Consensus grading**:
 Grading the same work in three independent passes and reconciling them, instead of trusting one pass.

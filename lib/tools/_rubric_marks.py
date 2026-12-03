@@ -1,0 +1,199 @@
+"""Rubric marks: the rating picked for each criterion, per student (#666, part of #583).
+
+On an assignment that grades from its Canvas rubric, each grading pass picks one
+rating per criterion of RUBRIC.md for every student, and the grade is the sum of
+the marks. The files, all keyed by de-identification code (no names, AI-readable):
+
+  feedback/_pass<N>/_marks.csv   one per grading pass   key,criterion,rating,points
+  feedback/_marks.csv            combined (consensus)   key,criterion,rating,points,passes,flagged
+
+`criterion` and `rating` are the names in RUBRIC.md; `points` is the rating's points
+(on a criterion whose points are a range, any points within the rating's range).
+grader_consensus combines the passes per criterion: the rating most passes chose,
+else the middle one by points (the lower middle one for an even count). A criterion
+where the passes were more than one rating apart is flagged. The instructor changes
+a mark in feedback/_marks.csv during review; the grade sent is the marks' sum.
+
+Standard library only.
+"""
+from __future__ import annotations
+
+import csv
+from collections import Counter
+from pathlib import Path
+
+from _rubric_match import _criterion_key, rubric_ratings
+
+MARKS_FILE = "_marks.csv"
+PASS_COLUMNS = ["key", "criterion", "rating", "points"]
+COMBINED_COLUMNS = ["key", "criterion", "rating", "points", "passes", "flagged"]
+
+
+def pts(value: float) -> str:
+    """4.0 → '4', 2.5 → '2.5'."""
+    return f"{value:g}"
+
+
+def _rating_key(text) -> str:
+    return " ".join(str(text or "").split()).lower()
+
+
+def _fits(rubric_crit: dict, rating: str, points: float) -> bool:
+    """The rating is one of the criterion's, and the points are its points, or on a
+    range criterion within its range (down to just above the next rating's)."""
+    ratings = rubric_crit["ratings"]
+    names = [_rating_key(r[0]) for r in ratings]
+    if _rating_key(rating) not in names:
+        return False
+    i = names.index(_rating_key(rating))
+    top = ratings[i][1]
+    if not rubric_crit.get("range"):
+        return points == top
+    below = ratings[i + 1][1] if i + 1 < len(ratings) else None
+    return points <= top and (points >= 0 if below is None else points > below)
+
+
+def read_marks(path: Path, rubric: dict) -> tuple[dict, list[str]]:
+    """Marks from one marks file, checked against RUBRIC.md's criteria and ratings.
+    Returns ({key: {criterion key: (rating, points)}}, problems). A problem is a
+    criterion or rating RUBRIC.md doesn't have, points that aren't the rating's, a
+    criterion marked twice for one student, or a student missing a criterion."""
+    marks: dict[str, dict] = {}
+    problems: list[str] = []
+    where = f"{path.parent.name}/{path.name}"
+    with path.open(encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        missing_cols = [c for c in PASS_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing_cols:
+            return {}, [f"{where} has no {', '.join(missing_cols)} column"]
+        for n, row in enumerate(reader, 2):
+            key = (row.get("key") or "").strip()
+            crit = _criterion_key(row.get("criterion"))
+            rating = " ".join((row.get("rating") or "").split())
+            if not key:
+                continue
+            if crit not in rubric:
+                problems.append(f"{where} line {n}: {row.get('criterion')!r} isn't a criterion "
+                                "of RUBRIC.md")
+                continue
+            try:
+                points = float((row.get("points") or "").strip())
+            except ValueError:
+                problems.append(f"{where} line {n}: points {row.get('points')!r} isn't a number")
+                continue
+            if not _fits(rubric[crit], rating, points):
+                problems.append(f"{where} line {n}: {rating!r} worth {pts(points)} isn't a rating "
+                                f"of {rubric[crit]['name']!r} in RUBRIC.md")
+                continue
+            if crit in marks.setdefault(key, {}):
+                problems.append(f"{where} line {n}: {key} has {rubric[crit]['name']!r} twice")
+                continue
+            exact = next(r[0] for r in rubric[crit]["ratings"]
+                         if _rating_key(r[0]) == _rating_key(rating))
+            marks[key][crit] = (exact, points)
+    for key, got in sorted(marks.items()):
+        lacking = [rubric[c]["name"] for c in rubric if c not in got]
+        if lacking:
+            problems.append(f"{where}: {key} has no mark for {', '.join(map(repr, lacking))}")
+    return marks, problems
+
+
+def combine(per_pass: dict[int, dict], rubric: dict) -> list[dict]:
+    """Combine the passes' marks for every student all passes marked, criterion by
+    criterion: the rating most passes chose (same rating and points), else the
+    middle one by points (lower middle for an even count). Flagged when the
+    passes were more than one rating apart. Rows in COMBINED_COLUMNS order."""
+    order = sorted(per_pass)
+    keys = sorted(set.intersection(*(set(per_pass[p]) for p in order))) if order else []
+    rows = []
+    for key in keys:
+        for crit, info in rubric.items():
+            picks = [per_pass[p][key][crit] for p in order]
+            choice, n = Counter(picks).most_common(1)[0]
+            if n < 2:
+                choice = sorted(picks, key=lambda r: r[1])[(len(picks) - 1) // 2]
+            names = [_rating_key(r[0]) for r in info["ratings"]]
+            spots = [names.index(_rating_key(r)) for r, _ in picks]
+            rows.append({"key": key, "criterion": info["name"], "rating": choice[0],
+                         "points": pts(choice[1]),
+                         "passes": " / ".join(f"{r} ({pts(p)})" for r, p in picks),
+                         "flagged": "yes" if max(spots) - min(spots) > 1 else ""})
+    return rows
+
+
+def write_marks(path: Path, rows: list[dict]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=COMBINED_COLUMNS)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def totals(rows: list[dict]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for r in rows:
+        out[r["key"]] = out.get(r["key"], 0.0) + float(r["points"])
+    return out
+
+
+def review_lines(rows: list[dict]) -> list[str]:
+    """One line per criterion for All comments (_all_comments.md), under the student's heading."""
+    out = []
+    for r in rows:
+        line = f"- {r['criterion']}: {r['rating']} ({r['points']})"
+        if r.get("flagged"):
+            line += f"  ⚑ the grading passes were more than one rating apart: {r['passes']}"
+        out.append(line)
+    return out
+
+
+def marks_required(rubric_md: Path, assignment: dict) -> bool:
+    """Marks are needed when the assignment grades from its Canvas rubric and
+    RUBRIC.md is that rubric (shares a criterion with it; one that shares none is
+    another output's, as in the rubric checks)."""
+    if not assignment.get("use_rubric_for_grading"):
+        return False
+    canvas = {_criterion_key(c.get("description")) for c in assignment.get("rubric") or []}
+    return bool(canvas & set(rubric_ratings(rubric_md)))
+
+
+def marks_for_sending(plan: list[tuple], explicit_grade: set[str], marks_path: Path,
+                      rubric: dict, held=lambda grade: False
+                      ) -> tuple[list[tuple], list[str], list[str]]:
+    """Before sending on an assignment that grades from its rubric: each grade sent
+    is the sum of that student's marks in feedback/_marks.csv. Returns (plan with
+    those grades, problems that stop the run, notes). Plan entries are
+    (key, uid, grade, comment, ok); only ok entries are checked.
+    Problems carry a stable reason word: rubric_marks_missing (no marks for the
+    student, or none at all) or rubric_marks_differ (a grade typed in the review
+    sheet that isn't the marks' sum). A grade from consensus that differs (a mark
+    changed in review) follows the marks, with a note. A placeholder grade such as
+    "(held)" (`held(grade)` is true) is left as it is, so it's still held."""
+    marks: dict = {}
+    problems: list[str] = []
+    if marks_path.is_file():
+        marks, read_problems = read_marks(marks_path, rubric)
+        problems += [f"[rubric_marks_invalid] {p}" for p in read_problems]
+    out, notes = [], []
+    for key, uid, grade, comment, ok in plan:
+        if not ok or held(grade):
+            out.append((key, uid, grade, comment, ok))
+            continue
+        if key not in marks:
+            problems.append(f"[rubric_marks_missing] {key}: no rubric marks for this student "
+                            f"in feedback/{MARKS_FILE}")
+            out.append((key, uid, grade, comment, ok))
+            continue
+        total = pts(sum(p for _, p in marks[key].values()))
+        try:
+            same = float(grade) == float(total)
+        except ValueError:
+            same = False
+        if not same and key in explicit_grade:
+            problems.append(f"[rubric_marks_differ] {key}: the grade in the review sheet is "
+                            f"{grade}, but the marks add up to {total}")
+        elif not same:
+            notes.append(f"{key}: sends {total}, the sum of its marks (not {grade or '—'}, "
+                         "the total before a mark was changed)")
+            grade = total
+        out.append((key, uid, grade, comment, ok))
+    return out, problems, notes
