@@ -27,10 +27,11 @@ def _copy(tmp_path, folder, text, **meta):
                     "canvas_hash": cs._text_hash(REFRESHED), **meta}
 
 
-def _update(monkeypatch, tmp_path, capsys, files, kind="Assignment"):
+def _update(monkeypatch, tmp_path, capsys, files, kind="Assignment", canvas_now=REFRESHED,
+            refuse=False):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cs, "_UNSURE", [])
-    canvas = {"text": REFRESHED}
+    canvas = {"text": canvas_now}
     saved, sends = {}, []
     monkeypatch.setattr(cs, "_canvas_text", lambda k, meta: canvas["text"])
     monkeypatch.setattr(cs, "_check_env", lambda: None)
@@ -40,6 +41,8 @@ def _update(monkeypatch, tmp_path, capsys, files, kind="Assignment"):
 
     def send(path, meta):
         sends.append(str(path))
+        if refuse:
+            return False                                              # nothing lands
         canvas["text"] = Path(path).read_text(encoding="utf-8") + " "   # Canvas tidies
         return True
     monkeypatch.setattr(cs, f"_push_{kind.lower()}", send)
@@ -76,4 +79,17 @@ def test_another_assignment_is_not_touched(monkeypatch, tmp_path, capsys):
     b, mb = _copy(tmp_path, "unit-a", REFRESHED, canvas_id=43)
     mb["hash"] = cs._file_hash(Path(b))
     _, saved, _ = _update(monkeypatch, tmp_path, capsys, {a: ma, b: mb})
+    assert saved["files"][b]["canvas_hash"] == cs._text_hash(REFRESHED)
+
+
+def test_a_change_made_in_canvas_is_still_caught_after_a_refused_unchecked_send(
+        monkeypatch, tmp_path, capsys):
+    # Copy 1 has no recorded version (sent unchecked); Canvas refuses it. Someone else
+    # changed the assignment in Canvas: copy 2 must not take that as its version.
+    a, ma = _copy(tmp_path, "week-03", EDITED)
+    del ma["canvas_hash"]
+    b, mb = _copy(tmp_path, "unit-a", EDITED)
+    out, saved, sends = _update(monkeypatch, tmp_path, capsys, {a: ma, b: mb},
+                                canvas_now='{"name": "Essay, edited in Canvas (fake)"}', refuse=True)
+    assert sends == [a] and "changed in Canvas" in out
     assert saved["files"][b]["canvas_hash"] == cs._text_hash(REFRESHED)

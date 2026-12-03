@@ -327,8 +327,10 @@ def _ok_to_send(label: str, kind: str, meta: dict, overwrite: list, used: set) -
     return result
 
 
-def _record_canvas_version(kind: str, entry: dict) -> None:
-    """After a send Canvas answered, record what Canvas holds now (read back)."""
+def _record_canvas_version(kind: str, entry: dict) -> dict:
+    """After a send Canvas answered, record what Canvas holds now (read back).
+    Returns the versions recorded before, for _share_canvas_version."""
+    before = {recorded: entry.get(recorded) for _, recorded in _version_checks(kind, entry)}
     for k, recorded in _version_checks(kind, entry):
         try:
             text = _canvas_text(k, entry)
@@ -338,13 +340,17 @@ def _record_canvas_version(kind: str, entry: dict) -> None:
             entry.pop(recorded, None)  # unknown: the next update sends it unchecked
         else:
             entry[recorded] = _text_hash(text)
+    return before
 
 
-def _share_canvas_version(index: dict, kind: str, entry: dict) -> None:
+def _share_canvas_version(index: dict, kind: str, entry: dict, before: dict) -> None:
     """One Canvas item tracked twice (a page that's also the home page, or an item in
     two modules) holds one version in Canvas: what was just recorded for one copy
     holds for the others (#646, #673). Pages match by page_url, everything else by
-    type and canvas_id."""
+    type and canvas_id. Only a copy that recorded the same version as this one did
+    before the send (`before`) takes it: a copy whose recorded version differs, or
+    one sent unchecked, keeps its own check, so a change made in Canvas by someone
+    else is still caught."""
     if kind == "Page":
         url = entry.get("page_url")
         if not url:
@@ -360,9 +366,9 @@ def _share_canvas_version(index: dict, kind: str, entry: dict) -> None:
         others = [m for m in index.get("files", {}).values()
                   if m.get("type") == kind and str(m.get("canvas_id")) == str(cid)]
     for _, recorded in _version_checks(kind, entry):
-        version = entry.get(recorded)
+        version, was = entry.get(recorded), before.get(recorded)
         for m in others:
-            if m is entry:
+            if m is entry or not was or m.get(recorded) != was:
                 continue
             if version:
                 m[recorded] = version
@@ -2441,8 +2447,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
                     pass
                 elif resp.status_code < 400:
                     index["homepage"]["hash"] = current_hash
-                    _record_canvas_version("homepage", index["homepage"])
-                    _share_canvas_version(index, "Page", index["homepage"])
+                    before = _record_canvas_version("homepage", index["homepage"])
+                    _share_canvas_version(index, "Page", index["homepage"], before)
                     pushed_course_level.append("Homepage")
                     print(f"    OK")
                 else:
@@ -2626,8 +2632,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
                 sidecar = Path(meta["settings_path"])
                 if sidecar.exists():
                     index["files"][filepath_str]["sidecar_hash"] = _file_hash(sidecar)
-            _record_canvas_version(item_type, index["files"][filepath_str])
-            _share_canvas_version(index, item_type, index["files"][filepath_str])
+            before = _record_canvas_version(item_type, index["files"][filepath_str])
+            _share_canvas_version(index, item_type, index["files"][filepath_str], before)
             print(f"    OK")
             pushed += 1
         else:
@@ -2635,8 +2641,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
                 # Part of a send may have landed (a quiz's dates refused after its
                 # settings went in): record Canvas's version so it isn't mistaken
                 # for a change made in Canvas next time (#646).
-                _record_canvas_version(item_type, index["files"][filepath_str])
-                _share_canvas_version(index, item_type, index["files"][filepath_str])
+                before = _record_canvas_version(item_type, index["files"][filepath_str])
+                _share_canvas_version(index, item_type, index["files"][filepath_str], before)
             if len(_UNSURE) > unsure_before:
                 # A create in this file may have landed: never "safe to send again".
                 print(f"    Unsure — a create may have reached Canvas; check before updating again")
