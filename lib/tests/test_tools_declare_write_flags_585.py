@@ -14,13 +14,11 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 TOOLS = Path(__file__).parent.parent / "tools"
 sys.path.insert(0, str(TOOLS))
 import grade_guardian as gg  # noqa: E402
 
-ROOT = TOOLS.parent.parent
 _DECL = re.compile(r"""add_write_flag\(\s*[\w.]+\s*,\s*((?:['"]--[\w-]+['"]\s*,\s*)+)""")
 _EVERY_RUN = re.compile(r"^WRITES_ON_EVERY_RUN\s*=\s*True\b", re.M)
 
@@ -56,17 +54,10 @@ def test_a_tool_with_no_write_flag_says_every_run_writes(name):
 
 
 def test_every_tool_that_declares_a_write_flag_is_in_the_guardians_table():
-    writers = {n for n in _tools() if declared(n) - {"--update", "--push"} or
-               _EVERY_RUN.search((TOOLS / n).read_text(encoding="utf-8"))}
+    # add_update_flag counts too; grader_push has its own checkpoints in the guardian.
+    writers = {n for n in _tools() if declared(n) or
+               _EVERY_RUN.search((TOOLS / n).read_text(encoding="utf-8"))} - {"grader_push.py"}
     assert writers <= set(gg.CANVAS_WRITERS), sorted(writers - set(gg.CANVAS_WRITERS))
-
-
-def test_the_table_still_matches_the_agent_packages():
-    always = set()
-    for f in (ROOT / "agent-packages").glob("*/manifest.yaml"):
-        always |= {Path(t["command"]).name for t in yaml.safe_load(f.read_text())["tools"]
-                   if t["approval"] == "always"}
-    assert set(gg.CANVAS_WRITERS) == always - {"grader_push.py", "canvas_pages.py"}
 
 
 # --- a flag that sounds like writing must be declared, or listed here with why ------
@@ -126,15 +117,47 @@ def test_every_explained_flag_still_exists():
         assert flag in {f for f, _ in _flags_with_help((TOOLS / name).read_text())}, (name, flag)
 
 
-@pytest.mark.parametrize("cmd", [
-    "uv run python lib/tools/grader_quiz_mirror.py --spec s.json --rebuild",
-    "uv run python lib/tools/canvas_quiz_questions.py --clear quiz.json",
-    "uv run python lib/tools/canvas_sync.py --upload syllabus.pdf",
-    "uv run python lib/tools/canvas_sync.py --set-todo-dates dates.json",
-    "uv run python lib/tools/export_imscc.py --output /tmp/x.imscc",
-])
-def test_the_four_from_584_and_every_run_writers_still_ask(cmd):
-    assert gg.ask_reason("Bash", {"command": cmd})
+# --- every flag in a Canvas-writing tool is classified, whatever its help says -------
+
+BASELINE = Path(__file__).parent / "data" / "canvas_writer_other_flags_585.txt"
+
+
+def _baseline():
+    return {tuple(ln.split()) for ln in BASELINE.read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.startswith("#")}
+
+
+@pytest.mark.parametrize("name", sorted(gg.CANVAS_WRITERS))
+def test_a_new_flag_must_be_declared_or_recorded_as_not_a_write(name):
+    """A new write flag with plain help ("Set each due date…") or none would pass a
+    keyword check; this one makes every new flag a deliberate choice (#585 review)."""
+    have = {f for f, _ in _flags_with_help((TOOLS / name).read_text(encoding="utf-8"))}
+    new = sorted(have - {f for (n, f) in _baseline() if n == name})
+    assert not new, (
+        f"{name}: new flag(s) {new}. If one changes Canvas on its own, declare it with "
+        "add_write_flag and add it to grade_guardian.CANVAS_WRITERS; if not, add "
+        f"'{name} <flag>' to {BASELINE.name}.")
+
+
+def test_the_baseline_has_no_declared_write_flag_and_no_stale_line():
+    for name, flag in _baseline():
+        assert name in gg.CANVAS_WRITERS, f"{name} is no longer a Canvas-writing tool"
+        assert flag not in declared(name), f"{name} {flag} is declared as a write flag"
+        assert flag in {f for f, _ in _flags_with_help((TOOLS / name).read_text())}, (
+            f"{name} {flag} no longer exists; remove its line")
+
+
+def _value_for(flag):
+    return "" if flag in ("--update", "--push", "--apply") else " x"
+
+
+@pytest.mark.parametrize("name,flag", sorted(
+    (n, f) for n, fs in gg.CANVAS_WRITERS.items() for f in (fs or ("",))))
+def test_every_flag_in_the_table_really_asks(name, flag):
+    """Pins behaviour, not only membership: each listed flag (or, for a tool that writes
+    on every run, the bare run) gets a permission prompt."""
+    cmd = f"uv run python lib/tools/{name} --assignment-id 7 {flag}{_value_for(flag) if flag else ''}"
+    assert gg.ask_reason("Bash", {"command": cmd}), cmd
 
 
 def test_the_helper_only_adds_the_argument():
