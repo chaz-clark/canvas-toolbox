@@ -131,7 +131,8 @@ import requests
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 import _canvas_retry as _cr  # retry through a dropped connection; never send a comment twice (#445, #605)
 from _rubric_match import (  # by criterion name (#665)
-    rubric_md_mismatches, rubric_grading_gaps, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX)
+    rubric_md_mismatches, rubric_grading_gaps, rubric_ratings, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX)
+import _rubric_marks as rmarks  # each grade is the sum of its rubric marks (#666)
 
 try:
     from __toolbox_version__ import __version__
@@ -529,6 +530,7 @@ def push_precheck(challenge: Path, fbdir: Path, prefix: str, reviewed: Path,
         + [fbdir / "_all_comments.md"]
         + list(challenge.glob(".review*.csv"))
         + [fbdir / "_gradebook_actuals.csv"]
+        + [fbdir / "_marks.csv"]                     # rubric marks (#666)
     )
     stale = [p.name for p in watch if p.exists() and p.stat().st_mtime > rmt]
     if stale:
@@ -2450,6 +2452,25 @@ def _main() -> int:
                 print(f"   - {g}", file=sys.stderr)
             print(RUBRIC_GAPS_FIX, file=sys.stderr)
             return 2
+        # #666: on an assignment graded from its rubric, each grade is the sum of the
+        # student's rubric marks (feedback/_marks.csv, which the review can change).
+        if rmarks.marks_required(challenge / "RUBRIC.md", lock_state):
+            explicit = {(r.get("key") or "") for r in rows if (r.get("final_grade") or "").strip()}
+            plan, marks_problems, marks_notes = rmarks.marks_for_sending(
+                plan, explicit, fbdir / rmarks.MARKS_FILE, rubric_ratings(challenge / "RUBRIC.md"))
+            if marks_problems:
+                print("\n⛔ This assignment grades from its rubric in Canvas, so each grade is the "
+                      "sum of the student's rubric marks, and these don't fit. Nothing was sent:",
+                      file=sys.stderr)
+                for p in marks_problems:
+                    print(f"   {p}", file=sys.stderr)
+                print("   Each graded student needs a mark for every criterion in "
+                      f"feedback/{rmarks.MARKS_FILE}; to change a grade, change the marks "
+                      "(clear the grade typed in the review sheet, or make it the marks' sum).",
+                      file=sys.stderr)
+                return 2
+            for n in marks_notes:
+                print(f"  [MARKS] {n}")
 
     # Submission-type boundary (#268): grader_push is keyed on submission FILES. A
     # No-Submission column (e.g. "Your Grade") has none — its value grades belong in

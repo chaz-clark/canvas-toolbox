@@ -205,6 +205,19 @@ grades immediately) — only when the instructor asks for that. Never add either
   each difference; bring the rubric in again with `grader_rubric_fetch.py` (move the
   old `RUBRIC.md` aside first), or the instructor fixes the rubric in Canvas.
   `grader_rubric_fetch.py --check` runs the same check on its own and changes nothing.
+- **On an assignment graded from its Canvas rubric, each pass picks rubric marks (#666).**
+  `grader_fetch` says so. Each pass then also writes `feedback/_pass<n>/_marks.csv`
+  (`key,criterion,rating,points`): one row per student per criterion of `RUBRIC.md`,
+  using a rating it lists and that rating's points, with the pass's score in
+  `_grader<n>.csv` being their sum. `grader_consensus.py` combines them into
+  `feedback/_marks.csv` and makes each total the marks' sum; the review file shows one
+  line per criterion, with flags where the passes were far apart. When the instructor
+  changes a grade, change the **marks** in `feedback/_marks.csv` (it holds codes, no
+  names) and tell them the new total; don't type a total into the review sheet. The
+  grade update sends each student's marks' sum, and stops with `rubric_marks_missing`,
+  `rubric_marks_differ` or `rubric_marks_invalid` when they don't fit. A change after the
+  review was confirmed needs a new review. Never re-run consensus after edits: it
+  rebuilds the marks and comments from the passes.
 - **Add or FIX comments after grading → `--comments-only`.** To attach feedback to
   ALREADY-GRADED work (grade now, comment later) or replace a wrong comment, use
   `--comments-only`: it sends the comment, leaves the grade untouched, bypasses the

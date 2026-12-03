@@ -178,7 +178,7 @@ The grader evaluates the **soundness of the approach**, not whether the numbers 
 
 ### The five rules
 
-1. **Holistic, not additive.** No per-criterion point arithmetic that students can game by gluing together rubric-keyword fragments. Score against the named band (Meets / Developing / Does Not Yet Meet, or named tiers — see §11) as a single judgment.
+1. **Holistic, not additive.** No per-criterion point arithmetic that students can game by gluing together rubric-keyword fragments. Score against the named band (Meets / Developing / Does Not Yet Meet, or named tiers — see §11) as a single judgment. **The one exception (#583, #666):** an assignment that grades from its rubric in Canvas. Canvas itself makes that grade the sum of the rubric's ratings, so each grading pass picks one rating per criterion (its **rubric marks**) and the grade is their sum — see §4, "Rubric marks".
 2. **No-single-right-answer work.** Big-data, design, writing, and reflective assignments have multiple correct paths. A student who preps/slices/argues differently and **explains it** is correct. Penalize unjustified deviation, not deviation itself.
 3. **The answer key is a reference, not a gate.** When provided, the answer key sets a known-good baseline. Submissions that diverge but defend the choice score the same band; submissions that match by coincidence without reasoning do not score higher.
 4. **Honor course-specific equivalences.** Configurable, not universal. ds460's example: `Spark SQL == DataFrame API`. The setup interview captures these as the `policies.language_equivalence` field; the grader prompt loads them.
@@ -239,6 +239,16 @@ A single LLM judgment is not stable enough for grading. Three independent grader
 2. **Majority recommendation:** if 2/3 (or more) agree on a band, that's the recommendation. Otherwise the **median**.
 3. **Spread** = max(scores) − min(scores). Auto-flag `spread ≥ 0.5` (in a 0–4 scale; tune per scale) to the NEEDS-REVIEW queue.
 4. The instructor reviews the flagged set; the unflagged set ships.
+
+### Rubric marks — an assignment that grades from its rubric in Canvas (#583, #666)
+
+`grader_fetch` says so when it downloads (and records `use_rubric_for_grading` in `.assignment_meta.json`); `RUBRIC.md` must match the Canvas rubric first (#665). Then:
+
+- **Each pass** also writes `feedback/_pass<N>/_marks.csv`, columns `key,criterion,rating,points`: one row per student per criterion of `RUBRIC.md`, with a rating `RUBRIC.md` lists and its points (on a criterion whose points are a range, any points within that rating's range). Its `_grader<N>.csv` keeps its shape, `key,score,one_line_reason`, with the score the marks' sum.
+- **`grader_consensus.py`** combines them per criterion into `feedback/_marks.csv`, columns `key,criterion,rating,points,passes,flagged`: the rating most passes chose (same rating and points), else the middle one by points (the lower middle one for an even count). A criterion where the passes were more than one rating apart is flagged (`flagged=yes`). Each student's total in `_consensus.csv` and `_summary.csv` becomes the sum of the combined marks; both files keep their shape. A pass without marks when others have them, or marks that don't fit `RUBRIC.md`, stop consensus.
+- **The review file** (`_all_comments.md`) shows one line per criterion under each `## KEY · score` heading, with flags marked.
+- **Changing a grade** means changing a mark in `feedback/_marks.csv` (keyed by de-identification code, no names, AI-readable). The grade update sends each student's marks' sum. A grade typed in the review sheet that isn't the sum stops it (`[rubric_marks_differ]`), as does a student with no marks (`[rubric_marks_missing]`) or marks that don't fit `RUBRIC.md` (`[rubric_marks_invalid]`). A change to `_marks.csv` after the review was confirmed needs a new review.
+- Sending the marks to Canvas itself is #667.
 
 ### Why three (not two, not five)
 
@@ -654,7 +664,7 @@ Quarter-points (e.g. 3.25, 3.5, 3.75) place a submission **within a band**, not 
 
 ### Enumerated rubric items with bound feedback (OPEN, from PrairieLearn / Gradescope)
 
-Have the grader **select from named tiers + canned feedback fragments per tier**, not emit a free-form band. Each tier ships a structured `{points, canned_feedback_template}` payload; the grader fills the template variables. This is the strongest known lever for cross-grader consistency. **Not in the round-1 or round-2 beta.** Designed; opens an "enumerated rubric" v2 of this skill.
+Have the grader **select from named tiers + canned feedback fragments per tier**, not emit a free-form band. Each tier ships a structured `{points, canned_feedback_template}` payload; the grader fills the template variables. This is the strongest known lever for cross-grader consistency. **Not in the round-1 or round-2 beta.** Designed; opens an "enumerated rubric" v2 of this skill. The first step shipped for assignments that grade from their rubric in Canvas: picking a rating per criterion (§4, "Rubric marks", #666); feedback fragments per rating are not built.
 
 ---
 

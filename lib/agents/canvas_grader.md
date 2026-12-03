@@ -228,7 +228,7 @@ For structured data — config schema, pipeline stage contracts, output formats,
 
 **Why**: Additive scoring invites gaming and produces brittle comparisons across submissions. Holistic + named tiers + observable behavior at each tier is the only stable basis for cross-grader consistency and student-facing transparency.
 
-**How**: The grader spec reads the rubric as a structured set of named tiers with observable behaviors; emits a band per output; quarter-point precision is allowed for within-band placement. Per-criterion math, if needed for any downstream report, is computed POST-band — it never drives the band.
+**How**: The grader spec reads the rubric as a structured set of named tiers with observable behaviors; emits a band per output; quarter-point precision is allowed for within-band placement. Per-criterion math, if needed for any downstream report, is computed POST-band — it never drives the band. **Exception:** on an assignment that grades from its rubric in Canvas, Canvas makes the grade the rubric's sum, so each pass picks a rating per criterion and the grade is their sum (`grader_knowledge.md` §4, "Rubric marks", #666).
 
 ### 3. Signals Are Priors, Never Scores (`grader_knowledge.md` signals_are_priors)
 

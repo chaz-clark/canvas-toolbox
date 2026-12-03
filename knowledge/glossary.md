@@ -291,6 +291,10 @@ _Avoid_: Dimension, category, requirement (that's a module's)
 One level within a criterion, worth a number of points.
 _Avoid_: Band, level
 
+**Rubric marks**:
+The rating picked for each criterion of a rubric for one student. On an assignment that grades from its rubric in Canvas, the grade is their sum, and a grade changes by changing a mark.
+_Avoid_: Criterion scores, rubric assessment (Canvas's API name)
+
 **Outcome**:
 A learning goal tracked across assignments through rubrics.
 _Avoid_: Objective, competency (unless the course names it so)

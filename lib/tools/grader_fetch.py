@@ -123,6 +123,7 @@ import urllib.parse
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 from _rubric_match import rubric_grading_gaps, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX  # #665
+from _rubric_marks import marks_required  # #666
 
 import requests
 
@@ -1411,6 +1412,11 @@ def main() -> int:
                     print(f"   - {g}", file=sys.stderr)
                 print(RUBRIC_GAPS_FIX, file=sys.stderr)
                 return 2
+            if marks_required(rubric_md, asg_meta):
+                print("This assignment grades from its rubric in Canvas: each grading pass picks "
+                      "a rating per criterion of RUBRIC.md for every student, written to "
+                      "feedback/_pass<N>/_marks.csv (key,criterion,rating,points); the grade "
+                      "is their sum.")
 
     # Cache the assignment's grading rules (grading_type, points_possible, name) —
     # NO student data, so Zone-1. Lets offline tools (grader_reidentify) validate
@@ -1422,6 +1428,9 @@ def main() -> int:
             "grading_type": asg_meta.get("grading_type"),
             "points_possible": asg_meta.get("points_possible"),
             "name": asg_meta.get("name"),
+            # #666: grading passes pick a rating per criterion when this is true.
+            "use_rubric_for_grading": bool(asg_meta.get("use_rubric_for_grading")
+                                           and asg_meta.get("rubric")),
         }, indent=2), encoding="utf-8")
     except OSError:
         pass
