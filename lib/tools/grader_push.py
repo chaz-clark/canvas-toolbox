@@ -1292,6 +1292,17 @@ def collision_warnings_for_submission(
     return others_recent, latest
 
 
+def without_own_tagged(others: list[dict]) -> list[dict]:
+    """On a regrade, the comments to warn about without the toolkit's own (#651): a
+    staff comment ending with a disclosure tag is one the toolkit sent (the earlier
+    attempt's comment, kept since #654), not someone else's. Every other staff
+    comment, such as one typed by hand in SpeedGrader, is still warned about."""
+    return [c for c in others
+            if not (c.get("author_role") != "self"
+                    and any((c.get("scrubbed_text") or "").rstrip().endswith(t)
+                            for t in _ALL_DISCLOSURE_TAGS))]
+
+
 def resolve_user_id(filename: str, subs: list[dict]) -> int | None:
     """Match the Canvas download filename's numeric IDs to a submission (user_id [+ submission_id])."""
     nums = set(NUM_RE.findall(filename))
@@ -2556,6 +2567,8 @@ def _main() -> int:
                 )
                 others, latest = collision_warnings_for_submission(
                     deid_list, window_days=args.collision_window_days)
+                if args.regrade:
+                    others = without_own_tagged(others)
                 if others:
                     collisions[key] = {"others": others, "latest": latest}
                 if latest is not None and latest.get("author_role") == "self":
