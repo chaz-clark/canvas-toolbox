@@ -45,11 +45,27 @@ def _subs():
     ]
 
 
+COURSES = {
+    "500": {"id": 500, "course_code": "ITM 327", "name": "ITM 327 Winter 2027",
+            "term": {"name": "Winter 2027"}, "total_students": 30},
+    "301": {"id": 301, "course_code": "ITM 327", "name": "ITM 327 Fall 2024",
+            "term": {"name": "Fall 2024"}, "concluded": True},
+    "302": {"id": 302, "course_code": "ITM327-01", "name": "ITM 327 Spring 2025",
+            "term": {"name": "Spring 2025"}, "concluded": True},
+    "303": {"id": 303, "course_code": "DS 250", "name": "DS 250 Fall 2024",
+            "term": {"name": "Fall 2024"}, "concluded": True},
+    "304": {"id": 304, "course_code": "ITM 327", "name": "ITM 327 Master",
+            "term": {"name": "Default Term"}, "template": True},
+}
+
+
 def _canvas(monkeypatch, *, teacher=True, subs=None, calls=None):
     calls = [] if calls is None else calls
 
     def fake(base, headers, path, params=None):
         calls.append(path)
+        if path.startswith("/courses/") and path.count("/") == 2:
+            return [COURSES[path.split("/")[2]]]
         if path == "/users/self":
             return [{"id": ME, "name": "Professor Placeholdery"}]
         if path.endswith("/enrollments"):
@@ -97,14 +113,15 @@ NOW = "2026-12-03T00:00:00Z"
 
 
 @pytest.mark.parametrize("course,kind", [
-    ({"blueprint": True, "name": "X"}, "blueprint"),
-    ({"template": True, "name": "X"}, "master"),
-    ({"name": "X", "term": {"name": "Fall 2025", "end_at": "2025-12-20T00:00:00Z"}}, "archive"),
-    ({"name": "X", "workflow_state": "completed"}, "archive"),
-    ({"name": "My Sandbox", "term": {"name": "Winter 2027"}}, "sandbox"),
-    ({"name": "ITM 327 Master", "term": {"name": "Winter 2027"}}, "master"),
-    ({"name": "X", "term": {"name": "Default Term"}, "total_students": 0}, "sandbox"),
-    ({"name": "X", "term": {"name": "Winter 2027"}, "total_students": 30}, "live"),
+    ({"blueprint": True, "name": "X"}, "Blueprint"),
+    ({"template": True, "name": "X"}, "Master"),
+    ({"name": "X", "term": {"name": "Fall 2025", "end_at": "2025-12-20T00:00:00Z"}}, "concluded"),
+    ({"name": "X", "workflow_state": "completed"}, "concluded"),
+    ({"name": "X", "concluded": True}, "concluded"),
+    ({"name": "My Sandbox", "term": {"name": "Winter 2027"}}, "sandbox course"),
+    ({"name": "ITM 327 Master", "term": {"name": "Winter 2027"}}, "Master"),
+    ({"name": "X", "term": {"name": "Default Term"}, "total_students": 0}, "sandbox course"),
+    ({"name": "X", "term": {"name": "Winter 2027"}, "total_students": 30}, "current"),
 ])
 def test_course_kind(course, kind):
     assert gvs.course_kind(course, NOW) == kind
@@ -177,8 +194,48 @@ def test_a_name_surviving_the_scrub_saves_nothing(course_folder, monkeypatch, ca
 def test_a_course_where_you_arent_the_teacher_is_skipped(course_folder, monkeypatch, capsys):
     calls = _canvas(monkeypatch, teacher=False)
     assert gvs.main(["--course-ids", "301"]) == 0
-    assert "not read, because you aren't a teacher there" in capsys.readouterr().out
+    assert "not read, because you weren't its instructor" in capsys.readouterr().out
     assert not any(p.endswith(("/users", "/students/submissions")) for p in calls)
+
+
+def test_a_course_with_another_course_code_is_not_read(course_folder, monkeypatch, capsys):
+    calls = _canvas(monkeypatch)
+    assert gvs.main(["--course-ids", "301,303"]) == 0
+    out = capsys.readouterr().out
+    assert "course 303: not read, because it isn't this course (its course code is DS250, " \
+           "this course's is ITM327)" in out
+    assert "/courses/303/users" not in calls and "/courses/303/students/submissions" not in calls
+    saved = json.loads((course_folder / "grading" / "voice_samples.json").read_text())
+    assert [c["course_id"] for c in saved["courses"]] == [301]
+
+
+def test_a_master_course_is_not_read(course_folder, monkeypatch, capsys):
+    calls = _canvas(monkeypatch)
+    gvs.main(["--course-ids", "304"])
+    assert "course 304: not read, because it's a Master, not a Course Section" in capsys.readouterr().out
+    assert "/courses/304/users" not in calls
+
+
+def test_without_this_folders_course_id_nothing_is_read(course_folder, monkeypatch, capsys):
+    monkeypatch.delenv("CANVAS_COURSE_ID")
+    calls = _canvas(monkeypatch)
+    assert gvs.main(["--course-ids", "301"]) == 2
+    assert calls == [] and "Nothing was read" in capsys.readouterr().err
+
+
+def test_when_git_cant_be_asked_inside_a_git_folder_nothing_is_saved(course_folder, monkeypatch, capsys):
+    def no_git(*a, **k):
+        raise OSError("git not found")
+    monkeypatch.setattr(gvs.subprocess, "run", no_git)
+    calls = _canvas(monkeypatch)
+    assert gvs.main(["--course-ids", "301", "--out", "grading/voice_samples.json"]) == 2
+    assert "couldn't ask git" in capsys.readouterr().err and calls == []
+
+
+def test_version_flag(capsys):
+    with pytest.raises(SystemExit) as e:
+        gvs.main(["--version"])
+    assert e.value.code == 0 and "grader_voice_samples" in capsys.readouterr().out
 
 
 def test_more_than_three_courses_is_refused_before_reading(course_folder, monkeypatch, capsys):
@@ -212,12 +269,16 @@ def test_reading_another_course_gives_the_read_only_notice(course_folder, monkey
     assert "Read-only; proceeding" in capsys.readouterr().err
 
 
-def test_find_lists_your_courses_with_this_code_newest_first(course_folder, monkeypatch, capsys):
+def test_find_lists_your_course_sections_with_this_code_newest_first(course_folder, monkeypatch, capsys):
     def fake(base, headers, path, params=None):
         if path == "/courses/500":
             return [{"id": 500, "course_code": "ITM 327"}]
         assert path == "/courses" and params["enrollment_type"] == "teacher"
+        assert "completed" in params["state[]"] and "concluded" in params["include[]"]
         return [
+            {"id": 304, "course_code": "ITM 327", "name": "ITM 327 Master", "template": True},
+            {"id": 305, "course_code": "ITM 327", "name": "ITM 327 Sandbox",
+             "term": {"name": "Winter 2027", "start_at": "2027-01-05"}},
             {"id": 301, "course_code": "ITM 327", "name": "ITM 327 Fall 2024",
              "term": {"name": "Fall 2024", "start_at": "2024-09-01", "end_at": "2024-12-20T00:00:00Z"}},
             {"id": 500, "course_code": "ITM327", "name": "ITM 327 Winter 2027",
@@ -231,7 +292,8 @@ def test_find_lists_your_courses_with_this_code_newest_first(course_folder, monk
     out = capsys.readouterr().out
     ids = [line.split()[0] for line in out.splitlines() if line.startswith("  ")]
     assert ids == ["500", "302", "301"]
-    assert "(this folder's course)" in out and "archive" in out and "900" not in out
+    assert "(this folder's course)" in out and "concluded" in out and "current" in out
+    assert "900" not in out and "304" not in out and "305" not in out
 
 
 def test_the_tool_only_reads():

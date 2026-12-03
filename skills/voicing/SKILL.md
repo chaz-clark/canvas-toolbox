@@ -94,13 +94,15 @@ Do **not** silently invent one. Instead:
 ## Voice samples from earlier Course Sections
 
 `lib/tools/grader_voice_samples.py` gathers the instructor's own past comments, names
-removed, from Course Sections they taught (siblings or archived ones of this course).
+removed, from Course Sections of this course they taught (current or concluded).
 Read-only in Canvas.
 
-1. `--find` lists the instructor's courses with this course's code (id, kind, term).
+1. `--find` lists the instructor's Course Sections with this course's code (id,
+   current or concluded, term).
    Tell the instructor in plain words which you found; read nothing yet.
 2. They choose, at most 3. Then `--course-ids <id,id>` reads only their own comments
-   there, leaves out every comment with a disclosure tag, removes every name (theirs
+   there (a course with another course code, or a Master, Blueprint or sandbox course,
+   is not read), leaves out every comment with a disclosure tag, removes every name (theirs
    too), and saves `grading/voice_samples.json`: comment text grouped by course id,
    then assignment. No student codes, scores or dates. If a name survives, nothing
    is saved.
