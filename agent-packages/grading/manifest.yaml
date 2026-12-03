@@ -163,6 +163,11 @@ tools:
   effect: local_write
   data_class: student_submission
   approval: none
+- id: grader-voice-samples
+  command: lib/tools/grader_voice_samples.py
+  effect: local_write
+  data_class: student_submission
+  approval: none
 - id: grader-deidentify-databricks
   command: lib/tools/grader_deidentify_databricks.py
   effect: local_write

@@ -71,7 +71,9 @@ _KNOWN_NON_CHANGING = {"lib/tools/grader_fetch_nq_responses.py": 1,
                        "lib/tools/grader_deidentify_comments.py": 1}
 # Read-only helpers an allowed tool may import from a tool that changes Canvas.
 _KNOWN_HELPERS = {
-    "grader_push": {"_env_canvas", "classify_submission_state", "validate_grade_for_grading_type"},
+    "grader_push": {"_env_canvas", "classify_submission_state", "validate_grade_for_grading_type",
+                    # the disclosure tag strings, read to leave tagged comments out (#591)
+                    "DISCLOSURE_TAGS", "DEPRECATED_DISCLOSURE_TAGS"},
     "blueprint_orphan_pages": {"get_page_revision_hashes", "_hash", "get_page_with_body"},
 }
 _IMPORT = re.compile(r"^[ \t]*from[ \t]+(\w+)[ \t]+import[ \t]+(?:\(([^)]*)\)|([\w \t,]+))"

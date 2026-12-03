@@ -640,8 +640,12 @@ A built-in stop that halts a run when something is wrong (e.g. a comment would b
 _Avoid_: Warning, check (alone)
 
 **Voicing profile**:
-A course's written description of the instructor's feedback voice, which all AI-drafted student-facing text follows.
+The written description of the instructor's feedback voice, which all AI-drafted student-facing text follows: one instructor layer true in every course, and a course layer holding only what differs in that course (its level, openers, assignment shapes). The course layer wins on a conflict.
 _Avoid_: Tone guide, persona, style, voice profile
+
+**Voice samples**:
+The instructor's own feedback comments from Course Sections they taught, with every name removed and every comment carrying a disclosure tag left out, gathered to draft or refine a voicing profile. Local only.
+_Avoid_: Training data, corpus, comment dump
 
 ### Per-student interventions
 
