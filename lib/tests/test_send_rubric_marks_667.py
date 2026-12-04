@@ -200,8 +200,10 @@ def _task(tmp_path: Path, marks_rows, rows=(ROW,), heading="# {key} · 7",
     return task
 
 
-def _run(monkeypatch, tmp_path, task, *, existing=None, read_back=None, extra=(), users=(101,)):
-    """grader_push against a fake Canvas, one submission per user. Returns
+def _run(monkeypatch, tmp_path, task, *, existing=None, read_back=None, extra=(), users=(101,),
+         graded_back=None):
+    """grader_push against a fake Canvas, one submission per user. Reading a submission
+    back gives `read_back` as its rubric and the grade sent (or `graded_back`). Returns
     (exit code, the PUT bodies sent)."""
     for k, v in (("CANVAS_API_TOKEN", "t"), ("CANVAS_BASE_URL", "https://canvas.test"),
                  ("CANVAS_COURSE_ID", "42")):
@@ -226,7 +228,12 @@ def _run(monkeypatch, tmp_path, task, *, existing=None, read_back=None, extra=()
             return _R(200, ASSIGNMENT)
         for sub in subs:
             if url.endswith(f"/submissions/{sub['user_id']}"):
-                return _R(200, dict(sub, rubric_assessment=read_back))
+                sent = next((p for p in reversed(puts)
+                             if p["_url"].endswith(f"/submissions/{sub['user_id']}")), {})
+                score = (graded_back if graded_back is not None
+                         else sent.get("submission[posted_grade]"))
+                return _R(200, dict(sub, rubric_assessment=read_back,
+                                    entered_score=None if score is None else float(score)))
         if url.endswith("/submissions"):
             page = (params or {}).get("page", 1)
             return _R(200, subs if page == 1 else [])
@@ -285,6 +292,17 @@ def test_marks_that_read_back_different_are_not_done(monkeypatch, tmp_path, caps
             "sent: Clarity is nothing, not Clear (4)") in out
     assert "Rubric marks not confirmed: FK-1" in out
     assert rc == 2
+
+
+def test_a_grade_canvas_changed_from_the_rubric_is_not_done(monkeypatch, tmp_path, capsys):
+    """Marks that landed partly make Canvas reset the grade to their sum: caught."""
+    rc, puts = _run(monkeypatch, tmp_path, _task(tmp_path, GOOD), read_back=BACK, graded_back=4,
+                    extra=("--update", "--yes"))
+    out = capsys.readouterr().out
+    assert len(puts) == 1
+    assert ("Not done FK-1: the grade went in, but the rubric marks in Canvas aren't the ones "
+            "sent: the grade in Canvas is 4.0, not 6 (Canvas sets it from the rubric).") in out
+    assert "Rubric marks not confirmed: FK-1" in out and rc == 2
 
 
 def test_marks_that_cant_be_read_back_are_unsure(monkeypatch, tmp_path, capsys):

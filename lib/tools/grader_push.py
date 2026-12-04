@@ -24,8 +24,9 @@ WHAT IT DOES
   rating (points only on a criterion whose points are a range), no per-criterion
   comments, matched to the Canvas rubric by name; [rubric_marks_unmatched] stops the
   run when a criterion or rating isn't named as in Canvas. The preview lists each
-  student's marks, and after the update they are read back from Canvas; marks that
-  aren't the ones sent (Not done) or couldn't be read back (Unsure) are named and the
+  student's marks, and after the update they are read back from Canvas with the grade
+  (Canvas sets the grade from the rubric, so marks that landed partly change it); marks
+  or a grade that aren't the ones sent (Not done) or couldn't be read back (Unsure) are named and the
   run exits 2. Not with a held grade. A rubric already filled in Canvas counts as an
   existing grade (left alone; --regrade replaces one filled in with no grade). On a
   shared group grade Canvas fills the whole group's rubric from the representative's,
@@ -3003,10 +3004,16 @@ def _main() -> int:
                     if sent_marks:
                         # #667: read the rubric back; Canvas's answer to the update doesn't carry it.
                         try:
-                            off = rmarks.marks_landed(sent_marks, read_submission(
-                                base, cid, headers, args.assignment_id, uid,
-                                include="rubric_assessment").get("rubric_assessment"),
-                                lock_state.get("rubric") or [])
+                            back = read_submission(base, cid, headers, args.assignment_id, uid,
+                                                   include="rubric_assessment")
+                            off = rmarks.marks_landed(sent_marks, back.get("rubric_assessment"),
+                                                      lock_state.get("rubric") or [])
+                            # Canvas sets the grade to the rubric's sum, so marks that landed
+                            # partly can change the grade: check it too.
+                            if not grade_landed(back, grade):
+                                now = back.get("entered_score", back.get("score"))
+                                off.append(f"the grade in Canvas is {'—' if now is None else now}, "
+                                           f"not {grade} (Canvas sets it from the rubric)")
                             unread = None
                         except requests.RequestException as e:
                             off, unread = None, type(e).__name__
