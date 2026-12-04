@@ -25,10 +25,12 @@ WHAT IT DOES
   comments, matched to the Canvas rubric by name; [rubric_marks_unmatched] stops the
   run when a criterion or rating isn't named as in Canvas. The preview lists each
   student's marks, and after the update they are read back from Canvas; marks that
-  don't read back as sent are named and the run ends Unsure (exit 2). Not with a held
-  grade. A rubric already filled in Canvas counts as an existing grade (skipped
-  unless --regrade). On a shared group grade Canvas fills the whole group's rubric
-  from the representative's, as it does the grade.
+  aren't the ones sent (Not done) or couldn't be read back (Unsure) are named and the
+  run exits 2. Not with a held grade. A rubric already filled in Canvas counts as an
+  existing grade (left alone; --regrade replaces one filled in with no grade). On a
+  shared group grade Canvas fills the whole group's rubric from the representative's,
+  as it does the grade, so a member's own grade typed in the review sheet goes
+  without marks.
 
   FERPA: pushing instructor → Canvas is the authorized owner writing to the system
   of record — NOT disclosure to a third party — so it's allowed in the LOCAL zone.
@@ -274,7 +276,8 @@ def _parse_canvas_ts(ts):
 
 
 def classify_submission_state(submission: dict) -> str:
-    """`ungraded` | `graded_current` | `resubmitted` — from Canvas's own timestamps.
+    """`ungraded` | `graded_current` | `resubmitted` | `rubric_filled` — from Canvas's
+    own timestamps (`rubric_filled`: its rubric is filled in, with no grade; #667).
 
     `resubmitted` = graded, then a NEWER submission (`submitted_at > graded_at`):
     the ONLY state `--regrade` acts on ("never re-grade unless a late resubmission").
@@ -283,6 +286,8 @@ def classify_submission_state(submission: dict) -> str:
     """
     if not is_already_graded(submission):
         return "ungraded"
+    if submission.get("graded_at") is None:
+        return "rubric_filled"  # #667: rubric filled in Canvas, no grade yet
     ga = _parse_canvas_ts(submission.get("graded_at"))
     sa = _parse_canvas_ts(submission.get("submitted_at"))
     if sa and ga and sa > ga:
@@ -302,9 +307,12 @@ def regrade_gate(state: str, regrade: bool) -> tuple:
     if state == "ungraded":
         return True, ""
     if not regrade:
+        if state == "rubric_filled":
+            return False, ("its rubric is already filled in Canvas — pass --regrade to replace it "
+                           "(default won't re-comment)")
         return False, "already graded — pass --regrade for resubmissions (default won't re-comment)"
-    if state == "resubmitted":
-        return True, ""
+    if state in ("resubmitted", "rubric_filled"):
+        return True, ""  # rubric_filled: someone filled in the rubric with no grade (#667)
     return False, "already graded, no new submission — nothing to re-grade (--regrade is resubmission-only)"
 
 
@@ -2496,6 +2504,12 @@ def _main() -> int:
             # rubric. Not with a held grade: a held row sends its comment only.
             sending = {k for k, _u, g, _c, ok in plan
                        if ok and not _held(g) and k not in hold_by_key}
+            # On a shared group grade, Canvas gives any member's rubric to the whole group,
+            # so a member's own grade (typed for a mirrored row) goes without marks: the
+            # group's marks come from its representative.
+            own_in_group = {k for k in sending if is_shared_group_mode
+                            and (key_to_row.get(k, {}).get("group_mirror_of") or "").strip()}
+            sending -= own_in_group
             if sending and not marks_problems:
                 marks, _ = rmarks.read_marks(fbdir / rmarks.MARKS_FILE, rubric)
                 marks_by_key, marks_problems = rmarks.canvas_marks(
@@ -2519,6 +2533,9 @@ def _main() -> int:
                 print(f"  [MARKS] {n}")
             for k in sorted(marks_by_key):
                 print(f"  [MARKS] {k}: {marks_by_key[k]['shown']}")
+            for k in sorted(own_in_group):
+                print(f"  [MARKS] {k}: a group member's own grade; no rubric marks sent, as "
+                      "Canvas would give them to the whole group")
 
     # Submission-type boundary (#268): grader_push is keyed on submission FILES. A
     # No-Submission column (e.g. "Your Grade") has none — its value grades belong in
@@ -2988,13 +3005,19 @@ def _main() -> int:
                         try:
                             off = rmarks.marks_landed(sent_marks, read_submission(
                                 base, cid, headers, args.assignment_id, uid,
-                                include="rubric_assessment").get("rubric_assessment"))
+                                include="rubric_assessment").get("rubric_assessment"),
+                                lock_state.get("rubric") or [])
+                            unread = None
                         except requests.RequestException as e:
-                            off = [f"couldn't read it back ({type(e).__name__})"]
-                        if off:
+                            off, unread = None, type(e).__name__
+                        if unread:
                             marks_unconfirmed.append(key)
                             print(f"  Unsure {key}: the grade went in, but the rubric marks "
-                                  f"didn't read back as sent: {'; '.join(off)}")
+                                  f"couldn't be read back from Canvas ({unread}).")
+                        elif off:
+                            marks_unconfirmed.append(key)
+                            print(f"  Not done {key}: the grade went in, but the rubric marks "
+                                  f"in Canvas aren't the ones sent: {'; '.join(off)}.")
                         else:
                             print(f"    rubric marks in Canvas: {marks_by_key[key]['shown']}")
                             lg.write(f"- {key}: rubric marks updated on assignment "
