@@ -633,3 +633,68 @@ def test_step11_check_only_says_what_it_would_do(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "would ask which Canvas course" in out
     assert "Re-run cb-init" not in out
+
+
+# ---------------------------------------------------------------------------
+# #687: setup starts on a new computer (no uv yet), on Mac and on Windows.
+# ---------------------------------------------------------------------------
+
+BIN = Path(__file__).resolve().parents[2] / "bin"
+
+
+def test_step1_on_windows_runs_the_official_installer(monkeypatch, capsys):
+    ran = []
+    monkeypatch.setattr(cb_init, "is_uv_installed", lambda: bool(ran))
+    monkeypatch.setattr(cb_init.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(cb_init, "run_subprocess", lambda cmd, **k: ran.append(cmd) or True)
+    assert cb_init.step_1_install_uv(auto_yes=True, check_only=False) is True
+    assert ran[0][0] == "powershell" and "install.ps1" in ran[0][-1]
+    assert "install manually" not in capsys.readouterr().out
+
+
+def test_step1_failure_is_addressed_to_the_agent(monkeypatch, capsys):
+    monkeypatch.setattr(cb_init, "is_uv_installed", lambda: False)
+    monkeypatch.setattr(cb_init, "run_subprocess", lambda cmd, **k: False)
+    assert cb_init.step_1_install_uv(auto_yes=True, check_only=False) is False
+    assert "AGENT: the installer didn't finish. Run it yourself" in capsys.readouterr().out
+
+
+def test_the_printed_installer_runs_as_is():
+    """Quoting kept, so a shell given the line runs the whole pipe."""
+    assert cb_init.uv_install_command_line("Darwin") == \
+        "sh -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'"
+    assert cb_init.uv_install_command_line("Windows").endswith(
+        '-Command "irm https://astral.sh/uv/install.ps1 | iex"')
+
+
+def test_uv_install_command_per_computer():
+    assert cb_init.uv_install_command("Darwin")[-1].endswith("install.sh | sh")
+    assert cb_init.uv_install_command("Windows")[-1] == \
+        "irm https://astral.sh/uv/install.ps1 | iex"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Mac/Linux setup script")
+def test_setup_finds_uv_in_its_install_folder_when_not_on_path(tmp_path):
+    """A just-installed uv sits in ~/.local/bin, which this shell's PATH may lack."""
+    home = tmp_path / "home"
+    fake = home / ".local" / "bin" / "uv"
+    fake.parent.mkdir(parents=True)
+    fake.write_text('#!/bin/sh\necho "FAKE-UV $*"\necho "PATH=$PATH"\n')
+    fake.chmod(0o755)
+    r = subprocess.run(["/bin/bash", str(BIN / "cb-init"), "--check"],
+                       env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.startswith("FAKE-UV run --project ")
+    first, path = r.stdout.splitlines()[:2]
+    assert first.endswith("lib/tools/cb_init.py --check")
+    assert path.startswith(f"PATH={fake.parent}:")   # setup's own uv calls find it
+    assert "installing it" not in r.stdout
+
+
+def test_windows_setup_installs_uv_then_runs_setup():
+    text = (BIN / "cb-init.cmd").read_text()
+    assert "irm https://astral.sh/uv/install.ps1 | iex" in text
+    assert "-ExecutionPolicy ByPass" in text
+    assert r'lib\tools\cb_init.py" %*' in text
+    assert 'set "PATH=%USERPROFILE%\\.local\\bin;' in text
