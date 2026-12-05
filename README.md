@@ -100,7 +100,7 @@ That's it. `cb-init` is our one-command bootstrap — on a new computer it insta
 - **API token** — Canvas → Account → Settings → Approved Integrations → New Access Token (requires instructor or admin role). The assistant opens a small password window for you to paste it into; never paste a token into the chat.
 - **Institution URL** — your Canvas login address (e.g., `https://your-institution.instructure.com`)
 
-Total time on a fresh machine: ~5 minutes (most of it is the agent installing dependencies in the background).
+Total time on a new computer: a few minutes. Setup downloads about 300 MB (a minute or two on a typical connection); installing Git first, if needed, adds several minutes, and getting your token takes a minute or two more.
 
 > 🚀 **Performance for large courses (100+ students or assignments):** Some tools have optional Rust implementations that provide 10-100x speedup. Run `cb-init --with-rust` instead of `cb-init` to enable these optimizations (~500 MB install, 2-5 minutes). Optional, and most courses never need it. See [Rust migration strategy](docs/proposals/rust-migration-3-phase-strategy.md) for details.
 
