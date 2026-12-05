@@ -21,6 +21,17 @@ INPUT CONTRACT
   Other columns (current grade, etc.) are ignored. Name the columns with
   --key-column / --grade-column / --comment-column if the header differs.
 
+RUBRIC MARKS (#668)
+  On an assignment that grades from its Canvas rubric, the grade is the sum of the
+  rubric marks, so a correction changes the marks and the grade follows. Give the
+  new marks in columns named after the rubric's criteria: a rating name, or points
+  (any points up to the criterion's on a range criterion). A blank cell keeps the
+  mark Canvas holds now. The grade column may then be blank (it becomes the marks'
+  sum); a grade given that isn't their sum stops the run. A new grade with no
+  marks stops too, showing the sum the marks in Canvas give. The marks are sent
+  with the grade, logged before and after, and read back from Canvas. A change to
+  the marks alone (the same total) is a change too, and needs --allow-change.
+
 GUARDS, in order
   - Unmatched or ambiguous key, duplicate student, Test Student, inactive
     enrollment, no submission record, or a grade invalid for the assignment's
@@ -89,9 +100,12 @@ from grader_push import (
     posted_ids,
     regression_check,
     resolve_disclosure_kind,
+    rubric_criteria,
     validate_grade_for_grading_type,
 )
 from grader_standing import _pick_column, fetch_roster_index, standing_push_decision
+from _rubric_marks import canvas_marks, correction_marks, marks_landed, marks_shown, pts
+from _rubric_match import _criterion_key
 
 _TIMEOUT = 30
 DEFAULT_LOG = Path("grading/.grade_corrections.md")
@@ -125,6 +139,85 @@ def load_correction_rows(path, key_override, grade_override, comment_override):
             if key or grade or comment:
                 rows.append((key, grade, comment))
     return rows, key_col, grade_col, com_col
+
+
+def load_mark_cells(path, canvas_rubric, taken) -> tuple[dict, list[str]]:
+    """The rubric marks in the CSV (#668): columns named after a criterion of the
+    Canvas rubric (not the key, grade or comment column). Returns ({raw key:
+    {criterion key: cell}}, the columns used); blank cells are left out."""
+    crits = {_criterion_key(c.get("description")) for c in canvas_rubric}
+    with open(path, newline="", encoding="utf-8-sig") as fh:
+        reader = csv.DictReader(fh)
+        cols = [c for c in reader.fieldnames or []
+                if c not in taken and _criterion_key(c) in crits]
+        if not cols:
+            return {}, []
+        key_col = taken[0]
+        cells = {}
+        for line in reader:
+            got = {_criterion_key(c): (line.get(c) or "").strip() for c in cols}
+            got = {k: v for k, v in got.items() if v}
+            if got:
+                cells[(line.get(key_col) or "").strip()] = got
+    return cells, cols
+
+
+def plan_rubric_marks(rows, index, current_by_uid, canvas_rubric, cells_by_key):
+    """On an assignment that grades from its rubric (#668): each row's marks, its
+    grade filled from them when blank, and what stops the run. Returns (rows,
+    {uid: {"fields", "shown", "before", "changed"}}, fatal). A row whose student
+    can't be matched is left for plan_corrections to refuse."""
+    out, marks_by_uid, fatal = [], {}, []
+    for raw_key, grade, comment in rows:
+        uid = index.get(raw_key.lower())
+        if uid is None or uid not in current_by_uid:
+            out.append((raw_key, grade, comment))
+            continue
+        assessment = (current_by_uid[uid] or {}).get("rubric_assessment")
+        now, missing = correction_marks({}, assessment, canvas_rubric)
+        before = marks_shown(now, canvas_rubric) if not missing else ""
+        cells = cells_by_key.get(raw_key) or {}
+        had = any((assessment or {}).get(str(c.get("id")), {}).get("points") not in (None, "")
+                  for c in canvas_rubric)
+        if not cells:
+            unchanged = grade and _same_grade(comparable_current(current_by_uid[uid], grade), grade)
+            if unchanged or (grade and not missing
+                             and _same_grade(pts(sum(p for _, p in now.values())), grade)):
+                out.append((raw_key, grade, comment))
+            elif grade:
+                if not had:
+                    fatal.append(f"user {uid}: this assignment grades from its rubric, and "
+                                 "the student has no rubric marks in Canvas yet. Give a mark "
+                                 "for each criterion, one column per criterion.")
+                elif missing:
+                    fatal.append(f"user {uid}: this assignment grades from its rubric, and its "
+                                 f"rubric in Canvas isn't fully marked ({'; '.join(missing)}). "
+                                 "Give the marks, one column per criterion.")
+                else:
+                    fatal.append(f"user {uid}: this assignment grades from its rubric, so a "
+                                 f"new grade needs new marks. The marks in Canvas add up to "
+                                 f"{pts(sum(p for _, p in now.values()))} ({before}). Give the "
+                                 f"marks that make {grade}, one column per criterion.")
+            else:
+                out.append((raw_key, grade, comment))
+            continue
+        marks, problems = correction_marks(cells, assessment, canvas_rubric)
+        fatal += [f"user {uid}: {m}" for m in problems]
+        if problems:
+            out.append((raw_key, grade, comment))
+            continue
+        total = pts(sum(p for _, p in marks.values()))
+        if not grade:
+            grade = total
+        elif not _same_grade(grade, total):
+            fatal.append(f"user {uid}: the grade is {grade}, but the marks add up to {total}")
+        sent, unmatched = canvas_marks({uid: marks}, canvas_rubric)
+        fatal += [f"user {uid}: {m.split(': ', 1)[-1]}" for m in unmatched]
+        marks_by_uid[uid] = {"fields": sent[uid]["fields"], "shown": sent[uid]["shown"],
+                             "before": before or "none", "changed": marks != now,
+                             "had": had}
+        out.append((raw_key, grade, comment))
+    return out, marks_by_uid, fatal
 
 
 def _same_grade(current, new) -> bool:
@@ -221,7 +314,7 @@ def plan_corrections(rows, index, active, test_id, current_by_uid, grading_type,
 
 def needs_allow_change(plan) -> list:
     """Rows that overwrite an existing, different grade (any direction)."""
-    return [p for p in plan if p["change"] in ("up", "down", "changed")]
+    return [p for p in plan if p["change"] in ("up", "down", "changed", "marks")]
 
 
 def ledger_key(uid) -> str:
@@ -286,6 +379,23 @@ def main() -> int:
         args.csv, args.key_column, args.grade_column, args.comment_column)
     print(f"  read {len(rows)} row(s) from {args.csv} (key='{key_col}', "
           f"grade='{grade_col}', comment={com_col!r})")
+    rubric = rubric_criteria(meta)
+    cells, mark_cols = load_mark_cells(args.csv, rubric, [key_col, grade_col, com_col])
+    by_rubric = bool(meta.get("use_rubric_for_grading")) and bool(rubric)
+    crit_keys = {_criterion_key(c.get("description")) for c in rubric}
+    for col, what, given in ((grade_col, "grade", args.grade_column),
+                             (com_col, "comment", args.comment_column)):
+        if by_rubric and col and not given and _criterion_key(col) in crit_keys:
+            print(f"⛔ The column {col!r} is named like a criterion of the rubric, so it can't "
+                  f"be told apart from the {what}. Rename it, or name the {what} column with "
+                  f"--{what}-column. Nothing written.", file=sys.stderr)
+            return 1
+    if mark_cols and not by_rubric:
+        print(f"  note: {', '.join(mark_cols)} {'matches' if len(mark_cols) == 1 else 'match'} "
+              "the rubric's criteria, but this "
+              "assignment doesn't grade from its rubric, so only the grade changes.")
+    elif mark_cols:
+        print(f"  rubric marks from: {', '.join(mark_cols)}")
 
     index, _ = fetch_roster_index(base, cid, headers)
     active, _inactive, test_id = fetch_active_filter(base, cid, headers)
@@ -296,17 +406,30 @@ def main() -> int:
                   file=sys.stderr)
             return 1
         index[str(test_id)] = test_id
+    marks_by_uid, marks_fatal = {}, []
+    if by_rubric:
+        rows, marks_by_uid, marks_fatal = plan_rubric_marks(rows, index, current, rubric, cells)
     plan, fatal = plan_corrections(rows, index, active, test_id, current, gtype, pposs,
                                    allow_test=args.test_user is not None)
+    fatal = marks_fatal + fatal
+    for p in plan:
+        m = marks_by_uid.get(p["uid"])
+        # Marks already in Canvas count as a grade (#583): replacing them is a change,
+        # even where the grade is the same or there was none.
+        if m and m["changed"] and (p["change"] == "same" or (p["change"] == "first" and m["had"])):
+            p["change"] = "marks"
     if args.test_user is not None:
         fatal += [f"user {p['uid']}: --test-user allows only the Test Student"
                   for p in plan if p["uid"] != test_id]
 
     for p in plan:
         mark = {"same": "same ", "first": "FIRST", "up": "UP   ",
-                "down": "DOWN ", "changed": "CHG  "}[p["change"]]
+                "down": "DOWN ", "changed": "CHG  ", "marks": "MARKS"}[p["change"]]
         note = "  +comment" if p["comment"] and p["change"] != "same" else ""
         print(f"  [{mark}] user {p['uid']}: {p['current'] or '—'} -> {p['grade']}{note}")
+        m = marks_by_uid.get(p["uid"])
+        if m and p["change"] != "same":
+            print(f"      rubric marks: {m['before']} -> {m['shown']}")
     for m in fatal:
         print(f"  ⛔ {m}", file=sys.stderr)
 
@@ -333,7 +456,8 @@ def main() -> int:
         print(f"\nDry run — nothing written. Add --update to write{flag}.")
         return 0
     if overwrites and not args.allow_change:
-        print(f"⛔ {len(overwrites)} row(s) overwrite an existing grade — nothing written. "
+        print(f"⛔ {len(overwrites)} row(s) overwrite an existing grade or its rubric marks — "
+              "nothing written. "
               "Re-run with --allow-change if the instructor approved these exact "
               "changes.", file=sys.stderr)
         return 1
@@ -370,6 +494,8 @@ def main() -> int:
             key = ledger_key(uid)
             url = f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}"
             data = {"submission[posted_grade]": p["grade"]}
+            if uid in marks_by_uid:
+                data.update(marks_by_uid[uid]["fields"])
             if p["comment"]:
                 data["comment[text_comment]"] = append_disclosure_tag(
                     p["comment"], disclosure_kind)
@@ -386,6 +512,10 @@ def main() -> int:
             lg.write(f"- {key}: grade correction {p['current'] or '—'} → {p['grade']} "
                      f"({p['change']}) on assignment {aid} at {stamp}\n")
             print(f"  corrected user {uid}: {p['current'] or '—'} -> {p['grade']}")
+            if uid in marks_by_uid:
+                m = marks_by_uid[uid]
+                lg.write(f"- {key}: rubric marks {m['before']} → {m['shown']} on assignment "
+                         f"{aid} at {stamp}\n")
             pushed += 1
             pushed_uids.add(uid)
             if not p["comment"]:
@@ -425,6 +555,18 @@ def main() -> int:
     # Genchi Gembutsu: re-read from Canvas and confirm each value landed.
     after = {s["user_id"]: s for s in fetch_submissions(base, cid, headers, aid)}
     bad = not_landed(after, writes, pushed_uids)
+    for uid in sorted(pushed_uids & set(marks_by_uid)):
+        if uid not in after:
+            print(f"  Unsure user {uid}: the grade went in, but the rubric marks couldn't be "
+                  "read back from Canvas.")
+            bad = sorted(set(bad) | {uid})
+            continue
+        off = marks_landed(marks_by_uid[uid]["fields"],
+                           (after.get(uid) or {}).get("rubric_assessment"), rubric)
+        if off:
+            print(f"  Not done user {uid}: the grade went in, but the rubric marks in Canvas "
+                  f"aren't the ones sent: {'; '.join(off)}.")
+            bad = sorted(set(bad) | {uid})
     print(f"Verified {len(pushed_uids) - len(bad)}/{pushed} against Canvas"
           + (f"; MISMATCH for user(s) {bad}" if bad else "."))
 

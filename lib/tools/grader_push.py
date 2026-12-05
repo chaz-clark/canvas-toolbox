@@ -1216,13 +1216,20 @@ def fetch_assignment_lock_state(
                               else (sum(float(c.get("points") or 0) for c in a["rubric"])
                                     if a.get("rubric") else None)),
             # #667: ids and ratings too, to send the rubric marks with the grade.
-            "rubric": [{"description": c.get("description") or "", "points": c.get("points"),
-                        "id": c.get("id"),
-                        "criterion_use_range": bool(c.get("criterion_use_range")),
-                        "ratings": [{"id": r.get("id"), "description": r.get("description"),
-                                     "points": r.get("points")}
-                                    for r in c.get("ratings") or []]}
-                       for c in a.get("rubric") or []]}
+            "rubric": rubric_criteria(a)}
+
+
+def rubric_criteria(a: dict) -> list[dict]:
+    """The assignment's rubric criteria, as read from /assignments/:aid, with what
+    sending marks needs: id, name, points, range flag, and each rating's id, name
+    and points (#667; grade corrections use it too, #668)."""
+    return [{"description": c.get("description") or "", "points": c.get("points"),
+             "id": c.get("id"),
+             "criterion_use_range": bool(c.get("criterion_use_range")),
+             "ratings": [{"id": r.get("id"), "description": r.get("description"),
+                          "points": r.get("points")}
+                         for r in c.get("ratings") or []]}
+            for c in a.get("rubric") or []]
 
 
 def is_no_submission_assignment(submission_types) -> bool:
