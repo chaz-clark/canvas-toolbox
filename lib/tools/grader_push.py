@@ -19,7 +19,19 @@ WHAT IT DOES
   sending nothing, on [rubric_marks_missing] (a student with no marks),
   [rubric_marks_differ] (a grade typed in the review sheet that isn't the sum) or
   [rubric_marks_invalid] (marks that don't fit RUBRIC.md). A held placeholder such as
-  "(held)" stays held. The marks themselves aren't sent to Canvas yet (#667).
+  "(held)" stays held.
+  The marks go to Canvas with the grade (#667): each criterion's points and its
+  rating (points only on a criterion whose points are a range), no per-criterion
+  comments, matched to the Canvas rubric by name; [rubric_marks_unmatched] stops the
+  run when a criterion or rating isn't named as in Canvas. The preview lists each
+  student's marks, and after the update they are read back from Canvas with the grade
+  (Canvas sets the grade from the rubric, so marks that landed partly change it); marks
+  or a grade that aren't the ones sent (Not done) or couldn't be read back (Unsure) are named and the
+  run exits 2. Not with a held grade. A rubric already filled in Canvas counts as an
+  existing grade (left alone; --regrade replaces one filled in with no grade). On a
+  shared group grade Canvas fills the whole group's rubric from the representative's,
+  as it does the grade, so a member's own grade typed in the review sheet goes
+  without marks.
 
   FERPA: pushing instructor → Canvas is the authorized owner writing to the system
   of record — NOT disclosure to a third party — so it's allowed in the LOCAL zone.
@@ -239,14 +251,16 @@ def resolve_feedback_file(challenge: Path, feedback_file: str) -> str:
 
 
 def is_already_graded(submission: dict) -> bool:
-    """True if Canvas has ALREADY graded this submission (`graded_at` is set).
+    """True if Canvas has ALREADY graded this submission (`graded_at` is set, or its
+    rubric is filled in: #667, a filled rubric counts as an existing grade).
 
     The Andon trigger: Canvas APPENDS comments (never replaces), so pushing to an
     already-graded submission on a re-run stacks a second grader comment — 4
     comments/student were observed in the field. `graded_at` is the honest signal
     that this is not a first-time grade.
     """
-    return bool(submission) and submission.get("graded_at") is not None
+    return bool(submission) and (submission.get("graded_at") is not None
+                                 or bool(submission.get("rubric_assessment")))
 
 
 def _parse_canvas_ts(ts):
@@ -263,7 +277,8 @@ def _parse_canvas_ts(ts):
 
 
 def classify_submission_state(submission: dict) -> str:
-    """`ungraded` | `graded_current` | `resubmitted` — from Canvas's own timestamps.
+    """`ungraded` | `graded_current` | `resubmitted` | `rubric_filled` — from Canvas's
+    own timestamps (`rubric_filled`: its rubric is filled in, with no grade; #667).
 
     `resubmitted` = graded, then a NEWER submission (`submitted_at > graded_at`):
     the ONLY state `--regrade` acts on ("never re-grade unless a late resubmission").
@@ -272,6 +287,8 @@ def classify_submission_state(submission: dict) -> str:
     """
     if not is_already_graded(submission):
         return "ungraded"
+    if submission.get("graded_at") is None:
+        return "rubric_filled"  # #667: rubric filled in Canvas, no grade yet
     ga = _parse_canvas_ts(submission.get("graded_at"))
     sa = _parse_canvas_ts(submission.get("submitted_at"))
     if sa and ga and sa > ga:
@@ -291,9 +308,12 @@ def regrade_gate(state: str, regrade: bool) -> tuple:
     if state == "ungraded":
         return True, ""
     if not regrade:
+        if state == "rubric_filled":
+            return False, ("its rubric is already filled in Canvas — pass --regrade to replace it "
+                           "(default won't re-comment)")
         return False, "already graded — pass --regrade for resubmissions (default won't re-comment)"
-    if state == "resubmitted":
-        return True, ""
+    if state in ("resubmitted", "rubric_filled"):
+        return True, ""  # rubric_filled: someone filled in the rubric with no grade (#667)
     return False, "already graded, no new submission — nothing to re-grade (--regrade is resubmission-only)"
 
 
@@ -971,8 +991,9 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
     page = 1
     while True:
         params: dict[str, object] = {"per_page": 100, "page": page}
-        if include_comments:
-            params["include[]"] = "submission_comments"
+        # #667: a filled rubric counts as an existing grade, so read it too.
+        params["include[]"] = (["rubric_assessment", "submission_comments"]
+                               if include_comments else "rubric_assessment")
         r = _req("GET",
             f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions",
             headers=headers, params=params, timeout=_TIMEOUT)
@@ -1001,6 +1022,7 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
                     # #603, L51: a submission already posted shows a new grade or
                     # comment at once, whatever the posting policy.
                     "posted_at": s.get("posted_at"),
+                    "rubric_assessment": s.get("rubric_assessment"),  # #667
                 }
                 for s in batch
             ]
@@ -1193,7 +1215,13 @@ def fetch_assignment_lock_state(
                               if (a.get("rubric_settings") or {}).get("points_possible") is not None
                               else (sum(float(c.get("points") or 0) for c in a["rubric"])
                                     if a.get("rubric") else None)),
-            "rubric": [{"description": c.get("description") or "", "points": c.get("points")}
+            # #667: ids and ratings too, to send the rubric marks with the grade.
+            "rubric": [{"description": c.get("description") or "", "points": c.get("points"),
+                        "id": c.get("id"),
+                        "criterion_use_range": bool(c.get("criterion_use_range")),
+                        "ratings": [{"id": r.get("id"), "description": r.get("description"),
+                                     "points": r.get("points")}
+                                    for r in c.get("ratings") or []]}
                        for c in a.get("rubric") or []]}
 
 
@@ -1617,9 +1645,10 @@ def say_outcome(label, outcome: str, why) -> None:
         print(f"  Not done {label}: Canvas refused it ({why}).")
 
 
-def read_submission(base: str, cid: str, headers: dict, aid, uid) -> dict:
+def read_submission(base: str, cid: str, headers: dict, aid, uid,
+                    include: str = "submission_comments") -> dict:
     r = _req("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
-             headers=headers, params={"include[]": "submission_comments"}, timeout=_TIMEOUT)
+             headers=headers, params={"include[]": include}, timeout=_TIMEOUT)
     r.raise_for_status()
     return r.json() or {}
 
@@ -2328,7 +2357,8 @@ def _main() -> int:
                             "submitted_at": s.get("submitted_at"),
                             "workflow_state": s.get("workflow_state"),
                             "attempt": s.get("attempt"),
-                            "posted_at": s.get("posted_at")}
+                            "posted_at": s.get("posted_at"),
+                            "rubric_assessment": s.get("rubric_assessment")}
         for s in subs if s.get("user_id") is not None
     }
 
@@ -2439,6 +2469,7 @@ def _main() -> int:
               "disabled.", file=sys.stderr)
         lock_state = {"locked_now": False, "grading_type": "", "submission_types": []}
     grading_type = (lock_state.get("grading_type") or "").strip()
+    marks_by_key: dict[str, dict] = {}  # #667: the rubric marks sent with each grade
     if not args.comments_only:
         problems = []
         why = rubric_disagreement(lock_state)
@@ -2464,23 +2495,48 @@ def _main() -> int:
         # student's rubric marks (feedback/_marks.csv, which the review can change).
         if rmarks.marks_required(challenge / "RUBRIC.md", lock_state):
             explicit = {(r.get("key") or "") for r in rows if (r.get("final_grade") or "").strip()}
+            rubric = rubric_ratings(challenge / "RUBRIC.md")
+
+            def _held(g):
+                return bool(_SENTINEL_PAREN_RE.match(g.strip())) or g.strip().lower() in _SENTINEL_KEYWORDS
             plan, marks_problems, marks_notes = rmarks.marks_for_sending(
-                plan, explicit, fbdir / rmarks.MARKS_FILE, rubric_ratings(challenge / "RUBRIC.md"),
-                held=lambda g: bool(_SENTINEL_PAREN_RE.match(g.strip()))
-                or g.strip().lower() in _SENTINEL_KEYWORDS)
+                plan, explicit, fbdir / rmarks.MARKS_FILE, rubric, held=_held)
+            # #667: the marks go to Canvas with the grade, so students see them in the
+            # rubric. Not with a held grade: a held row sends its comment only.
+            sending = {k for k, _u, g, _c, ok in plan
+                       if ok and not _held(g) and k not in hold_by_key}
+            # On a shared group grade, Canvas gives any member's rubric to the whole group,
+            # so a member's own grade (typed for a mirrored row) goes without marks: the
+            # group's marks come from its representative.
+            own_in_group = {k for k in sending if is_shared_group_mode
+                            and (key_to_row.get(k, {}).get("group_mirror_of") or "").strip()}
+            sending -= own_in_group
+            if sending and not marks_problems:
+                marks, _ = rmarks.read_marks(fbdir / rmarks.MARKS_FILE, rubric)
+                marks_by_key, marks_problems = rmarks.canvas_marks(
+                    {k: m for k, m in marks.items() if k in sending}, lock_state.get("rubric") or [])
             if marks_problems:
                 print("\n⛔ This assignment grades from its rubric in Canvas, so each grade is the "
                       "sum of the student's rubric marks, and these don't fit. Nothing was sent:",
                       file=sys.stderr)
                 for p in marks_problems:
                     print(f"   {p}", file=sys.stderr)
-                print("   Each graded student needs a mark for every criterion in "
-                      f"feedback/{rmarks.MARKS_FILE}; to change a grade, change the marks "
-                      "(clear the grade typed in the review sheet, or make it the marks' sum).",
-                      file=sys.stderr)
+                if any("[rubric_marks_unmatched]" in p for p in marks_problems):
+                    print("   A rating or criterion in RUBRIC.md isn't named as it is in the "
+                          "Canvas rubric. " + RUBRIC_GAPS_FIX.strip(), file=sys.stderr)
+                else:
+                    print("   Each graded student needs a mark for every criterion in "
+                          f"feedback/{rmarks.MARKS_FILE}; to change a grade, change the marks "
+                          "(clear the grade typed in the review sheet, or make it the marks' sum).",
+                          file=sys.stderr)
                 return 2
             for n in marks_notes:
                 print(f"  [MARKS] {n}")
+            for k in sorted(marks_by_key):
+                print(f"  [MARKS] {k}: {marks_by_key[k]['shown']}")
+            for k in sorted(own_in_group):
+                print(f"  [MARKS] {k}: a group member's own grade; no rubric marks sent, as "
+                      "Canvas would give them to the whole group")
 
     # Submission-type boundary (#268): grader_push is keyed on submission FILES. A
     # No-Submission column (e.g. "Your Grade") has none — its value grades belong in
@@ -2759,6 +2815,7 @@ def _main() -> int:
     pushed = 0
     pushed_uids: set = set()  # #226: verify workflow_state transition after push
     sent_posted: list[str] = []  # #603: sent to a submission already posted
+    marks_unconfirmed: list[str] = []  # #667: rubric marks that didn't read back as sent
     sent_grades_posted = 0       # ...of which grades (seen at once, not held)
     held = 0
     commented = 0            # --comments-only: comment posted, grade untouched
@@ -2884,6 +2941,9 @@ def _main() -> int:
                 data["submission[posted_grade]"] = grade
                 if comment:
                     data["comment[text_comment]"] = comment
+                # #667: the rubric marks with the grade. On a shared group grade Canvas
+                # gives the representative's rubric to the whole group, as it does the grade.
+                data.update((marks_by_key.get(key) or {}).get("fields") or {})
             # Issue #100: on shared-grade group assignments, set
             # comment[group_comment]=true for REP rows (where
             # group_mirror_of is empty) so Canvas distributes the
@@ -2940,6 +3000,35 @@ def _main() -> int:
                     pushed += 1
                     if uid is not None:
                         pushed_uids.add(int(uid))
+                    sent_marks = (marks_by_key.get(key) or {}).get("fields")
+                    if sent_marks:
+                        # #667: read the rubric back; Canvas's answer to the update doesn't carry it.
+                        try:
+                            back = read_submission(base, cid, headers, args.assignment_id, uid,
+                                                   include="rubric_assessment")
+                            off = rmarks.marks_landed(sent_marks, back.get("rubric_assessment"),
+                                                      lock_state.get("rubric") or [])
+                            # Canvas sets the grade to the rubric's sum, so marks that landed
+                            # partly can change the grade: check it too.
+                            if not grade_landed(back, grade):
+                                now = back.get("entered_score", back.get("score"))
+                                off.append(f"the grade in Canvas is {'—' if now is None else now}, "
+                                           f"not {grade} (Canvas sets it from the rubric)")
+                            unread = None
+                        except requests.RequestException as e:
+                            off, unread = None, type(e).__name__
+                        if unread:
+                            marks_unconfirmed.append(key)
+                            print(f"  Unsure {key}: the grade went in, but the rubric marks "
+                                  f"couldn't be read back from Canvas ({unread}).")
+                        elif off:
+                            marks_unconfirmed.append(key)
+                            print(f"  Not done {key}: the grade went in, but the rubric marks "
+                                  f"in Canvas aren't the ones sent: {'; '.join(off)}.")
+                        else:
+                            print(f"    rubric marks in Canvas: {marks_by_key[key]['shown']}")
+                            lg.write(f"- {key}: rubric marks updated on assignment "
+                                     f"{args.assignment_id}\n")
                 # Issue #63: capture the new comment_id (if any) so --retract
                 # can DELETE it later. Canvas's PUT response includes
                 # submission_comments[] — pick the LAST entry as the one we
@@ -2978,6 +3067,10 @@ def _main() -> int:
                          f"(see [HOLD] / [INVALID-GRADE] / [OUTSIDE-POINTS] / [NOT-GRADED] above)")
     print(f"\n{summary_line}. Logged to {log} (keyed, gitignored).")
     incomplete = outcomes.report()
+    if marks_unconfirmed:
+        print("Rubric marks not confirmed: " + ", ".join(marks_unconfirmed) + ". Their grades "
+              "went in; check each one's rubric in SpeedGrader before running it again.")
+        incomplete = True
     note_already_posted(sent_posted, sent=True)
 
     # Issue #199: a MANUAL posting policy ENTERS grades but does not release them —

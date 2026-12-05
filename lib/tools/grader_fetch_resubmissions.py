@@ -141,7 +141,8 @@ def fetch_resubmissions(course_id: int, assignment_id: int, headers: dict, base_
     - submitted but never graded (graded_at is null)
     """
     url = f'{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}/submissions'
-    params = {'per_page': 100}
+    # #667: with the rubric, so a rubric filled in with no grade is reported as --regrade sees it.
+    params = {'per_page': 100, 'include[]': 'rubric_assessment'}
 
     try:
         response = requests.get(url, headers=headers, params=params, timeout=30)
@@ -167,6 +168,8 @@ def fetch_resubmissions(course_id: int, assignment_id: int, headers: dict, base_
             reason = 'Resubmitted after grading'
         elif state == 'ungraded':
             reason = 'Never graded'
+        elif state == 'rubric_filled':
+            reason = 'Rubric filled in, no grade yet'
         else:  # graded_current — already graded, no newer submission
             continue
 

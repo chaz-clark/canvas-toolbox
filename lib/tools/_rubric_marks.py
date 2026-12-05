@@ -197,3 +197,86 @@ def marks_for_sending(plan: list[tuple], explicit_grade: set[str], marks_path: P
             grade = total
         out.append((key, uid, grade, comment, ok))
     return out, problems, notes
+
+
+def canvas_marks(marks: dict, canvas_rubric: list[dict]) -> tuple[dict, list[str]]:
+    """The rubric marks as Canvas takes them with the grade (#667): for each student,
+    the form fields `rubric_assessment[<criterion id>][points]` and, except on a
+    criterion whose points are a range, `[rating_id]` (a range criterion's points
+    can fall anywhere in a rating's range, and Canvas picks the rating from them).
+    Marks only: no per-criterion comments. Matched to the Canvas rubric by criterion
+    and rating name, as RUBRIC.md was written from it.
+    `marks` is read_marks' {key: {criterion key: (rating, points)}}; `canvas_rubric`
+    the assignment's criteria, each {"id", "description", "criterion_use_range",
+    "ratings": [{"id", "description", "points"}]}.
+    Returns ({key: {"fields": {...}, "shown": "Clarity: Clear (4); ..."}}, problems);
+    a problem carries the reason word rubric_marks_unmatched."""
+    by_key = {_criterion_key(c.get("description")): c for c in canvas_rubric}
+    out: dict[str, dict] = {}
+    problems: list[str] = []
+    for key, got in sorted(marks.items()):
+        fields: dict[str, str] = {}
+        shown: list[str] = []
+        for crit, (rating, points) in got.items():
+            c = by_key.get(crit)
+            if c is None or not c.get("id"):
+                problems.append(f"[rubric_marks_unmatched] {key}: {crit!r} isn't a criterion "
+                                "of the Canvas rubric")
+                continue
+            name = c.get("description") or crit
+            field = f"rubric_assessment[{c['id']}]"
+            fields[f"{field}[points]"] = pts(points)
+            if not c.get("criterion_use_range"):
+                r = next((r for r in c.get("ratings") or []
+                          if _rating_key(r.get("description")) == _rating_key(rating)
+                          and r.get("id")), None)
+                if r is None:
+                    problems.append(f"[rubric_marks_unmatched] {key}: {name!r} has no rating "
+                                    f"{rating!r} in the Canvas rubric")
+                    continue
+                if r.get("points") is None or float(r["points"]) != points:
+                    problems.append(f"[rubric_marks_unmatched] {key}: {name!r} rating {rating!r} "
+                                    f"is worth {pts(float(r.get('points') or 0))} in Canvas, "
+                                    f"not {pts(points)}")
+                    continue
+                fields[f"{field}[rating_id]"] = str(r["id"])
+            shown.append(f"{name}: {rating} ({pts(points)})")
+        out[key] = {"fields": fields, "shown": "; ".join(shown)}
+    return out, problems
+
+
+def marks_landed(sent: dict, assessment: dict | None, canvas_rubric: list[dict]) -> list[str]:
+    """What didn't land, comparing the fields sent (canvas_marks' "fields") with the
+    submission's `rubric_assessment` read back from Canvas ({criterion id: {"points",
+    "rating_id"}}), named by criterion and rating as the instructor knows them.
+    Empty when every criterion holds the points (and rating) sent."""
+    assessment = assessment or {}
+    crits = {str(c.get("id")): c for c in canvas_rubric}
+    wanted: dict[str, dict] = {}
+    for field, value in sent.items():
+        crit_id, part = field[len("rubric_assessment["):-1].split("][")
+        wanted.setdefault(crit_id, {})[part] = value
+
+    def shown(crit: dict, mark: dict) -> str:
+        if mark.get("points") in (None, ""):
+            return "nothing"
+        rating = next((r.get("description") for r in crit.get("ratings") or []
+                       if str(r.get("id")) == str(mark.get("rating_id") or "")), None)
+        p = pts(float(mark["points"]))
+        return f"{rating} ({p})" if rating else f"{p} points"
+
+    off: list[str] = []
+    for crit_id, want in wanted.items():
+        have = assessment.get(crit_id) or {}
+        try:
+            same = (have.get("points") is not None
+                    and float(have["points"]) == float(want["points"]))
+        except (TypeError, ValueError):
+            same = False
+        if "rating_id" in want:
+            same = same and str(have.get("rating_id") or "") == str(want["rating_id"])
+        if not same:
+            crit = crits.get(crit_id, {})
+            off.append(f"{crit.get('description') or crit_id} is {shown(crit, have)}, "
+                       f"not {shown(crit, want)}")
+    return off
