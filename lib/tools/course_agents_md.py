@@ -29,6 +29,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _legacy_course_blocks import LEGACY_NESTED_BLOCKS  # noqa: E402
 from merge_cleanup import (  # noqa: E402
     COURSE_END, COURSE_MARKER, course_constitution, default_course_content, split_merged,
 )
@@ -62,12 +63,22 @@ _LEGACY_POINTER = re.compile(
     r"(?:- [^\n]*\n)*\n?(?:---\n+)?")
 
 
+_GRADING_POINTER = re.compile(r"<!-- canvas-toolbox:grading-protocol-pointer -->.*?"
+                              r"<!-- /canvas-toolbox:grading-protocol-pointer -->", re.S)
+
+
 def legacy_course_half(text: str) -> str:
-    """An AGENTS.md without the course marker, as the course half: only the
-    generated frontmatter and the old "see canvas-toolbox/AGENTS.md" section are
-    dropped (the copy replaces them). Everything else is kept as written."""
+    """An AGENTS.md without the course marker, as the course half. Dropped, since
+    the copy above it now carries them: the generated frontmatter, the old "see
+    canvas-toolbox/AGENTS.md" section, the toolkit-owned grading pointer (between
+    its markers), and any old starter block that still matches what setup wrote,
+    exactly. Everything else, edited blocks included, is kept as written."""
     text = _LEGACY_FRONTMATTER.sub("", text, count=1)
-    return _LEGACY_POINTER.sub("", text, count=1).strip("\n") + "\n"
+    text = _LEGACY_POINTER.sub("", text, count=1)
+    text = _GRADING_POINTER.sub("", text, count=1)
+    parts = text.split("\n---\n")
+    kept = [p for p in parts if p.strip("\n") not in LEGACY_NESTED_BLOCKS and p.strip()]
+    return "\n---\n".join(kept).strip("\n") + "\n"
 
 
 def _join(toolkit_half: str, course_half: str) -> str:

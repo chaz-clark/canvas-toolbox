@@ -123,3 +123,23 @@ def test_venv_link_is_relative_so_the_course_folder_can_move(course):
     (kit / ".venv").mkdir()
     c.ensure_venv_link(root, kit, apply=True)
     assert os.readlink(root / ".venv") == os.path.join("canvas-toolbox", ".venv")
+
+
+def test_an_upgrade_drops_old_starter_blocks_only_when_unedited(course):
+    """The old starter blocks repeat the constitution now in the copy; kept, they
+    pushed a real course past Codex's 32 KiB. Dropped only on an exact match."""
+    import _legacy_course_blocks as legacy
+    quality, tools, run = legacy.LEGACY_NESTED_BLOCKS
+    edited = tools.replace("never hand-write", "NEVER hand-write (our rule)")
+    root, kit = course
+    old = ("# ds-fake\n\n<!-- canvas-toolbox:grading-protocol-pointer -->\nold pointer\n"
+           "<!-- /canvas-toolbox:grading-protocol-pointer -->\n\n---\n\n" + quality +
+           "\n\n---\n\n" + edited + "\n\n---\n\n" + run +
+           "\n\n---\n\n## Course Context\n\nLabs due Fridays (fake).\n")
+    (root / "AGENTS.md").write_text(old)
+    c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True)
+    half = m.split_merged((root / "AGENTS.md").read_text())[1]
+    assert "Labs due Fridays (fake)." in half and "# ds-fake" in half
+    assert "NEVER hand-write (our rule)" in half          # edited: kept
+    assert "Toyota Production System" not in half and "old pointer" not in half
+    assert "Run tools from the course root" not in half
