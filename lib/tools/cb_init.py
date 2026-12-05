@@ -154,6 +154,7 @@ except ImportError:
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 TARGET_PYTHON = "3.14"
 UV_INSTALL_URL = "https://astral.sh/uv/install.sh"
+UV_INSTALL_URL_WINDOWS = "https://astral.sh/uv/install.ps1"
 
 
 # ---------------------------------------------------------------------------
@@ -306,6 +307,14 @@ def get_git_remote_origin() -> str:
         return ""
 
 
+def uv_install_command(system: str | None = None) -> list[str]:
+    """Astral's official uv installer for this computer (#687: Windows too)."""
+    if (system or platform.system()) == "Windows":
+        return ["powershell", "-NoProfile", "-ExecutionPolicy", "ByPass", "-Command",
+                f"irm {UV_INSTALL_URL_WINDOWS} | iex"]
+    return ["sh", "-c", f"curl -LsSf {UV_INSTALL_URL} | sh"]
+
+
 def is_uv_installed() -> bool:
     return shutil.which("uv") is not None
 
@@ -427,19 +436,17 @@ def step_1_install_uv(*, auto_yes: bool, check_only: bool) -> bool:
     if check_only:
         print("Step 1/14: would install uv via Astral's official installer.")
         return False
-    if platform.system() == "Windows":
-        print("Step 1/14: uv not on PATH. On Windows, install manually:")
-        print("           irm https://astral.sh/uv/install.ps1 | iex")
-        print("         Then re-run cb-init.")
-        return False
     if not prompt_y_n(
-        "Step 1/14: uv not on PATH. Install via Astral's official installer (curl-pipe)?",
+        "Step 1/14: uv not on PATH. Install via Astral's official installer?",
         auto_yes=auto_yes,
     ):
         print("  ⚠ Skipped. cb-init can't proceed without uv.")
         return False
     print("  Installing uv...")
-    if not run_subprocess(["sh", "-c", f"curl -LsSf {UV_INSTALL_URL} | sh"], timeout=120):
+    if not run_subprocess(uv_install_command(), timeout=120):
+        # #687: addressed to the agent, who runs it; never hand the instructor a command.
+        print("    AGENT: the installer didn't finish. Run it yourself: "
+              + " ".join(uv_install_command()) + " — then re-run cb-init.")
         return False
     if not is_uv_installed():
         # The installer adds uv to PATH via shell-rc; this process doesn't pick it up.

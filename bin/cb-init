@@ -3,6 +3,11 @@
 #
 # Lets adopters type `cb-init` (or `./bin/cb-init`) instead of the
 # longer `uv run python lib/tools/cb_init.py`. Same tool, same flags.
+# On Windows, use bin\cb-init.cmd (same steps).
+#
+# Setup runs through uv, so on a new computer this installs uv first, with
+# Astral's official installer (into your home folder, no admin), then starts
+# setup (#687).
 #
 # To put on PATH for all-directory invocation:
 #   echo 'export PATH="$HOME/canvas-toolbox/bin:$PATH"' >> ~/.zshrc   # or ~/.bashrc
@@ -12,4 +17,21 @@
 #   ln -s "$(pwd)/bin/cb-init" ~/.local/bin/cb-init
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec uv run --project "$HERE/.." python "$HERE/../lib/tools/cb_init.py" "$@"
+
+find_uv() {
+  command -v uv 2>/dev/null && return 0
+  for c in "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv"; do
+    [ -x "$c" ] && { echo "$c"; return 0; }
+  done
+  return 1
+}
+
+if ! UV="$(find_uv)"; then
+  echo "uv (the tool setup runs on) isn't installed yet; installing it with Astral's official installer..."
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  UV="$(find_uv)" || { echo "uv installed but not found; start a new terminal and run setup again." >&2; exit 1; }
+fi
+# Setup's own steps call uv too: put a just-installed uv on their PATH.
+UV_DIR="$(dirname "$UV")"
+export PATH="$UV_DIR:$PATH"
+exec "$UV" run --project "$HERE/.." python "$HERE/../lib/tools/cb_init.py" "$@"
