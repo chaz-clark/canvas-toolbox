@@ -38,6 +38,7 @@ def test_the_course_copy_keeps_every_rule_a_course_needs():
                     "## Toyota Quality Loop", "## Handoff recognition",
                     "## Continuous improvement", "## Domain terms", "## References"):
         assert heading in COPY, heading
+    assert "NEW — <package>" in COPY  # an update's new Canvas-writing tool: tell the instructor
 
 
 def test_the_course_copy_leaves_out_the_toolkit_only_sections():
@@ -52,3 +53,12 @@ def test_the_course_copy_leaves_room_under_codexs_32_kib():
     If this fails, mark a new toolkit-only section or shorten the constitution;
     don't raise the limit without deciding what courses lose."""
     assert len(COPY.encode("utf-8")) <= m.CODEX_BUDGET_BYTES - 4 * 1024
+
+
+@pytest.mark.xfail(strict=True, reason="#705 slims the nested course section (6.7 KB today)")
+def test_the_course_copy_plus_the_starter_nested_course_section_fits():
+    """#704 acceptance: copy + a typical course section within 32 KiB. The starter
+    nested section repeats the quality loop and grading rules; #705 trims it. When
+    #705 lands this passes, and strict xfail makes that a failure: drop the mark."""
+    section = m.default_course_content(flat=False)
+    assert len((COPY + section).encode("utf-8")) <= m.CODEX_BUDGET_BYTES

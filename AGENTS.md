@@ -467,7 +467,8 @@ not prose. Essentials:
 
 **Updates:** tools check the toolkit's remote once a day. If stderr says an update is
 available, tell the instructor in plain language and ask whether to update now; only on
-a yes, run the command it names. Never update silently, and never mid-task.
+a yes, run the command it names. Never update silently, and never mid-task. If an update
+lists a new tool that changes Canvas ("NEW — <package>"), tell the instructor in plain words.
 **Allow rules are learned one tool at a time** (#559): a tool that never changes Canvas
 asks the first times; after a few allows you're told to ask the instructor once whether
 this course should remember it. Ask in plain words about what it does for their course;
@@ -585,5 +586,7 @@ How the course terms map to settings and folders:
 - **Instructional-design frameworks:** [`lib/agents/knowledge/README.md`](lib/agents/knowledge/README.md).
 - **Tool catalog:** [`lib/tools/README.md`](lib/tools/README.md).
 - **Toolkit reuse doctrine:** [`lib/agents/knowledge/toolkit_reuse_knowledge.md`](lib/agents/knowledge/toolkit_reuse_knowledge.md).
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
 - **Changing the toolkit with an AI agent:** [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md)
   (grill → spec → tickets → test-first → review by merge danger → retro).
+<!-- /canvas-toolbox:toolkit-only -->
