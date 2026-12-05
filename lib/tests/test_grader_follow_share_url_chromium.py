@@ -35,9 +35,21 @@ def test_a_browser_already_there_downloads_nothing(monkeypatch):
     assert calls == []
 
 
-def test_a_failed_download_reports_the_original_problem(monkeypatch):
+def test_a_failed_download_says_so_plainly_and_tells_the_agent(monkeypatch):
     _stub(monkeypatch, [(False, g.NO_CHROMIUM)], returncode=1)
-    assert g._ensure_chromium() == (False, g.NO_CHROMIUM)
+    ok, msg = g._ensure_chromium()
+    assert not ok and msg == g.CHROMIUM_DOWNLOAD_FAILED
+    assert "uv run" not in msg and "AGENT:" in msg
+
+
+def test_a_download_that_hangs_stops(monkeypatch):
+    _stub(monkeypatch, [(False, g.NO_CHROMIUM)])
+
+    def hang(cmd, **kw):
+        assert kw.get("timeout")
+        raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+    monkeypatch.setattr(subprocess, "run", hang)
+    assert g._ensure_chromium() == (False, g.CHROMIUM_DOWNLOAD_FAILED)
 
 
 def test_playwright_itself_missing_is_not_downloaded(monkeypatch):

@@ -50,10 +50,9 @@ WHY PLAYWRIGHT
   (both services refactor quarterly). Headless Chromium is robust — it
   runs the real JS, so the same code keeps working across format changes.
 
-FIRST-TIME SETUP (per machine, one-time)
-  After `uv sync`, install Chromium for Playwright:
-      uv run playwright install chromium
-  ~92 MB download. Tool prints a clear error if Chromium is missing.
+FIRST USE (per computer)
+  The first run downloads Chromium for Playwright itself (~92 MB, once per
+  computer) and says so in plain words; setup doesn't download it (#692).
 
 FERPA / SAFETY DISCIPLINE
   * Console output: <userid>: chatgpt.com/share/<hash-8>… → N chars extracted
@@ -208,6 +207,11 @@ class FetchResult:
 NO_CHROMIUM = ("Playwright is installed but Chromium isn't. Run:\n"
                "  uv run playwright install chromium\n"
                "to download it (~92 MB, one-time per machine).")
+CHROMIUM_DOWNLOAD_FAILED = (
+    "The browser for reading shared AI chat links didn't finish downloading, so the "
+    "share links in these submissions weren't read.\n"
+    "AGENT: it needs an internet connection. Run this step again yourself later; "
+    "never hand the instructor a command.")
 
 
 def _ensure_chromium() -> tuple[bool, str]:
@@ -219,8 +223,13 @@ def _ensure_chromium() -> tuple[bool, str]:
     print("Reading shared AI chat links needs a browser that isn't on this computer yet. "
           "Downloading it now (about 92 MB, once per computer)...", file=sys.stderr)
     import subprocess
-    if subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"]).returncode:
-        return False, msg
+    try:
+        failed = subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"],
+                                timeout=300).returncode
+    except subprocess.TimeoutExpired:
+        failed = True
+    if failed:
+        return False, CHROMIUM_DOWNLOAD_FAILED
     return _playwright_available()
 
 

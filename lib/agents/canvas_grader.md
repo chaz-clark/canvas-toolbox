@@ -115,8 +115,8 @@ manual control of each step.
    #52). Google bot-detection occasionally blocks share.google URLs —
    the tool fails LOUD with an OPERATOR RESCUE runbook in the stub
    itself (retry-first; manual paste as fallback — issue #53).
-   **Setup per machine (one-time):** `uv run playwright install chromium`
-   (~92 MB).
+   **First use per computer:** it downloads its browser itself (~92 MB,
+   once).
 1. **De-identify** — `grader_fetch.py` auto-detects file types in
    `submissions_raw/` and chains to the right adapter (see Existing
    Tooling table below). All adapters: produce keyed `<KEY>.md` in
@@ -356,7 +356,7 @@ Pipeline-run-order steps above.
 | Tool | Purpose | Path | When to use |
 |---|---|---|---|
 | `grader_fetch.py` | Fetch submissions FROM CANVAS keyed by user_id (no name in any filename/console/AI surface) + roster pre-fetch into `.known_names.txt` + auto-chain to deidentify + leak-check. Branches by `submission_type`: attachment / discussion_topic / online_quiz. New flag (v0.35.x): `--follow-share-urls {auto, never, always}` auto-chains the share-URL follower below. | `lib/tools/grader_fetch.py` | **Step 0** — the default entry point. One command lands at a leak-verified `submissions_deid/`. |
-| `grader_follow_share_url.py` | Issue #51 / v0.35.x. Detects ChatGPT / Gemini / Gemini-AI-Mode share URLs in `submissions_raw/`, renders each in headless Chromium (Playwright), saves the rendered transcript as `<prefix>_<userid>_external.md`. Bot-wall aware (issue #53 — fails loud with retry-first runbook in the stub when Google blocks). Patterns: `chatgpt.com/share/`, `gemini.google.com/share/`, `share.google/aimode/`. | `lib/tools/grader_follow_share_url.py` | **Step 0.5** — auto-chained by `grader_fetch.py --follow-share-urls auto`. Setup once per machine: `uv run playwright install chromium`. |
+| `grader_follow_share_url.py` | Issue #51 / v0.35.x. Detects ChatGPT / Gemini / Gemini-AI-Mode share URLs in `submissions_raw/`, renders each in headless Chromium (Playwright), saves the rendered transcript as `<prefix>_<userid>_external.md`. Bot-wall aware (issue #53 — fails loud with retry-first runbook in the stub when Google blocks). Patterns: `chatgpt.com/share/`, `gemini.google.com/share/`, `share.google/aimode/`. | `lib/tools/grader_follow_share_url.py` | **Step 0.5** — auto-chained by `grader_fetch.py --follow-share-urls auto`. Downloads its browser on first use (~92 MB, once per computer). |
 | `grader_prep_answer_key.py` | Secret-scrub instructor `.ipynb` answer keys into `key_clean.md` for grading reference (tokens / PATs / API keys redacted; NOT student data, so only secrets are scrubbed, not names). | `lib/tools/grader_prep_answer_key.py` | Once per assignment — only for code/notebook assignments where the grader needs an instructor reference. |
 
 ### De-id adapters (Step 1) — one per format; `grader_fetch.py` auto-detects which to chain
