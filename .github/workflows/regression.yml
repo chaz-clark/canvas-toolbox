@@ -43,7 +43,7 @@ jobs:
         run: pip install uv
 
       - name: Install dependencies
-        run: uv sync
+        run: uv sync --group dev
 
       # ── Sandbox credentials ──────────────────────────────────────────────
       # Uncomment after adding secrets (see instructions at top of file)

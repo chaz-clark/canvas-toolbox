@@ -1094,12 +1094,12 @@ def test_render_fresh_pyproject_never_names_itself_canvas_toolbox(tmp_path):
     assert "canvas-toolbox" not in out.split("dependencies", 1)[0]
 
 
-def test_render_fresh_pyproject_carries_deps_dev_group_and_python_version():
+def test_render_fresh_pyproject_carries_deps_and_python_version_not_dev_tools():
+    """#692: a course never needs the toolkit's developer tools."""
     out = render_fresh_pyproject(Path("course"), _CLONE_TOML)
     assert '"requests>=2.34.2"' in out
     assert '"pyyaml>=6.0.3"' in out
-    assert '"pytest>=9.1.1"' in out
-    assert '"ruff>=0.15.21"' in out
+    assert "pytest" not in out and "ruff" not in out and "dependency-groups" not in out
     assert 'requires-python = ">=3.14"' in out
 
 
