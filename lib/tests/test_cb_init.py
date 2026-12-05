@@ -417,6 +417,7 @@ def test_step_11_runs_uv_with_explicit_project_root(monkeypatch, tmp_path):
         return True
 
     monkeypatch.setattr(cb_init, "run_subprocess", fake_run_subprocess)
+    (tmp_path / ".env").write_text("CANVAS_COURSE_ID=12345\n")
     ok = step_11_canvas_sync(course_root=tmp_path, is_subdir=True,
                              mode="adopter", check_only=False)
     assert ok
@@ -508,3 +509,65 @@ def test_explicit_mode_flag_overrides_detection(tmp_path):
         extra=["--mode", "adopter"],
     )
     assert "mode:      adopter (override — auto-detected: maintainer)" in out
+
+
+
+# ---------------------------------------------------------------------------
+# #685: after the token popup, setup carries on; #686: it asks for the course.
+# ---------------------------------------------------------------------------
+
+def _token_file(tmp_path, monkeypatch):
+    """The popup's result: token + address in the token file, nothing in .env."""
+    import _env_loader
+    cfg = tmp_path / "home" / ".canvas" / "config"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("CANVAS_API_TOKEN=tok-fake\nCANVAS_BASE_URL=https://x.instructure.com\n")
+    monkeypatch.setattr(_env_loader, "GLOBAL_CONFIG", cfg)
+    monkeypatch.delenv("CANVAS_API_TOKEN", raising=False)
+    monkeypatch.delenv("CANVAS_BASE_URL", raising=False)
+
+
+def test_step3_passes_with_a_blank_env_once_the_popup_saved_the_token(
+        tmp_path, monkeypatch, capsys):
+    course = tmp_path / "course"
+    course.mkdir()
+    (course / ".env").write_text("CANVAS_API_TOKEN=\nCANVAS_BASE_URL=\nCANVAS_COURSE_ID=\n")
+    monkeypatch.chdir(course)
+    _token_file(tmp_path, monkeypatch)
+    assert cb_init.step_3_env_stub(course_root=course, auto_yes=True, check_only=False)
+    assert "credentials resolve from" in capsys.readouterr().out
+
+
+def test_step8_checks_the_token_from_the_token_file(tmp_path, monkeypatch):
+    course = tmp_path / "course"
+    course.mkdir()
+    (course / ".env").write_text("CANVAS_API_TOKEN=\nCANVAS_BASE_URL=\n")
+    monkeypatch.chdir(course)
+    _token_file(tmp_path, monkeypatch)
+    seen = {}
+
+    def smoke(token, base_url):
+        seen.update(token=token, base_url=base_url)
+        return True, "ok"
+    monkeypatch.setattr(cb_init, "smoke_test_canvas", smoke)
+    assert cb_init.step_8_canvas_smoke(cwd=course, check_only=False)
+    assert seen == {"token": "tok-fake", "base_url": "https://x.instructure.com"}
+
+
+def test_the_pause_message_asks_which_course(capsys):
+    cb_init._print_credential_next_step()
+    out = capsys.readouterr().out
+    assert "Ask which Canvas course this folder is for" in out
+    assert "CANVAS_COURSE_ID=<number>" in out
+
+
+def test_step11_asks_for_the_course_instead_of_failing(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("CANVAS_COURSE_ID", raising=False)
+    ran = []
+    monkeypatch.setattr(cb_init, "run_subprocess", lambda *a, **k: ran.append(a) or True)
+    ok = step_11_canvas_sync(course_root=tmp_path, is_subdir=False,
+                             mode="adopter", check_only=False)
+    out = capsys.readouterr().out
+    assert ok is False and ran == []
+    assert "doesn't say which Canvas course it's for yet" in out
+    assert "Re-run cb-init yourself" in out

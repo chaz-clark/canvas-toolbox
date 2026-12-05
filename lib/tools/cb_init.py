@@ -508,6 +508,7 @@ def _print_credential_next_step() -> None:
     print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
     print("      1. Ask the instructor for their Canvas address (e.g.")
     print("         https://school.instructure.com). It isn't secret.")
+    _print_course_id_ask(indent="      ", number="1b")
     print("      2. Tell them a token popup is about to open, then run")
     print("         cb_enter_token.py --popup --base-url <that address> in the background or")
     print("         with an 11-minute timeout. They paste their Canvas token (Canvas →")
@@ -519,6 +520,35 @@ def _print_credential_next_step() -> None:
     print("    NEVER ask for the token itself: it goes in that file, not in chat (#462).")
     print("    If one is pasted in chat anyway, tell them to revoke it in Canvas and")
     print("    make a new one. A course's .env holds only that course's settings.")
+
+
+def _print_course_id_ask(indent: str = "    ", number: str = "") -> None:
+    """#686: setup needs the course this folder is for; ask for it in plain words."""
+    lead = f"{number}. " if number else ""
+    pad = " " * len(lead)
+    print(f"{indent}{lead}Ask which Canvas course this folder is for: their course's link")
+    print(f"{indent}{pad}(e.g. https://school.instructure.com/courses/12345). Write the number")
+    print(f"{indent}{pad}after /courses/ to this folder's .env as CANVAS_COURSE_ID=<number>.")
+
+
+def read_env_file(env_path: Path) -> dict[str, str]:
+    """KEY=value pairs from a .env (comments and blank lines skipped, quotes stripped)."""
+    out: dict[str, str] = {}
+    if not env_path.is_file():
+        return out
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, _, v = line.partition("=")
+        out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
+def course_id_known(course_root: Path) -> bool:
+    """#686: is the course this folder is for set (its .env, or the environment)?"""
+    return bool(read_env_file(course_root / ".env").get("CANVAS_COURSE_ID")
+                or os.environ.get("CANVAS_COURSE_ID"))
 
 
 def env_is_git_ignored(env_path: Path) -> bool | None:
@@ -584,6 +614,12 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> b
     if env_path.exists():
         if stub_is_filled(env_path.read_text(encoding="utf-8")):
             print("Step 3/14: ✓ .env present + required fields filled — skipping.")
+            return True
+        # #685: the token popup saves the token to the token file, not this .env,
+        # so blank fields here are expected once the token resolves from there.
+        if resolved:
+            print(f"Step 3/14: ✓ credentials resolve from {where}; .env holds only "
+                  "this course's settings.")
             return True
         print(f"Step 3/14: ⚠ .env exists at {env_path} but required fields are blank.")
         _print_credential_next_step()
@@ -708,18 +744,14 @@ def step_7_pre_commit(*, auto_yes: bool, check_only: bool) -> bool:
 
 def step_8_canvas_smoke(*, cwd: Path, check_only: bool) -> bool:
     env_path = cwd / ".env"
-    if not env_path.exists():
-        print("Step 8/14: ⚠ No .env at " + str(env_path) + " — cannot smoke-test. Skipping.")
-        return True
-    env_vars: dict[str, str] = {}
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, _, v = line.partition("=")
-        env_vars[k.strip()] = v.strip().strip('"').strip("'")
+    env_vars = read_env_file(env_path)
     token = env_vars.get("CANVAS_API_TOKEN", "")
     base_url = env_vars.get("CANVAS_BASE_URL", "")
+    if not token or not base_url:
+        # #685: the token usually lives in the token file (the popup saves it there).
+        if credentials_already_resolve()[0]:
+            token = token or os.environ.get("CANVAS_API_TOKEN", "")
+            base_url = base_url or os.environ.get("CANVAS_BASE_URL", "")
     if not token or not base_url:
         print("Step 8/14: ⚠ CANVAS_API_TOKEN or CANVAS_BASE_URL blank — cannot smoke-test.")
         return True
@@ -815,6 +847,14 @@ def step_11_canvas_sync(*, course_root: Path, is_subdir: bool, mode: str,
         print("Step 11/14: ⏭  Maintainer mode — canvas-sync skipped.")
         print("          Run manually: uv run python lib/tools/canvas_sync.py --pull")
         return True
+
+    if not course_id_known(course_root):
+        # #686: nothing asked for it before; say what to do rather than fail the pull.
+        print("Step 11/14: ⚠ this folder doesn't say which Canvas course it's for yet.")
+        print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
+        _print_course_id_ask(indent="      ", number="1")
+        print("      2. Re-run cb-init yourself.")
+        return check_only
 
     if check_only:
         print("Step 11/14: would run canvas-sync --pull from course root")
