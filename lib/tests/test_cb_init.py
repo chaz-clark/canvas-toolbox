@@ -591,7 +591,7 @@ def test_the_pause_message_asks_which_course(capsys):
     out = capsys.readouterr().out
     assert "Ask which Canvas course this folder is for" in out
     assert "CANVAS_COURSE_ID=<number>" in out
-    assert "      4. Re-run cb-init yourself." in out
+    assert "      4. Re-run cb-init yourself (keep --yes if the instructor already said yes)." in out
 
 
 def test_the_pause_message_skips_the_course_when_it_is_set(tmp_path, capsys):
@@ -599,7 +599,7 @@ def test_the_pause_message_skips_the_course_when_it_is_set(tmp_path, capsys):
     cb_init._print_credential_next_step(tmp_path)
     out = capsys.readouterr().out
     assert "Ask which Canvas course" not in out
-    assert "      3. Re-run cb-init yourself." in out
+    assert "      3. Re-run cb-init yourself (keep --yes if the instructor already said yes)." in out
 
 
 def test_step8_failure_with_the_token_file_says_enter_it_again(tmp_path, monkeypatch, capsys):
@@ -742,5 +742,6 @@ def test_setup_stops_at_the_question_and_tells_the_agent(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Step 2/14: install Python 3.14?" in out
     assert "FOR THE AGENT, NOT THE INSTRUCTOR" in out
+    assert "Run setup again with --check" in out
     assert "On their yes, run setup again with --yes." in out
     assert "Skipped" not in out

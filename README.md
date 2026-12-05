@@ -90,7 +90,7 @@ Use the subscription you **already have** so you don't pay twice. In your IDE, o
 
 [🎥 Watch the Step 3 video](https://youtu.be/b1gys2PPY7w)
 
-> *"Help me set up Canvas Toolbox for my Canvas course. Please clone https://github.com/chaz-clark/canvas-toolbox into this folder, run its setup (`./bin/cb-init`, or `./bin/cb-init.cmd` on Windows) to bootstrap everything, and walk me through filling in my Canvas credentials when it pauses. Setup asks before it installs anything: tell me what it will install, and once I say yes, run it again with `--yes`."*
+> *"Help me set up Canvas Toolbox for my Canvas course. Please clone https://github.com/chaz-clark/canvas-toolbox into this folder, run its setup (`./bin/cb-init`, or `./bin/cb-init.cmd` on Windows) to bootstrap everything, and walk me through filling in my Canvas credentials when it pauses. Setup asks before some of its steps: tell me what they'll set up, and once I say yes, run it again with `--yes`."*
 
 > 💡 **If setup stalls:** the assistant needs **Git** to clone. If Git isn't installed, have it install Git for you (Windows: `winget install --id Git.Git -e`; Mac: `xcode-select --install`) — don't let it download a ZIP or run `git init` instead, because that folder can't be updated later. If a command fails with a permissions error, tell the assistant to run it again with full access (outside the sandbox) and approve the prompt.
 
