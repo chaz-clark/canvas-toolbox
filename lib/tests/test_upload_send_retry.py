@@ -149,3 +149,14 @@ def test_canvas_sync_says_not_done_when_canvas_stays_busy(doc, monkeypatch, caps
     monkeypatch.setattr(canvas_sync, "_save_index", lambda i: None)
     canvas_sync.cmd_upload(str(doc))
     assert "Not done: syllabus.pdf" in capsys.readouterr().out
+
+
+def test_a_slow_down_403_on_the_send_is_retried_from_a_new_slot(doc, capsys):
+    """#574: Canvas's throttle answers 403 (Rate Limit Exceeded) by default."""
+    slow = _Resp(403)
+    slow.text = "403 Forbidden (Rate Limit Exceeded)\n"
+    c = _Client([slow, _Resp(201, {"id": 7})])
+    waits = []
+    r = cr.send_file(_start(c), doc, doc.name, "application/pdf", client=c, sleep=waits.append)
+    assert r.status_code == 201 and waits == [2] and c.slots == 2
+    assert "asked to slow down (HTTP 403) while receiving syllabus.pdf" in capsys.readouterr().err

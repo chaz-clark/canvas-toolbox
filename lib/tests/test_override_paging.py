@@ -211,3 +211,19 @@ def test_a_change_to_the_rust_source_needs_a_version_bump():
     assert hashlib.sha256(src).hexdigest() == _RUST_SOURCE_SHA256.get(fg._RUST_VERSION), (
         "src/main.rs changed: bump the version in Cargo.toml and _RUST_VERSION in "
         "fix_group_override_recalc.py, then record the new sha256 in _RUST_SOURCE_SHA256")
+
+
+def test_the_accommodation_helper_retries_canvas_slow_down_403(monkeypatch):
+    """#574: Canvas's throttle answers 403 (Rate Limit Exceeded) by default."""
+    import requests
+    import _override_recalc_helper as h
+
+    def resp(status, text=""):
+        r = requests.Response()
+        r.status_code, r._content = status, text.encode()
+        return r
+    answers = [resp(403, "403 Forbidden (Rate Limit Exceeded)\n"), resp(200, "{}")]
+    monkeypatch.setattr(h.requests, "request", lambda *a, **k: answers.pop(0))
+    monkeypatch.setattr(h.time, "sleep", lambda s: None)
+    assert h._request_with_backoff("GET", "https://x").status_code == 200
+    assert answers == []

@@ -208,3 +208,43 @@ def test_settle_looks_twice_then_gives_up_and_never_raises():
         raise requests.exceptions.ConnectionError("down")
     assert cr.settle(down, sleep=lambda s: None) is None
     assert cr.settle(lambda: None, sleep=lambda s: None) is None
+
+
+# --- Canvas's throttle answers 403 (#574) ---------------------------------------------
+
+def _throttle_403():
+    """What Canvas's request throttle sends unless the school turns on 429s
+    (app/middleware/request_throttle.rb)."""
+    r = _Resp(403, {"X-Rate-Limit-Remaining": "0.0"})
+    r.text = "403 Forbidden (Rate Limit Exceeded)\n"
+    return r
+
+
+def test_a_throttle_403_is_retried_like_a_429(monkeypatch, capsys):
+    calls = _fake(monkeypatch, [_throttle_403(), _Resp(200)])
+    waits = []
+    resp = cr.request("GET", "https://canvas.test/x", sleep=waits.append)
+    assert resp.status_code == 200 and calls == ["GET", "GET"] and waits == [2]
+    assert "asked to slow down (HTTP 403)" in capsys.readouterr().err
+
+
+def test_a_throttled_create_is_sent_again_canvas_never_handled_it(monkeypatch):
+    calls = _fake(monkeypatch, [_throttle_403(), _Resp(200)])
+    resp = cr.request("POST", "https://canvas.test/x", sleep=lambda s: None)
+    assert resp.status_code == 200 and calls == ["POST", "POST"]
+
+
+def test_a_permission_403_is_returned_not_retried(monkeypatch):
+    denied = _Resp(403)
+    denied.text = '{"status":"unauthorized","errors":[{"message":"user not authorized"}]}'
+    calls = _fake(monkeypatch, [denied])
+    assert cr.request("GET", "https://canvas.test/x", sleep=lambda s: None) is denied
+    assert calls == ["GET"]
+
+
+def test_still_slowed_down_after_the_last_try_reads_as_busy(monkeypatch):
+    """#574: a caller's 'still busy' check (429 in _RETRY_STATUS) must see it."""
+    _fake(monkeypatch, [_throttle_403() for _ in range(4)])
+    resp = cr.request("GET", "https://canvas.test/x", sleep=lambda s: None)
+    assert resp.status_code == 429 and resp.status_code in cr._RETRY_STATUS
+    assert resp.canvas_status == 403

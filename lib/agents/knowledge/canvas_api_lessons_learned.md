@@ -528,6 +528,8 @@ After any write, GET the affected resource and verify the change took. L5 (quiz 
 
 Use `per_page=100` for list reads (U1 in canvas_api_knowledge). Add request timeouts (the toolkit uses 20-30s). Don't hammer Canvas — every tool here paginates and respects `Retry-After` headers when they appear.
 
+**Canvas says "slow down" with a 403, not a 429, by default (#574).** Canvas's request throttle (`app/middleware/request_throttle.rb`) is a leaky bucket per token (high-water mark 600 cost units, draining 10 a second by default). Over it, Canvas answers `403 Forbidden (Rate Limit Exceeded)` with `X-Rate-Limit-Remaining: 0.0`, and 429 only where the school has turned on `request_throttle.send_429_response`. Every answer carries `X-Rate-Limit-Remaining` and `X-Request-Cost`. `_canvas_retry` treats that 403 as a 429 (pause and retry; a create is sent again, since the throttle refuses before handling it); any other 403 is a permission refusal. Seen on a real school instance (2026-12-05): a full read-only refresh of a 12-module course, sequential, ~72 s, met no slow-down answers and no dropped connections.
+
 ---
 
 ## Audit Indicators

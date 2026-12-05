@@ -6,7 +6,8 @@ Instructors report the Canvas connection dropping during long tasks. Three rules
     gives the same result however
     many times it's sent (a repeated DELETE that had landed comes back
     "not found"), so a dropped connection, a timeout, or a "slow down" /
-    "busy" answer (429, 502, 503, 504) is retried after a pause: up to 4
+    "busy" answer (429, 502, 503, 504, or Canvas's throttle 403, below) is
+    retried after a pause: up to 4
     attempts, waiting 2, 5 and 15 seconds, or as long as Canvas's Retry-After
     asks (at most 60).
 
@@ -30,6 +31,15 @@ Instructors report the Canvas connection dropping during long tasks. Three rules
     again (by title, say) after 5 s and after another 20 s, never send it again.
 
 Each retry prints one plain line to stderr, so a long run shows why it paused.
+
+Canvas's request throttle answers "403 Forbidden (Rate Limit Exceeded)" unless the
+school turns on its 429 setting (app/middleware/request_throttle.rb, #574). That 403
+is treated as a 429: a "slow down" answer to a request Canvas didn't handle. Still
+that after the last attempt, it is returned with status_code 429 (Canvas's 403 kept
+as `canvas_status`), so every caller's "still busy" check (429 in _RETRY_STATUS)
+treats it as busy, not as a refusal. Canvas gives a blocked token the same answer,
+so a blocked token now waits through the retries before failing. Any other 403 is a
+real refusal and is returned as it is.
 """
 from __future__ import annotations
 
@@ -65,6 +75,28 @@ def _never_sent(exc: Exception) -> bool:
                                        "Failed to establish a new connection",
                                        "Connection refused"))
     return False
+
+
+def _throttled(resp) -> bool:
+    """Canvas asked to slow down: a 429, or its throttle's 403 (#574)."""
+    if resp.status_code == 429:
+        return True
+    if resp.status_code != 403:
+        return False
+    return "Rate Limit Exceeded" in (getattr(resp, "text", "") or "")
+
+
+def _status(resp) -> int:
+    """The status the retry rules go by: Canvas's throttle 403 counts as 429."""
+    return 429 if _throttled(resp) else resp.status_code
+
+
+def _as_busy(resp):
+    """A slow-down 403 handed back after the last attempt reads as a 429 (#574)."""
+    if resp.status_code == 403 and _throttled(resp):
+        resp.canvas_status = 403
+        resp.status_code = 429
+    return resp
 
 
 def _retry_after(resp) -> float | None:
@@ -106,20 +138,21 @@ def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
             _note(f"connection dropped ({type(exc).__name__})", _WAITS[attempt], attempt)
             sleep(_WAITS[attempt])
             continue
-        if resp.status_code in _RETRY_STATUS:
-            if not repeatable and resp.status_code not in _NOT_RECEIVED_STATUS:
+        status = _status(resp)
+        if status in _RETRY_STATUS:
+            if not repeatable and status not in _NOT_RECEIVED_STATUS:
                 raise UnsureWrite(
                     f"Canvas answered a create with HTTP {resp.status_code}; it may have "
                     f"done it already, so it was not sent again. Check Canvas before "
                     f"running it again.")
             if attempt < last:
                 wait = _retry_after(resp) or _WAITS[attempt]
-                why = ("asked to slow down (HTTP 429)" if resp.status_code == 429
+                why = (f"asked to slow down (HTTP {resp.status_code})" if status == 429
                        else f"was busy (HTTP {resp.status_code})")
                 _note(why, wait, attempt)
                 sleep(wait)
                 continue
-        return resp
+        return _as_busy(resp)
     return resp  # pragma: no cover - the loop always returns or raises
 
 
@@ -151,14 +184,15 @@ def send_file(start, local_path, filename: str, content_type: str, *,
                   _WAITS[attempt], attempt)
             sleep(_WAITS[attempt])
             continue
-        if resp.status_code in _RETRY_STATUS and attempt < last:
+        status = _status(resp)
+        if status in _RETRY_STATUS and attempt < last:
             wait = _retry_after(resp) or _WAITS[attempt]
-            why = ("asked to slow down (HTTP 429)" if resp.status_code == 429
+            why = (f"asked to slow down (HTTP {resp.status_code})" if status == 429
                    else f"was busy (HTTP {resp.status_code})")
             _note(f"{why} while receiving {filename}", wait, attempt)
             sleep(wait)
             continue
-        return resp
+        return _as_busy(resp)
     return resp  # pragma: no cover - the loop always returns or raises
 
 
