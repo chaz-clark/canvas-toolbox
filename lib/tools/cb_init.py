@@ -59,9 +59,10 @@ SMART PROMPTS (decision G)
 MAINTAINER vs ADOPTER (decision A)
   Default mode is `adopter` (the dominant case). Pass `--mode maintainer`
   to suppress adopter-facing hints (e.g., the `cb-report-bug` reminder).
-  Auto-detected when no flag is given: maintainer only when the toolkit's
-  own origin is chaz-clark/canvas-toolbox, its folder is named
-  canvas-toolbox, and no course folder surrounds it (#689); else adopter.
+  Auto-detected when no flag is given: adopter whenever a course folder
+  surrounds the toolkit clone (course files there, or nothing but the clone);
+  otherwise maintainer iff the toolkit's own origin is
+  chaz-clark/canvas-toolbox (#689).
 
 WHERE THE .env LANDS (v1.6+)
   Automatic detection:
@@ -235,12 +236,30 @@ def detect_mode_from_remote(remote_url: str) -> str:
     return "maintainer" if "chaz-clark/canvas-toolbox" in remote_url else "adopter"
 
 
-def detect_mode(remote_url: str, repo_root: Path, is_subdir: bool) -> str:
-    """#689: maintainer only for the toolkit's own development clone with no
-    course around it. A toolkit inside a course folder (is_subdir), or cloned
-    straight into one (the folder isn't named canvas-toolbox), is a course, even
-    though its origin is the toolkit's repo."""
-    if is_subdir or repo_root.name != "canvas-toolbox":
+COURSE_MARKERS = (".env", "course", "course_src", "grading", "AGENTS.md")
+
+
+def course_folder_around(repo_root: Path) -> bool:
+    """#689: is the folder holding the toolkit clone a course folder? Yes if
+    setup has been there (course files), or if the clone is the only visible
+    thing in it (a fresh install, as the README says). A home or projects
+    folder holds other things, so a development clone there isn't a course."""
+    parent = repo_root.parent
+    if any((parent / m).exists() for m in COURSE_MARKERS):
+        return True
+    try:
+        others = [e for e in parent.iterdir()
+                  if e.name != repo_root.name and not e.name.startswith(".")]
+    except OSError:
+        return False
+    return not others
+
+
+def detect_mode(remote_url: str, repo_root: Path, course_around: bool) -> str:
+    """#689: never maintainer with a course folder around the toolkit, however
+    setup was started; otherwise maintainer iff the toolkit's origin is the
+    toolkit's own repo."""
+    if course_around:
         return "adopter"
     return detect_mode_from_remote(remote_url)
 
@@ -859,7 +878,7 @@ def step_10_gitignore(*, course_root: Path, is_subdir: bool, mode: str,
     was treated the same as the maintainer's own standalone dev checkout, and
     silently got no course .gitignore, no Canvas sync, no course content at
     all. The signal for "is this the maintainer's own repo" already existed
-    (`mode`, from `detect_mode_from_remote`) — it just wasn't being used here."""
+    (`mode`, from `detect_mode`) — it just wasn't being used here."""
     if mode == "maintainer":
         print("Step 10/14: ⏭  Maintainer mode — .gitignore not needed.")
         return True
@@ -1187,9 +1206,9 @@ def main() -> int:
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     parser.add_argument(
         "--mode", choices=["maintainer", "adopter"], default=None,
-        help=("Default: auto-detected (maintainer only for the toolkit's own "
-              "development clone: origin chaz-clark/canvas-toolbox, folder named "
-              "canvas-toolbox, no course folder around it; else adopter). "
+        help=("Default: auto-detected (adopter when a course folder surrounds "
+              "the toolkit clone; else maintainer iff the toolkit's origin is "
+              "chaz-clark/canvas-toolbox). "
               "Pass explicitly to override detection — e.g. force --mode "
               "adopter while testing adopter-facing behavior from a "
               "maintainer checkout."),
@@ -1247,7 +1266,7 @@ def main() -> int:
     # #689: the toolkit's own origin (not the cwd's), and never maintainer
     # with a course folder around it, however setup was started.
     remote = get_git_remote_origin(REPO_ROOT)
-    detected = detect_mode(remote, REPO_ROOT, IS_SUBDIRECTORY)
+    detected = detect_mode(remote, REPO_ROOT, course_folder_around(REPO_ROOT))
     if args.mode is not None:
         mode = args.mode
         if mode != detected:
@@ -1257,9 +1276,9 @@ def main() -> int:
     else:
         mode = detected
         print("    mode:      " + mode + " (auto-detected)")
-        if mode == "adopter" and detect_mode_from_remote(remote) == "maintainer":
-            print("               (a course folder around the toolkit; for the toolkit's own "
-                  "development copy, pass --mode maintainer)")
+        if mode == "maintainer":
+            print("               AGENT: if " + str(REPO_ROOT.parent) + " is the instructor's "
+                  "course folder, run setup again with --mode adopter.")
     if args.check:
         print("    --check:   no writes will occur")
     print()
