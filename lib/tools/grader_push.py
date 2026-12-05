@@ -30,8 +30,8 @@ WHAT IT DOES
   run exits 2. Not with a held grade. A rubric already filled in Canvas counts as an
   existing grade (left alone; --regrade replaces one filled in with no grade). On a
   shared group grade Canvas fills the whole group's rubric from the representative's,
-  as it does the grade, so a member's own grade typed in the review sheet goes
-  without marks.
+  as it does the grade. A member's own grade typed in the review sheet is refused
+  there (#677): Canvas would give it to the whole group.
 
   FERPA: pushing instructor → Canvas is the authorized owner writing to the system
   of record — NOT disclosure to a third party — so it's allowed in the LOCAL zone.
@@ -918,8 +918,8 @@ def filter_group_mirror_rows(
     (kept, dropped). Mirrored rows whose operator didn't override the
     grade (blank `final_grade`) are dropped — Canvas distributes the
     rep's grade + comment via `comment[group_comment]=true`. Mirrored
-    rows where the operator HAS set `final_grade` are kept as explicit
-    overrides (individual push for that one student).
+    rows where the operator HAS set `final_grade` are kept, and the caller
+    refuses them (#677: Canvas gives any member's grade to the whole group).
 
     On individual-grade mode or non-group assignments, dropped is
     always empty and rows pass through unchanged.
@@ -2307,7 +2307,7 @@ def _main() -> int:
     # Filter mirror rows for shared-grade group assignments. Rows whose
     # operator left final_grade blank get dropped (Canvas distributes
     # the rep's grade); rows where the operator set final_grade are
-    # kept as explicit individual overrides.
+    # refused below (#677).
     is_shared_group_mode = bool(
         group_context and not group_context.get("grade_group_students_individually")
     )
@@ -2317,6 +2317,23 @@ def _main() -> int:
             print(f"Issue #100: {len(dropped_mirror_rows)} mirrored group-member "
                   f"row(s) dropped from the plan (shared-grade mode — Canvas "
                   f"distributes the representative's grade + comment to them).")
+        # #677: Canvas gives a grade sent for any member to the whole group
+        # (grade_student grades every member unless the assignment grades students
+        # individually), so a member's own grade would regrade the group. Refused.
+        own = [r for r in rows if is_group_mirror_row(r) and (r.get("final_grade") or "").strip()]
+        if own:
+            print("\n⛔ On this assignment the group shares one grade, and Canvas gives a grade "
+                  "sent for any member to the whole group. These members have their own grade "
+                  "in the review sheet, so nothing was sent:", file=sys.stderr)
+            for r in own:
+                print(f"   {r.get('key')} (in the group of {r['group_mirror_of'].strip()}): "
+                      f"{r['final_grade'].strip()}", file=sys.stderr)
+            print("   To give them the group's grade, clear their grade in the review sheet. To "
+                  "give them a different grade, the assignment has to grade students "
+                  "individually in Canvas (a setting for every group); after that, download "
+                  "the submissions again so the grading folder knows, and grade each member. "
+                  "Then run this again.", file=sys.stderr)
+            return 2
 
     # Issue #100: build a key → row lookup so the push loop can check
     # `group_mirror_of` (for setting comment[group_comment]=true on rep
@@ -2512,12 +2529,6 @@ def _main() -> int:
             # rubric. Not with a held grade: a held row sends its comment only.
             sending = {k for k, _u, g, _c, ok in plan
                        if ok and not _held(g) and k not in hold_by_key}
-            # On a shared group grade, Canvas gives any member's rubric to the whole group,
-            # so a member's own grade (typed for a mirrored row) goes without marks: the
-            # group's marks come from its representative.
-            own_in_group = {k for k in sending if is_shared_group_mode
-                            and (key_to_row.get(k, {}).get("group_mirror_of") or "").strip()}
-            sending -= own_in_group
             if sending and not marks_problems:
                 marks, _ = rmarks.read_marks(fbdir / rmarks.MARKS_FILE, rubric)
                 marks_by_key, marks_problems = rmarks.canvas_marks(
@@ -2541,9 +2552,6 @@ def _main() -> int:
                 print(f"  [MARKS] {n}")
             for k in sorted(marks_by_key):
                 print(f"  [MARKS] {k}: {marks_by_key[k]['shown']}")
-            for k in sorted(own_in_group):
-                print(f"  [MARKS] {k}: a group member's own grade; no rubric marks sent, as "
-                      "Canvas would give them to the whole group")
 
     # Submission-type boundary (#268): grader_push is keyed on submission FILES. A
     # No-Submission column (e.g. "Your Grade") has none — its value grades belong in
@@ -2954,9 +2962,8 @@ def _main() -> int:
             # Issue #100: on shared-grade group assignments, set
             # comment[group_comment]=true for REP rows (where
             # group_mirror_of is empty) so Canvas distributes the
-            # comment to all group members. Rows where the operator
-            # explicitly set final_grade on a mirrored member skip the
-            # flag — those are intentional individual overrides.
+            # comment to all group members. (A mirrored member's own
+            # grade is refused before this, #677.)
             if is_shared_group_mode and comment:
                 row_meta = key_to_row.get(key, {})
                 if not (row_meta.get("group_mirror_of") or "").strip():

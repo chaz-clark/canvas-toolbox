@@ -360,6 +360,21 @@ def test_a_shared_group_grade_sends_marks_once_with_the_representative(monkeypat
                                                                        capsys):
     mirror = dict(ROW, key="FK-2", submission_file="fk2_102_essay.pdf",
                   feedback_file="feedback/fk-FK-2.md", group_mirror_of="FK-1")
+    task = _task(tmp_path, GOOD, rows=(ROW, mirror),
+                 group_context={"grade_group_students_individually": False})
+    rc, puts = _run(monkeypatch, tmp_path, task, read_back=BACK, users=(101, 102),
+                    extra=("--update", "--yes"))
+    out = capsys.readouterr().out
+    by_user = {p["_url"].rsplit("/", 1)[1]: p for p in puts}
+    assert set(by_user) == {"101"}, out                  # the mirror row isn't sent
+    assert _marks_sent(by_user["101"])                   # the representative carries the marks
+
+
+def test_a_members_own_grade_on_a_shared_group_grade_stops_before_sending(monkeypatch, tmp_path,
+                                                                          capsys):
+    """#677: Canvas gives a grade sent for any member to the whole group."""
+    mirror = dict(ROW, key="FK-2", submission_file="fk2_102_essay.pdf",
+                  feedback_file="feedback/fk-FK-2.md", group_mirror_of="FK-1")
     own = dict(ROW, key="FK-3", submission_file="fk3_103_essay.pdf", final_grade="5",
                feedback_file="feedback/fk-FK-3.md", group_mirror_of="FK-1")
     marks = GOOD + [["FK-3", "Clarity", "Unclear", "0"], ["FK-3", "Evidence", "Strong", "5"]]
@@ -367,13 +382,11 @@ def test_a_shared_group_grade_sends_marks_once_with_the_representative(monkeypat
                  group_context={"grade_group_students_individually": False})
     rc, puts = _run(monkeypatch, tmp_path, task, read_back=BACK, users=(101, 102, 103),
                     extra=("--update", "--yes"))
-    out = capsys.readouterr().out
-    by_user = {p["_url"].rsplit("/", 1)[1]: p for p in puts}
-    assert set(by_user) == {"101", "103"}, out           # the plain mirror row isn't sent
-    assert _marks_sent(by_user["101"])                   # the representative carries the marks
-    assert _marks_sent(by_user["103"]) == {}             # a member's own grade goes without them
-    assert by_user["103"]["submission[posted_grade]"] == "5"
-    assert "[MARKS] FK-3: a group member's own grade; no rubric marks sent" in out
+    err = capsys.readouterr().err
+    assert rc == 2 and puts == []
+    assert "Canvas gives a grade sent for any member to the whole group" in err
+    assert "FK-3 (in the group of FK-1): 5" in err
+    assert "clear their grade in the review sheet" in err
 
 
 def test_graded_individually_each_member_sends_their_own_marks(monkeypatch, tmp_path, capsys):
