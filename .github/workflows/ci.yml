@@ -121,13 +121,22 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      # #687: the setup launcher starts on each computer, installing uv first if
+      # #687: setup starts on each computer, installing uv first if
       # it's missing. Runs before setup-uv so a runner without uv takes that path.
-      - name: setup launcher starts (Windows)
+      - name: setup starts (Windows)
         if: runner.os == 'Windows'
         shell: cmd
         run: bin\cb-init.cmd --check
-      - name: setup launcher starts (macOS)
+      # The same script from the shells an agent uses on Windows.
+      - name: setup starts (Windows, PowerShell and Git Bash)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./bin/cb-init.cmd --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & bash -c "./bin/cb-init.cmd --check"
+          exit $LASTEXITCODE
+      - name: setup starts (macOS)
         if: runner.os != 'Windows'
         run: bin/cb-init --check
       - uses: astral-sh/setup-uv@v7

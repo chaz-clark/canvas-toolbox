@@ -659,14 +659,22 @@ def test_step1_failure_is_addressed_to_the_agent(monkeypatch, capsys):
     assert "AGENT: the installer didn't finish. Run it yourself" in capsys.readouterr().out
 
 
+def test_the_printed_installer_runs_as_is():
+    """Quoting kept, so a shell given the line runs the whole pipe."""
+    assert cb_init.uv_install_command_line("Darwin") == \
+        "sh -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'"
+    assert cb_init.uv_install_command_line("Windows").endswith(
+        '-Command "irm https://astral.sh/uv/install.ps1 | iex"')
+
+
 def test_uv_install_command_per_computer():
     assert cb_init.uv_install_command("Darwin")[-1].endswith("install.sh | sh")
     assert cb_init.uv_install_command("Windows")[-1] == \
         "irm https://astral.sh/uv/install.ps1 | iex"
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="bash launcher")
-def test_launcher_finds_uv_in_its_install_folder_when_not_on_path(tmp_path):
+@pytest.mark.skipif(sys.platform == "win32", reason="Mac/Linux setup script")
+def test_setup_finds_uv_in_its_install_folder_when_not_on_path(tmp_path):
     """A just-installed uv sits in ~/.local/bin, which this shell's PATH may lack."""
     home = tmp_path / "home"
     fake = home / ".local" / "bin" / "uv"
@@ -684,9 +692,9 @@ def test_launcher_finds_uv_in_its_install_folder_when_not_on_path(tmp_path):
     assert "installing it" not in r.stdout
 
 
-def test_windows_launcher_installs_uv_then_runs_setup():
+def test_windows_setup_installs_uv_then_runs_setup():
     text = (BIN / "cb-init.cmd").read_text()
     assert "irm https://astral.sh/uv/install.ps1 | iex" in text
     assert "-ExecutionPolicy ByPass" in text
     assert r'lib\tools\cb_init.py" %*' in text
-    assert 'set "PATH=%%~dpi;%PATH%"' in text
+    assert 'set "PATH=%USERPROFILE%\\.local\\bin;' in text

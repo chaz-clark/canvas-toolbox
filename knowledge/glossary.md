@@ -365,6 +365,10 @@ _Avoid_: Finding (that's an audit's), comment (that's Canvas's), issue
 canvas-toolbox itself: the shared tools, skills, and constitution every course folder runs.
 _Avoid_: Toolbox (in prose), framework, library
 
+**Setup**:
+Getting a folder ready to use the toolkit (`cb_init.py`): installs what it runs on, writes the course's settings, checks the Canvas token, and refreshes the course from Canvas. Started with `bin/cb-init` (Mac/Linux) or `bin/cb-init.cmd` (Windows), which install uv first on a new computer. Safe to run again.
+_Avoid_: Launcher, installer (that's uv's)
+
 **Toolkit update**:
 Bringing a course folder's toolkit to its newest version.
 _Avoid_: Update (alone), upgrade

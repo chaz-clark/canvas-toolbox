@@ -95,6 +95,7 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -315,6 +316,13 @@ def uv_install_command(system: str | None = None) -> list[str]:
     return ["sh", "-c", f"curl -LsSf {UV_INSTALL_URL} | sh"]
 
 
+def uv_install_command_line(system: str | None = None) -> str:
+    """The installer as one line a shell runs as-is (quoting kept)."""
+    system = system or platform.system()
+    cmd = uv_install_command(system)
+    return subprocess.list2cmdline(cmd) if system == "Windows" else shlex.join(cmd)
+
+
 def is_uv_installed() -> bool:
     return shutil.which("uv") is not None
 
@@ -446,7 +454,7 @@ def step_1_install_uv(*, auto_yes: bool, check_only: bool) -> bool:
     if not run_subprocess(uv_install_command(), timeout=120):
         # #687: addressed to the agent, who runs it; never hand the instructor a command.
         print("    AGENT: the installer didn't finish. Run it yourself: "
-              + " ".join(uv_install_command()) + " — then re-run cb-init.")
+              + uv_install_command_line() + " — then re-run cb-init.")
         return False
     if not is_uv_installed():
         # The installer adds uv to PATH via shell-rc; this process doesn't pick it up.

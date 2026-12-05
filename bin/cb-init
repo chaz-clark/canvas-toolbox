@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# bin/cb-init — short-alias wrapper around `uv run python lib/tools/cb_init.py`.
-#
-# Lets adopters type `cb-init` (or `./bin/cb-init`) instead of the
-# longer `uv run python lib/tools/cb_init.py`. Same tool, same flags.
+# bin/cb-init — starts setup (`lib/tools/cb_init.py`, same flags) on Mac/Linux.
 # On Windows, use bin\cb-init.cmd (same steps).
 #
 # Setup runs through uv, so on a new computer this installs uv first, with
@@ -18,20 +15,16 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-find_uv() {
-  command -v uv 2>/dev/null && return 0
-  for c in "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv"; do
-    [ -x "$c" ] && { echo "$c"; return 0; }
-  done
-  return 1
-}
+# Where Astral's installer puts uv; a just-installed uv isn't on this shell's
+# PATH yet, and setup's own steps call uv too (same as scripts/install.sh).
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
-if ! UV="$(find_uv)"; then
+if ! command -v uv >/dev/null 2>&1; then
   echo "uv (the tool setup runs on) isn't installed yet; installing it with Astral's official installer..."
-  curl -LsSf https://astral.sh/uv/install.sh | sh
-  UV="$(find_uv)" || { echo "uv installed but not found; start a new terminal and run setup again." >&2; exit 1; }
+  if ! curl -LsSf https://astral.sh/uv/install.sh | sh; then
+    echo "AGENT: the uv installer didn't finish (it needs curl and an internet connection). Fix that and start setup again yourself; never hand the instructor a command." >&2
+    exit 1
+  fi
+  command -v uv >/dev/null 2>&1 || { echo "AGENT: uv installed but not found. Start setup again yourself in a new shell; don't ask the instructor to open a terminal." >&2; exit 1; }
 fi
-# Setup's own steps call uv too: put a just-installed uv on their PATH.
-UV_DIR="$(dirname "$UV")"
-export PATH="$UV_DIR:$PATH"
-exec "$UV" run --project "$HERE/.." python "$HERE/../lib/tools/cb_init.py" "$@"
+exec uv run --project "$HERE/.." python "$HERE/../lib/tools/cb_init.py" "$@"
