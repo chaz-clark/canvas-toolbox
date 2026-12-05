@@ -29,11 +29,13 @@ WHAT IT DOES — 14 idempotent steps
      CANVAS_COURSE_ID manually
   4. `uv sync --group dev` from canvas-toolbox repo root (pulls all deps +
      dev group: pytest, ruff, pre-commit)
-  5. Install Rust (optional in v1.5.x; opt-in via --with-rust; will become
-     required in v2.x; provides 10-100x speedup for large courses)
+  5. Rust speed-up (optional; opt-in via --with-rust; 10-100x faster on very
+     large courses)
   6. `uv run playwright install chromium` (~92 MB; used by
-     grader_follow_share_url for ChatGPT/Gemini share URLs)
-  7. `uv run pre-commit install` (ruff + actionlint on every commit)
+     grader_follow_share_url for ChatGPT/Gemini share URLs). Maintainer only:
+     for an instructor it downloads the first time a task needs it (#692)
+  7. `uv run pre-commit install` (ruff + actionlint on every commit).
+     Maintainer only (#692)
   8. Canvas API smoke test — `GET /api/v1/users/self` (read-only; confirms
      token works + reports authenticated user's name)
   9. Surface AGENTS.md + bug-intake one-liner
@@ -745,23 +747,19 @@ def step_4_uv_sync(*, auto_yes: bool, check_only: bool) -> bool:
 
 
 def step_5_rust_optional(*, check_only: bool, with_rust: bool) -> bool:
-    """Install Rust (OPTIONAL in v1.5.x - opt-in via --with-rust flag)."""
+    """Rust speed-up: optional, opt-in via --with-rust (#692: current text)."""
     if not with_rust:
-        print("Step 5/14: ⏭  Rust installation skipped (optional in v1.5.x).")
-        print("          For 10-100x speedup on large courses: cb-init --with-rust")
-        print("          Rust will become required in v2.x.")
+        print("Step 5/14: ⏭  Rust speed-up skipped (optional; only for very large courses: "
+              "--with-rust).")
         return True
 
-    # If --with-rust provided, show message that manual install is needed for v1.5.0
-    # Auto-install will be added in v1.5.1
     if check_only:
-        print("Step 5/14: Rust installation requested via --with-rust")
-        print("          (v1.5.0: manual install required; auto-install in v1.5.1)")
+        print("Step 5/14: Rust speed-up requested via --with-rust (manual install).")
         return True
 
-    print("Step 5/14: Rust installation requested via --with-rust")
+    print("Step 5/14: Rust speed-up requested via --with-rust")
     print()
-    print("  v1.5.0 requires manual Rust installation:")
+    print("  Rust is installed by hand:")
     print("    1. Install Rust via rustup:")
     print("       curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh")
     print()
@@ -772,14 +770,18 @@ def step_5_rust_optional(*, check_only: bool, with_rust: bool) -> bool:
     print(f"       cd {REPO_ROOT / 'lib' / 'tools' / 'fix_override_recalc_rs'}")
     print("       cargo build --release")
     print()
-    print("  Auto-install will be added in v1.5.1")
-    print()
     return True
 
 
-def step_6_playwright(*, auto_yes: bool, check_only: bool, skip: bool) -> bool:
+def step_6_playwright(*, auto_yes: bool, check_only: bool, skip: bool,
+                      mode: str = "maintainer") -> bool:
     if skip:
         print("Step 6/14: ⏭ skipped via --skip-playwright.")
+        return True
+    if mode == "adopter":
+        # #692: downloaded the first time a task needs it (grader_follow_share_url).
+        print("Step 6/14: ⏭ the browser for shared AI chat links (~92 MB) is downloaded "
+              "the first time a task needs it.")
         return True
     if is_playwright_chromium_installed():
         print("Step 6/14: ✓ Playwright Chromium already installed — skipping.")
@@ -802,7 +804,11 @@ def step_6_playwright(*, auto_yes: bool, check_only: bool, skip: bool) -> bool:
     return True
 
 
-def step_7_pre_commit(*, auto_yes: bool, check_only: bool) -> bool:
+def step_7_pre_commit(*, auto_yes: bool, check_only: bool, mode: str = "maintainer") -> bool:
+    if mode == "adopter":
+        # #692: the commit checks (ruff, actionlint) are for changing the toolkit.
+        print("Step 7/14: ⏭ commit checks are for changing the toolkit — skipped.")
+        return True
     if is_pre_commit_installed():
         print("Step 7/14: ✓ pre-commit hook already installed — skipping.")
         return True
@@ -1241,9 +1247,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--with-rust", action="store_true",
-        help="Install Rust toolchain and build high-performance binaries. "
-             "Optional in v1.5.x (provides 10-100x speedup for large courses). "
-             "Will become required in v2.x.",
+        help="Show how to install Rust and build the optional high-performance "
+             "binaries (10-100x faster on very large courses).",
     )
     parser.add_argument(
         "--with-handoffs", action="store_true",
@@ -1304,9 +1309,9 @@ def main() -> int:
         lambda: step_4_uv_sync(auto_yes=args.yes, check_only=args.check),
         lambda: step_5_rust_optional(check_only=args.check, with_rust=args.with_rust),
         lambda: step_6_playwright(
-            auto_yes=args.yes, check_only=args.check, skip=args.skip_playwright,
+            auto_yes=args.yes, check_only=args.check, skip=args.skip_playwright, mode=mode,
         ),
-        lambda: step_7_pre_commit(auto_yes=args.yes, check_only=args.check),
+        lambda: step_7_pre_commit(auto_yes=args.yes, check_only=args.check, mode=mode),
         lambda: step_8_canvas_smoke(cwd=COURSE_ROOT, check_only=args.check),
         lambda: step_9_surface_docs(mode=mode),
         lambda: step_10_gitignore(course_root=COURSE_ROOT, is_subdir=IS_SUBDIRECTORY, mode=mode, check_only=args.check),
