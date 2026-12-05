@@ -196,6 +196,22 @@ def test_marks_that_didnt_land_are_not_done(run, capsys):
     assert "MISMATCH for user(s) [1]" in out
 
 
+def test_marks_that_couldnt_be_read_back_are_unsure(run, capsys, monkeypatch):
+    calls = {"n": 0}
+    real = gc.fetch_submissions
+
+    def subs(*a, **k):
+        calls["n"] += 1
+        return real(*a, **k) if calls["n"] == 1 else []    # gone from the re-read
+    monkeypatch.setattr(gc, "fetch_submissions", subs)
+    assert run["go"]("user_id,new_grade,Evidence\n1,,Strong\n",
+                     "--update", "--allow-change", "--yes") == 1
+    out = capsys.readouterr().out
+    assert "Unsure user 1: the grade went in, but the rubric marks couldn't be read " \
+           "back from Canvas." in out
+    assert "Not done" not in out
+
+
 def test_a_grade_alone_stops_before_any_write(run, capsys):
     assert run["go"]("user_id,new_grade\n1,6\n", "--update", "--allow-change", "--yes") == 1
     err = capsys.readouterr().err
@@ -231,5 +247,54 @@ def test_mark_columns_on_an_assignment_not_graded_from_its_rubric_are_noted(run,
     run["by_rubric"] = False
     assert run["go"]("user_id,new_grade,Evidence\n1,6,Strong\n") == 0
     out = capsys.readouterr().out
-    assert "Evidence match the rubric's criteria, but this assignment doesn't grade " \
+    assert "Evidence matches the rubric's criteria, but this assignment doesn't grade " \
            "from its rubric, so only the grade changes." in out
+
+
+# --- review findings ---------------------------------------------------------------
+
+def test_points_in_canvas_with_no_rating_are_matched_by_points():
+    marks, problems = correction_marks({"evidence": "Strong"},
+                                       {"c1": {"points": 4, "rating_id": None}}, RUBRIC)
+    assert problems == [] and marks["clarity"] == ("Clear", 4.0)
+    _, problems = correction_marks({"evidence": "Strong"}, {"c1": {"points": 3}}, RUBRIC)
+    assert problems == ["'Clarity' holds 3 points in Canvas, which isn't one of its ratings, "
+                        "so the CSV needs a mark for it"]
+
+
+def test_an_unchanged_grade_with_no_marks_goes_through():
+    cur = {7: {"grade": "B", "score": 6, "rubric_assessment": NOW}}
+    rows, _, fatal = gc.plan_rubric_marks([("7", "B", "")], {"7": 7}, cur, RUBRIC, {})
+    assert fatal == [] and rows == [("7", "B", "")]
+
+
+def test_a_partly_marked_rubric_says_so():
+    cur = {7: {"grade": "4", "score": 4, "rubric_assessment": {"c1": NOW["c1"]}}}
+    _, _, fatal = gc.plan_rubric_marks([("7", "6", "")], {"7": 7}, cur, RUBRIC, {})
+    assert "rubric in Canvas isn't fully marked ('Evidence' has no mark in Canvas yet" in fatal[0]
+
+
+def test_replacing_a_filled_rubric_with_no_grade_needs_allow_change(run, capsys):
+    run["before"] = NOW
+    real_subs = gc.fetch_submissions
+
+    def subs(*a, **k):
+        got = real_subs(*a, **k)
+        return [dict(s, grade=None, score=None, entered_score=None) for s in got]
+    gc.fetch_submissions = subs
+    try:
+        assert run["go"]("user_id,new_grade,Evidence\n1,,Strong\n", "--update", "--yes") == 1
+    finally:
+        gc.fetch_submissions = real_subs
+    captured = capsys.readouterr()
+    assert "[MARKS] user 1: — -> 6" in captured.out
+    assert "overwrite an existing grade or its rubric marks" in captured.err
+    assert run["puts"] == []
+
+
+def test_a_comment_column_named_like_a_criterion_stops(run, capsys):
+    run["rubric"] = RUBRIC + [{"id": "c3", "description": "Note", "points": 0,
+                               "criterion_use_range": False, "ratings": []}]
+    assert run["go"]("user_id,new_grade,Evidence,note\n1,,Strong,Good\n") == 1
+    assert "The column 'note' is named like a criterion of the rubric" in capsys.readouterr().err
+    assert run["puts"] == []

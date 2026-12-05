@@ -317,8 +317,17 @@ def correction_marks(cells: dict[str, str], assessment: dict | None,
                 continue
             p = float(have["points"])
             r = next((r for r in ratings if str(r.get("id")) == str(have.get("rating_id") or "")),
-                     None) or (_range_rating(c, p) if c.get("criterion_use_range") else None)
-            marks[key] = ((r or {}).get("description") or f"{pts(p)} points", p)
+                     None)
+            if r is None and c.get("criterion_use_range"):
+                r = _range_rating(c, p)
+            elif r is None:  # points typed without a rating, or a rating since changed
+                hits = [r for r in ratings if float(r.get("points") or 0) == p]
+                r = hits[0] if len(hits) == 1 else None
+            if r is None:
+                problems.append(f"{name!r} holds {pts(p)} points in Canvas, which isn't one of "
+                                "its ratings, so the CSV needs a mark for it")
+                continue
+            marks[key] = (r.get("description"), p)
             continue
         r = next((r for r in ratings if _rating_key(r.get("description")) == _rating_key(cell)),
                  None)

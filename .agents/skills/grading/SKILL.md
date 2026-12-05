@@ -232,7 +232,7 @@ grades immediately) — only when the instructor asks for that. Never add either
 - **A correction on those assignments changes the marks (#668).** In
   `grader_correct`'s CSV, give the new marks in columns named after the rubric's
   criteria (a rating name or points; blank keeps the mark in Canvas) and leave the grade
-  blank: it becomes the marks' sum. A grade alone stops and shows the sum the marks in
+  cells blank (keep the column): each becomes the marks' sum. A grade alone stops and shows the sum the marks in
   Canvas give; ask the instructor which marks change. Show them the marks before and
   after from the preview before the update.
 - **Add or FIX comments after grading → `--comments-only`.** To attach feedback to
