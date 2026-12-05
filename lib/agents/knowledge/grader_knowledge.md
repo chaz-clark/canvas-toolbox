@@ -123,8 +123,8 @@ grader_fetch.py --challenge-dir grading/<asg> --assignment-id <aid>
   │     Bot-walled URLs (Google) fail loud with an OPERATOR RESCUE
   │     runbook in the stub itself — retry-first (intermittent block,
   │     ~60% first-try success; ~94% by third retry), manual paste
-  │     as fallback. Setup once per machine:
-  │       uv run playwright install chromium  (~92 MB)
+  │     as fallback. First use per computer downloads
+  │       its browser itself (~92 MB, once)
   │
   ├─ STEP C: De-identify (auto-chain; --no-chain opts out)
   │     detect_adapter() picks docx / databricks / text / pdf / xlsx /
