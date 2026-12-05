@@ -256,6 +256,67 @@ def test_staleness_check_never_raises_on_a_broken_clone(tmp_path):
     _check_toolkit_staleness(course_root)       # must not raise
 
 
+def _nested(tmp_path: Path, course_git: bool) -> tuple[Path, Path, Path]:
+    """A nested course folder: the toolkit cloned as a visible subfolder (#705)."""
+    origin, _flat = _origin_and_clone(tmp_path)
+    course_root = tmp_path / "nested-course"
+    course_root.mkdir()
+    if course_git:
+        (course_root / ".git").mkdir()
+    kit = course_root / "canvas-toolbox"
+    subprocess.run(["git", "clone", "-q", str(origin), str(kit)], check=True, capture_output=True)
+    return origin, course_root, kit
+
+
+def _advance(origin: Path) -> None:
+    (origin / "f.txt").write_text("y", encoding="utf-8")
+    _git(origin, "add", "-A")
+    _git(origin, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "update")
+
+
+def test_a_nested_course_folder_hears_about_an_update(tmp_path, capsys):
+    """#705: only flat folders got the daily notice; nested ones heard nothing."""
+    origin, course_root, kit = _nested(tmp_path, course_git=True)
+    _check_toolkit_staleness(course_root, kit)
+    assert capsys.readouterr().err == ""
+    (course_root / ".git" / _STALENESS_MARKER).unlink()
+    _advance(origin)
+    _check_toolkit_staleness(course_root, kit)
+    err = capsys.readouterr().err
+    assert "update is available" in err
+    assert "uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply" in err
+
+
+def test_a_nested_course_folder_without_git_keeps_the_marker_in_the_toolkits_git(tmp_path, capsys):
+    origin, course_root, kit = _nested(tmp_path, course_git=False)
+    _advance(origin)
+    _check_toolkit_staleness(course_root, kit)
+    assert "update is available" in capsys.readouterr().err
+    assert (kit / ".git" / _STALENESS_MARKER).is_file()
+    _git(kit, "diff", "--quiet")           # the toolkit's working tree is still clean
+    assert not (course_root / ".git").exists()
+
+
+def test_rules_from_another_toolkit_version_get_a_notice(tmp_path, capsys):
+    from __toolbox_version__ import __version__
+    _origin, course_root, kit = _nested(tmp_path, course_git=True)
+    agents = course_root / "AGENTS.md"
+    agents.write_text(f"rules\n<!-- canvas-toolbox:copy v{__version__} (x) -->\n", encoding="utf-8")
+    _check_toolkit_staleness(course_root, kit)
+    assert capsys.readouterr().err == ""
+    agents.write_text("rules\n<!-- canvas-toolbox:copy v0.0.1 (x) -->\n", encoding="utf-8")
+    _check_toolkit_staleness(course_root, kit)
+    err = capsys.readouterr().err
+    assert f"come from v0.0.1, but the toolkit is v{__version__}" in err
+    assert "cb_update.py --apply" in err
+
+
+def test_a_toolkit_outside_the_course_folder_is_not_treated_as_nested(tmp_path, capsys):
+    _origin, course_root, kit = _nested(tmp_path, course_git=True)
+    _check_toolkit_staleness(tmp_path / "elsewhere", kit)
+    assert capsys.readouterr().err == ""
+
+
 # ---------------------------------------------------------------------------
 # Weekly commit-hygiene check. Found the need for this by a real survey across
 # six *-master course repos, not assumed — see _env_loader.py's own comment.
