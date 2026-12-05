@@ -89,9 +89,9 @@ def test_the_plain_editor_is_never_the_ai_editor(monkeypatch, tmp_path):
 
 # --- cb_init no longer asks for the token in chat -----------------------------
 
-def test_cb_init_never_asks_for_the_token_in_chat(capsys):
+def test_cb_init_never_asks_for_the_token_in_chat(capsys, tmp_path):
     import cb_init
-    cb_init._print_credential_next_step()
+    cb_init._print_credential_next_step(tmp_path)
     out = capsys.readouterr().out.lower()
     assert "ask the instructor in chat" not in out and "write those values into the .env" not in out
     assert "never ask for the token" in out
