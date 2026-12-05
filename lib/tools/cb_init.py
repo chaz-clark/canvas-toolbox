@@ -94,7 +94,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import platform
 import shutil
 import subprocess
@@ -474,28 +473,30 @@ def step_2_install_python(*, auto_yes: bool, check_only: bool) -> bool:
     return True
 
 
-def credentials_already_resolve() -> tuple[bool, str]:
+def credentials_already_resolve(course_root: Path) -> tuple[bool, str]:
     """(resolved, where) — do CANVAS_API_TOKEN + CANVAS_BASE_URL resolve from
-    ANY sanctioned source: environment, a repo .env, or `~/.canvas/config`?
+    ANY sanctioned source: environment, THIS course's .env, or `~/.canvas/config`?
 
     #288 added the global file so a token is rotated in ONE place across N
     course repos. cb_init never consulted it, so setting up a SECOND course
     halted and demanded a token the machine already had. Checking first is the
-    difference between a stop and a no-op."""
-    try:
-        from _env_loader import load_env, token_source
-    except ImportError:
-        return False, ""
-    try:
-        load_env()
-    except Exception:
-        return False, ""
-    if os.environ.get("CANVAS_API_TOKEN") and os.environ.get("CANVAS_BASE_URL"):
-        return True, token_source()
-    return False, ""
+    difference between a stop and a no-op.
+
+    Anchored on course_root, not the cwd (#685 review): load_env() walks up from
+    the cwd, so a run from another folder answered with THAT folder's .env.
+    cb_flatten's resolver already does the course-anchored per-key merge; it
+    imports cb_init, hence the import here rather than at the top."""
+    from cb_flatten import credentials_resolve
+    return credentials_resolve(course_root)
 
 
-def _print_credential_next_step() -> None:
+def _resolved_credentials(course_root: Path) -> dict[str, str]:
+    """The token and address setup will use, from the same merge as above."""
+    from cb_flatten import _resolve_credentials
+    return _resolve_credentials(course_root)[0]
+
+
+def _print_credential_next_step(course_root: Path) -> None:
     """Tell the AGENT what to do — not a human at a terminal.
 
     AGENTS.md: "Audience = non-technical faculty. Complete actions for them;
@@ -508,15 +509,18 @@ def _print_credential_next_step() -> None:
     print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
     print("      1. Ask the instructor for their Canvas address (e.g.")
     print("         https://school.instructure.com). It isn't secret.")
-    _print_course_id_ask(indent="      ", number="1b")
-    print("      2. Tell them a token popup is about to open, then run")
+    n = 2
+    if not course_id_known(course_root):  # #686: ask only when it isn't set
+        _print_course_id_ask(indent="      ", number=str(n))
+        n += 1
+    print(f"      {n}. Tell them a token popup is about to open, then run")
     print("         cb_enter_token.py --popup --base-url <that address> in the background or")
     print("         with an 11-minute timeout. They paste their Canvas token (Canvas →")
     print("         Account → Settings → New Access Token) into it and click Save.")
     print("         The script checks it with Canvas and saves it to the token file")
     print(f"         ({Path.home() / '.canvas' / 'config'}, owner-only, which you never read).")
     print("         No popup on this computer: cb_enter_token.py --open, then --check.")
-    print("      3. Re-run cb-init yourself.")
+    print(f"      {n + 1}. Re-run cb-init yourself.")
     print("    NEVER ask for the token itself: it goes in that file, not in chat (#462).")
     print("    If one is pasted in chat anyway, tell them to revoke it in Canvas and")
     print("    make a new one. A course's .env holds only that course's settings.")
@@ -546,9 +550,8 @@ def read_env_file(env_path: Path) -> dict[str, str]:
 
 
 def course_id_known(course_root: Path) -> bool:
-    """#686: is the course this folder is for set (its .env, or the environment)?"""
-    return bool(read_env_file(course_root / ".env").get("CANVAS_COURSE_ID")
-                or os.environ.get("CANVAS_COURSE_ID"))
+    """#686: does this folder's own .env say which course it's for?"""
+    return bool(read_env_file(course_root / ".env").get("CANVAS_COURSE_ID"))
 
 
 def env_is_git_ignored(env_path: Path) -> bool | None:
@@ -582,7 +585,7 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> b
 
     # #288: the token may already resolve globally — don't stop a setup to ask
     # for something the machine already has.
-    resolved, where = credentials_already_resolve()
+    resolved, where = credentials_already_resolve(course_root)
     if resolved and not env_path.exists():
         print(f"Step 3/14: ✓ credentials already resolve from {where} — no .env needed.")
         return True
@@ -607,7 +610,7 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> b
                 print("    .env is filled — continuing setup.")
                 return True
             print("    .env migrated but required fields are blank.")
-            _print_credential_next_step()
+            _print_credential_next_step(course_root)
             return False
         print("  ⚠ Migration declined — creating new .env stub instead.")
 
@@ -622,7 +625,7 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> b
                   "this course's settings.")
             return True
         print(f"Step 3/14: ⚠ .env exists at {env_path} but required fields are blank.")
-        _print_credential_next_step()
+        _print_credential_next_step(course_root)
         return False
     if check_only:
         print(f"Step 3/14: would write a .env stub to {env_path}.")
@@ -638,7 +641,7 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> b
         print("  ✓ Added .env to .gitignore first, so git never publishes it.")
     env_path.write_text(env_stub_content(), encoding="utf-8")
     print(f"  ✓ Wrote stub to {env_path}.")
-    _print_credential_next_step()
+    _print_credential_next_step(course_root)
     return False  # halt — the two required values still have to come from somewhere
 
 
@@ -747,11 +750,12 @@ def step_8_canvas_smoke(*, cwd: Path, check_only: bool) -> bool:
     env_vars = read_env_file(env_path)
     token = env_vars.get("CANVAS_API_TOKEN", "")
     base_url = env_vars.get("CANVAS_BASE_URL", "")
+    token_in_env_file = bool(token)
     if not token or not base_url:
         # #685: the token usually lives in the token file (the popup saves it there).
-        if credentials_already_resolve()[0]:
-            token = token or os.environ.get("CANVAS_API_TOKEN", "")
-            base_url = base_url or os.environ.get("CANVAS_BASE_URL", "")
+        resolved = _resolved_credentials(cwd)
+        token = token or resolved.get("CANVAS_API_TOKEN", "")
+        base_url = base_url or resolved.get("CANVAS_BASE_URL", "")
     if not token or not base_url:
         print("Step 8/14: ⚠ CANVAS_API_TOKEN or CANVAS_BASE_URL blank — cannot smoke-test.")
         return True
@@ -764,7 +768,12 @@ def step_8_canvas_smoke(*, cwd: Path, check_only: bool) -> bool:
     ok, msg = smoke_test_canvas(token, base_url)
     if not ok:
         print("  ✗ Smoke test failed: " + msg)
-        print("    Check CANVAS_API_TOKEN + CANVAS_BASE_URL in " + str(env_path))
+        if token_in_env_file:
+            print("    Check CANVAS_API_TOKEN + CANVAS_BASE_URL in " + str(env_path))
+        else:
+            # The token came from the token file: enter it again there, never in .env.
+            print("    The saved Canvas token or address didn't work. Enter the token again:")
+            print("    cb_enter_token.py --popup --base-url <their Canvas address> (never in chat).")
         return False
     print("  ✓ Authenticated as " + msg + ".")
     return True
@@ -850,11 +859,14 @@ def step_11_canvas_sync(*, course_root: Path, is_subdir: bool, mode: str,
 
     if not course_id_known(course_root):
         # #686: nothing asked for it before; say what to do rather than fail the pull.
+        if check_only:
+            print("Step 11/14: would ask which Canvas course this folder is for (none set yet).")
+            return True
         print("Step 11/14: ⚠ this folder doesn't say which Canvas course it's for yet.")
         print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
         _print_course_id_ask(indent="      ", number="1")
         print("      2. Re-run cb-init yourself.")
-        return check_only
+        return False
 
     if check_only:
         print("Step 11/14: would run canvas-sync --pull from course root")

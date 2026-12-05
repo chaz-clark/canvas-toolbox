@@ -304,10 +304,10 @@ def test_check_mode_against_tmp_repo(tmp_path):
 # and never address the halt message to a human at a terminal.
 # ---------------------------------------------------------------------------
 
-def test_credentials_resolve_when_both_present(monkeypatch):
+def test_credentials_resolve_when_both_present(monkeypatch, tmp_path):
     monkeypatch.setenv("CANVAS_API_TOKEN", "tok")
     monkeypatch.setenv("CANVAS_BASE_URL", "https://x.instructure.com")
-    resolved, where = cb_init.credentials_already_resolve()
+    resolved, where = cb_init.credentials_already_resolve(tmp_path)
     assert resolved is True
     assert where
 
@@ -320,7 +320,7 @@ def test_credentials_do_not_resolve_when_token_missing(monkeypatch, tmp_path):
     monkeypatch.setattr(_env_loader, "GLOBAL_CONFIG", tmp_path / "nope")
     monkeypatch.delenv("CANVAS_API_TOKEN", raising=False)
     monkeypatch.setenv("CANVAS_BASE_URL", "https://x.instructure.com")
-    assert cb_init.credentials_already_resolve()[0] is False
+    assert cb_init.credentials_already_resolve(tmp_path)[0] is False
 
 
 def test_step3_is_a_noop_when_credentials_already_resolve(tmp_path, monkeypatch, capsys):
@@ -341,7 +341,7 @@ def test_credential_next_step_is_addressed_to_the_agent(capsys):
     VS Code / vim / nano', which the agent relayed verbatim.
     #462: the one thing the instructor does by hand is paste the token into its
     own file, which the agent opens for them; the token never goes through chat."""
-    cb_init._print_credential_next_step()
+    cb_init._print_credential_next_step(Path("/nonexistent-course"))
     out = capsys.readouterr().out
     assert "FOR THE AGENT" in out
     assert "cb_enter_token.py --popup" in out
@@ -527,15 +527,47 @@ def _token_file(tmp_path, monkeypatch):
     monkeypatch.delenv("CANVAS_BASE_URL", raising=False)
 
 
-def test_step3_passes_with_a_blank_env_once_the_popup_saved_the_token(
+def test_setup_writes_the_stub_then_carries_on_after_the_popup(
         tmp_path, monkeypatch, capsys):
+    """#685: the issue's sequence: setup writes a blank .env and pauses, the popup
+    saves the token to the token file, and the re-run carries on."""
+    import _env_loader
     course = tmp_path / "course"
     course.mkdir()
-    (course / ".env").write_text("CANVAS_API_TOKEN=\nCANVAS_BASE_URL=\nCANVAS_COURSE_ID=\n")
     monkeypatch.chdir(course)
-    _token_file(tmp_path, monkeypatch)
-    assert cb_init.step_3_env_stub(course_root=course, auto_yes=True, check_only=False)
+    monkeypatch.setattr(_env_loader, "GLOBAL_CONFIG", tmp_path / "no-token-file-yet")
+    monkeypatch.delenv("CANVAS_API_TOKEN", raising=False)
+    monkeypatch.delenv("CANVAS_BASE_URL", raising=False)
+    assert cb_init.step_3_env_stub(course_root=course, auto_yes=True, check_only=False) is False
+    assert (course / ".env").read_text() == cb_init.env_stub_content()
+    _token_file(tmp_path, monkeypatch)        # the popup saved the token
+    capsys.readouterr()
+    assert cb_init.step_3_env_stub(course_root=course, auto_yes=True, check_only=False) is True
     assert "credentials resolve from" in capsys.readouterr().out
+
+
+def test_step3_does_not_borrow_another_folders_env(tmp_path, monkeypatch, capsys):
+    """Run from a folder whose .env is filled, this course's blank .env still stops."""
+    import _env_loader
+    course, other = tmp_path / "course", tmp_path / "other"
+    course.mkdir(); other.mkdir()
+    (course / ".env").write_text("CANVAS_API_TOKEN=\nCANVAS_BASE_URL=\n")
+    (other / ".env").write_text("CANVAS_API_TOKEN=tok-other\n"
+                                "CANVAS_BASE_URL=https://x.instructure.com\n"
+                                "CANVAS_COURSE_ID=777\n")
+    monkeypatch.chdir(other)
+    monkeypatch.setattr(_env_loader, "GLOBAL_CONFIG", tmp_path / "nope")
+    monkeypatch.delenv("CANVAS_API_TOKEN", raising=False)
+    monkeypatch.delenv("CANVAS_BASE_URL", raising=False)
+    monkeypatch.delenv("CANVAS_COURSE_ID", raising=False)
+    assert cb_init.step_3_env_stub(course_root=course, auto_yes=True, check_only=False) is False
+    assert not cb_init.course_id_known(course)
+
+
+def test_a_course_id_only_in_the_environment_still_asks(tmp_path, monkeypatch):
+    """#686: the course goes in this folder's .env, not just the shell."""
+    monkeypatch.setenv("CANVAS_COURSE_ID", "777")
+    assert not cb_init.course_id_known(tmp_path)
 
 
 def test_step8_checks_the_token_from_the_token_file(tmp_path, monkeypatch):
@@ -555,10 +587,32 @@ def test_step8_checks_the_token_from_the_token_file(tmp_path, monkeypatch):
 
 
 def test_the_pause_message_asks_which_course(capsys):
-    cb_init._print_credential_next_step()
+    cb_init._print_credential_next_step(Path("/nonexistent-course"))
     out = capsys.readouterr().out
     assert "Ask which Canvas course this folder is for" in out
     assert "CANVAS_COURSE_ID=<number>" in out
+    assert "      4. Re-run cb-init yourself." in out
+
+
+def test_the_pause_message_skips_the_course_when_it_is_set(tmp_path, capsys):
+    (tmp_path / ".env").write_text("CANVAS_COURSE_ID=12345\n")
+    cb_init._print_credential_next_step(tmp_path)
+    out = capsys.readouterr().out
+    assert "Ask which Canvas course" not in out
+    assert "      3. Re-run cb-init yourself." in out
+
+
+def test_step8_failure_with_the_token_file_says_enter_it_again(tmp_path, monkeypatch, capsys):
+    course = tmp_path / "course"
+    course.mkdir()
+    (course / ".env").write_text("CANVAS_API_TOKEN=\nCANVAS_BASE_URL=\n")
+    monkeypatch.chdir(course)
+    _token_file(tmp_path, monkeypatch)
+    monkeypatch.setattr(cb_init, "smoke_test_canvas", lambda t, u: (False, "HTTP 401"))
+    assert cb_init.step_8_canvas_smoke(cwd=course, check_only=False) is False
+    out = capsys.readouterr().out
+    assert "cb_enter_token.py --popup" in out
+    assert "Check CANVAS_API_TOKEN" not in out
 
 
 def test_step11_asks_for_the_course_instead_of_failing(tmp_path, monkeypatch, capsys):
@@ -571,3 +625,11 @@ def test_step11_asks_for_the_course_instead_of_failing(tmp_path, monkeypatch, ca
     assert ok is False and ran == []
     assert "doesn't say which Canvas course it's for yet" in out
     assert "Re-run cb-init yourself" in out
+
+
+def test_step11_check_only_says_what_it_would_do(tmp_path, monkeypatch, capsys):
+    assert step_11_canvas_sync(course_root=tmp_path, is_subdir=False,
+                               mode="adopter", check_only=True) is True
+    out = capsys.readouterr().out
+    assert "would ask which Canvas course" in out
+    assert "Re-run cb-init" not in out
