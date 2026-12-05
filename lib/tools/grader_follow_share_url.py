@@ -205,6 +205,25 @@ class FetchResult:
     title: str = ""
 
 
+NO_CHROMIUM = ("Playwright is installed but Chromium isn't. Run:\n"
+               "  uv run playwright install chromium\n"
+               "to download it (~92 MB, one-time per machine).")
+
+
+def _ensure_chromium() -> tuple[bool, str]:
+    """#692: setup no longer downloads the browser for every instructor, so the
+    first share-link task downloads it here, saying so in plain words."""
+    ok, msg = _playwright_available()
+    if ok or msg != NO_CHROMIUM:
+        return ok, msg
+    print("Reading shared AI chat links needs a browser that isn't on this computer yet. "
+          "Downloading it now (about 92 MB, once per computer)...", file=sys.stderr)
+    import subprocess
+    if subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"]).returncode:
+        return False, msg
+    return _playwright_available()
+
+
 def _playwright_available() -> tuple[bool, str]:
     """Check whether Playwright + Chromium are installed. Returns
     (ok, message). Run once at startup so the operator gets a clear error
@@ -226,11 +245,7 @@ def _playwright_available() -> tuple[bool, str]:
             exe = p.chromium.executable_path
             if exe and Path(exe).exists():
                 return True, ""
-            return False, (
-                "Playwright is installed but Chromium isn't. Run:\n"
-                "  uv run playwright install chromium\n"
-                "to download it (~92 MB, one-time per machine)."
-            )
+            return False, NO_CHROMIUM
     except Exception as e:
         return False, (
             f"Playwright preflight failed: {type(e).__name__}: {e}\n"
@@ -442,7 +457,7 @@ def main() -> int:
         return 1
 
     # Preflight: Playwright + Chromium available?
-    ok, msg = _playwright_available()
+    ok, msg = _ensure_chromium()
     if not ok:
         print(f"\n⛔ Playwright preflight failed:\n{msg}", file=sys.stderr)
         return 3

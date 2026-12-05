@@ -856,3 +856,31 @@ def test_step10_leaves_a_courses_own_gitignore_alone(tmp_path):
     (tmp_path / ".gitignore").write_text(".env\nnotes/\n")
     step_10_gitignore(course_root=tmp_path, is_subdir=True, mode="adopter", check_only=False)
     assert (tmp_path / ".gitignore").read_text() == ".env\nnotes/\n"
+
+
+def test_instructor_setup_skips_the_toolkit_developer_steps(monkeypatch, capsys):
+    """#692: no commit checks and no 92 MB browser for an instructor at setup."""
+    monkeypatch.setattr(cb_init, "is_pre_commit_installed", lambda: pytest.fail("checked"))
+    monkeypatch.setattr(cb_init, "is_playwright_chromium_installed",
+                        lambda: pytest.fail("checked"))
+    assert cb_init.step_7_pre_commit(auto_yes=False, check_only=False, mode="adopter")
+    assert cb_init.step_6_playwright(auto_yes=False, check_only=False, skip=False,
+                                     mode="adopter")
+    out = capsys.readouterr().out
+    assert "commit checks are for changing the toolkit" in out
+    assert "downloaded the first time a task needs it" in out
+
+
+def test_maintainer_setup_still_offers_the_developer_steps(monkeypatch, capsys):
+    monkeypatch.setattr(cb_init, "is_pre_commit_installed", lambda: True)
+    monkeypatch.setattr(cb_init, "is_playwright_chromium_installed", lambda: True)
+    assert cb_init.step_7_pre_commit(auto_yes=False, check_only=False, mode="maintainer")
+    assert cb_init.step_6_playwright(auto_yes=False, check_only=False, skip=False,
+                                     mode="maintainer")
+    assert "skipped" not in capsys.readouterr().out
+
+
+def test_rust_step_text_is_current(capsys):
+    cb_init.step_5_rust_optional(check_only=False, with_rust=False)
+    out = capsys.readouterr().out
+    assert "v1.5" not in out and "v2.x" not in out

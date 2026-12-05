@@ -102,7 +102,7 @@ That's it. `cb-init` is our one-command bootstrap — on a new computer it insta
 
 Total time on a fresh machine: ~5 minutes (most of it is the agent installing dependencies in the background).
 
-> 🚀 **Performance for large courses (100+ students or assignments):** Some tools have optional Rust implementations that provide 10-100x speedup. Run `cb-init --with-rust` instead of `cb-init` to enable these optimizations (~500 MB install, 2-5 minutes). Optional in v1.5.x, will become required in v2.x. See [Rust migration strategy](docs/proposals/rust-migration-3-phase-strategy.md) for details.
+> 🚀 **Performance for large courses (100+ students or assignments):** Some tools have optional Rust implementations that provide 10-100x speedup. Run `cb-init --with-rust` instead of `cb-init` to enable these optimizations (~500 MB install, 2-5 minutes). Optional, and most courses never need it. See [Rust migration strategy](docs/proposals/rust-migration-3-phase-strategy.md) for details.
 
 ---
 
