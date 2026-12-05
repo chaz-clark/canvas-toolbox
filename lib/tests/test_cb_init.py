@@ -591,7 +591,7 @@ def test_the_pause_message_asks_which_course(capsys):
     out = capsys.readouterr().out
     assert "Ask which Canvas course this folder is for" in out
     assert "CANVAS_COURSE_ID=<number>" in out
-    assert "      4. Re-run cb-init yourself." in out
+    assert "      4. Re-run cb-init yourself (keep --yes if the instructor already said yes)." in out
 
 
 def test_the_pause_message_skips_the_course_when_it_is_set(tmp_path, capsys):
@@ -599,7 +599,7 @@ def test_the_pause_message_skips_the_course_when_it_is_set(tmp_path, capsys):
     cb_init._print_credential_next_step(tmp_path)
     out = capsys.readouterr().out
     assert "Ask which Canvas course" not in out
-    assert "      3. Re-run cb-init yourself." in out
+    assert "      3. Re-run cb-init yourself (keep --yes if the instructor already said yes)." in out
 
 
 def test_step8_failure_with_the_token_file_says_enter_it_again(tmp_path, monkeypatch, capsys):
@@ -698,3 +698,50 @@ def test_windows_setup_installs_uv_then_runs_setup():
     assert "-ExecutionPolicy ByPass" in text
     assert r'lib\tools\cb_init.py" %*' in text
     assert 'set "PATH=%USERPROFILE%\\.local\\bin;' in text
+
+
+# ---------------------------------------------------------------------------
+# #688: a question no one can answer stops setup with a message for the agent.
+# ---------------------------------------------------------------------------
+
+class _Stdin:
+    def __init__(self, tty):
+        self._tty = tty
+
+    def isatty(self):
+        return self._tty
+
+
+def test_a_question_no_one_can_answer_stops_setup(monkeypatch, capsys):
+    monkeypatch.setattr(cb_init.sys, "stdin", _Stdin(False))
+    monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("asked anyway"))
+    with pytest.raises(cb_init.NoOneToAnswer):
+        cb_init.prompt_y_n("Step 6/14: install the browser?")
+    assert "Step 6/14: install the browser?" in capsys.readouterr().out
+
+
+def test_yes_still_answers_without_anyone_there(monkeypatch):
+    monkeypatch.setattr(cb_init.sys, "stdin", _Stdin(False))
+    assert cb_init.prompt_y_n("Step 2/14: install Python?", auto_yes=True) is True
+
+
+def test_someone_at_the_keyboard_is_still_asked(monkeypatch):
+    monkeypatch.setattr(cb_init.sys, "stdin", _Stdin(True))
+    monkeypatch.setattr("builtins.input", lambda *a: "n")
+    assert cb_init.prompt_y_n("Step 2/14: install Python?") is False
+
+
+def test_setup_stops_at_the_question_and_tells_the_agent(monkeypatch, capsys):
+    monkeypatch.setattr(cb_init.sys, "stdin", _Stdin(False))
+    monkeypatch.setattr(cb_init.sys, "argv", ["cb_init.py", "--mode", "adopter"])
+    monkeypatch.setattr(cb_init, "step_1_install_uv", lambda **k: True)
+    monkeypatch.setattr(cb_init, "step_2_install_python",
+                        lambda **k: cb_init.prompt_y_n("Step 2/14: install Python 3.14?"))
+    monkeypatch.setattr(cb_init, "step_3_env_stub", lambda **k: pytest.fail("ran on"))
+    assert cb_init.main() == 1
+    out = capsys.readouterr().out
+    assert "Step 2/14: install Python 3.14?" in out
+    assert "FOR THE AGENT, NOT THE INSTRUCTOR" in out
+    assert "Run setup again with --check" in out
+    assert "On their yes, run setup again with --yes." in out
+    assert "Skipped" not in out

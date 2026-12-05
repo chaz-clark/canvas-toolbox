@@ -52,7 +52,9 @@ step.
 SMART PROMPTS (decision G)
   When a step has work to do, cb-init prompts y/n. When it doesn't
   (already-installed / already-done), it silently skips. Use `--yes`
-  to accept all prompts (CI / Codespaces / scripted runs).
+  to accept all prompts (CI / Codespaces / scripted runs). With no one
+  at the keyboard (an agent's shell), it stops at the first prompt and
+  tells the agent to get the instructor's yes, then re-run with --yes (#688).
 
 MAINTAINER vs ADOPTER (decision A)
   Default mode is `adopter` (the dominant case). Pass `--mode maintainer`
@@ -87,8 +89,9 @@ USAGE
 
 EXIT CODES
   0  setup complete (every step that needed to run, ran successfully)
-  1  setup stopped (user declined a step, or a step failed); message
-     above will name the issue. Re-run to continue.
+  1  setup stopped (user declined a step, a step failed, or a step asked
+     with no one to answer); message above will name the issue. Re-run
+     to continue.
 """
 from __future__ import annotations
 
@@ -410,10 +413,19 @@ def smoke_test_canvas(token: str, base_url: str) -> tuple[bool, str]:
 # Prompting
 # ---------------------------------------------------------------------------
 
+class NoOneToAnswer(Exception):
+    """A yes/no question with no one at the keyboard to answer it (#688)."""
+
+
 def prompt_y_n(prompt: str, default_yes: bool = True, auto_yes: bool = False) -> bool:
     if auto_yes:
         print(f"{prompt} [auto-yes]")
         return True
+    if not sys.stdin.isatty():
+        # #688: an agent's terminal has no one to answer; input() would read
+        # nothing and every step would say Skipped. Stop and say what to do.
+        print(prompt)
+        raise NoOneToAnswer(prompt)
     suffix = "[Y/n]" if default_yes else "[y/N]"
     try:
         answer = input(f"{prompt} {suffix} ").strip().lower()
@@ -421,6 +433,19 @@ def prompt_y_n(prompt: str, default_yes: bool = True, auto_yes: bool = False) ->
         print()
         return False
     return default_yes if not answer else answer in ("y", "yes")
+
+
+def print_needs_a_yes() -> None:
+    """#688: what the agent does when setup has a question no one can answer.
+    It points at --check rather than listing steps, so what the instructor
+    hears is what this computer still needs, and the list can't drift."""
+    print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
+    print("      Setup asks before some of its steps, and no one can answer here.")
+    print("      1. Run setup again with --check: it lists what it would set up on this")
+    print("         computer, and changes nothing.")
+    print("      2. Tell the instructor those in plain words (for example: a browser it uses")
+    print("         for shared AI chat links, ~92 MB; this course's settings file).")
+    print("      3. On their yes, run setup again with --yes.")
 
 
 def run_subprocess(args: list[str], *, cwd: Path | None = None, timeout: int = 120) -> bool:
@@ -535,7 +560,7 @@ def _print_credential_next_step(course_root: Path) -> None:
     print("         The script checks it with Canvas and saves it to the token file")
     print(f"         ({Path.home() / '.canvas' / 'config'}, owner-only, which you never read).")
     print("         No popup on this computer: cb_enter_token.py --open, then --check.")
-    print(f"      {n + 1}. Re-run cb-init yourself.")
+    print(f"      {n + 1}. Re-run cb-init yourself (keep --yes if the instructor already said yes).")
     print("    NEVER ask for the token itself: it goes in that file, not in chat (#462).")
     print("    If one is pasted in chat anyway, tell them to revoke it in Canvas and")
     print("    make a new one. A course's .env holds only that course's settings.")
@@ -880,7 +905,7 @@ def step_11_canvas_sync(*, course_root: Path, is_subdir: bool, mode: str,
         print("Step 11/14: ⚠ this folder doesn't say which Canvas course it's for yet.")
         print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
         _print_course_id_ask(indent="      ", number="1")
-        print("      2. Re-run cb-init yourself.")
+        print("      2. Re-run cb-init yourself (keep --yes if the instructor already said yes).")
         return False
 
     if check_only:
@@ -1242,7 +1267,13 @@ def main() -> int:
     ]
 
     for fn in step_funcs:
-        ok = fn()
+        try:
+            ok = fn()
+        except NoOneToAnswer:
+            print_needs_a_yes()
+            print()
+            print("cb-init stopped. Address the message above + re-run.")
+            return 1
         if not ok and not args.check:
             # Normal-mode failure: stop. In --check mode, continue so the
             # operator sees the full plan.
