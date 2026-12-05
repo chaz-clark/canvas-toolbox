@@ -681,6 +681,9 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool,
             if stub_is_filled(env_path.read_text(encoding="utf-8")):
                 print("    .env is filled — continuing setup.")
                 return True
+            if resolved:  # #693: the token is already in the token file
+                print(f"    credentials resolve from {where}; continuing setup.")
+                return True
             print("    .env migrated but required fields are blank.")
             _print_credential_next_step(course_root)
             return False
@@ -859,9 +862,9 @@ def step_9_surface_docs(*, mode: str) -> bool:
     print()
     print("Next:")
     print("  • Read " + str(REPO_ROOT) + "/AGENTS.md — Active Context tells you what's where")
-    print("  • What the instructor can ask now, in plain words (#693):")
-    print('      "Bring my Canvas course into this folder."  "Run a course health audit."')
-    print('      "Help me grade <assignment>."  More: README → What you can ask your AI agent to do.')
+    print("  • What the instructor can ask once setup finishes, in plain words:")
+    print('      "Run a course health audit."  "Help me grade <assignment>."')
+    print("      More: README → What you can ask your AI agent to do.")
     print("  • For grading workflows, see docs/grading-readme.md + lib/agents/canvas_grader.md")
     if mode == "adopter":
         print("  • Share back, no GitHub account needed: the instructor just says")
@@ -906,7 +909,12 @@ quality_report.md
     from _grading_area import describe, ensure_grading_area  # #653
     grading_line = describe(ensure_grading_area(course_root, apply=not check_only))
 
-    if gitignore_path.exists():
+    # Step 3 adds `.env` to .gitignore before writing the .env (#462), creating
+    # it when missing; a file holding only that line is setup's own, so fill it
+    # in (#693). Any other .gitignore is the course's: leave it alone.
+    only_env = (gitignore_path.exists() and
+                gitignore_path.read_text(encoding="utf-8").split() == [".env"])
+    if gitignore_path.exists() and not only_env:
         print(f"Step 10/14: ✓ .gitignore exists at {gitignore_path} — skipping.")
         print(f"  {grading_line}")
         return True

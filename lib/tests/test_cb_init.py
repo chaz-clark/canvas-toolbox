@@ -325,7 +325,8 @@ def test_credentials_do_not_resolve_when_token_missing(monkeypatch, tmp_path):
 
 def test_step3_is_a_noop_when_credentials_already_resolve(tmp_path, monkeypatch, capsys):
     """#288 put the token in ~/.canvas/config so it's set ONCE for N courses.
-    Setting up a SECOND course must not halt to demand it again."""
+    The toolkit's own copy (maintainer mode) needs no .env then; a course
+    folder still gets one for its settings (#693, test below)."""
     monkeypatch.setenv("CANVAS_API_TOKEN", "tok")
     monkeypatch.setenv("CANVAS_BASE_URL", "https://x.instructure.com")
     assert cb_init.step_3_env_stub(
@@ -839,3 +840,19 @@ def test_mode_reads_the_toolkits_origin_not_the_cwds(tmp_path, monkeypatch):
     monkeypatch.chdir(other)
     assert cb_init.get_git_remote_origin(repo) == TOOLKIT_ORIGIN
     assert cb_init.get_git_remote_origin() == "https://example.com/x.git"
+
+
+def test_step10_fills_in_a_gitignore_holding_only_env(tmp_path):
+    """#693: step 3 creates .gitignore with just `.env` before writing the .env;
+    step 10 must still write the course's lines, not skip."""
+    (tmp_path / ".gitignore").write_text(".env\n")
+    assert step_10_gitignore(course_root=tmp_path, is_subdir=True, mode="adopter",
+                             check_only=False)
+    lines = (tmp_path / ".gitignore").read_text().split()
+    assert {".env", "canvas-toolbox/", "course/", "handoffs/", ".canvas/"} <= set(lines)
+
+
+def test_step10_leaves_a_courses_own_gitignore_alone(tmp_path):
+    (tmp_path / ".gitignore").write_text(".env\nnotes/\n")
+    step_10_gitignore(course_root=tmp_path, is_subdir=True, mode="adopter", check_only=False)
+    assert (tmp_path / ".gitignore").read_text() == ".env\nnotes/\n"
