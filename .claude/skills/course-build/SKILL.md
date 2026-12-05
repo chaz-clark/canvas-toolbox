@@ -28,6 +28,10 @@ in Canvas by hand break the chain. The rule for the instructor, in plain languag
    Canvas since the last refresh and says so (Not tried), rather than erasing the Canvas
    edit (#646). It replaces Canvas's version only with `--overwrite <file>`, and only
    when the instructor says so for that file.
+   A full refresh moves a page's Markdown in `course_src/` to `.canvas/removed/` when
+   its item is gone from Canvas (#672), and lists Markdown it didn't write that has no
+   item in Canvas (as `--status` does) without touching it. Tell the instructor which
+   pages moved, and ask about the listed ones; never delete them yourself.
 3. **Preserve it:** once the course is in its final state, update the **Master** course
    from it (and the Blueprint from the Master, via `blueprint_sync`). The Master is a
    preserved second copy in Canvas; the course folder stays the source of truth. A course
