@@ -111,6 +111,9 @@ def _log_push(summary: str, comment: str, files_pushed: list[str], direction: st
 COURSE_DIR = Path("course")
 COURSE_SRC_DIR = Path("course_src")
 INDEX_PATH = Path(".canvas/index.json")
+# #672: Markdown pages a refresh moves aside when their item is gone from Canvas
+# (kept, not deleted: the instructor may have edited them).
+REMOVED_DIR = Path(".canvas/removed")
 
 # Item types with no editable body — store as metadata-only JSON
 METADATA_ONLY_TYPES = {"ExternalTool", "ExternalUrl", "ContextModuleSubHeader"}
@@ -952,6 +955,8 @@ def cmd_init():
         prior_hashes[index["homepage"]["filepath"]] = index["homepage"].get("hash")
     if index.get("syllabus"):
         prior_hashes[index["syllabus"]["filepath"]] = index["syllabus"].get("hash")
+    # #672: the Markdown pages earlier pulls wrote, to move aside any whose item is gone
+    prior_md = _markdown_paths(index.get("files", {}))
     index["files"] = {}  # rebuild from scratch — removes stale entries from renames/deletes
     index["modules"] = []  # rebuilt fresh each init
     # METADATA_ONLY_TYPES sidecars written this run. Canvas-backed but not
@@ -1513,6 +1518,8 @@ def cmd_init():
         tracked_paths.add(index["syllabus"]["filepath"])
     tracked_paths.add(str(COURSE_DIR / "_course.json"))
     deleted = _cleanup_stale_files(COURSE_DIR, tracked_paths, meta_paths)
+    moved_md = _move_aside_stale_markdown(prior_md, _markdown_paths(index["files"]))
+    unindexed_md = _unindexed_markdown(index)
 
     # -----------------------------------------------------------------------
     # Auto-log: record what changed vs prior index (undocumented Canvas edits)
@@ -1529,7 +1536,7 @@ def cmd_init():
         if fp in prior_hashes and prior_hashes[fp] != h
     ]
     new_files = [fp for fp in new_hashes if fp not in prior_hashes]
-    log_entries = changed_from_canvas + new_files + deleted
+    log_entries = changed_from_canvas + new_files + deleted + moved_md
 
     if log_entries:
         summary = f"Full pull — {len(changed_from_canvas)} changed, {len(new_files)} new, {len(deleted)} deleted"
@@ -1540,12 +1547,52 @@ def cmd_init():
     print(f"  {len(index['modules'])} modules, {total} content files")
     if deleted:
         print(f"  {len(deleted)} stale file(s) removed")
+    if moved_md:
+        print(f"  {len(moved_md)} Markdown page(s) in {COURSE_SRC_DIR}/ moved aside to "
+              f"{REMOVED_DIR}/: their items are no longer in Canvas")
+    if unindexed_md:
+        print(f"  {len(unindexed_md)} Markdown file(s) in {COURSE_SRC_DIR}/ have no item in "
+              "Canvas and weren't written by a refresh, so they were left alone:")
+        for fp in unindexed_md:
+            print(f"    ?  {fp}")
     print(f"Course folder: {COURSE_DIR.resolve()}")
 
 
 # ---------------------------------------------------------------------------
 # Status: diff local vs index
 # ---------------------------------------------------------------------------
+
+def _markdown_paths(files: dict) -> set:
+    """The course_src/ Markdown pages recorded for the index's items."""
+    return {m["markdown_path"] for m in files.values() if (m or {}).get("markdown_path")}
+
+
+def _move_aside_stale_markdown(prior_md: set, new_md: set) -> list:
+    """#672: move each Markdown page an earlier refresh wrote, whose item this refresh
+    no longer has, into REMOVED_DIR (same relative path). Moved, not deleted: the
+    instructor may have edited it. Returns the paths moved."""
+    moved = []
+    for fp in sorted(prior_md - new_md):
+        src = Path(fp)
+        if not src.is_file():
+            continue
+        dest = REMOVED_DIR / src
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        src.replace(dest)
+        moved.append(fp)
+        print(f"  [moved aside] {fp} -> {dest} (no longer in Canvas)")
+    return moved
+
+
+def _unindexed_markdown(index: dict, src_dir: Path = None) -> list:
+    """#672: Markdown files in course_src/ with no item in the index (made by hand,
+    or left by an older refresh). Listed, never touched."""
+    src_dir = src_dir or COURSE_SRC_DIR
+    if not src_dir.is_dir():
+        return []
+    known = {str(Path(p)) for p in _markdown_paths(index.get("files", {}))}
+    return sorted(str(f) for f in src_dir.rglob("*.md") if str(f) not in known)
+
 
 def _cleanup_stale_files(course_dir: Path, tracked_paths: set, meta_paths: set) -> list:
     """Delete Canvas-backed files under course_dir that Canvas no longer has.
@@ -1959,8 +2006,11 @@ def cmd_status():
             changed.append((filepath_str, meta))
 
     special = _special_file_changes(index)
+    unindexed_md = _unindexed_markdown(index)
 
     if not changed and not missing and not special:
+        if unindexed_md:
+            _print_unindexed_markdown(unindexed_md)
         print("Everything up to date. Nothing to update in Canvas.")
         return
 
@@ -1979,7 +2029,18 @@ def cmd_status():
         for fp in missing:
             print(f"  ?  {fp}")
 
+    if unindexed_md:
+        _print_unindexed_markdown(unindexed_md)
+
     print(f"\nRun --update to sync changes to Canvas.")
+
+
+def _print_unindexed_markdown(paths: list) -> None:
+    """#672: course_src/ Markdown with no item in Canvas."""
+    print(f"\nNo item in Canvas ({len(paths)} Markdown file(s) in {COURSE_SRC_DIR}/; made "
+          "by hand, or left from an item removed in Canvas):")
+    for fp in paths:
+        print(f"  ?  {fp}")
 
 
 # ---------------------------------------------------------------------------
@@ -3102,7 +3163,8 @@ if __name__ == "__main__":
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Commands:
-  --pull              Full course pull from Canvas (cleans stale local files)
+  --pull              Full course pull from Canvas (cleans stale local files; Markdown in
+                      course_src/ for removed items is moved aside to .canvas/removed/)
   --pull <path>       Re-pull one file from Canvas and log the Canvas-side change
   --update            Update Canvas with all local changes (prompts for summary + comment)
   --update <module>   Update Canvas with changed files in one module only
