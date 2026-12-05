@@ -222,10 +222,16 @@ def _run(monkeypatch, tmp_path, task, *, existing=None, read_back=None, extra=()
                   "attempt": 1, "posted_at": None, "submission_comments": [],
                   "rubric_assessment": None}, **(existing or {})) for n, u in enumerate(users)]
     puts = []
+    assignment = dict(ASSIGNMENT)
+    log = task / ".fetch_log.json"
+    if log.is_file():  # a group assignment: Canvas's setting matches the one brought in
+        ctx = json.loads(log.read_text())["group_context"]
+        assignment.update(group_category_id=5, grade_group_students_individually=bool(
+            ctx.get("grade_group_students_individually")))
 
     def get(url, params=None, **k):
         if url.endswith("/assignments/77"):
-            return _R(200, ASSIGNMENT)
+            return _R(200, assignment)
         for sub in subs:
             if url.endswith(f"/submissions/{sub['user_id']}"):
                 sent = next((p for p in reversed(puts)
@@ -360,6 +366,21 @@ def test_a_shared_group_grade_sends_marks_once_with_the_representative(monkeypat
                                                                        capsys):
     mirror = dict(ROW, key="FK-2", submission_file="fk2_102_essay.pdf",
                   feedback_file="feedback/fk-FK-2.md", group_mirror_of="FK-1")
+    task = _task(tmp_path, GOOD, rows=(ROW, mirror),
+                 group_context={"grade_group_students_individually": False})
+    rc, puts = _run(monkeypatch, tmp_path, task, read_back=BACK, users=(101, 102),
+                    extra=("--update", "--yes"))
+    out = capsys.readouterr().out
+    by_user = {p["_url"].rsplit("/", 1)[1]: p for p in puts}
+    assert set(by_user) == {"101"}, out                  # the mirror row isn't sent
+    assert _marks_sent(by_user["101"])                   # the representative carries the marks
+
+
+def test_a_members_own_grade_on_a_shared_group_grade_stops_before_sending(monkeypatch, tmp_path,
+                                                                          capsys):
+    """#677: Canvas gives a grade sent for any member to the whole group."""
+    mirror = dict(ROW, key="FK-2", submission_file="fk2_102_essay.pdf",
+                  feedback_file="feedback/fk-FK-2.md", group_mirror_of="FK-1")
     own = dict(ROW, key="FK-3", submission_file="fk3_103_essay.pdf", final_grade="5",
                feedback_file="feedback/fk-FK-3.md", group_mirror_of="FK-1")
     marks = GOOD + [["FK-3", "Clarity", "Unclear", "0"], ["FK-3", "Evidence", "Strong", "5"]]
@@ -367,13 +388,11 @@ def test_a_shared_group_grade_sends_marks_once_with_the_representative(monkeypat
                  group_context={"grade_group_students_individually": False})
     rc, puts = _run(monkeypatch, tmp_path, task, read_back=BACK, users=(101, 102, 103),
                     extra=("--update", "--yes"))
-    out = capsys.readouterr().out
-    by_user = {p["_url"].rsplit("/", 1)[1]: p for p in puts}
-    assert set(by_user) == {"101", "103"}, out           # the plain mirror row isn't sent
-    assert _marks_sent(by_user["101"])                   # the representative carries the marks
-    assert _marks_sent(by_user["103"]) == {}             # a member's own grade goes without them
-    assert by_user["103"]["submission[posted_grade]"] == "5"
-    assert "[MARKS] FK-3: a group member's own grade; no rubric marks sent" in out
+    err = capsys.readouterr().err
+    assert rc == 2 and puts == []
+    assert "Canvas gives a grade sent for any member to the whole group" in err
+    assert "FK-3 (in the group of FK-1): 5" in err
+    assert "clear their grade in the review sheet" in err
 
 
 def test_graded_individually_each_member_sends_their_own_marks(monkeypatch, tmp_path, capsys):
@@ -399,3 +418,33 @@ def test_a_rating_canvas_doesnt_have_stops_before_anything_is_sent(monkeypatch, 
     err = capsys.readouterr().err
     assert rc == 2 and puts == []
     assert "[rubric_marks_unmatched] FK-1" in err and "Nothing was sent" in err
+
+
+def test_a_group_setting_changed_in_canvas_since_bringing_in_stops(monkeypatch, tmp_path, capsys):
+    """#677: brought in graded individually, now one grade per group in Canvas."""
+    other = dict(ROW, key="FK-2", submission_file="fk2_102_essay.pdf",
+                 feedback_file="feedback/fk-FK-2.md", group_mirror_of="FK-1")
+    marks = GOOD + [["FK-2", "Clarity", "Unclear", "0"], ["FK-2", "Evidence", "Thin", "2"]]
+    task = _task(tmp_path, marks, rows=(ROW, other),
+                 group_context={"grade_group_students_individually": True})
+    monkeypatch.setitem(ASSIGNMENT, "group_category_id", 5)   # in Canvas: one grade per group
+    log = task / ".fetch_log.json"
+    real_is_file = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: False if self == log else real_is_file(self))
+    rc, puts = _run(monkeypatch, tmp_path, task, users=(101, 102), extra=("--update", "--yes"))
+    err = capsys.readouterr().err
+    assert rc == 2 and puts == []
+    assert "In Canvas this assignment now gives each group one grade" in err
+
+
+def test_comments_only_on_a_shared_group_grade_isnt_refused_for_a_members_grade(
+        monkeypatch, tmp_path, capsys):
+    own = dict(ROW, key="FK-3", submission_file="fk3_103_essay.pdf", final_grade="5",
+               feedback_file="feedback/fk-FK-3.md", group_mirror_of="FK-1")
+    task = _task(tmp_path, GOOD, rows=(ROW, own),
+                 group_context={"grade_group_students_individually": False})
+    rc, puts = _run(monkeypatch, tmp_path, task, users=(101, 103),
+                    extra=("--update", "--yes", "--comments-only"))
+    err = capsys.readouterr().err
+    assert "whole group" not in err
+    assert all("submission[posted_grade]" not in p for p in puts)

@@ -227,7 +227,7 @@ grades immediately) — only when the instructor asks for that. Never add either
   that aren't the ones sent, or couldn't be read back, are named, and the instructor
   checks those rubrics in SpeedGrader before anything is sent again. A rubric already
   filled in Canvas counts as an existing grade (`--regrade` replaces one filled in with
-  no grade). On a shared group grade a member's own grade goes without marks. `rubric_marks_unmatched` means a rating or criterion in
+  no grade). On a shared group grade a member's own grade is refused (#677, below). `rubric_marks_unmatched` means a rating or criterion in
   `RUBRIC.md` isn't named as in Canvas: bring the rubric in again.
 - **A correction on those assignments changes the marks (#668).** In
   `grader_correct`'s CSV, give the new marks in columns named after the rubric's
@@ -235,6 +235,11 @@ grades immediately) — only when the instructor asks for that. Never add either
   cells blank (keep the column): each becomes the marks' sum. A grade alone stops and shows the sum the marks in
   Canvas give; ask the instructor which marks change. Show them the marks before and
   after from the preview before the update.
+- **A group member's own grade on a shared group grade is refused (#677).** Canvas
+  gives a grade sent for any member to the whole group, so the update stops before
+  anything is sent and names the member. Ask the instructor: clear that grade (they get
+  the group's), or set the assignment in Canvas to grade students individually (it
+  applies to every group), bring the submissions in again from Canvas, and grade each member.
 - **Add or FIX comments after grading → `--comments-only`.** To attach feedback to
   ALREADY-GRADED work (grade now, comment later) or replace a wrong comment, use
   `--comments-only`: it sends the comment, leaves the grade untouched, bypasses the
