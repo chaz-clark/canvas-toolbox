@@ -219,11 +219,43 @@ _UPDATE_NOTICE = (
     "whether to update now; if yes, run `uv run python lib/tools/cb_flatten.py "
     "--pull --apply` from the course root."
 )
+# #705: nested course folders (toolkit in a visible subfolder) got no notice at all.
+_UPDATE_NOTICE_NESTED = (
+    "canvas-toolbox: an update is available. AGENT: tell the instructor and ask "
+    "whether to update now; if yes, run `uv run python {kit}/lib/tools/cb_update.py "
+    "--pull --apply` from the course folder."
+)
+_RULES_NOTICE = (
+    "canvas-toolbox: the rules in this course folder's AGENTS.md come from v{old}, but "
+    "the toolkit is v{new}. AGENT: tell the instructor and ask whether to bring them up "
+    "to date now; if yes, run `uv run python {kit}/lib/tools/cb_update.py --apply` from "
+    "the course folder."
+)
 
 
-def _check_toolkit_staleness(course_root: Path) -> None:
-    """A one-line, at-most-daily nudge that the hidden `.canvas-toolbox/` clone
-    is behind its remote. FAILS OPEN, UNCONDITIONALLY: a staleness notice must
+def _check_rules_copy(course_root: Path, kit: Path) -> None:
+    """#705 (Q4): a nested course folder's AGENTS.md records the toolkit version its
+    copy of the rules came from. A different version (e.g. after a `git pull` by
+    hand in the toolkit folder) gets a notice: updates rewrite the copy, a tool run
+    never does (never update silently, never mid-task). Local only; fails open."""
+    try:
+        import re
+        text = (course_root / "AGENTS.md").read_text(encoding="utf-8")
+        m = re.search(r"<!-- canvas-toolbox:copy v(\S+) ", text)
+        if not m:
+            return
+        from __toolbox_version__ import __version__
+        if m.group(1) != __version__:
+            print(_RULES_NOTICE.format(old=m.group(1), new=__version__, kit=kit.name),
+                  file=sys.stderr)
+    except Exception:  # noqa: BLE001 — a notice must never break a tool run
+        pass
+
+
+def _check_toolkit_staleness(course_root: Path, kit: Path | None = None) -> None:
+    """A one-line, at-most-daily nudge that the toolkit is behind its remote: the
+    hidden `.canvas-toolbox/` clone (flat) or the visible toolkit folder (nested,
+    #705, which also checks the course AGENTS.md's copy of the rules). FAILS OPEN, UNCONDITIONALLY: a staleness notice must
     never become a reason a tool run breaks, hangs, or blocks — this can only
     ever print an extra line or do nothing.
 
@@ -243,10 +275,22 @@ def _check_toolkit_staleness(course_root: Path) -> None:
     synced, so nothing here can ever register as a change to either repo."""
     clone = course_root / ".canvas-toolbox"
     git_dir = course_root / ".git"
-    marker = git_dir / _STALENESS_MARKER
+    notice = _UPDATE_NOTICE
     try:
-        if not clone.is_dir() or not git_dir.is_dir():
+        if not clone.is_dir():
+            # Nested (#705): this file sits in <course>/<toolkit>/lib/tools. The
+            # marker goes in the course's .git, or the toolkit's own .git when the
+            # course folder isn't a git repo (never in a working tree either way).
+            kit = kit or Path(__file__).resolve().parents[2]
+            if kit.parent.resolve() != course_root.resolve() or not (kit / ".git").is_dir():
+                return
+            clone, notice = kit, _UPDATE_NOTICE_NESTED.format(kit=kit.name)
+            _check_rules_copy(course_root, kit)
+            if not git_dir.is_dir():
+                git_dir = kit / ".git"
+        if not git_dir.is_dir():
             return
+        marker = git_dir / _STALENESS_MARKER
         if marker.is_file():
             import time
             age_days = (time.time() - marker.stat().st_mtime) / 86400
@@ -261,7 +305,7 @@ def _check_toolkit_staleness(course_root: Path) -> None:
                         ["git", "-C", str(clone), "rev-parse", "HEAD"],
                         capture_output=True, text=True, timeout=3)
                     if here.returncode == 0 and here.stdout.strip() != known:
-                        print(_UPDATE_NOTICE, file=sys.stderr)
+                        print(notice, file=sys.stderr)
                 return
 
         import subprocess
@@ -279,7 +323,7 @@ def _check_toolkit_staleness(course_root: Path) -> None:
         remote_sha = remote.stdout.split()[0] if remote.stdout.strip() else ""
         if remote_sha and remote_sha != local.stdout.strip():
             marker.write_text(remote_sha, encoding="utf-8")  # remembered: behind
-            print(_UPDATE_NOTICE, file=sys.stderr)
+            print(notice, file=sys.stderr)
     except Exception:  # noqa: BLE001 — a staleness check must never break a tool run
         pass
 
