@@ -108,3 +108,20 @@ def test_a_read_still_goes_ahead_when_the_check_gives_up(monkeypatch, capsys):
     monkeypatch.setattr(guard, "opened_above_courses", lambda: False)
     guard.enforce("https://x", {}, "1", "read")  # no SystemExit
     assert "Reading only, so going ahead" in capsys.readouterr().err
+
+
+def _slow_down_403():
+    r = _Resp(403, {})
+    r.text = "403 Forbidden (Rate Limit Exceeded)\n"
+    return r
+
+
+def test_a_blueprint_read_still_slowed_down_after_the_retries_is_an_error(monkeypatch):
+    """#574: Canvas's throttle answers 403. Still that after every try, whether the
+    course is a Blueprint child is unknown, so the guard says error (a write is
+    refused), never treats it as 'not a Blueprint child'."""
+    calls = _canvas(monkeypatch, [
+        _Resp(200, {"name": "C", "total_students": 0, "workflow_state": "available"})]
+        + [_slow_down_403() for _ in range(4)])
+    verdict, reasons, _ = guard.check_course_safety("https://x", {}, "1")
+    assert verdict == guard.ERROR and len(calls) == 5

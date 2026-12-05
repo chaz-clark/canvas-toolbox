@@ -45,6 +45,8 @@ import requests
 import time
 from typing import Optional
 
+import _canvas_retry as _cr  # Canvas's slow-down answer, 429 or its throttle 403 (#574)
+
 _TIMEOUT = 30
 _MAX_RETRIES = 3
 _MAX_WORKERS = 5  # Parallel requests for multi-assignment recalc
@@ -73,7 +75,7 @@ def _request_with_backoff(method: str, url: str, **kwargs) -> requests.Response:
             r.raise_for_status()
             return r
         except requests.HTTPError as e:
-            if e.response.status_code == 429 and attempt < _MAX_RETRIES - 1:
+            if _cr._status(e.response) == 429 and attempt < _MAX_RETRIES - 1:
                 # Rate limited - wait and retry
                 wait_time = 2 ** attempt  # 1s, 2s, 4s
                 time.sleep(wait_time)

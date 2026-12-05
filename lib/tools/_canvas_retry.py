@@ -34,8 +34,12 @@ Each retry prints one plain line to stderr, so a long run shows why it paused.
 
 Canvas's request throttle answers "403 Forbidden (Rate Limit Exceeded)" unless the
 school turns on its 429 setting (app/middleware/request_throttle.rb, #574). That 403
-is treated as a 429: a "slow down" answer to a request Canvas didn't handle. Any other
-403 is a real refusal and is returned as it is.
+is treated as a 429: a "slow down" answer to a request Canvas didn't handle. Still
+that after the last attempt, it is returned with status_code 429 (Canvas's 403 kept
+as `canvas_status`), so every caller's "still busy" check (429 in _RETRY_STATUS)
+treats it as busy, not as a refusal. Canvas gives a blocked token the same answer,
+so a blocked token now waits through the retries before failing. Any other 403 is a
+real refusal and is returned as it is.
 """
 from __future__ import annotations
 
@@ -79,15 +83,20 @@ def _throttled(resp) -> bool:
         return True
     if resp.status_code != 403:
         return False
-    try:
-        return "Rate Limit Exceeded" in (resp.text or "")
-    except Exception:  # a reply whose body can't be read isn't the throttle's
-        return False
+    return "Rate Limit Exceeded" in (getattr(resp, "text", "") or "")
 
 
 def _status(resp) -> int:
     """The status the retry rules go by: Canvas's throttle 403 counts as 429."""
     return 429 if _throttled(resp) else resp.status_code
+
+
+def _as_busy(resp):
+    """A slow-down 403 handed back after the last attempt reads as a 429 (#574)."""
+    if resp.status_code == 403 and _throttled(resp):
+        resp.canvas_status = 403
+        resp.status_code = 429
+    return resp
 
 
 def _retry_after(resp) -> float | None:
@@ -143,7 +152,7 @@ def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
                 _note(why, wait, attempt)
                 sleep(wait)
                 continue
-        return resp
+        return _as_busy(resp)
     return resp  # pragma: no cover - the loop always returns or raises
 
 
@@ -183,7 +192,7 @@ def send_file(start, local_path, filename: str, content_type: str, *,
             _note(f"{why} while receiving {filename}", wait, attempt)
             sleep(wait)
             continue
-        return resp
+        return _as_busy(resp)
     return resp  # pragma: no cover - the loop always returns or raises
 
 

@@ -240,3 +240,11 @@ def test_a_permission_403_is_returned_not_retried(monkeypatch):
     calls = _fake(monkeypatch, [denied])
     assert cr.request("GET", "https://canvas.test/x", sleep=lambda s: None) is denied
     assert calls == ["GET"]
+
+
+def test_still_slowed_down_after_the_last_try_reads_as_busy(monkeypatch):
+    """#574: a caller's 'still busy' check (429 in _RETRY_STATUS) must see it."""
+    _fake(monkeypatch, [_throttle_403() for _ in range(4)])
+    resp = cr.request("GET", "https://canvas.test/x", sleep=lambda s: None)
+    assert resp.status_code == 429 and resp.status_code in cr._RETRY_STATUS
+    assert resp.canvas_status == 403
