@@ -699,9 +699,14 @@ Voting is anonymous, no GitHub account needed. Votes help prioritize development
 
 ## Managing multiple courses
 
-When running 4+ courses, consistent naming conventions help teams stay organized. Here are recommended patterns:
+**One course = one folder = one `.env` = one editor window.** Teaching several courses means several course folders, each set up on its own and opened in its own window. The toolkit refuses to change Canvas from a folder that holds several courses, because the assistant can only load a course's rules and safeguards from the folder you opened.
 
-### Repository/directory naming
+- **Each course folder** holds its own `.env` with that course's settings (`CANVAS_COURSE_ID` and the rest). Never keep several `.env` files in one folder or switch between them.
+- **Your Canvas token is shared.** It lives once in the token file in your user folder (`~/.canvas/config`), and every course folder on the computer uses it. Setup saves it there through a small password window; you never paste it into chat or into a course's `.env`.
+- **Working on two courses at once?** Open each course folder in its own window. Each assistant then sees only its own course.
+- **A Master, a Blueprint and Course Sections of one course** are set in that course folder's `.env` (`MASTER_COURSE_ID`, `BLUEPRINT_COURSE_ID`, `S1_COURSE_ID`, …). That's one course with several copies, not several courses.
+
+### Naming course folders
 
 **Pattern:** `{prefix}-{course_number}_{term}`
 
@@ -718,52 +723,6 @@ DS-250_F24-ONLN/     # Fall 2024, online section
 - Department prefix groups related courses
 - Underscore separates course from term (readable at a glance)
 - Optional suffix for section variants (-ONLN, -002, -CAMPUS)
-
-### Environment variable naming (in `.env`)
-
-When managing multiple `.env` files:
-
-```bash
-# .env.pubh610-f24
-CANVAS_COURSE_ID=427808
-CANVAS_SANDBOX_ID=402262
-
-# .env.pubh612-s25
-CANVAS_COURSE_ID=428101
-CANVAS_SANDBOX_ID=402262  # Same sandbox, different production course
-```
-
-**Workflow:** Symlink the active course's `.env` file:
-```bash
-ln -sf .env.pubh610-f24 .env
-```
-
-### Git branch naming for course-specific work
-
-When working on features for specific courses:
-```
-pubh610/fix-week3-quiz    # Course-specific fix
-pubh612/add-module4       # Course-specific content
-shared/update-syllabus    # Cross-course change
-```
-
-### Multi-course monorepo layout (advanced teams)
-
-For teams managing 10+ courses in one repo:
-```
-courses/
-  pubh610-f24/
-    content/
-    grading/
-  pubh612-s25/
-    content/
-    grading/
-shared/
-  lib/
-  templates/
-```
-
-**Tradeoff:** Monorepo scales better for shared tooling but increases merge complexity. Recommended for teams with dedicated DevOps support.
 
 ---
 
