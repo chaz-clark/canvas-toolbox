@@ -54,20 +54,6 @@ except ImportError:
     def force_utf8_console() -> None:
         pass
 
-try:
-    # Same single source of truth cb_init.py uses (#207) — nested-mode course
-    # content gets the identical grading pointer either tool writes it.
-    from sync_grading_protocol import POINTER_BLOCK as GRADING_POINTER_BLOCK
-except ImportError:
-    GRADING_POINTER_BLOCK = (
-        "<!-- canvas-toolbox:grading-protocol-pointer -->\n\n"
-        "## ⚠️ Grading — HG-5: the instructor decides\n\n"
-        "AI-assisted grading is decision support, not autonomy. Never send AI-drafted "
-        "grades to Canvas without human review. Full protocol: canvas-toolbox/AGENTS.md → "
-        '"AI Grading Protocol — HG-5".\n\n'
-        "<!-- /canvas-toolbox:grading-protocol-pointer -->"
-    )
-
 COURSE_MARKER = "<!-- canvas-toolbox:course-content -->"
 COURSE_END = "<!-- /canvas-toolbox:course-content -->"
 
@@ -155,59 +141,62 @@ def default_course_content(*, flat: bool) -> str:
     and nested can never drift into two different "first course section" experiences
     again.
 
-    `flat=True` drops the `canvas-toolbox/` path prefix nested installs need — in
-    flat layout the toolkit's own files sit directly at the course root, not under a
-    visible subdirectory."""
-    if flat:
-        pointer = (
-            "## ⚠️ Using canvas-toolbox — constitution + skills\n\n"
-            "This course uses **canvas-toolbox**, flattened into this repo from a "
-            "hidden pristine clone (`.canvas-toolbox/`). Its always-on rules — FERPA "
-            "discipline, the Canvas-write safety doctrine + the `grade_guardian` hook, "
-            "and behavioral principles — live above, in this same file's constitution "
-            "half. Mode-specific procedure lives in **operating-mode skills** under "
-            "`.claude/skills/`: `grading`, `course-build`, `audit`, `accommodations`, "
-            "`ferpa-deid`, `title-iv`, `voicing`, `improve`. Load the skill that "
-            "matches your task.\n\n"
-            "**Grading is HG-5 — the instructor decides.** AI grading is decision "
-            "support, not autonomy: grade → **show the feedback in chat** → "
-            "`grader_push.py --mark-reviewed --yes` → `--update --yes`. `--yes` is "
-            "honored (no terminal — never send faculty to a shell), but the "
-            "`grade_guardian` hook fires an in-chat **permission pop-up** at BOTH the "
-            "review and the grade update: the instructor clicks to approve — an agent cannot "
-            "skip it or self-attest. When a gate blocks you, get the human — never "
-            "stack `--force`/`--regrade` to route around it, and never hand-write a "
-            "Canvas write (the `grade_guardian` hook blocks that at create/edit/run)."
-        )
-        tools_reminder = (
-            "## ⚠️ Use the vendored tools — don't reimplement them\n\n"
-            "Before implementing **any** Canvas operation, search `lib/tools/` first — "
-            "use the tool if it exists, propose one if it doesn't, and **never "
-            "hand-write a Canvas API script**. The toolkit was generalized *from* "
-            "course scripts, so a local copy silently misses every safety fix the "
-            "vendored tool has gained (the duplicate-comment, empty-comment, and "
-            "stuck-workflow-state bugs all came from custom scripts). Full rationale + "
-            "the custom→vendored **migration map**: "
-            "`lib/agents/knowledge/toolkit_reuse_knowledge.md`. The `grade_guardian` "
-            "hook (installed by `cb-init`) enforces this at the harness."
-        )
-        run_line = "uv run python lib/tools/course_audit.py --help"
-    else:
-        pointer = GRADING_POINTER_BLOCK
-        tools_reminder = (
-            "## ⚠️ Use the vendored tools — don't reimplement them\n\n"
-            "Before implementing **any** Canvas operation, search "
-            "`canvas-toolbox/lib/tools/` first — use the tool if it exists, propose "
-            "one if it doesn't, and **never hand-write a Canvas API script**. The "
-            "toolkit was generalized *from* course scripts, so a local copy silently "
-            "misses every safety fix the vendored tool has gained (the "
-            "duplicate-comment, empty-comment, and stuck-workflow-state bugs all came "
-            "from custom scripts). Full rationale + the custom→vendored **migration "
-            "map**: `canvas-toolbox/lib/agents/knowledge/toolkit_reuse_knowledge.md`. "
-            "The `grade_guardian` hook (installed by `cb-init`) enforces this at the "
-            "harness."
-        )
-        run_line = "uv run python canvas-toolbox/lib/tools/course_audit.py --help"
+    `flat=False` (#705) gives a short section: a nested course folder's AGENTS.md
+    now carries the constitution itself (course_agents_md), so the long body below
+    is flat's only."""
+    if not flat:
+        # #705: a nested course folder's AGENTS.md now holds the constitution
+        # (course_agents_md), so its starter section is short: the quality loop,
+        # grading rules and tools reminder are already in the copy above it, and
+        # Codex reads only 32 KiB in all.
+        return """## This course folder
+
+The toolkit lives in `canvas-toolbox/`. Run its tools from this folder:
+`uv run python canvas-toolbox/lib/tools/<tool>.py` (setup links `.venv` here to the
+toolkit's environment). Skills are in `.claude/skills/`. To update the toolkit and the rules
+above: `uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply`, only after
+the instructor says yes.
+
+## Course Context
+
+[Add course-specific context here as you work]
+
+**HERMES Learning:** This section grows as you work on the course: teaching approach,
+grading workflows, course-specific Canvas patterns, cohort notes.
+"""
+    pointer = (
+        "## ⚠️ Using canvas-toolbox — constitution + skills\n\n"
+        "This course uses **canvas-toolbox**, flattened into this repo from a "
+        "hidden pristine clone (`.canvas-toolbox/`). Its always-on rules — FERPA "
+        "discipline, the Canvas-write safety doctrine + the `grade_guardian` hook, "
+        "and behavioral principles — live above, in this same file's constitution "
+        "half. Mode-specific procedure lives in **operating-mode skills** under "
+        "`.claude/skills/`: `grading`, `course-build`, `audit`, `accommodations`, "
+        "`ferpa-deid`, `title-iv`, `voicing`, `improve`. Load the skill that "
+        "matches your task.\n\n"
+        "**Grading is HG-5 — the instructor decides.** AI grading is decision "
+        "support, not autonomy: grade → **show the feedback in chat** → "
+        "`grader_push.py --mark-reviewed --yes` → `--update --yes`. `--yes` is "
+        "honored (no terminal — never send faculty to a shell), but the "
+        "`grade_guardian` hook fires an in-chat **permission pop-up** at BOTH the "
+        "review and the grade update: the instructor clicks to approve — an agent cannot "
+        "skip it or self-attest. When a gate blocks you, get the human — never "
+        "stack `--force`/`--regrade` to route around it, and never hand-write a "
+        "Canvas write (the `grade_guardian` hook blocks that at create/edit/run)."
+    )
+    tools_reminder = (
+        "## ⚠️ Use the vendored tools — don't reimplement them\n\n"
+        "Before implementing **any** Canvas operation, search `lib/tools/` first — "
+        "use the tool if it exists, propose one if it doesn't, and **never "
+        "hand-write a Canvas API script**. The toolkit was generalized *from* "
+        "course scripts, so a local copy silently misses every safety fix the "
+        "vendored tool has gained (the duplicate-comment, empty-comment, and "
+        "stuck-workflow-state bugs all came from custom scripts). Full rationale + "
+        "the custom→vendored **migration map**: "
+        "`lib/agents/knowledge/toolkit_reuse_knowledge.md`. The `grade_guardian` "
+        "hook (installed by `cb-init`) enforces this at the harness."
+    )
+    run_line = "uv run python lib/tools/course_audit.py --help"
 
     return f"""{pointer}
 

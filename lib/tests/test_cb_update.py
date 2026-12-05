@@ -728,3 +728,44 @@ def test_cb_update_runs_in_a_nested_course_without_yaml_or_jsonschema(tmp_path):
     assert "ModuleNotFoundError" not in r.stderr
     assert "recommended allow rules (.claude/settings.json): skipped" in r.stdout
     assert "uv run --project canvas-toolbox" in r.stdout     # the way through
+
+
+def test_cb_update_writes_the_rules_into_a_nested_course_agents_md(tmp_path):
+    """#705: the nested update writes the course folder's AGENTS.md (toolkit's rules,
+    then the course's own section) before linking Claude Code's shim to it; a course
+    with only CLAUDE.md keeps the old pointer behaviour."""
+    import shutil
+    course = tmp_path / "course"
+    toolkit = course / "canvas-toolbox"
+    shutil.copytree(_TOOLS_DIR, toolkit / "lib" / "tools",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(_TOOLS_DIR.parents[1] / "AGENTS.md", toolkit / "AGENTS.md")
+    subprocess.run(["git", "init", "-q", str(course)], check=True)
+    run = lambda: subprocess.run(  # noqa: E731
+        [sys.executable, str(toolkit / "lib" / "tools" / "cb_update.py"), "--apply",
+         "--no-token-check"], cwd=course, capture_output=True, text=True,
+        env={**os.environ, "CANVAS_COURSE_ID": "12345"})
+    r = run()
+    assert r.returncode == 0, r.stderr
+    assert "The course folder's AGENTS.md: written" in r.stdout
+    assert "missing-target" not in r.stdout                 # the shim found it
+    assert "<!-- canvas-toolbox:course-content -->" in (course / "AGENTS.md").read_text()
+    assert "The course folder's AGENTS.md: up to date" in run().stdout
+
+
+def test_cb_update_keeps_the_pointer_for_a_claude_md_only_course(tmp_path):
+    import shutil
+    course = tmp_path / "course"
+    toolkit = course / "canvas-toolbox"
+    shutil.copytree(_TOOLS_DIR, toolkit / "lib" / "tools",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(_TOOLS_DIR.parents[1] / "AGENTS.md", toolkit / "AGENTS.md")
+    (course / "CLAUDE.md").write_text("# Course notes (fake)\n")
+    subprocess.run(["git", "init", "-q", str(course)], check=True)
+    r = subprocess.run(
+        [sys.executable, str(toolkit / "lib" / "tools" / "cb_update.py"), "--apply",
+         "--no-token-check"], cwd=course, capture_output=True, text=True,
+        env={**os.environ, "CANVAS_COURSE_ID": "12345"})
+    assert r.returncode == 0, r.stderr
+    assert "Constitution+skills pointer in CLAUDE.md" in r.stdout
+    assert not (course / "AGENTS.md").exists()

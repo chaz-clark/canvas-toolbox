@@ -822,6 +822,22 @@ def main() -> int:
         print("  ↳ replaced a blanket `.claude/skills/` ignore, which also hid the "
               "course's OWN skills from git (#271). Course-owned skills are now visible.")
 
+    if (course_root / "CLAUDE.md").is_file() and not (course_root / "AGENTS.md").is_file():
+        # A course that keeps its context in CLAUDE.md only: unchanged behaviour.
+        fname, status = refresh_pointer(course_root, args.apply)
+        print(f"Constitution+skills pointer in {fname}: {status}")
+    else:
+        # #705: the course folder's AGENTS.md holds the toolkit's rules, refreshed here.
+        import course_agents_md as cam
+        toolkit_dir = course_root / toolkit_subdir
+        status = cam.ensure_nested_agents_md(course_root, toolkit_dir, __version__, args.apply)
+        print(f"The course folder's AGENTS.md: {cam.describe(status)}")
+        warning = cam.size_warning(course_root)
+        if warning:
+            print(warning)
+        venv = cam.ensure_venv_link(course_root, toolkit_dir, args.apply)
+        print(f"Running tools from the course folder: {cam.describe_venv(venv)}")
+
     shim_link, shim_rel = plan_claude_shim(course_root)
     shim_status = install_claude_shim(shim_link, shim_rel, args.apply)
     print(f"\nCLAUDE.md shim ({CLAUDE_SHIM} → {shim_rel}): {shim_status}")
@@ -834,8 +850,6 @@ def main() -> int:
     elif shim_status == "missing-target":
         print("  ↳ no AGENTS.md at the course root, so there is nothing to point at.")
 
-    fname, status = refresh_pointer(course_root, args.apply)
-    print(f"\nConstitution+skills pointer in {fname}: {status}")
     print(f"GLOSSARY-MAP.md: {ensure_glossary_map(course_root, toolkit_subdir, args.apply)}")
 
     from _grading_area import (SELECTIVE_ASK, describe, ensure_grading_area,

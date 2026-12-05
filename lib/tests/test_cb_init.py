@@ -472,14 +472,16 @@ def test_step_12_flat_adopter_missing_agents_md_tells_operator_to_run_cb_flatten
     assert "cb_flatten.py" in capsys.readouterr().out
 
 
-def test_step_12_nested_adopter_writes_a_stub_with_the_shared_course_content(tmp_path):
+def test_step_12_nested_adopter_writes_the_rules_then_the_course_section(tmp_path):
+    """#705: the course AGENTS.md holds the constitution (every AI tool loads it
+    there), then the course's own section."""
     ok = step_12_generate_agents_md(course_root=tmp_path, is_subdir=True,
                                     mode="adopter", check_only=False)
     assert ok
-    stub = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
-    assert "Toyota Production System" in stub
-    assert "HERMES Learning" in stub
-    assert "canvas-toolbox/AGENTS.md" in stub  # nested still points at the toolkit's own
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "## ⚠️ FERPA discipline" in text and "## Git & versioning" not in text
+    assert "HERMES Learning" in text
+    assert "<!-- canvas-toolbox:course-content -->" in text
 
 
 # ---------------------------------------------------------------------------
