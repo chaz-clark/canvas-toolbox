@@ -280,3 +280,69 @@ def marks_landed(sent: dict, assessment: dict | None, canvas_rubric: list[dict])
             off.append(f"{crit.get('description') or crit_id} is {shown(crit, have)}, "
                        f"not {shown(crit, want)}")
     return off
+
+
+def _range_rating(crit: dict, points: float) -> dict | None:
+    """The rating a range criterion's points fall in: at or below its points, above
+    the next rating's."""
+    ratings = sorted(crit.get("ratings") or [], key=lambda r: float(r.get("points") or 0),
+                     reverse=True)
+    for i, r in enumerate(ratings):
+        below = float(ratings[i + 1].get("points") or 0) if i + 1 < len(ratings) else None
+        if points <= float(r.get("points") or 0) and (below is None or points > below):
+            return r
+    return None
+
+
+def correction_marks(cells: dict[str, str], assessment: dict | None,
+                     canvas_rubric: list[dict]) -> tuple[dict, list[str]]:
+    """One student's marks for a grade correction (#668), for every criterion of the
+    Canvas rubric: the CSV's cell where one is given, else the mark Canvas holds now.
+    `cells` is {criterion key: cell} (blank cells left out); a cell is a rating name,
+    or points: on a range criterion any points up to the criterion's, elsewhere a
+    rating's points. `assessment` is the submission's rubric_assessment.
+    Returns ({criterion key: (rating, points)}, problems), ready for canvas_marks."""
+    assessment = assessment or {}
+    marks: dict[str, tuple[str, float]] = {}
+    problems: list[str] = []
+    for c in canvas_rubric:
+        key = _criterion_key(c.get("description"))
+        name = c.get("description") or key
+        ratings = c.get("ratings") or []
+        cell = " ".join(str(cells.get(key) or "").split())
+        if not cell:
+            have = assessment.get(str(c.get("id"))) or {}
+            if have.get("points") in (None, ""):
+                problems.append(f"{name!r} has no mark in Canvas yet, so the CSV needs one")
+                continue
+            p = float(have["points"])
+            r = next((r for r in ratings if str(r.get("id")) == str(have.get("rating_id") or "")),
+                     None) or (_range_rating(c, p) if c.get("criterion_use_range") else None)
+            marks[key] = ((r or {}).get("description") or f"{pts(p)} points", p)
+            continue
+        r = next((r for r in ratings if _rating_key(r.get("description")) == _rating_key(cell)),
+                 None)
+        if r is not None:
+            marks[key] = (r.get("description"), float(r.get("points") or 0))
+            continue
+        try:
+            p = float(cell)
+        except ValueError:
+            problems.append(f"{name!r} has no rating {cell!r} in the Canvas rubric")
+            continue
+        if c.get("criterion_use_range"):
+            r = _range_rating(c, p) if 0 <= p <= float(c.get("points") or 0) else None
+        else:
+            hits = [r for r in ratings if float(r.get("points") or 0) == p]
+            r = hits[0] if len(hits) == 1 else None
+        if r is None:
+            problems.append(f"{name!r} has no rating worth {pts(p)} in the Canvas rubric")
+            continue
+        marks[key] = (r.get("description"), p)
+    return marks, problems
+
+
+def marks_shown(marks: dict, canvas_rubric: list[dict]) -> str:
+    """'Clarity: Clear (4); Evidence: Thin (2)', in the rubric's order."""
+    names = {_criterion_key(c.get("description")): c.get("description") for c in canvas_rubric}
+    return "; ".join(f"{names.get(k, k)}: {r} ({pts(p)})" for k, (r, p) in marks.items())
