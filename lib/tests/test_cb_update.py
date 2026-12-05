@@ -172,8 +172,8 @@ def test_ensure_gitignore_migrates_the_legacy_blanket_line(tmp_path):
     lines = _gi_lines(tmp_path)
     # the CLAUDE.md shim rides in with the corrected set — Claude Code reads
     # CLAUDE.md, not AGENTS.md, so the shim is ignored for the same reason.
-    assert lines == ["*.pyc", ".claude/skills/grading", ".claude/CLAUDE.md",
-                     ".env"]  # in place, nothing lost
+    assert lines == ["*.pyc", ".claude/skills/grading", ".agents/skills/grading",
+                     ".claude/CLAUDE.md", ".env"]  # in place, nothing lost (#706: .agents too)
     assert ensure_gitignore(tmp_path, ["grading"], apply=True) == "present"  # idempotent
 
 
@@ -187,7 +187,7 @@ def test_ensure_gitignore_migrates_1_14_1_trailing_slash_lines(tmp_path):
     # both slashed lines collapse to the corrected set, in place, nothing else lost
     assert _gi_lines(tmp_path) == [
         "*.pyc", ".claude/skills/grading", ".claude/skills/audit",
-        ".claude/CLAUDE.md", ".env"]
+        ".agents/skills/grading", ".agents/skills/audit", ".claude/CLAUDE.md", ".env"]
     assert ensure_gitignore(tmp_path, ["grading", "audit"], apply=True) == "present"
 
 
@@ -769,3 +769,25 @@ def test_cb_update_keeps_the_pointer_for_a_claude_md_only_course(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "Constitution+skills pointer in CLAUDE.md" in r.stdout
     assert not (course / "AGENTS.md").exists()
+
+
+def test_skills_link_into_both_runtime_folders(tmp_path):
+    """#706: Codex, Copilot and Antigravity read .agents/skills; Claude Code reads
+    .claude/skills. Both point into the toolkit's own generated adapters."""
+    from cb_update import SKILL_RUNTIMES, SKILLS
+    assert "scheduled-peer-review" in SKILLS and len(SKILLS) == 9
+    course = tmp_path / "course"
+    for rt in SKILL_RUNTIMES:
+        (course / "canvas-toolbox" / rt / "skills" / "grading").mkdir(parents=True)
+        plan = plan_skill_symlinks(course, "canvas-toolbox", ["grading"], rt)
+        assert install_skill_symlinks(plan, apply=True)[0][1] in ("linked", "copied")
+        assert (course / rt / "skills" / "grading").resolve() == \
+            (course / "canvas-toolbox" / rt / "skills" / "grading").resolve()
+
+
+def test_every_shipped_skill_is_linked(tmp_path):
+    """The toolkit's skills/ folder and SKILLS must agree, so a new skill can't be
+    left out again (scheduled-peer-review was, #706)."""
+    from cb_update import SKILLS
+    shipped = sorted(p.name for p in (_TOOLS_DIR.parents[1] / "skills").iterdir() if p.is_dir())
+    assert sorted(SKILLS) == shipped
