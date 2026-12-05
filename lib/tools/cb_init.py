@@ -410,10 +410,19 @@ def smoke_test_canvas(token: str, base_url: str) -> tuple[bool, str]:
 # Prompting
 # ---------------------------------------------------------------------------
 
+class NoOneToAnswer(Exception):
+    """A yes/no question with no one at the keyboard to answer it (#688)."""
+
+
 def prompt_y_n(prompt: str, default_yes: bool = True, auto_yes: bool = False) -> bool:
     if auto_yes:
         print(f"{prompt} [auto-yes]")
         return True
+    if not sys.stdin.isatty():
+        # #688: an agent's terminal has no one to answer; input() would read
+        # nothing and every step would say Skipped. Stop and say what to do.
+        print(prompt)
+        raise NoOneToAnswer(prompt)
     suffix = "[Y/n]" if default_yes else "[y/N]"
     try:
         answer = input(f"{prompt} {suffix} ").strip().lower()
@@ -421,6 +430,17 @@ def prompt_y_n(prompt: str, default_yes: bool = True, auto_yes: bool = False) ->
         print()
         return False
     return default_yes if not answer else answer in ("y", "yes")
+
+
+def print_needs_a_yes() -> None:
+    """#688: what the agent does when setup has a question no one can answer."""
+    print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
+    print("      Setup asks before it installs anything, and no one can answer here.")
+    print("      Tell the instructor in plain words what it will set up on their computer:")
+    print("      uv (the tool setup runs on), Python " + TARGET_PYTHON + " for the toolkit (kept apart")
+    print("      from the computer's own Python), the toolkit's packages, a browser it uses to")
+    print("      read shared AI chat links (~92 MB), and this course's settings file (.env).")
+    print("      On their yes, run setup again with --yes.")
 
 
 def run_subprocess(args: list[str], *, cwd: Path | None = None, timeout: int = 120) -> bool:
@@ -1242,7 +1262,13 @@ def main() -> int:
     ]
 
     for fn in step_funcs:
-        ok = fn()
+        try:
+            ok = fn()
+        except NoOneToAnswer:
+            print_needs_a_yes()
+            print()
+            print("cb-init stopped. Address the message above + re-run.")
+            return 1
         if not ok and not args.check:
             # Normal-mode failure: stop. In --check mode, continue so the
             # operator sees the full plan.
