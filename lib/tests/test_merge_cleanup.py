@@ -273,8 +273,8 @@ def test_historical_lines_reads_non_ascii_history_correctly(tmp_path):
 # from, so they can never drift into two different experiences again.
 # ---------------------------------------------------------------------------
 
-def test_default_course_content_carries_toyota_and_hermes_for_both_layouts():
-    for flat in (True, False):
+def test_default_course_content_carries_toyota_and_hermes_for_flat():
+    for flat in (True,):
         body = default_course_content(flat=flat)
         assert "Genchi Gembutsu" in body
         assert "Jidoka" in body
@@ -295,10 +295,13 @@ def test_default_course_content_flat_has_no_nested_path_prefix():
     assert "lib/tools/" in body
 
 
-def test_default_course_content_nested_keeps_the_path_prefix():
+def test_default_course_content_nested_is_short_and_keeps_the_path_prefix():
+    """#705: the nested AGENTS.md carries the constitution, so its starter
+    section only says where things are, plus the HERMES stub."""
     body = default_course_content(flat=False)
-    assert "canvas-toolbox/lib/tools/" in body
-    assert "canvas-toolbox/lib/agents/knowledge/toolkit_reuse_knowledge.md" in body
+    assert "uv run python canvas-toolbox/lib/tools/" in body
+    assert "cb_update.py --pull --apply" in body and "HERMES Learning" in body
+    assert "Genchi Gembutsu" not in body and len(body.encode()) < 1024
 
 
 def test_default_course_content_is_valid_as_a_course_half():

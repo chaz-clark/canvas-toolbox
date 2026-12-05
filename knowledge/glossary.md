@@ -381,7 +381,7 @@ _Avoid_: Course repo, consumer repo, consumer
 The current install shape, where the toolkit's files live directly in the course folder.
 
 **Nested layout**:
-The older install shape, where the toolkit is a visible subfolder of the course folder.
+The install shape where the toolkit is a visible subfolder of the course folder (`canvas-toolbox/`), and the course folder's AGENTS.md holds a copy of the constitution, then the course's own section, so any AI tool opened there loads the rules.
 _Avoid_: Legacy mode
 
 **Update ping**:

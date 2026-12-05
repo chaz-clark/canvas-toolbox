@@ -834,8 +834,18 @@ def main() -> int:
     elif shim_status == "missing-target":
         print("  ↳ no AGENTS.md at the course root, so there is nothing to point at.")
 
-    fname, status = refresh_pointer(course_root, args.apply)
-    print(f"\nConstitution+skills pointer in {fname}: {status}")
+    if (course_root / "CLAUDE.md").is_file() and not (course_root / "AGENTS.md").is_file():
+        # A course that keeps its context in CLAUDE.md only: unchanged behaviour.
+        fname, status = refresh_pointer(course_root, args.apply)
+        print(f"\nConstitution+skills pointer in {fname}: {status}")
+    else:
+        # #705: the course folder's AGENTS.md holds the toolkit's rules, refreshed here.
+        from course_agents_md import describe, ensure_nested_agents_md, ensure_venv_link
+        toolkit_dir = course_root / toolkit_subdir
+        status = ensure_nested_agents_md(course_root, toolkit_dir, __version__, args.apply)
+        print(f"\nCourse AGENTS.md (the toolkit's rules + the course's section): {describe(status)}")
+        print(f"Tools from the course folder (.venv → {toolkit_subdir}/.venv): "
+              f"{ensure_venv_link(course_root, toolkit_dir, args.apply)}")
     print(f"GLOSSARY-MAP.md: {ensure_glossary_map(course_root, toolkit_subdir, args.apply)}")
 
     from _grading_area import (SELECTIVE_ASK, describe, ensure_grading_area,

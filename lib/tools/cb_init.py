@@ -140,20 +140,6 @@ try:
 except ImportError:
     _ensure_guardian_hook = None
 
-try:
-    # ONE canonical course-half body (Quality Discipline + grading pointer +
-    # vendored-tools reminder + HERMES stub) — shared with cb_flatten.py's flat
-    # "fresh" AGENTS.md path so nested and flat installs can never drift into
-    # two different first-course-section experiences (#317 follow-up).
-    from merge_cleanup import default_course_content
-except ImportError:
-    default_course_content = None
-
-# (The HG-5 grading-protocol pointer used to be imported here directly for
-# step_12's stub; that now goes through merge_cleanup.default_course_content(),
-# which imports it itself — #317 follow-up.)
-
-
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
@@ -871,7 +857,7 @@ def step_9_surface_docs(*, mode: str) -> bool:
     print("Step 9/14: setup complete.")
     print()
     print("Next:")
-    print("  • Read " + str(REPO_ROOT) + "/AGENTS.md — Active Context tells you what's where")
+    print("  • Read AGENTS.md in the course folder: the toolkit's rules, then the course's own section")
     print("  • What the instructor can ask once setup finishes, in plain words:")
     print('      "Run a course health audit."  "Help me grade <assignment>."')
     print("      More: README → What you can ask your AI agent to do.")
@@ -985,10 +971,10 @@ def step_12_generate_agents_md(*, course_root: Path, is_subdir: bool, mode: str,
     """Generate course-specific AGENTS.md content — every ADOPTER course needs
     this, nested or flat, but the SHAPE differs:
 
-    Nested: two files. `canvas-toolbox/AGENTS.md` is the toolkit's own; this
-    writes a SEPARATE course-root stub that points at it and carries the
-    course-specific half (Quality Discipline, grading pointer, vendored-tools
-    reminder, HERMES stub) via merge_cleanup.default_course_content(flat=False).
+    Nested (#705): the course folder's AGENTS.md is a copy of the toolkit's
+    constitution (course_agents_md), then the course's own section; an older
+    file becomes that section, after a backup. Also links `.venv` to the
+    toolkit's environment, so tools run from the course folder.
 
     Flat: ONE file. cb_flatten.py's own apply_agents_md_step() already writes
     the merged AGENTS.md — constitution + the same shared course-half, via
@@ -1021,43 +1007,16 @@ def step_12_generate_agents_md(*, course_root: Path, is_subdir: bool, mode: str,
               "generate it directly here.")
         return check_only  # advisory in --check; a real failure otherwise
 
-    if agents_md_path.exists():
-        print(f"Step 12/14: ✓ AGENTS.md exists at {agents_md_path} — skipping.")
-        return True
-
+    # #705: the course folder's AGENTS.md holds the toolkit's rules (every AI tool
+    # loads the AGENTS.md where it opens; none follows a pointer), then the
+    # course's own section. An older file becomes that section, after a backup.
+    from course_agents_md import describe, ensure_nested_agents_md, ensure_venv_link
+    status = ensure_nested_agents_md(course_root, REPO_ROOT, __version__, apply=not check_only)
+    print(f"Step 12/14: course AGENTS.md: {describe(status)}")
+    venv = ensure_venv_link(course_root, REPO_ROOT, apply=not check_only)
+    print(f"  tools from this folder (.venv → {REPO_ROOT.name}/.venv): {venv}")
     if check_only:
-        print("Step 12/14: would generate course-specific AGENTS.md")
         return True
-
-    course_body = (default_course_content(flat=False) if default_course_content
-                  else "[merge_cleanup.py unavailable — re-sync the toolkit, then "
-                       "re-run cb-init to fill this section in]")
-
-    # Create stub that references canvas-toolbox/AGENTS.md
-    stub_content = f"""---
-name: {course_root.name}-context
-description: Course-specific context for {course_root.name}
----
-
-# {course_root.name}
-
-This course uses canvas-toolbox for Canvas course management.
-
-## Toolkit Documentation
-
-See [canvas-toolbox/AGENTS.md](canvas-toolbox/AGENTS.md) for:
-- Available tools and CLI commands
-- Agent knowledge and workflows
-- Canvas API patterns
-
----
-
-{course_body}
-"""
-
-    agents_md_path.write_text(stub_content, encoding="utf-8")
-    print(f"  ✓ Created AGENTS.md stub at {agents_md_path}")
-    print("    This file will grow with HERMES learning as you work with Claude.")
 
     # Claude Code does NOT read AGENTS.md — it reads CLAUDE.md / .claude/CLAUDE.md.
     # Without this shim the file we just wrote never reaches a session. Imported
