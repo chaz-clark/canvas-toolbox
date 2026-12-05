@@ -857,7 +857,10 @@ def step_9_surface_docs(*, mode: str) -> bool:
     print("Step 9/14: setup complete.")
     print()
     print("Next:")
-    print("  • Read AGENTS.md in the course folder: the toolkit's rules, then the course's own section")
+    if mode == "adopter":
+        print("  • Read AGENTS.md in the course folder: the toolkit's rules, then the course's own section")
+    else:
+        print("  • Read " + str(REPO_ROOT) + "/AGENTS.md — Active Context tells you what's where")
     print("  • What the instructor can ask once setup finishes, in plain words:")
     print('      "Run a course health audit."  "Help me grade <assignment>."')
     print("      More: README → What you can ask your AI agent to do.")
@@ -1010,11 +1013,15 @@ def step_12_generate_agents_md(*, course_root: Path, is_subdir: bool, mode: str,
     # #705: the course folder's AGENTS.md holds the toolkit's rules (every AI tool
     # loads the AGENTS.md where it opens; none follows a pointer), then the
     # course's own section. An older file becomes that section, after a backup.
-    from course_agents_md import describe, ensure_nested_agents_md, ensure_venv_link
+    from course_agents_md import (describe, describe_venv, ensure_nested_agents_md,
+                                  ensure_venv_link, size_warning)
     status = ensure_nested_agents_md(course_root, REPO_ROOT, __version__, apply=not check_only)
-    print(f"Step 12/14: course AGENTS.md: {describe(status)}")
+    print(f"Step 12/14: the course folder's AGENTS.md: {describe(status)}")
+    warning = size_warning(course_root)
+    if warning:
+        print(warning)
     venv = ensure_venv_link(course_root, REPO_ROOT, apply=not check_only)
-    print(f"  tools from this folder (.venv → {REPO_ROOT.name}/.venv): {venv}")
+    print(f"  Running tools from the course folder: {describe_venv(venv)}")
     if check_only:
         return True
 

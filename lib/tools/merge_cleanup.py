@@ -152,8 +152,8 @@ def default_course_content(*, flat: bool) -> str:
         return """## This course folder
 
 The toolkit lives in `canvas-toolbox/`. Run its tools from this folder:
-`uv run python canvas-toolbox/lib/tools/<tool>.py` (the `.venv` here points at the
-toolkit's own). Skills are in `.claude/skills/`. To update the toolkit and the rules
+`uv run python canvas-toolbox/lib/tools/<tool>.py` (setup links `.venv` here to the
+toolkit's environment). Skills are in `.claude/skills/`. To update the toolkit and the rules
 above: `uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply`, only after
 the instructor says yes.
 

@@ -125,6 +125,11 @@ def inject_grading_pointer(text: str) -> tuple[str, bool]:
             return text, False              # already current — no-op
         return text[:start] + block + text[end:], True   # stale → refresh in place
 
+    if "<!-- canvas-toolbox:course-content -->" in text:
+        # #705: this AGENTS.md already holds the constitution (grading rules
+        # included); inserting after its first heading would edit the toolkit's half.
+        return text, False
+
     lines = text.splitlines(keepends=True)
     idx = next((i for i, ln in enumerate(lines) if ln.startswith("# ")), None)
 

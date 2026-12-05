@@ -66,7 +66,9 @@ def test_an_update_refreshes_the_rules_and_keeps_the_course_section_byte_for_byt
     mine = "## Course Context\n\nWe grade labs on Fridays (fake note).\n\n  indented, kept  \n"
     i, j = text.index(m.COURSE_MARKER) + len(m.COURSE_MARKER), text.index(m.COURSE_END)
     (root / "AGENTS.md").write_text(text[:i] + "\n\n" + mine + "\n" + text[j:])
-    assert c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True) == "refreshed"
+    # Not a git clone here, so the old copy can't be checked against its tag: backed up.
+    assert c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True) == "refreshed-backed-up"
+    assert (root / c.REFRESH_BACKUP_NAME).read_text() == text[:i] + "\n\n" + mine + "\n" + text[j:]
     new = (root / "AGENTS.md").read_text()
     assert m.split_merged(new)[0].rstrip() == COPY.rstrip()
     assert mine.strip() in new and "indented, kept  \n" in new
@@ -80,7 +82,7 @@ def test_the_old_pointer_file_becomes_the_course_section_after_a_backup(course):
            "- Available tools and CLI commands\n- Agent knowledge and workflows\n- Canvas API patterns\n\n"
            "---\n\n## Course Context\n\nLate work: 10% a day (fake).\n")
     (root / "AGENTS.md").write_text(old)
-    assert c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True) == "upgraded"
+    assert c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True) == "upgraded-backed-up"
     assert (root / c.BACKUP_NAME).read_text() == old
     new = (root / "AGENTS.md").read_text()
     _, course_half = m.split_merged(new)
@@ -92,7 +94,7 @@ def test_the_old_pointer_file_becomes_the_course_section_after_a_backup(course):
 def test_a_hand_written_agents_md_is_kept_whole_as_the_course_section(course):
     root, kit = course
     (root / "AGENTS.md").write_text("# My notes (fake)\n\nAlways cc the TA.\n")
-    assert c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True) == "upgraded"
+    assert c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True) == "upgraded-backed-up"
     assert "# My notes (fake)\n\nAlways cc the TA." in m.split_merged((root / "AGENTS.md").read_text())[1]
 
 
@@ -143,3 +145,73 @@ def test_an_upgrade_drops_old_starter_blocks_only_when_unedited(course):
     assert "NEVER hand-write (our rule)" in half          # edited: kept
     assert "Toyota Production System" not in half and "old pointer" not in half
     assert "Run tools from the course root" not in half
+
+
+def test_text_appended_after_the_end_marker_survives_a_refresh(course):
+    """Review of #710: agents append notes at the end of AGENTS.md, after the end
+    marker; a refresh must keep them."""
+    root, kit = course
+    c.ensure_nested_agents_md(root, kit, "9.9.8", apply=True)
+    with open(root / "AGENTS.md", "a") as f:
+        f.write("\nAppended learning (fake): quizzes reopen Mondays.\n")
+    c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True)
+    new = (root / "AGENTS.md").read_text()
+    assert "Appended learning (fake): quizzes reopen Mondays." in m.split_merged(new)[1]
+    assert new.rstrip().endswith(m.COURSE_END)
+
+
+def test_an_unedited_copy_refreshes_without_a_backup(course):
+    """The old copy is checked against its version's tagged AGENTS.md in the clone."""
+    import subprocess
+    root, kit = course
+    for cmd in (["init", "-q"], ["add", "AGENTS.md"],
+                ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"],
+                ["tag", "v9.9.8"]):
+        subprocess.run(["git", "-C", str(kit), *cmd], check=True)
+    c.ensure_nested_agents_md(root, kit, "9.9.8", apply=True)
+    assert c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True) == "refreshed"
+    assert not (root / c.REFRESH_BACKUP_NAME).exists()
+    text = (root / "AGENTS.md").read_text().replace("## Handoff recognition", "## Handoff recognition\n\nOur edit.")
+    (root / "AGENTS.md").write_text(text)
+    # now 9.9.9's copy isn't tagged and was edited: backed up
+    c.ensure_nested_agents_md(root, kit, "9.9.10", apply=True)
+    assert "Our edit." in (root / c.REFRESH_BACKUP_NAME).read_text()
+
+
+def test_a_second_upgrade_never_overwrites_the_first_backup(course):
+    root, kit = course
+    (root / "AGENTS.md").write_text("ORIGINAL v1 (fake)\n")
+    c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True)
+    (root / "AGENTS.md").write_text("ORIGINAL v2 (fake)\n")
+    c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True)
+    assert (root / c.BACKUP_NAME).read_text() == "ORIGINAL v1 (fake)\n"
+    assert (root / c.BACKUP_NAME.replace(".md", ".1.md")).read_text() == "ORIGINAL v2 (fake)\n"
+
+
+def test_an_upgrade_keeps_an_added_bullet_and_blank_lines_in_code(course):
+    root, kit = course
+    old = ("# ds-fake\n\n## Toolkit Documentation\n\nSee [canvas-toolbox/AGENTS.md](canvas-toolbox/AGENTS.md) for:\n"
+           "- Available tools and CLI commands\n- Agent knowledge and workflows\n- Canvas API patterns\n"
+           "- MY OWN BULLET: grade lab 3 by hand (fake)\n\n---\n\n```yaml\nb: 2\n\n\nc: 3\n```\n")
+    (root / "AGENTS.md").write_text(old)
+    c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True)
+    half = m.split_merged((root / "AGENTS.md").read_text())[1]
+    assert "MY OWN BULLET: grade lab 3 by hand (fake)" in half
+    assert "b: 2\n\n\nc: 3" in half
+
+
+def test_a_mis_marked_toolkit_agents_md_leaves_the_course_file_alone(course):
+    root, kit = course
+    (kit / "AGENTS.md").write_text(SOURCE + "\n" + m.TOOLKIT_ONLY_START + " oops -->\n")
+    (root / "AGENTS.md").write_text("mine (fake)\n")
+    assert c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True) == "skip-bad-markers"
+    assert (root / "AGENTS.md").read_text() == "mine (fake)\n"
+
+
+def test_size_warning_only_past_codexs_limit(course):
+    root, kit = course
+    c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True)
+    assert c.size_warning(root) is None
+    with open(root / "AGENTS.md", "a") as f:
+        f.write("x" * 5000)
+    assert "Codex reads only the first 32,768" in c.size_warning(root)

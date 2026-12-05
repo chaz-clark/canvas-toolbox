@@ -31,11 +31,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _legacy_course_blocks import LEGACY_NESTED_BLOCKS  # noqa: E402
 from merge_cleanup import (  # noqa: E402
-    COURSE_END, COURSE_MARKER, course_constitution, default_course_content, split_merged,
+    CODEX_BUDGET_BYTES, COURSE_END, COURSE_MARKER, course_constitution, default_course_content,
 )
 
-COPY_STAMP = "<!-- canvas-toolbox:copy v{version} (updates rewrite everything above the course section; edit the course section) -->"
+COPY_STAMP = ("<!-- canvas-toolbox:copy v{version} (updates rewrite everything above the "
+              "course's own section; edit that section) -->")
+_STAMP = re.compile(r"<!-- canvas-toolbox:copy v(\S+) ")
 BACKUP_NAME = "AGENTS.before-nested-copy.md"
+REFRESH_BACKUP_NAME = "AGENTS.before-update.md"
 
 # Toolkit folders the constitution names by path. In a nested course folder they
 # live under canvas-toolbox/. A path already inside another path (`.claude/skills/`,
@@ -58,9 +61,12 @@ def nested_copy(source_text: str, version: str, toolkit_subdir: str = "canvas-to
 
 
 _LEGACY_FRONTMATTER = re.compile(r"\A---\nname: [^\n]*-context\ndescription: [^\n]*\n---\n+")
+# The old pointer section exactly as setup wrote it: an added bullet stops the match.
 _LEGACY_POINTER = re.compile(
-    r"## Toolkit Documentation\n\nSee \[[^\]]*AGENTS\.md\]\([^)]*AGENTS\.md\) for:\n"
-    r"(?:- [^\n]*\n)*\n?(?:---\n+)?")
+    r"## Toolkit Documentation\n\nSee \[canvas-toolbox/AGENTS\.md\]\(canvas-toolbox/AGENTS\.md\) for:\n"
+    r"- Available tools and CLI commands\n- Agent knowledge and workflows\n- Canvas API patterns\n"
+    r"\n(?:---\n\n)?")
+_DROPPED = "\x00dropped\x00"
 
 
 _GRADING_POINTER = re.compile(r"<!-- canvas-toolbox:grading-protocol-pointer -->.*?"
@@ -75,21 +81,54 @@ def legacy_course_half(text: str) -> str:
     exactly. Everything else, edited blocks included, is kept as written."""
     text = _LEGACY_FRONTMATTER.sub("", text, count=1)
     text = _LEGACY_POINTER.sub("", text, count=1)
-    text = _GRADING_POINTER.sub("", text, count=1)
+    text = _GRADING_POINTER.sub(_DROPPED, text, count=1)
     parts = text.split("\n---\n")
-    kept = [p for p in parts if p.strip("\n") not in LEGACY_NESTED_BLOCKS and p.strip()]
-    return re.sub(r"\n{3,}", "\n\n", "\n---\n".join(kept)).strip("\n") + "\n"
+    kept = [p for p in parts
+            if p.strip("\n") not in LEGACY_NESTED_BLOCKS and p.strip() != _DROPPED]
+    return "\n---\n".join(kept).replace(_DROPPED, "").strip("\n") + "\n"
 
 
 def _join(toolkit_half: str, course_half: str) -> str:
     return f"{toolkit_half.rstrip()}\n\n{COURSE_MARKER}\n\n{course_half.strip(chr(10))}\n\n{COURSE_END}\n"
 
 
-def _course_half_of(text: str) -> str:
-    _, course = split_merged(text)
-    course = course or ""
-    end = course.rfind(COURSE_END)
-    return course[:end] if end != -1 else course
+def _split(text: str) -> tuple[str, str]:
+    """(toolkit half, course half) of a file with the course marker. The course
+    half is everything after the marker, minus the last end marker only: text an
+    agent appended after the end marker, or a quoted marker, is kept."""
+    i = text.index(COURSE_MARKER)
+    after = text[i + len(COURSE_MARKER):]
+    j = after.rfind(COURSE_END)
+    if j != -1:
+        after = after[:j] + after[j + len(COURSE_END):]
+    return text[:i], after
+
+
+def _copy_unedited(toolkit_half: str, toolkit_dir: Path) -> bool:
+    """True only when the part above the course marker is exactly the copy its
+    stamp's toolkit version wrote (read from that version's tag in the clone).
+    Anything else, including "can't tell", means it may hold someone's edits."""
+    m = _STAMP.search(toolkit_half)
+    if not m:
+        return False
+    r = subprocess.run(["git", "-C", str(toolkit_dir), "show", f"v{m.group(1)}:AGENTS.md"],
+                       capture_output=True)
+    if r.returncode:
+        return False
+    try:
+        old = nested_copy(r.stdout.decode("utf-8"), m.group(1), toolkit_dir.name)
+    except (UnicodeDecodeError, ValueError):
+        return False
+    return old.rstrip() == toolkit_half.rstrip()
+
+
+def _free_name(course_root: Path, name: str) -> Path:
+    """A backup path that never overwrites an earlier backup."""
+    path, n = course_root / name, 1
+    while path.exists():
+        path = course_root / name.replace(".md", f".{n}.md")
+        n += 1
+    return path
 
 
 def ensure_nested_agents_md(course_root: Path, toolkit_dir: Path, version: str,
@@ -101,26 +140,45 @@ def ensure_nested_agents_md(course_root: Path, toolkit_dir: Path, version: str,
     if not (toolkit_dir / "AGENTS.md").is_file():
         return "skip-no-toolkit-agents-md"
     source = (toolkit_dir / "AGENTS.md").read_text(encoding="utf-8")
-    copy = nested_copy(source, version, toolkit_dir.name)
+    try:
+        copy = nested_copy(source, version, toolkit_dir.name)
+    except ValueError:  # an unmatched toolkit-only marker: leave the course's file alone
+        return "skip-bad-markers"
     target = course_root / "AGENTS.md"
+    backup = None
     if not target.is_file():
         status, new = "fresh", _join(copy, default_course_content(flat=False))
     else:
         old = target.read_text(encoding="utf-8")
         if COURSE_MARKER in old:
-            toolkit_half, _ = split_merged(old)
+            toolkit_half, course_half = _split(old)
             if toolkit_half.rstrip() == copy.rstrip():
                 return "up-to-date"
-            status, new = "refreshed", _join(copy, _course_half_of(old))
+            status, new = "refreshed", _join(copy, course_half)
+            if not _copy_unedited(toolkit_half, toolkit_dir):
+                backup = REFRESH_BACKUP_NAME
         else:
-            status, new = "upgraded", _join(copy, legacy_course_half(old))
+            status, new, backup = "upgraded", _join(copy, legacy_course_half(old)), BACKUP_NAME
     if not apply:
         return f"would-{status}"
-    if status == "upgraded":
-        # Backup first: a crash between the two writes must never lose the course's only copy.
-        (course_root / BACKUP_NAME).write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
+    if backup:
+        # Backup first: a crash between the two writes must never lose the course's text.
+        _free_name(course_root, backup).write_text(target.read_text(encoding="utf-8"),
+                                                    encoding="utf-8")
+        status += "-backed-up"
     target.write_text(new, encoding="utf-8")
     return status
+
+
+def size_warning(course_root: Path) -> str | None:
+    """A plain warning when the course folder's AGENTS.md is past Codex's 32 KiB
+    (Codex cuts the end, which is the course's own section)."""
+    path = course_root / "AGENTS.md"
+    n = len(path.read_bytes()) if path.is_file() else 0
+    if n <= CODEX_BUDGET_BYTES:
+        return None
+    return (f"  ⚠ AGENTS.md is {n:,} bytes; Codex reads only the first {CODEX_BUDGET_BYTES:,}, "
+            "so it would miss the end of the course's own section. Shorten that section.")
 
 
 def ensure_venv_link(course_root: Path, toolkit_dir: Path, apply: bool) -> str:
@@ -143,8 +201,10 @@ def ensure_venv_link(course_root: Path, toolkit_dir: Path, apply: bool) -> str:
     try:
         if os.name == "nt":
             # A junction needs no admin rights or Developer Mode, unlike a symlink.
+            # Output left as bytes: cmd writes in the console code page, and a
+            # non-ASCII user name must not crash setup here.
             r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
-                               capture_output=True, text=True)
+                               capture_output=True)
             if r.returncode:
                 return "failed"
         else:
@@ -164,15 +224,37 @@ def _ignore_line(course_root: Path, line: str) -> None:
 
 
 STATUS_WORDS = {
-    "fresh": "written: the toolkit's rules, then a starter course section",
-    "refreshed": "the toolkit's rules refreshed; the course section kept as it was",
-    "upgraded": f"now holds the toolkit's rules above the course's own text (old file kept as {BACKUP_NAME})",
+    "fresh": "written: the toolkit's rules, then a starter for the course's own section",
+    "refreshed": "the toolkit's rules refreshed; the course's own section kept",
+    "refreshed-backed-up": ("the toolkit's rules refreshed; the course's own section kept. The part "
+                            f"above it had changed, so the old file is kept as {REFRESH_BACKUP_NAME}"),
+    "upgraded": "now holds the toolkit's rules above the course's own text",
+    "upgraded-backed-up": ("now holds the toolkit's rules above the course's own text "
+                           f"(old file kept as {BACKUP_NAME})"),
     "up-to-date": "up to date",
     "skip-no-toolkit-agents-md": "left alone: the toolkit folder has no AGENTS.md to copy",
+    "skip-bad-markers": ("left alone: the toolkit's AGENTS.md has an unmatched toolkit-only "
+                         "marker. AGENT: report this as a toolkit bug"),
+}
+
+VENV_WORDS = {
+    "linked": "linked, so the toolkit's tools run from this folder",
+    "present": "already linked",
+    "skip-course-project": ("this folder has its own pyproject.toml, so tools use that; it needs "
+                            "the toolkit's dependencies"),
+    "skip-exists": "this folder already has its own .venv, left alone",
+    "skip-no-toolkit-venv": "the toolkit's environment isn't installed yet (step 4 makes it)",
+    "failed": "couldn't make the link; tools may not run from this folder until it's made",
+    "would-link": "would link it to the toolkit's environment",
 }
 
 
 def describe(status: str) -> str:
-    would = status.startswith("would-")
-    words = STATUS_WORDS.get(status.removeprefix("would-"), status)
-    return f"would be {words}" if would and status != "would-up-to-date" else words
+    if status.startswith("would-"):
+        base = status.removeprefix("would-")
+        return "up to date" if base == "up-to-date" else f"would be {STATUS_WORDS.get(base, base)}"
+    return STATUS_WORDS.get(status, status)
+
+
+def describe_venv(status: str) -> str:
+    return VENV_WORDS.get(status, status)

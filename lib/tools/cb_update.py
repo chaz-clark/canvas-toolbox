@@ -828,12 +828,15 @@ def main() -> int:
         print(f"Constitution+skills pointer in {fname}: {status}")
     else:
         # #705: the course folder's AGENTS.md holds the toolkit's rules, refreshed here.
-        from course_agents_md import describe, ensure_nested_agents_md, ensure_venv_link
+        import course_agents_md as cam
         toolkit_dir = course_root / toolkit_subdir
-        status = ensure_nested_agents_md(course_root, toolkit_dir, __version__, args.apply)
-        print(f"Course AGENTS.md (the toolkit's rules + the course's section): {describe(status)}")
-        print(f"Tools from the course folder (.venv → {toolkit_subdir}/.venv): "
-              f"{ensure_venv_link(course_root, toolkit_dir, args.apply)}")
+        status = cam.ensure_nested_agents_md(course_root, toolkit_dir, __version__, args.apply)
+        print(f"The course folder's AGENTS.md: {cam.describe(status)}")
+        warning = cam.size_warning(course_root)
+        if warning:
+            print(warning)
+        venv = cam.ensure_venv_link(course_root, toolkit_dir, args.apply)
+        print(f"Running tools from the course folder: {cam.describe_venv(venv)}")
 
     shim_link, shim_rel = plan_claude_shim(course_root)
     shim_status = install_claude_shim(shim_link, shim_rel, args.apply)
