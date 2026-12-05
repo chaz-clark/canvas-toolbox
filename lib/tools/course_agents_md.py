@@ -78,7 +78,7 @@ def legacy_course_half(text: str) -> str:
     text = _GRADING_POINTER.sub("", text, count=1)
     parts = text.split("\n---\n")
     kept = [p for p in parts if p.strip("\n") not in LEGACY_NESTED_BLOCKS and p.strip()]
-    return "\n---\n".join(kept).strip("\n") + "\n"
+    return re.sub(r"\n{3,}", "\n\n", "\n---\n".join(kept)).strip("\n") + "\n"
 
 
 def _join(toolkit_half: str, course_half: str) -> str:
