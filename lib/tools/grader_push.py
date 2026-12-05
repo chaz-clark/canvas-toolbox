@@ -934,10 +934,10 @@ def filter_group_mirror_rows(
         if not is_group_mirror_row(r):
             kept.append(r)  # rep row (or non-group row, in mixed contexts)
             continue
-        # Mirrored row — operator can override by setting final_grade
+        # Mirrored row: a grade typed for it is kept so the caller can refuse it (#677)
         final = (r.get("final_grade") or "").strip()
         if final:
-            kept.append(r)  # explicit operator override; push individually
+            kept.append(r)  # refused by the caller (#677)
         else:
             dropped.append(r)  # Canvas distributes from the rep
 
@@ -1211,6 +1211,10 @@ def fetch_assignment_lock_state(
             # one is attached (maintainer rule). Read in the same call.
             "points_possible": a.get("points_possible"),
             "use_rubric_for_grading": bool(a.get("use_rubric_for_grading")),
+            # #677: the group setting as Canvas has it now, against the one recorded
+            # when the submissions were brought in.
+            "group_category_id": a.get("group_category_id"),
+            "grade_group_students_individually": bool(a.get("grade_group_students_individually")),
             "rubric_points": (((a.get("rubric_settings") or {}).get("points_possible"))
                               if (a.get("rubric_settings") or {}).get("points_possible") is not None
                               else (sum(float(c.get("points") or 0) for c in a["rubric"])
@@ -2321,7 +2325,7 @@ def _main() -> int:
         # (grade_student grades every member unless the assignment grades students
         # individually), so a member's own grade would regrade the group. Refused.
         own = [r for r in rows if is_group_mirror_row(r) and (r.get("final_grade") or "").strip()]
-        if own:
+        if own and not args.comments_only:
             print("\n⛔ On this assignment the group shares one grade, and Canvas gives a grade "
                   "sent for any member to the whole group. These members have their own grade "
                   "in the review sheet, so nothing was sent:", file=sys.stderr)
@@ -2330,9 +2334,9 @@ def _main() -> int:
                       f"{r['final_grade'].strip()}", file=sys.stderr)
             print("   To give them the group's grade, clear their grade in the review sheet. To "
                   "give them a different grade, the assignment has to grade students "
-                  "individually in Canvas (a setting for every group); after that, download "
-                  "the submissions again so the grading folder knows, and grade each member. "
-                  "Then run this again.", file=sys.stderr)
+                  "individually in Canvas (a setting for every group); after that, bring the "
+                  "submissions in again from Canvas so the grading folder knows, and grade each member. "
+                  "A changed review sheet needs a new review; then run this again.", file=sys.stderr)
             return 2
 
     # Issue #100: build a key → row lookup so the push loop can check
@@ -2492,6 +2496,20 @@ def _main() -> int:
         print(f"WARN: couldn't read the assignment from Canvas ({why}); lock-state checks "
               "disabled.", file=sys.stderr)
         lock_state = {"locked_now": False, "grading_type": "", "submission_types": []}
+    # #677: the group setting the grading folder was brought in with must still be
+    # Canvas's. Switched to one grade per group since, every member's row would be sent
+    # and the last one sent would set the whole group's grade.
+    if "group_category_id" in lock_state and not args.comments_only:
+        shared_now = bool(lock_state["group_category_id"]) and \
+            not lock_state["grade_group_students_individually"]
+        if shared_now != is_shared_group_mode:
+            now = ("gives each group one grade" if shared_now
+                   else "grades each student on their own")
+            print(f"⛔ In Canvas this assignment now {now}, which isn't how it was when the "
+                  "submissions were brought in. Nothing was sent. Bring the submissions in "
+                  "again from Canvas so the grading folder matches, then run this again.",
+                  file=sys.stderr)
+            return 2
     grading_type = (lock_state.get("grading_type") or "").strip()
     marks_by_key: dict[str, dict] = {}  # #667: the rubric marks sent with each grade
     if not args.comments_only:

@@ -239,7 +239,7 @@ grades immediately) — only when the instructor asks for that. Never add either
   gives a grade sent for any member to the whole group, so the update stops before
   anything is sent and names the member. Ask the instructor: clear that grade (they get
   the group's), or set the assignment in Canvas to grade students individually (it
-  applies to every group), download the submissions again, and grade each member.
+  applies to every group), bring the submissions in again from Canvas, and grade each member.
 - **Add or FIX comments after grading → `--comments-only`.** To attach feedback to
   ALREADY-GRADED work (grade now, comment later) or replace a wrong comment, use
   `--comments-only`: it sends the comment, leaves the grade untouched, bypasses the
