@@ -1028,7 +1028,16 @@ def step_12_generate_agents_md(*, course_root: Path, is_subdir: bool, mode: str,
     # Claude Code does NOT read AGENTS.md — it reads CLAUDE.md / .claude/CLAUDE.md.
     # Without this shim the file we just wrote never reaches a session. Imported
     # here rather than at module scope because cb_update imports THIS module.
-    from cb_update import CLAUDE_SHIM, install_claude_shim, plan_claude_shim
+    from cb_update import (CLAUDE_SHIM, SKILL_RUNTIMES, SKILLS, ensure_gitignore,
+                           install_claude_shim, install_skill_symlinks, plan_claude_shim,
+                           plan_skill_symlinks)
+    # #706: the skills, for every AI tool (.claude/skills and .agents/skills).
+    for runtime in SKILL_RUNTIMES:
+        plan = plan_skill_symlinks(course_root, REPO_ROOT.name, SKILLS, runtime)
+        done = install_skill_symlinks(plan, apply=True)
+        ok = sum(st in ("present", "linked", "copied") for _, st in done)
+        print(f"  ✓ skills in {runtime}/skills/: {ok} of {len(SKILLS)}")
+    ensure_gitignore(course_root, SKILLS, apply=True)
     link, rel = plan_claude_shim(course_root)
     status = install_claude_shim(link, rel, apply=True)
     print(f"  ✓ {CLAUDE_SHIM} → {rel} ({status}) — Claude Code reads CLAUDE.md, "

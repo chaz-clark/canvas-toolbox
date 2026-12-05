@@ -86,17 +86,20 @@ except ImportError:
     _global_problems = None
 
 SKILLS = ["grading", "course-build", "audit", "accommodations", "ferpa-deid",
-          "title-iv", "voicing", "improve"]
+          "title-iv", "voicing", "improve", "scheduled-peer-review"]
+# #706: Claude Code (and Copilot, Cline) read .claude/skills; Codex, Copilot and
+# Antigravity read .agents/skills. The toolkit ships both (generate_adapters.py).
+SKILL_RUNTIMES = (".claude", ".agents")
 
 
 def plan_skill_symlinks(course_root: Path, toolkit_subdir: str,
-                        skills: list[str]) -> list[tuple[Path, str]]:
+                        skills: list[str], runtime: str = ".claude") -> list[tuple[Path, str]]:
     """(link_path, relative_target) for each skill — pure, testable."""
-    skills_root = course_root / ".claude" / "skills"
+    skills_root = course_root / runtime / "skills"
     out = []
     for s in skills:
         link = skills_root / s
-        target_abs = course_root / toolkit_subdir / ".claude" / "skills" / s
+        target_abs = course_root / toolkit_subdir / runtime / "skills" / s
         out.append((link, os.path.relpath(target_abs, skills_root)))
     return out
 
@@ -261,6 +264,7 @@ def ensure_gitignore(course_root: Path, skills: list[str], apply: bool) -> str:
     lines = existing.splitlines()
     wanted = [f".claude/skills/{s}" for s in skills]        # no trailing slash — see above
     legacy = {_BLANKET, *(f"{w}/" for w in wanted)}         # blanket, and 1.14.1's slashed
+    wanted += [f".agents/skills/{s}" for s in skills]       # #706: same links, other runtimes
     # The CLAUDE.md shim is ignored for the same reason: this tool re-creates it, and
     # on Windows it is a COPY of AGENTS.md — committing that would ship a duplicate
     # that drifts from the original. Slashless: it is a symlink, i.e. a file to git.
@@ -812,10 +816,13 @@ def main() -> int:
     print(f"  vendored toolkit: {toolkit_subdir}/ @ v{__version__}")
     print(f"  {'APPLYING' if args.apply else 'DRY RUN — pass --apply to write'}\n")
 
-    plan = plan_skill_symlinks(course_root, toolkit_subdir, SKILLS)
-    print("Skills → .claude/skills/ (so Claude Code activates them here):")
-    for name, status in install_skill_symlinks(plan, args.apply):
-        print(f"  {status:16} {name}")
+    for runtime in SKILL_RUNTIMES:
+        plan = plan_skill_symlinks(course_root, toolkit_subdir, SKILLS, runtime)
+        who = ("Claude Code, Copilot, Cline" if runtime == ".claude"
+               else "Codex, Copilot, Antigravity")
+        print(f"Skills → {runtime}/skills/ (so {who} find them here):")
+        for name, status in install_skill_symlinks(plan, args.apply):
+            print(f"  {status:16} {name}")
     gi_status = ensure_gitignore(course_root, SKILLS, args.apply)
     print(f"  gitignore (toolkit skills + CLAUDE.md shim, by name): {gi_status}")
     if gi_status in ("migrated", "would-migrate"):
