@@ -1,6 +1,6 @@
 [project]
 name = "canvas-toolbox"
-version = "2.26.9"
+version = "2.26.10"
 description = "Canvas LMS course-design audits + safe sync paths + AoL course-map generation. Read-only audits cover rubric coverage/quality, syllabus completeness (BYU-I 25-item rubric), CLO quality, content representation, and workload distribution. Sync paths cover master→Blueprint, Page-level orphan cleanup, and per-resource pulls. Agent-facing knowledge surfaces in `lib/agents/`."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -29,6 +29,12 @@ dev = [
     "ruff>=0.15.21",
     "pre-commit>=4.0.0",
 ]
+
+[tool.uv]
+# #692: the dev group is for changing the toolkit, so instructors' setup leaves it
+# out. Maintainers: `uv sync --group dev` once per clone or worktree (maintainer
+# setup does it); after that `uv run pytest` keeps working.
+default-groups = []
 
 [tool.pytest.ini_options]
 testpaths = ["lib/tests"]

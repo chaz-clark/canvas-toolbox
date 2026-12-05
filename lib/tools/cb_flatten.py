@@ -468,15 +468,14 @@ def render_fresh_pyproject(course_root: Path, clone_toml: dict) -> str:
     Never used when a host file already exists (that's the HYBRID overwrite
     bug this whole function family exists to avoid, #327/m119-master) — only
     when there is nothing to protect. Carries canvas-toolbox's own runtime
-    dependencies + dev group + requires-python (what `uv sync --group dev` and
-    `pre-commit install` in cb_init.py's later steps need to actually work);
+    dependencies + requires-python (what cb_init.py's `uv sync` needs); not
+    the dev group, which is for changing the toolkit, not a course (#692);
     deliberately NOT the toolkit's own ruff/lint config, which is a style
     preference for canvas-toolbox's own codebase, not something to impose on
     every course repo. `name` is slugified from the course root's folder name —
     never "canvas-toolbox" (the exact identity-clobber #327 fixed)."""
     project = clone_toml.get("project", {})
     deps = project.get("dependencies", [])
-    dev_deps = clone_toml.get("dependency-groups", {}).get("dev", [])
     requires_python = project.get("requires-python", ">=3.11")
     slug = re.sub(r"[^a-z0-9]+", "-", course_root.name.lower()).strip("-") or "course"
 
@@ -487,11 +486,6 @@ def render_fresh_pyproject(course_root: Path, clone_toml: dict) -> str:
         f'requires-python = "{requires_python}"',
         "dependencies = [",
         *(f'    "{d}",' for d in deps),
-        "]",
-        "",
-        "[dependency-groups]",
-        "dev = [",
-        *(f'    "{d}",' for d in dev_deps),
         "]",
         "",
     ]

@@ -231,7 +231,8 @@ prose fabricates (a field script emitted *"you requested an A"* to students who 
 a C). Structured data (code, notebooks, CSVs, the gradebook) may be parsed; a letter,
 self-assessment, or reflection is comprehension data — read it, or abstain from the claim.
 
-**Always run via `uv run`** (`uv run pytest lib/tests -q`, `uv run python lib/tools/…`).
+**Always run via `uv run`** (`uv run pytest lib/tests -q`, `uv run python lib/tools/…`;
+in a new clone or worktree, `uv sync --group dev` first for pytest and ruff).
 Dependencies (`markdownify`, etc.) live in the uv venv; system `python3`/`pytest`
 reports false failures from missing modules.
 

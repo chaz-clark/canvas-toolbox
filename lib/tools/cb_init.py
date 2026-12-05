@@ -27,8 +27,8 @@ WHAT IT DOES — 14 idempotent steps
   3. Write a .env stub at course root with required fields; STOP here on
      first run so operator can fill in CANVAS_API_TOKEN / CANVAS_BASE_URL /
      CANVAS_COURSE_ID manually
-  4. `uv sync --group dev` from canvas-toolbox repo root (pulls all deps +
-     dev group: pytest, ruff, pre-commit)
+  4. `uv sync` from canvas-toolbox repo root; maintainer mode adds
+     `--group dev` (pytest, ruff, pre-commit), instructors don't need it (#692)
   5. Rust speed-up (optional; opt-in via --with-rust; 10-100x faster on very
      large courses)
   6. `uv run playwright install chromium` (~92 MB; used by
@@ -725,22 +725,26 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool,
     return False  # halt — the two required values still have to come from somewhere
 
 
-def step_4_uv_sync(*, auto_yes: bool, check_only: bool) -> bool:
+def step_4_uv_sync(*, auto_yes: bool, check_only: bool, mode: str = "maintainer") -> bool:
     # Honest message either way — uv sync is idempotent, but a fresh
     # invocation via `uv run` already auto-syncs, so we only PROMPT for a
     # fresh install. When .venv exists we just verify (no prompt).
+    # #692: the dev group (pytest, ruff, pre-commit) is for changing the toolkit;
+    # pyproject's default-groups = [] keeps it out unless asked for, here.
+    cmd = ["uv", "sync"] if mode == "adopter" else ["uv", "sync", "--group", "dev"]
+    shown = " ".join(cmd)
     venv_exists = is_uv_synced()
     if check_only:
         if venv_exists:
-            print("Step 4/14: ✓ .venv exists — would verify with `uv sync --group dev`.")
+            print(f"Step 4/14: ✓ .venv exists — would verify with `{shown}`.")
         else:
-            print("Step 4/14: would run `uv sync --group dev` (creates .venv + installs deps).")
+            print(f"Step 4/14: would run `{shown}` (creates .venv + installs deps).")
         return True
     if venv_exists:
-        print("Step 4/14: ✓ .venv exists — verifying deps with `uv sync --group dev`...")
+        print(f"Step 4/14: ✓ .venv exists — verifying deps with `{shown}`...")
     else:
-        print("Step 4/14: running `uv sync --group dev` (creates .venv + installs deps)...")
-    if not run_subprocess(["uv", "sync", "--group", "dev"], cwd=REPO_ROOT, timeout=180):
+        print(f"Step 4/14: running `{shown}` (creates .venv + installs deps)...")
+    if not run_subprocess(cmd, cwd=REPO_ROOT, timeout=180):
         return False
     print("  ✓ Deps synced.")
     return True
@@ -1306,7 +1310,7 @@ def main() -> int:
         lambda: step_2_install_python(auto_yes=args.yes, check_only=args.check),
         lambda: step_3_env_stub(course_root=COURSE_ROOT, auto_yes=args.yes, check_only=args.check,
                                 mode=mode),
-        lambda: step_4_uv_sync(auto_yes=args.yes, check_only=args.check),
+        lambda: step_4_uv_sync(auto_yes=args.yes, check_only=args.check, mode=mode),
         lambda: step_5_rust_optional(check_only=args.check, with_rust=args.with_rust),
         lambda: step_6_playwright(
             auto_yes=args.yes, check_only=args.check, skip=args.skip_playwright, mode=mode,

@@ -170,7 +170,7 @@ git merge upstream/main
 
 # If uv.lock conflicts, prefer upstream version
 git checkout --theirs uv.lock
-uv sync  # Re-sync dependencies
+uv sync --group dev  # Re-sync dependencies (--group dev keeps pytest, ruff, pre-commit)
 ```
 
 **Contributing back:**
@@ -198,8 +198,9 @@ git restore uv.lock
 # Then pull/merge upstream
 git fetch upstream && git merge upstream/main
 
-# Re-sync dependencies (regenerates uv.lock with your local uv version)
-uv sync
+# Re-sync dependencies (regenerates uv.lock with your local uv version;
+# --group dev keeps pytest, ruff, pre-commit)
+uv sync --group dev
 ```
 
 **Alternative:** If you rarely pull upstream updates and want to avoid this workflow, you can `.gitignore` the version stamp in `uv.lock`. However, this isn't recommended because `uv.lock` is meant to be committed for reproducible builds.

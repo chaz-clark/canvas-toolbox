@@ -884,3 +884,21 @@ def test_rust_step_text_is_current(capsys):
     cb_init.step_5_rust_optional(check_only=False, with_rust=False)
     out = capsys.readouterr().out
     assert "v1.5" not in out and "v2.x" not in out
+
+
+@pytest.mark.parametrize("mode,cmd", [("adopter", ["uv", "sync"]),
+                                      ("maintainer", ["uv", "sync", "--group", "dev"])])
+def test_step4_installs_developer_tools_only_for_the_toolkits_own_copy(monkeypatch, mode, cmd):
+    """#692: pyproject's default-groups = [] keeps pytest/ruff/pre-commit out of a
+    course; maintainer setup asks for them."""
+    ran = []
+    monkeypatch.setattr(cb_init, "is_uv_synced", lambda: True)
+    monkeypatch.setattr(cb_init, "run_subprocess", lambda c, **kw: ran.append(c) or True)
+    assert cb_init.step_4_uv_sync(auto_yes=False, check_only=False, mode=mode)
+    assert ran == [cmd]
+
+
+def test_pyproject_leaves_the_dev_group_out_by_default():
+    import tomllib
+    toml = tomllib.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
+    assert toml["tool"]["uv"]["default-groups"] == []

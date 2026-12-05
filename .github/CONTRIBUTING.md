@@ -82,9 +82,12 @@ gh pr create --base main --title "..." --body "..."
 
 ### Pre-commit hooks (required)
 
-After cloning, install the pre-commit hooks once:
+After cloning (and in each new worktree), install the developer tools and the
+pre-commit hooks once. Instructors' setup leaves the developer tools out
+(`default-groups = []` in `pyproject.toml`), so they need asking for:
 
 ```bash
+uv sync --group dev
 uv run pre-commit install
 ```
 

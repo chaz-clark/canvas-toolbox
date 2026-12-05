@@ -79,8 +79,9 @@ wheels = [
 
 [[package]]
 name = "canvas-toolbox"
-version = "2.26.9"
+version = "2.26.10"
 source = { virtual = "." }
+default-groups = []
 dependencies = [
     { name = "anthropic" },
     { name = "beautifulsoup4" },
