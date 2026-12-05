@@ -40,7 +40,7 @@ An **IDE** ("integrated development environment") is the app you'll work in. Pic
 | If you… | Use | Free? | Download |
 |---|---|---|---|
 | **have no strong preference** *(the safe default)* | **Visual Studio Code** — the standard, with the largest selection of AI assistant extensions | yes | [code.visualstudio.com](https://code.visualstudio.com/) |
-| **want the AI to drive** *(and want a generous free option built in)* | **Antigravity IDE** — Google's agent-first IDE; Gemini AI is built in, no separate extension needed | yes (public preview, full Gemini 3 Pro, no usage limits announced) | [antigravityide.org](https://antigravityide.org/) |
+| **want the AI to drive** *(and want a generous free option built in)* | **Antigravity IDE** — Google's agent-first IDE; Gemini AI is built in, no separate extension needed | yes (free tier; paid tiers available) | [antigravity.google](https://antigravity.google/) |
 | **teach data science** *(R, Python, Quarto)* | **Positron** — Posit's data-science IDE, with a built-in AI assistant called *Positron Assistant* | yes | [positron.posit.co/download](https://positron.posit.co/download.html) |
 
 > ⚠️ **About Antigravity IDE:** it has Gemini built in and is **locked to Gemini** — you can't plug a ChatGPT, Claude, or Copilot subscription into it. Pick Antigravity if you're happy using Gemini (free now, paid tiers available). If you have a ChatGPT, Claude, or Copilot subscription you want to use, pick **Visual Studio Code** here and the matching extension in Step 2. Already prefer VS Code but have a Google/Gemini subscription? There is also an **Antigravity extension** for VS Code (Step 2), so you don't have to switch IDEs.
@@ -70,7 +70,7 @@ Use the subscription you **already have** so you don't pay twice. In your IDE, o
 | **Google / Gemini** *(Google AI subscription or free Gemini access)* | **Antigravity extension** *(Google)* | your Google account | [Antigravity](https://marketplace.visualstudio.com/items?itemName=Google.google-antigravity) |
 | **GitHub Copilot** | **GitHub Copilot** + **GitHub Copilot Chat** | your GitHub account | [Copilot](https://marketplace.visualstudio.com/items?itemName=GitHub.copilot) · [Copilot Chat](https://marketplace.visualstudio.com/items?itemName=GitHub.copilot-chat) |
 | **Local models (Ollama)** *(no subscription, no cloud, data stays on your machine)* | **Continue.dev** (preferred) — or **Cline** as an alternative — both open-source agentic extensions; configure with your local Ollama models | no account — set the Ollama backend in the extension's settings | [Continue](https://marketplace.visualstudio.com/items?itemName=Continue.continue) · [Cline](https://marketplace.visualstudio.com/items?itemName=saoudrizwan.claude-dev) · [Ollama](https://ollama.com) |
-| **None of those** | Use **Antigravity IDE** instead of VS Code (from Step 1) — it's free, no extension to install, Gemini is built in | a Google account | [antigravityide.org](https://antigravityide.org/) |
+| **None of those** | Use **Antigravity IDE** instead of VS Code (from Step 1) — it's free, no extension to install, Gemini is built in | a Google account | [antigravity.google](https://antigravity.google/) |
 
 > 💡 **A common mix-up:** GitHub Copilot is a *separate* Microsoft/GitHub subscription — it does **not** connect to a ChatGPT account, even though they're both AI tools. If you have ChatGPT Plus, install **Codex** (first row). If you have Copilot, install **Copilot** (third row). Each is tied to its own account.
 
@@ -92,7 +92,7 @@ Use the subscription you **already have** so you don't pay twice. In your IDE, o
 
 > *"Help me set up Canvas Toolbox for my Canvas course. Please clone https://github.com/chaz-clark/canvas-toolbox into a `canvas-toolbox` folder inside this folder (not into this folder itself), run its setup (`./canvas-toolbox/bin/cb-init`, or `./canvas-toolbox/bin/cb-init.cmd` on Windows) to bootstrap everything, and walk me through filling in my Canvas credentials when it pauses. Setup asks before some of its steps: tell me what they'll set up, and once I say yes, run it again with `--yes`."*
 
-> 💡 **If setup stalls:** the assistant needs **Git** to clone. If Git isn't installed, have it install Git for you (Windows: `winget install --id Git.Git -e`; Mac: `xcode-select --install`) — don't let it download a ZIP or run `git init` instead, because that folder can't be updated later. If a command fails with a permissions error, tell the assistant to run it again with full access (outside the sandbox) and approve the prompt.
+> 💡 **If setup stalls:** the assistant needs **Git** to clone. If Git isn't installed, have it install Git for you (Windows: `winget install --id Git.Git -e`; Mac: `xcode-select --install`). On a Mac this opens a window where you click **Install**, then downloads for several minutes; wait for it to finish. On Windows, close and reopen VS Code afterwards so it finds Git. Don't let it download a ZIP or run `git init` instead, because that folder can't be updated later. If a command fails with a permissions error, tell the assistant to run it again with full access (outside the sandbox) and approve the prompt.
 
 That's it. `cb-init` is our one-command bootstrap — on a new computer it installs `uv` first (Mac or Windows; nothing to install beforehand), then Python, writes a `.env` stub, syncs dependencies, smoke-tests your Canvas API token, and is **idempotent** (safe to re-run). You'll just need to provide three pieces of information when it asks:
 
@@ -109,6 +109,14 @@ Total time on a fresh machine: ~5 minutes (most of it is the agent installing de
 ## Step 4 — How to use it
 
 [🎥 Watch the Step 4 video](https://youtu.be/qSsKr4T7SVY)
+
+Just ask your assistant in plain words. Three to start with:
+
+- *"Bring my Canvas course into this folder so I can start working with it."*
+- *"Run a course health audit."*
+- *"Help me grade the KC1 assignment."* (with your assignment's name)
+
+More in [What you can ask your AI agent to do](#what-you-can-ask-your-ai-agent-to-do).
 
 ---
 
