@@ -364,6 +364,7 @@ Gembutsu), then add an automated guard so it can't recur (Poka-yoke).
 
 ---
 
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
 ## Git & versioning
 
 Trunk-based: branch off `main`, PR, squash-merge, delete branch, sync local `main`.
@@ -442,6 +443,7 @@ Full setup/command reference: [`README.md`](README.md). Agent-layer taxonomy:
 
 ---
 
+<!-- /canvas-toolbox:toolkit-only -->
 ## Handoff recognition
 
 This repo participates in the cross-repo `handoff` convention (canonical:
@@ -490,6 +492,7 @@ the user supplied wrong inputs.
 gate goes to [`SECURITY.md`](.github/SECURITY.md) (private email), never the public
 `cb_report_bug.py`.
 
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
 **Maintainer-only:** AGENTS.md is public. Secrets/runbooks → `docs/dev/` (gitignored).
 Dev tools (gitignored) → add to `.gitignore` on creation.
 
@@ -556,6 +559,7 @@ _Last updated: 2026-11-29._ Latest few releases only; full history in
 - **v1.6 course-centric architecture (v1.6.0, 2026-07-07):** course files live at
   course root, not inside canvas-toolbox/; `cb_init` auto-detects context.
 
+<!-- /canvas-toolbox:toolkit-only -->
 ---
 
 ## Domain terms
