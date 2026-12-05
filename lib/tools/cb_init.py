@@ -649,14 +649,16 @@ def ensure_env_ignored(env_path: Path) -> str:
     return "added"
 
 
-def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> bool:
+def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool,
+                    mode: str = "adopter") -> bool:
     env_path = course_root / ".env"
     old_env_path = REPO_ROOT / ".env"  # v1.5 location
 
     # #288: the token may already resolve globally — don't stop a setup to ask
-    # for something the machine already has.
+    # for something the machine already has. A course folder still needs its
+    # own .env for the course's settings (#693), so only maintainer mode stops here.
     resolved, where = credentials_already_resolve(course_root)
-    if resolved and not env_path.exists():
+    if resolved and not env_path.exists() and mode == "maintainer":
         print(f"Step 3/14: ✓ credentials already resolve from {where} — no .env needed.")
         return True
 
@@ -678,6 +680,9 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> b
             # Check if migrated .env is filled
             if stub_is_filled(env_path.read_text(encoding="utf-8")):
                 print("    .env is filled — continuing setup.")
+                return True
+            if resolved:  # #693: the token is already in the token file
+                print(f"    credentials resolve from {where}; continuing setup.")
                 return True
             print("    .env migrated but required fields are blank.")
             _print_credential_next_step(course_root)
@@ -711,6 +716,9 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool) -> b
         print("  ✓ Added .env to .gitignore first, so git never publishes it.")
     env_path.write_text(env_stub_content(), encoding="utf-8")
     print(f"  ✓ Wrote stub to {env_path}.")
+    if resolved:
+        print(f"  ✓ Credentials resolve from {where}; the token stays there, not in .env.")
+        return True
     _print_credential_next_step(course_root)
     return False  # halt — the two required values still have to come from somewhere
 
@@ -854,14 +862,14 @@ def step_9_surface_docs(*, mode: str) -> bool:
     print()
     print("Next:")
     print("  • Read " + str(REPO_ROOT) + "/AGENTS.md — Active Context tells you what's where")
-    print("  • Tools under lib/tools/ — try `uv run python lib/tools/course_audit.py --help`")
-    print("  • For grading workflows, see docs/grading_readme.md + lib/agents/canvas_grader.md")
+    print("  • What the instructor can ask once setup finishes, in plain words:")
+    print('      "Run a course health audit."  "Help me grade <assignment>."')
+    print("      More: README → What you can ask your AI agent to do.")
+    print("  • For grading workflows, see docs/grading-readme.md + lib/agents/canvas_grader.md")
     if mode == "adopter":
-        print("  • Share back — three zero-friction paths (no GitHub account needed):")
-        print("      ./bin/cb-report-bug    bug: <description>          # toolkit broke")
-        print("      ./bin/cb-report-bug    enhancement: <description>  # want a feature")
-        print("      ./bin/cb-share         share: <description>        # built something to contribute")
-        print("    See README → 'How can you share back?' or .github/CONTRIBUTING.md for the full shape.")
+        print("  • Share back, no GitHub account needed: the instructor just says")
+        print('      "report a bug: …", "suggest a feature: …" or "share this: …", and you file it')
+        print("      (cb_report_bug.py / bin/cb-share). See .github/CONTRIBUTING.md.")
     else:
         print("  • [maintainer mode] share-back hints suppressed; you ARE the maintainer.")
     print()
@@ -901,7 +909,12 @@ quality_report.md
     from _grading_area import describe, ensure_grading_area  # #653
     grading_line = describe(ensure_grading_area(course_root, apply=not check_only))
 
-    if gitignore_path.exists():
+    # Step 3 adds `.env` to .gitignore before writing the .env (#462), creating
+    # it when missing; a file holding only that line is setup's own, so fill it
+    # in (#693). Any other .gitignore is the course's: leave it alone.
+    only_env = (gitignore_path.exists() and
+                gitignore_path.read_text(encoding="utf-8").split() == [".env"])
+    if gitignore_path.exists() and not only_env:
         print(f"Step 10/14: ✓ .gitignore exists at {gitignore_path} — skipping.")
         print(f"  {grading_line}")
         return True
@@ -1286,7 +1299,8 @@ def main() -> int:
     step_funcs = [
         lambda: step_1_install_uv(auto_yes=args.yes, check_only=args.check),
         lambda: step_2_install_python(auto_yes=args.yes, check_only=args.check),
-        lambda: step_3_env_stub(course_root=COURSE_ROOT, auto_yes=args.yes, check_only=args.check),
+        lambda: step_3_env_stub(course_root=COURSE_ROOT, auto_yes=args.yes, check_only=args.check,
+                                mode=mode),
         lambda: step_4_uv_sync(auto_yes=args.yes, check_only=args.check),
         lambda: step_5_rust_optional(check_only=args.check, with_rust=args.with_rust),
         lambda: step_6_playwright(
