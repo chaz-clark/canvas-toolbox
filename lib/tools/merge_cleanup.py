@@ -71,6 +71,14 @@ except ImportError:
 COURSE_MARKER = "<!-- canvas-toolbox:course-content -->"
 COURSE_END = "<!-- /canvas-toolbox:course-content -->"
 
+# #704: AGENTS.md sections only for changing the toolkit sit between these; a
+# course folder's copy of the constitution leaves them out (course_constitution).
+TOOLKIT_ONLY_START = "<!-- canvas-toolbox:toolkit-only"
+TOOLKIT_ONLY_END = "<!-- /canvas-toolbox:toolkit-only -->"
+# Codex loads at most 32 KiB of project instructions; the course copy must leave
+# room under it for the course's own section.
+CODEX_BUDGET_BYTES = 32 * 1024
+
 SOFT_WARN_LINES = 800
 HARD_FLAG_LINES = 1200
 
@@ -108,6 +116,28 @@ def split_merged(text: str) -> tuple[str, str | None]:
     if end != -1:
         course = course[:end]
     return toolkit, course
+
+
+def course_constitution(text: str) -> str:
+    """The constitution as a course folder gets it: AGENTS.md without the
+    toolkit-only sections (#704). Pure. Raises ValueError on an unmatched
+    marker, so a mis-edited AGENTS.md stops the copy instead of leaking or
+    dropping a section."""
+    out, rest = [], text
+    while True:
+        i = rest.find(TOOLKIT_ONLY_START)
+        j = rest.find(TOOLKIT_ONLY_END)
+        if i == -1:
+            if j != -1:
+                raise ValueError("toolkit-only end marker with no start marker in AGENTS.md")
+            out.append(rest)
+            return "".join(out)
+        if j == -1 or j < i:
+            raise ValueError("toolkit-only start marker with no end marker in AGENTS.md")
+        if rest.find(TOOLKIT_ONLY_START, i + 1, j) != -1:
+            raise ValueError("nested toolkit-only markers in AGENTS.md")
+        out.append(rest[:i])
+        rest = rest[j + len(TOOLKIT_ONLY_END):].removeprefix("\n")
 
 
 def default_course_content(*, flat: bool) -> str:

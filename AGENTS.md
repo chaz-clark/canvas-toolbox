@@ -364,6 +364,7 @@ Gembutsu), then add an automated guard so it can't recur (Poka-yoke).
 
 ---
 
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
 ## Git & versioning
 
 Trunk-based: branch off `main`, PR, squash-merge, delete branch, sync local `main`.
@@ -442,6 +443,7 @@ Full setup/command reference: [`README.md`](README.md). Agent-layer taxonomy:
 
 ---
 
+<!-- /canvas-toolbox:toolkit-only -->
 ## Handoff recognition
 
 This repo participates in the cross-repo `handoff` convention (canonical:
@@ -465,7 +467,8 @@ not prose. Essentials:
 
 **Updates:** tools check the toolkit's remote once a day. If stderr says an update is
 available, tell the instructor in plain language and ask whether to update now; only on
-a yes, run the command it names. Never update silently, and never mid-task.
+a yes, run the command it names. Never update silently, and never mid-task. If an update
+lists a new tool that changes Canvas ("NEW — <package>"), tell the instructor in plain words.
 **Allow rules are learned one tool at a time** (#559): a tool that never changes Canvas
 asks the first times; after a few allows you're told to ask the instructor once whether
 this course should remember it. Ask in plain words about what it does for their course;
@@ -490,6 +493,7 @@ the user supplied wrong inputs.
 gate goes to [`SECURITY.md`](.github/SECURITY.md) (private email), never the public
 `cb_report_bug.py`.
 
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
 **Maintainer-only:** AGENTS.md is public. Secrets/runbooks → `docs/dev/` (gitignored).
 Dev tools (gitignored) → add to `.gitignore` on creation.
 
@@ -556,6 +560,7 @@ _Last updated: 2026-11-29._ Latest few releases only; full history in
 - **v1.6 course-centric architecture (v1.6.0, 2026-07-07):** course files live at
   course root, not inside canvas-toolbox/; `cb_init` auto-detects context.
 
+<!-- /canvas-toolbox:toolkit-only -->
 ---
 
 ## Domain terms
@@ -581,5 +586,7 @@ How the course terms map to settings and folders:
 - **Instructional-design frameworks:** [`lib/agents/knowledge/README.md`](lib/agents/knowledge/README.md).
 - **Tool catalog:** [`lib/tools/README.md`](lib/tools/README.md).
 - **Toolkit reuse doctrine:** [`lib/agents/knowledge/toolkit_reuse_knowledge.md`](lib/agents/knowledge/toolkit_reuse_knowledge.md).
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
 - **Changing the toolkit with an AI agent:** [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md)
   (grill → spec → tickets → test-first → review by merge danger → retro).
+<!-- /canvas-toolbox:toolkit-only -->

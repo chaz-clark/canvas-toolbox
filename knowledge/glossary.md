@@ -424,6 +424,10 @@ _Avoid_: Glossary index
 The always-on rules in AGENTS.md that bind every session whatever the task.
 _Avoid_: System prompt, policy
 
+**Toolkit-only section**:
+A part of the constitution only for changing the toolkit (versioning, repo structure, release history, maintainer notes), marked so a course folder's copy of the constitution leaves it out.
+_Avoid_: Maintainer section, dev notes
+
 **Skill**:
 A loadable playbook for one operating mode (grading, course build, audit, …).
 _Avoid_: Mode file, agent
