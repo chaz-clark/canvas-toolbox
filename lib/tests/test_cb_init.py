@@ -473,15 +473,22 @@ def test_step_12_nested_adopter_writes_a_stub_with_the_shared_course_content(tmp
 # .gitignore) against the toolkit's own repo.
 # ---------------------------------------------------------------------------
 
-def _run_cb_init_check(tmp_path, origin: str | None, extra: list[str] | None = None):
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+def _run_cb_init_check(tmp_path, origin: str | None, extra: list[str] | None = None,
+                       where: str = "GitHub/canvas-toolbox"):
+    """Runs a copy of the toolkit's tools placed at tmp_path/<where>, a git repo
+    with `origin`, so the mode comes from the copy's own folder and origin (#689:
+    setup reads the toolkit's origin, not the cwd's)."""
+    import shutil
+    repo = tmp_path / where
+    shutil.copytree(_TOOLS_DIR, repo / "lib" / "tools",
+                    ignore=shutil.ignore_patterns("__pycache__", "target", "*_rs"))
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     if origin:
-        subprocess.run(["git", "remote", "add", "origin", origin], cwd=tmp_path, check=True)
-    cb_init_path = _TOOLS_DIR / "cb_init.py"
+        subprocess.run(["git", "remote", "add", "origin", origin], cwd=repo, check=True)
     result = subprocess.run(
-        [sys.executable, str(cb_init_path), "--check", "--skip-playwright", "--yes",
-         *(extra or [])],
-        cwd=tmp_path, capture_output=True, text=True, timeout=30,
+        [sys.executable, str(repo / "lib" / "tools" / "cb_init.py"), "--check",
+         "--skip-playwright", "--yes", *(extra or [])],
+        cwd=repo, capture_output=True, text=True, timeout=60,
     )
     return result.stdout + result.stderr
 
@@ -499,6 +506,16 @@ def test_no_mode_flag_in_maintainer_checkout_stays_maintainer(tmp_path):
 def test_no_mode_flag_in_adopter_checkout_stays_adopter(tmp_path):
     out = _run_cb_init_check(tmp_path, "https://github.com/smithu/ds250-master.git")
     assert "mode:      adopter (auto-detected)" in out
+
+
+def test_no_mode_flag_with_the_toolkit_inside_a_course_folder_is_adopter(tmp_path):
+    """#689: started from inside the toolkit clone, origin is the toolkit's repo,
+    but a course folder is around it, so the course steps run."""
+    out = _run_cb_init_check(tmp_path, "https://github.com/chaz-clark/canvas-toolbox.git",
+                             where="itm327/canvas-toolbox")
+    assert "mode:      adopter (auto-detected)" in out
+    assert "pass --mode maintainer" in out
+    assert "Maintainer mode" not in out
 
 
 def test_explicit_mode_flag_overrides_detection(tmp_path):
@@ -745,3 +762,39 @@ def test_setup_stops_at_the_question_and_tells_the_agent(monkeypatch, capsys):
     assert "Run setup again with --check" in out
     assert "On their yes, run setup again with --yes." in out
     assert "Skipped" not in out
+
+
+# ---------------------------------------------------------------------------
+# #689: a course folder gets instructor (adopter) mode however setup started.
+# ---------------------------------------------------------------------------
+
+TOOLKIT_ORIGIN = "https://github.com/chaz-clark/canvas-toolbox.git"
+
+
+def test_toolkit_inside_a_course_folder_is_a_course(tmp_path):
+    assert cb_init.detect_mode(TOOLKIT_ORIGIN, tmp_path / "itm327" / "canvas-toolbox",
+                               is_subdir=True) == "adopter"
+
+
+def test_toolkit_cloned_straight_into_a_course_folder_is_a_course(tmp_path):
+    assert cb_init.detect_mode(TOOLKIT_ORIGIN, tmp_path / "itm327", is_subdir=False) == "adopter"
+
+
+def test_the_toolkits_own_development_clone_is_maintainer(tmp_path):
+    assert cb_init.detect_mode(TOOLKIT_ORIGIN, tmp_path / "GitHub" / "canvas-toolbox",
+                               is_subdir=False) == "maintainer"
+
+
+def test_mode_reads_the_toolkits_origin_not_the_cwds(tmp_path, monkeypatch):
+    """Started from a folder with another origin, the toolkit's own origin counts."""
+    import subprocess as sp
+    repo = tmp_path / "canvas-toolbox"
+    sp.run(["git", "init", "-q", str(repo)], check=True)
+    sp.run(["git", "-C", str(repo), "remote", "add", "origin", TOOLKIT_ORIGIN], check=True)
+    other = tmp_path / "elsewhere"
+    sp.run(["git", "init", "-q", str(other)], check=True)
+    sp.run(["git", "-C", str(other), "remote", "add", "origin", "https://example.com/x.git"],
+           check=True)
+    monkeypatch.chdir(other)
+    assert cb_init.get_git_remote_origin(repo) == TOOLKIT_ORIGIN
+    assert cb_init.get_git_remote_origin() == "https://example.com/x.git"

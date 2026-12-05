@@ -59,8 +59,9 @@ SMART PROMPTS (decision G)
 MAINTAINER vs ADOPTER (decision A)
   Default mode is `adopter` (the dominant case). Pass `--mode maintainer`
   to suppress adopter-facing hints (e.g., the `cb-report-bug` reminder).
-  Auto-detection from `git remote get-url origin` surfaces a suggestion
-  but doesn't override the default; the flag is the explicit toggle.
+  Auto-detected when no flag is given: maintainer only when the toolkit's
+  own origin is chaz-clark/canvas-toolbox, its folder is named
+  canvas-toolbox, and no course folder surrounds it (#689); else adopter.
 
 WHERE THE .env LANDS (v1.6+)
   Automatic detection:
@@ -234,6 +235,16 @@ def detect_mode_from_remote(remote_url: str) -> str:
     return "maintainer" if "chaz-clark/canvas-toolbox" in remote_url else "adopter"
 
 
+def detect_mode(remote_url: str, repo_root: Path, is_subdir: bool) -> str:
+    """#689: maintainer only for the toolkit's own development clone with no
+    course around it. A toolkit inside a course folder (is_subdir), or cloned
+    straight into one (the folder isn't named canvas-toolbox), is a course, even
+    though its origin is the toolkit's repo."""
+    if is_subdir or repo_root.name != "canvas-toolbox":
+        return "adopter"
+    return detect_mode_from_remote(remote_url)
+
+
 def env_stub_content(template: Path | None = None) -> str:
     """Return the .env stub written when no .env exists.
 
@@ -298,12 +309,12 @@ def stub_is_filled(env_text: str) -> bool:
 # narrow so the pure helpers above carry the test surface)
 # ---------------------------------------------------------------------------
 
-def get_git_remote_origin() -> str:
-    """Return the URL of the 'origin' remote, or '' if not a git repo /
-    no origin / git is missing."""
+def get_git_remote_origin(repo: Path | None = None) -> str:
+    """Return the URL of the 'origin' remote of `repo` (default: the cwd), or
+    '' if not a git repo / no origin / git is missing."""
     try:
         r = subprocess.run(
-            ["git", "remote", "get-url", "origin"],
+            ["git", *(["-C", str(repo)] if repo else []), "remote", "get-url", "origin"],
             capture_output=True, text=True, timeout=5,
         )
         return r.stdout.strip() if r.returncode == 0 else ""
@@ -1176,8 +1187,9 @@ def main() -> int:
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     parser.add_argument(
         "--mode", choices=["maintainer", "adopter"], default=None,
-        help=("Default: auto-detected from `git remote get-url origin` "
-              "(maintainer iff it's chaz-clark/canvas-toolbox, else adopter). "
+        help=("Default: auto-detected (maintainer only for the toolkit's own "
+              "development clone: origin chaz-clark/canvas-toolbox, folder named "
+              "canvas-toolbox, no course folder around it; else adopter). "
               "Pass explicitly to override detection — e.g. force --mode "
               "adopter while testing adopter-facing behavior from a "
               "maintainer checkout."),
@@ -1232,7 +1244,10 @@ def main() -> int:
     # silently ran adopter steps (Canvas sync, course AGENTS.md, course
     # .gitignore) against the toolkit's own repo. Auto-detection was already
     # computed correctly; it just was never made authoritative.
-    detected = detect_mode_from_remote(get_git_remote_origin())
+    # #689: the toolkit's own origin (not the cwd's), and never maintainer
+    # with a course folder around it, however setup was started.
+    remote = get_git_remote_origin(REPO_ROOT)
+    detected = detect_mode(remote, REPO_ROOT, IS_SUBDIRECTORY)
     if args.mode is not None:
         mode = args.mode
         if mode != detected:
@@ -1242,6 +1257,9 @@ def main() -> int:
     else:
         mode = detected
         print("    mode:      " + mode + " (auto-detected)")
+        if mode == "adopter" and detect_mode_from_remote(remote) == "maintainer":
+            print("               (a course folder around the toolkit; for the toolkit's own "
+                  "development copy, pass --mode maintainer)")
     if args.check:
         print("    --check:   no writes will occur")
     print()
