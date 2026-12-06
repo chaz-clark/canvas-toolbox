@@ -210,3 +210,14 @@ def test_course_owned_files_are_never_old_copies(course):
     # pyproject.toml matches the toolkit's byte for byte, but it is the course's.
     _write(course / "pyproject.toml", 'version = "9.9.9"\n')
     assert "pyproject.toml" not in m.plan(course)["old_copies"]
+
+
+def test_a_file_the_course_committed_is_never_an_old_copy(course):
+    _write(course / ".canvas-toolbox/HANDOFF_x.md", "handoff\n")
+    _git(course / ".canvas-toolbox", "add", "-A")
+    _git(course / ".canvas-toolbox", "commit", "-qm", "v3")
+    _write(course / "HANDOFF_x.md", "handoff\n")
+    _git(course, "init", "-q")
+    _git(course, "add", "HANDOFF_x.md")
+    _git(course, "commit", "-qm", "course")
+    assert m.plan(course)["old_copies"] == []

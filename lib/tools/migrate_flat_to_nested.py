@@ -149,10 +149,13 @@ def old_copies(clone: Path, root: Path, recorded: set[str],
                history: dict[str, set[str]]) -> list[str]:
     """Files setup didn't record that are byte-identical to a version the toolkit
     once shipped at the same path: copies left by an older setup (one that copied
-    the toolkit's whole file list). Named, and removed only with --remove-old-copies."""
+    the toolkit's whole file list). A file the course has committed is the course's,
+    whatever its content. Named, and removed only with --remove-old-copies."""
     found = []
+    committed = set(_git(root, "ls-files", "-z").stdout.split("\0"))
     for rel in sorted(history):
-        if rel in recorded or rel in _NEVER_OLD_COPY or rel.split("/")[0] == "grading":
+        if (rel in recorded or rel in committed or rel in _NEVER_OLD_COPY
+                or rel.split("/")[0] == "grading"):
             continue
         dst = root / rel
         if not dst.is_symlink() and dst.is_file() and _shipped(clone, rel, dst, history):
