@@ -221,3 +221,9 @@ def test_a_file_the_course_committed_is_never_an_old_copy(course):
     _git(course, "add", "HANDOFF_x.md")
     _git(course, "commit", "-qm", "course")
     assert m.plan(course)["old_copies"] == []
+
+
+def test_an_already_nested_folder_is_left_alone_without_an_error(course, capsys):
+    m.apply(course, m.plan(course), update=lambda root: 0)
+    assert m.main(["--course-root", str(course)]) == 0
+    assert "already uses the nested layout" in capsys.readouterr().out

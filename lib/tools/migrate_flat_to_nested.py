@@ -259,6 +259,10 @@ def plan(root: Path) -> dict:
     p = {"refuse": "", "unedited": [], "edited": [], "old_copies": [], "old_nested": None,
          "settings": []}
     if not (clone / ".git").is_dir():
+        if (root / NESTED / ".git").exists():
+            p["already"] = True
+            p["refuse"] = f"this course folder already uses the nested layout ({NESTED}/)"
+            return p
         p["refuse"] = ("this isn't a flat course folder (there's no hidden toolkit copy, "
                        f"{CLONE_DIR}/), so there's nothing to upgrade")
         return p
@@ -398,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     p = plan(root)
     if p["refuse"]:
         print(f"Not upgraded: {p['refuse']}.")
-        return 2
+        return 0 if p.get("already") else 2
     print("Upgrading this course folder to the nested layout (the toolkit in "
           f"{NESTED}/, the course's files on their own).")
     print("" if args.apply else "Preview: nothing has changed yet.\n", flush=True)
