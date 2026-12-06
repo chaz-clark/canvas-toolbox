@@ -63,6 +63,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -442,17 +443,39 @@ _CONTENT_FILTER = re.compile(r"\b(grep|egrep|fgrep|rg|ag|awk|sed|cut|tr|xargs)\b
 
 # The token file and its folder in the HOME directory. Not a course folder's own
 # `.canvas/` (audit records, gradebook mirrors), which carries no credential.
-# _TOKEN_DIR is the folder and anything in it, except one plain file name other
-# than config: the instructor's voice file, ~/.canvas/FEEDBACK_VOICE.md, sits
-# beside the token file and the voicing skill loads it (#684).
+# _TOKEN_DIR_ANY is the folder and anything in it. _TOKEN_DIR lets one thing
+# through: a plain file name other than config, for a command that only displays
+# it (_DISPLAY_ONLY), and only when that file isn't the token file under another
+# name (_token_alias). The instructor's voicing profile, ~/.canvas/FEEDBACK_VOICE.md,
+# sits beside the token file and the voicing skill loads it (#684).
 _HOME_DIR = (r"(?:~|\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE|/(?:Users|home)/[^/\s'\"]+"
              r"|[A-Za-z]:/Users/[^/\s'\"]+)")
 # A plain file name in the folder other than config, ending the word: the one
 # thing _TOKEN_DIR lets through. Anything else after the folder (a quote trick
 # like con""fig, braces, a subfolder, `..`) still counts as the folder.
 _PLAIN_FILE = r"""/+(?!config\b)[A-Za-z0-9_][\w.-]*(?=['"]?(?:[\s;|&)<>]|$))"""
+_TOKEN_DIR_ANY = re.compile(_HOME_DIR + r"/+\.canvas(?=/|[\s'\";|&)<>]|$)", re.IGNORECASE)
 _TOKEN_DIR = re.compile(_HOME_DIR + r"/+\.canvas(?!" + _PLAIN_FILE + r")(?=/|[\s'\";|&)<>]|$)",
                         re.IGNORECASE)
+# Commands that only show a file. Not cp/ln/mv (a copy or link of the token file
+# under a plain name), not sed/awk/rg (they can run commands).
+_DISPLAY_ONLY = re.compile(r"^\s*(?:cat|head|tail|less|more|bat|nl|wc|grep|egrep|fgrep|ls|stat|file"
+                           r"|type|Get-Content|gc)\b", re.IGNORECASE)
+_PLAIN_NAME = re.compile(_HOME_DIR + r"/+\.canvas/+([A-Za-z0-9_][\w.-]*)", re.IGNORECASE)
+_HOME = Path.home()
+
+
+def _token_alias(text: str) -> bool:
+    """True if a plain file named in the home .canvas folder is the token file under
+    another name: a link to it, or a second name for the same file (#684 review)."""
+    real = _HOME / ".canvas" / "config"
+    for m in _PLAIN_NAME.finditer(text):
+        try:
+            if os.path.samefile(_HOME / ".canvas" / m.group(1), real):
+                return True
+        except OSError:
+            continue
+    return False
 _TOKEN_FILE = re.compile(r"\.canvas/+(?:\./)*(?:config\b|[^\s/'\"]*[*?\[])", re.IGNORECASE)
 _HOME_GLOB = re.compile(_HOME_DIR + r"/\.[^/\s'\"]*[*?\[]", re.IGNORECASE)
 # The two names as separate pieces: Path.home() / ".canvas" / "config", Join-Path.
@@ -490,16 +513,29 @@ def _strip_search_pattern(seg: str) -> str:
     return re.sub(r"""(\s)(['"])(?:(?!\2).)*\2""", r"\1", seg, count=1)
 
 
-# Quoted text with a space in it and nothing that runs (`$(`, a backtick): prose,
-# such as a bug report's --body. Dropped only when checking a toolkit run for a
-# mention of the token FOLDER; the token file itself is checked on the whole
-# segment, so `--body-file "/Users/Fake Name/.canvas/config"` is still caught.
-_PROSE = re.compile(r"""(['"])(?=(?:(?!\1).)*\s)(?:(?!\1)[^$`])*\1""")
+def _is_token_file(path: str) -> bool:
+    """True if a path the file reader or search tool was given is the token file,
+    whatever it's called (a link to it, or a second name for the same file)."""
+    try:
+        return bool(path) and os.path.samefile(os.path.expanduser(path),
+                                               _HOME / ".canvas" / "config")
+    except (OSError, ValueError):
+        return False
 
 
-def _names_token(seg: str, in_dir: bool) -> bool:
-    return bool(_TOKEN_FILE.search(seg) or _TOKEN_DIR.search(seg) or _HOME_GLOB.search(seg)
-                or _SPLIT_NAME.search(seg)
+def _words(seg: str) -> list[str] | None:
+    """The segment split the way the shell splits it, quotes removed, so
+    `con""fig` reads as config and `"it's"` stays one word; None if it won't parse."""
+    try:
+        return shlex.split(seg)
+    except ValueError:
+        return None
+
+
+def _names_token(seg: str, in_dir: bool, display: bool = False) -> bool:
+    folder = _TOKEN_DIR if display else _TOKEN_DIR_ANY
+    return bool(_TOKEN_FILE.search(seg) or folder.search(seg) or _HOME_GLOB.search(seg)
+                or _SPLIT_NAME.search(seg) or (display and _token_alias(seg))
                 or (in_dir and re.search(r"(?<![\w-])(?:\./)?config\b|\*", seg)))
 
 
@@ -519,18 +555,30 @@ def token_file_read(cmd: str) -> bool:
         cd = _CD.search(seg)
         if cd:
             to = cd.group("to").strip("'\"").rstrip("/")
-            if _TOKEN_DIR.search(to) or (at_home and to in (".canvas", "./.canvas")):
+            if _TOKEN_DIR_ANY.search(to) or (at_home and to in (".canvas", "./.canvas")):
                 in_dir, at_home = True, False
             else:
                 in_dir = False
                 at_home = to in ("", "~") or bool(re.fullmatch(_HOME_DIR, to, re.IGNORECASE))
             continue
         body = _strip_search_pattern(seg)
-        names = _names_token(body, in_dir)
-        if _RUNS_TOOL.search(body) and not (
-                _TOKEN_FILE.search(body) or _SPLIT_NAME.search(body)
-                or _names_token(_PROSE.sub(" ", body), in_dir)):
-            continue                                          # #684: a mention in text
+        words = _words(body)
+        display = bool(_DISPLAY_ONLY.search(body))
+        names = _names_token(body, in_dir, display) or (
+            words is not None and _names_token(" ".join(words), in_dir, display))
+        if _RUNS_TOOL.search(body):
+            # #684: a toolkit run may mention the folder in prose (a bug report's
+            # --body): one shell word with a space in it and nothing that runs. The
+            # token file itself counts wherever it's named.
+            if words is None:
+                mentions = names
+            else:
+                prose = {w for w in words if re.search(r"\s", w) and not re.search(r"[$`]", w)}
+                mentions = (_TOKEN_FILE.search(body) or _SPLIT_NAME.search(body)
+                            or any(_TOKEN_FILE.search(w) or _SPLIT_NAME.search(w) for w in words)
+                            or _names_token(" ".join(w for w in words if w not in prose), in_dir))
+            if not mentions:
+                continue
         if _SEARCH_CMD.search(seg) and re.search(r"\s-\w*[rR]\b|--recursive|^\s*(?:rg|ag)\b", seg) \
                 and _HOME_ROOT.search(body):
             return True                                       # searching all of home
@@ -918,6 +966,7 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
             where += " " + str(tool_input.get("pattern") or "")
         where = where.replace("\\", "/")
         if (_TOKEN_DIR.search(where) or _TOKEN_FILE.search(where)
+                or _is_token_file(str(tool_input.get("path") or ""))
                 or (tool_name == "Grep" and _HOME_ROOT.search(" " + where.strip()))):
             return _TOKEN_FILE_DENIAL
         return None
@@ -925,7 +974,7 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
     if tool_name == "Read":
         path = re.sub(r"/(?:\./)+", "/", re.sub(r"/{2,}", "/",
                       (tool_input.get("file_path", "") or "").replace("\\", "/")))
-        if _CRED_READ.search(path):
+        if _CRED_READ.search(path) or _is_token_file(tool_input.get("file_path", "") or ""):
             return _TOKEN_FILE_DENIAL
         if _FERPA_PATH.search(path):
             return (
