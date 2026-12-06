@@ -11,6 +11,13 @@ Complete reference for all toolkit tools. For agent/LLM usage guidance, see [AGE
 | `blueprint_sync.py` | Master → Blueprint sync (one-way overwrite: course settings, homepage, syllabus, and Page/Assignment/Discussion/Quiz content + published state + dates). Page creation is idempotent (title-upsert, #26). Does **not** sync module structure, item order, or module completion requirements. Startup safety guard (#27) covers both source (`MASTER_COURSE_ID`) and target (`BLUEPRINT_COURSE_ID`); bypass with `--allow-enrolled`. | Online programs using Canvas Blueprint |
 | `course_mirror.py` | Source → Master one-off mirror. Startup safety guard (#27) covers both source (`CANVAS_COURSE_ID`) and target (`MASTER_COURSE_ID`); bypass with `--allow-enrolled`. | Manually replicating between two courses |
 
+## Layout moves
+
+| Tool | Purpose | When to use |
+|---|---|---|
+| `migrate_flat_to_nested.py` | Moves a flat course folder to the nested layout: the pristine clone becomes `canvas-toolbox/`, the hooks are re-pointed, the copied-in toolkit files are removed (edited or committed ones are kept), then the nested update runs. Preview first; `--apply` on the instructor's yes. | An instructor wants a flat course folder nested (#707) |
+| `migrate_nested_to_flat.py` | Moves a nested course folder to the flat layout (`--apply`, then `--finalize`; `--rollback`). | An instructor wants a nested course folder flat |
+
 ## Blueprint Tools
 
 | Tool | Purpose | When to use |

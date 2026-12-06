@@ -1,33 +1,38 @@
 #!/usr/bin/env python3
-"""migrate_flat_to_nested.py — upgrade a flat course folder to the nested layout
-(#707, part of #690). The reverse of migrate_nested_to_flat.py, and an option:
-flat folders keep working.
+"""migrate_flat_to_nested.py — move a flat course folder to the nested layout
+(a layout move, #707, part of #690). The reverse of migrate_nested_to_flat.py, and
+an option: flat folders keep working.
 
 FROM (flat)                               TO (nested)
     course/                                   course/
-    ├── .canvas-toolbox/  hidden clone        ├── canvas-toolbox/   the same clone, visible
+    ├── .canvas-toolbox/  pristine clone      ├── canvas-toolbox/   the same clone, visible
     ├── lib/ skills/ docs/ … copied in        ├── .claude/skills/<s> → canvas-toolbox/…
     ├── AGENTS.md  rules + course section     ├── AGENTS.md  rules copy + course section
     └── .gitignore with a generated block     └── .gitignore: canvas-toolbox/ ignored
 
 IN ORDER (a preview first; nothing changes without --apply)
-  1. Check: a flat folder, its clone unedited, no AGENTS.md merge left open, and
-     the .gitignore block that records which files flat setup copied in. Without
-     that block there is no way to tell toolkit files from the course's, so stop.
+  1. Check: a flat folder, its clone unedited, no AGENTS.md merge left open, the
+     settings files readable, and the .gitignore block that records which files
+     flat setup copied in. Without that block there is no way to tell toolkit
+     files from the course's, so stop.
   2. Sort the copied-in files: a file that still matches the toolkit (now, or at
-     any earlier toolkit version) is removed; an edited one is named and left.
+     any earlier toolkit version) is removed; an edited one, or one the course has
+     committed, is named and left.
   3. An older visible canvas-toolbox/ (left by an earlier move to flat) is kept
      as canvas-toolbox.before-nested/. Nothing is deleted quietly.
-  4. .canvas-toolbox/ becomes canvas-toolbox/ (a rename: same history).
-  5. Remove the unedited copied-in files; drop the generated .gitignore block.
-  6. Re-point the safety hooks and remembered allow rules at canvas-toolbox/lib/tools/
+  4. .canvas-toolbox/ becomes canvas-toolbox/ (a rename: same history), and a
+     marker in its .git says a move is under way.
+  5. Re-point the safety hooks and remembered allow rules at canvas-toolbox/lib/tools/
      (.claude/settings.json, .claude/settings.local.json, .codex/hooks.json,
-     the Codex rules file). The grade_guardian hook fails open when its path is
-     missing, so a hook left on the old path would be on but doing nothing.
-  7. Run the nested update (canvas-toolbox/lib/tools/cb_update.py --apply): skill
+     the Codex rules file), BEFORE anything is removed: the grade_guardian hook
+     fails open when its path is missing, so a hook left on the old path after
+     its script went would be on but doing nothing.
+  6. Remove the unedited copied-in files. If any can't be removed, stop here with
+     the block kept; a second run carries on (the marker says where).
+  7. Drop the generated .gitignore block. Run the nested update (canvas-toolbox/lib/tools/cb_update.py --apply): skill
      links, the course folder's AGENTS.md (course section kept, old file backed
      up), the CLAUDE.md shim, the glossary map, the git push check.
-  8. Check the result, and name lines in the course's own section that still give
+  8. Clear the marker once the update finished. Check the result, and name lines in the course's own section that still give
      flat-layout commands. The course's text is never rewritten.
 
 Every removed file is the toolkit's own, still in canvas-toolbox/. To go back:
@@ -44,11 +49,13 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from __toolbox_version__ import __version__  # noqa: E402
 from merge_cleanup import COURSE_END, COURSE_MARKER  # noqa: E402
 
 try:
@@ -67,6 +74,7 @@ KEEP_IGNORES = (".venv/", "__pycache__/", "*.pyc")
 SETTINGS_FILES = (".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json")
 CODEX_RULES = ".codex/rules/canvas-toolbox.rules"
 _JUNK = {"__pycache__", ".DS_Store", "Thumbs.db"}
+MOVE_MARKER = "canvas-toolbox-layout-move"   # in canvas-toolbox/.git: a move started here
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
@@ -124,20 +132,38 @@ def _shipped(clone: Path, rel: str, dst: Path, history: dict[str, set[str]]) -> 
     return r.returncode == 0 and r.stdout.strip() in history[rel]
 
 
-def classify(clone: Path, root: Path, paths: set[str],
-             history: dict[str, set[str]]) -> tuple[list[str], list[str]]:
-    """(unedited, edited) among the copied-in files that are still there. Unedited
-    means byte-identical to the clone's copy, or to any version the toolkit ever
-    shipped for that path (a folder flattened before its clone was pulled)."""
-    unedited, edited = [], []
+def _through_link(root: Path, rel: str) -> bool:
+    """A folder on the way to `rel` is a link: removing would reach outside it."""
+    parent = root
+    for part in Path(rel).parts[:-1]:
+        parent = parent / part
+        if parent.is_symlink():
+            return True
+    return False
+
+
+def committed_files(root: Path) -> set[str]:
+    return set(_git(root, "ls-files", "-z").stdout.split("\0")) - {""}
+
+
+def classify(clone: Path, root: Path, paths: set[str], history: dict[str, set[str]],
+             committed: set[str] = frozenset()) -> tuple[list[str], list[str], list[str]]:
+    """(unedited, edited, committed) among the copied-in files that are still there.
+    Unedited means byte-identical to the clone's copy, or to any version the toolkit
+    ever shipped for that path (a folder flattened before its clone was pulled). A
+    file the course has committed is the course's, whatever its content."""
+    unedited, edited, kept = [], [], []
     for rel in sorted(paths):
         dst = root / rel
-        if dst.is_symlink() or not dst.is_file():
-            if dst.exists() or dst.is_symlink():
-                edited.append(rel)       # replaced by something that isn't a plain file
+        if not (dst.exists() or dst.is_symlink()):
             continue
-        (unedited if _shipped(clone, rel, dst, history) else edited).append(rel)
-    return unedited, edited
+        if rel in committed:
+            kept.append(rel)
+        elif dst.is_symlink() or not dst.is_file() or _through_link(root, rel):
+            edited.append(rel)           # not a plain file in a plain folder
+        else:
+            (unedited if _shipped(clone, rel, dst, history) else edited).append(rel)
+    return unedited, edited, kept
 
 
 # Course-owned whatever their content: the files flat setup never copies over.
@@ -146,24 +172,24 @@ _NEVER_OLD_COPY = {"AGENTS.md", ".gitignore", "pyproject.toml", "uv.lock", ".env
 
 
 def old_copies(clone: Path, root: Path, recorded: set[str],
-               history: dict[str, set[str]]) -> list[str]:
+               history: dict[str, set[str]], committed: set[str] = frozenset()) -> list[str]:
     """Files setup didn't record that are byte-identical to a version the toolkit
     once shipped at the same path: copies left by an older setup (one that copied
     the toolkit's whole file list). A file the course has committed is the course's,
     whatever its content. Named, and removed only with --remove-old-copies."""
     found = []
-    committed = set(_git(root, "ls-files", "-z").stdout.split("\0"))
     for rel in sorted(history):
         if (rel in recorded or rel in committed or rel in _NEVER_OLD_COPY
                 or rel.split("/")[0] == "grading"):
             continue
         dst = root / rel
-        if not dst.is_symlink() and dst.is_file() and _shipped(clone, rel, dst, history):
+        if (not dst.is_symlink() and dst.is_file() and not _through_link(root, rel)
+                and _shipped(clone, rel, dst, history)):
             found.append(rel)
     return found
 
 
-_HOOK_PATH = re.compile(r"((?:\$\{?CLAUDE_PROJECT_DIR\}?|show-toplevel\))/)lib/tools/")
+_HOOK_PATH = re.compile(r"((?:\$\{?CLAUDE_PROJECT_DIR\}?\"?|show-toplevel\)\"?|(?<![\w./~-])\.)/)lib/tools/")
 _RUN_PATH = re.compile(r"(?<![\w./~${}-])lib/tools/")
 
 
@@ -194,8 +220,7 @@ def repoint_settings(root: Path, apply: bool) -> list[str]:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            changed.append(f"{rel} (can't be read, left alone; AGENT: tell the instructor)")
-            continue
+            continue                     # plan() refuses before this can matter
         if not isinstance(data, dict):
             continue
         new = {k: (_repoint(v) if k in ("hooks", "permissions") else v)
@@ -215,6 +240,19 @@ def repoint_settings(root: Path, apply: bool) -> list[str]:
     return changed
 
 
+def unreadable_settings(root: Path) -> list[str]:
+    bad = []
+    for rel in SETTINGS_FILES:
+        path = root / rel
+        if path.is_file():
+            try:
+                if not isinstance(json.loads(path.read_text(encoding="utf-8")), dict):
+                    bad.append(rel)
+            except (OSError, ValueError):
+                bad.append(rel)
+    return bad
+
+
 def _free(root: Path, name: str) -> Path:
     path, n = root / name, 1
     while path.exists() or path.is_symlink():
@@ -222,16 +260,41 @@ def _free(root: Path, name: str) -> Path:
     return path
 
 
+def _writable_retry(func, target, _exc):
+    """Windows refuses to delete a read-only file; clear the bit and try once more
+    (the same fix as migrate_nested_to_flat._rmtree)."""
+    os.chmod(target, stat.S_IWRITE)
+    func(target)
+
+
+def _remove(path: Path) -> bool:
+    try:
+        try:
+            path.unlink()
+        except PermissionError:
+            _writable_retry(os.unlink, path, None)
+        return True
+    except OSError:
+        return False
+
+
 def _prune(dirs: set[Path], root: Path) -> None:
-    """Remove folders the removal emptied (Python caches and Finder files don't count)."""
+    """Remove folders the removal emptied (Python caches and Finder files don't count).
+    A folder that won't go is left; it holds nothing of the toolkit's."""
     for d in sorted(dirs, key=lambda p: len(p.parts), reverse=True):
         while d != root and d.is_dir():
             entries = list(d.iterdir())
             if any(e.name not in _JUNK for e in entries):
                 break
-            for e in entries:
-                shutil.rmtree(e) if e.is_dir() and not e.is_symlink() else e.unlink()
-            d.rmdir()
+            try:
+                for e in entries:
+                    if e.is_dir() and not e.is_symlink():
+                        shutil.rmtree(e, onexc=_writable_retry)
+                    else:
+                        _remove(e)
+                d.rmdir()
+            except OSError:
+                break
             d = d.parent
 
 
@@ -254,42 +317,52 @@ def flat_lines_in_course_section(root: Path) -> list[int]:
 
 
 def plan(root: Path) -> dict:
-    """What the upgrade would do. Never writes. `refuse` is a plain reason, or ''."""
-    clone = root / CLONE_DIR
-    p = {"refuse": "", "unedited": [], "edited": [], "old_copies": [], "old_nested": None,
-         "settings": []}
-    if not (clone / ".git").is_dir():
-        if (root / NESTED / ".git").exists():
-            p["already"] = True
-            p["refuse"] = f"this course folder already uses the nested layout ({NESTED}/)"
-            return p
-        p["refuse"] = ("this isn't a flat course folder (there's no hidden toolkit copy, "
-                       f"{CLONE_DIR}/), so there's nothing to upgrade")
+    """What the move would do. Never writes. `refuse` is a plain reason, or ''.
+    `resume`: a move that stopped partway (the marker in canvas-toolbox/.git)."""
+    clone, nested = root / CLONE_DIR, root / NESTED
+    p = {"refuse": "", "unedited": [], "edited": [], "committed": [], "old_copies": [],
+         "old_nested": None, "settings": [], "resume": False}
+    if (clone / ".git").is_dir():
+        src = clone
+    elif (nested / ".git" / MOVE_MARKER).is_file():
+        src, p["resume"] = nested, True
+    elif (nested / ".git").exists():
+        p["already"] = True
+        p["refuse"] = f"this course folder already uses the nested layout ({NESTED}/)"
         return p
-    status = _git(clone, "status", "--porcelain")
+    else:
+        p["refuse"] = ("this isn't a flat course folder (it has no pristine clone of the "
+                       f"toolkit, {CLONE_DIR}/), so there's nothing to move")
+        return p
+    status = _git(src, "status", "--porcelain")
     if status.returncode or status.stdout.strip():
-        p["refuse"] = (f"the hidden toolkit copy ({CLONE_DIR}/) has changes in it, so it "
+        p["refuse"] = (f"the toolkit's pristine clone ({src.name}/) has changes in it, so it "
                        "isn't safe to move. AGENT: report this; don't reset it yourself")
         return p
     if (root / "AGENTS.merge.md").is_file():
         p["refuse"] = ("an earlier update's AGENTS.md merge isn't finished (AGENTS.merge.md "
                        "is here). Finish that first")
         return p
+    bad = unreadable_settings(root)
+    if bad:
+        p["refuse"] = (f"{', '.join(bad)} can't be read, so the safety hook couldn't be moved "
+                       "with the toolkit. AGENT: tell the instructor; don't rewrite it yourself")
+        return p
     gi = root / ".gitignore"
     paths = flattened_paths(gi.read_text(encoding="utf-8") if gi.is_file() else "")
-    if not paths:
+    if not paths and not p["resume"]:
         p["refuse"] = ("the .gitignore has no record of which toolkit files setup copied "
                        "in, so the toolkit's files can't be told apart from the course's")
         return p
-    history = _blob_history(clone)
-    p["unedited"], p["edited"] = classify(clone, root, paths, history)
-    p["old_copies"] = old_copies(clone, root, paths, history)
-    old = root / NESTED
-    if old.exists() or old.is_symlink():
-        tag = _git(old, "describe", "--tags").stdout.strip() if (old / ".git").exists() else ""
+    paths = paths or set()
+    history, committed = _blob_history(src), committed_files(root)
+    p["unedited"], p["edited"], p["committed"] = classify(src, root, paths, history, committed)
+    p["old_copies"] = old_copies(src, root, paths, history, committed)
+    if not p["resume"] and (nested.exists() or nested.is_symlink()):
+        tag = _git(nested, "describe", "--tags").stdout.strip() if (nested / ".git").exists() else ""
         p["old_nested"] = tag or "not a toolkit copy"
     p["settings"] = repoint_settings(root, apply=False)
-    p["version"] = _version(clone)
+    p["version"] = _version(src)
     return p
 
 
@@ -305,63 +378,87 @@ def run_nested_update(root: Path) -> int:
     a layout change never moves the Canvas token."""
     tool = root / NESTED / "lib" / "tools" / "cb_update.py"
     if not tool.is_file():
-        print("  ✗ canvas-toolbox/lib/tools/cb_update.py is missing; skills and AGENTS.md "
-              "were not refreshed")
+        print("  ✗ The toolkit's update tool is missing, so the skills and AGENTS.md "
+              "weren't refreshed (canvas-toolbox/lib/tools/cb_update.py).")
         return 1
     return subprocess.run([sys.executable, str(tool), "--apply", "--no-token-check",
                            "--single-course"], cwd=root).returncode
 
 
+class Stopped(Exception):
+    """The move stopped partway; the message says what to do next."""
+
+
 def apply(root: Path, p: dict, update=run_nested_update,
           remove_old_copies: bool = False) -> list[str]:
-    """Do the upgrade from a plan. Returns what was done, in plain words."""
+    """Do the move from a plan. Returns what was done, in plain words; raises
+    Stopped when it couldn't finish (a second run carries on)."""
     done = []
     clone, nested = root / CLONE_DIR, root / NESTED
-    aside = None
-    if p["old_nested"] is not None:
-        aside = _free(root, SET_ASIDE)
-        os.rename(nested, aside)
-        done.append(f"the older toolkit copy is kept as {aside.name}/")
-    try:
-        os.rename(clone, nested)
-    except OSError as exc:
+    if not p["resume"]:
+        aside = None
+        if p["old_nested"] is not None:
+            aside = _free(root, SET_ASIDE)
+            os.rename(nested, aside)
+            done.append(f"the older toolkit copy is kept as {aside.name}/")
+        try:
+            os.rename(clone, nested)
+        except OSError as exc:
+            if aside is not None:
+                os.rename(aside, nested)
+            raise Stopped(
+                f"couldn't rename {CLONE_DIR}/ to {NESTED}/ ({exc.strerror or exc}). Nothing "
+                "was changed. A program may have a file open in it: close other windows on "
+                "this folder and try again") from exc
+        (nested / ".git" / MOVE_MARKER).write_text("flat to nested\n", encoding="utf-8")
+        done.append(f"the toolkit (v{p.get('version', '?')}) is now in {NESTED}/")
         if aside is not None:
-            os.rename(aside, nested)
-        raise RuntimeError(
-            f"couldn't rename {CLONE_DIR}/ to {NESTED}/ ({exc.strerror or exc}). Nothing "
-            "was changed. A program may have a file open in it: close other windows on "
-            "this folder and try again") from exc
-    done.append(f"the toolkit (v{p.get('version', '?')}) is now in {NESTED}/")
+            gi = root / ".gitignore"
+            gi.write_text(_add_ignores(gi.read_text(encoding="utf-8") if gi.is_file() else "",
+                                       [f"{aside.name}/"]), encoding="utf-8")
 
-    dirs = set()
-    for rel in p["unedited"] + (p["old_copies"] if remove_old_copies else []):
-        (root / rel).unlink()
-        dirs.add((root / rel).parent)
-    _prune(dirs, root)
-    done.append(f"{len(p['unedited'])} copied-in toolkit files removed (the same files are "
-                f"in {NESTED}/)")
-    if remove_old_copies and p["old_copies"]:
-        done.append(f"{len(p['old_copies'])} copies of older toolkit files removed")
-
-    gi = root / ".gitignore"
-    text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
-    wanted = [f"{NESTED}/", *KEEP_IGNORES] + ([f"{aside.name}/"] if aside else [])
-    gi.write_text(_add_ignores(drop_block(text), wanted), encoding="utf-8")
-    done.append(f".gitignore: the list of copied-in files replaced by {NESTED}/")
-
+    # Before anything is removed: the hook must never point at a script that's gone.
     changed = repoint_settings(root, apply=True)
     if changed:
         done.append(f"safety hooks and allow rules now point into {NESTED}/: "
                     + ", ".join(changed))
+
+    dirs, stuck = set(), []
+    targets = p["unedited"] + (p["old_copies"] if remove_old_copies else [])
+    for rel in targets:
+        (dirs.add((root / rel).parent) if _remove(root / rel) else stuck.append(rel))
+    _prune(dirs, root)
+    done.append(f"{len(p['unedited'])} copied-in toolkit files removed (the same files are "
+                f"in {NESTED}/)" if not stuck else
+                f"{len(targets) - len(stuck)} of {len(targets)} toolkit files removed")
+    if remove_old_copies and p["old_copies"] and not stuck:
+        done.append(f"{len(p['old_copies'])} copies of older toolkit files removed")
+    if stuck:
+        raise Stopped(
+            f"{len(stuck)} toolkit file(s) couldn't be removed, so the move stopped here "
+            f"(the safety hook already points into {NESTED}/): {', '.join(stuck[:5])}"
+            f"{' …' if len(stuck) > 5 else ''}. A program may have them open: close it, then "
+            "run this again; it carries on from here")
+
+    gi = root / ".gitignore"
+    text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
+    gi.write_text(_add_ignores(drop_block(text), [f"{NESTED}/", *KEEP_IGNORES]),
+                  encoding="utf-8")
+    done.append(f".gitignore: the list of copied-in files replaced by {NESTED}/")
+
     print("\nRunning the nested update …\n", flush=True)
     rc = update(root)
-    done.append("nested update finished" if rc == 0 else f"nested update FAILED (exit {rc})")
+    if rc != 0:
+        raise Stopped(f"the nested update didn't finish (exit {rc}), so the skills or AGENTS.md "
+                      "may not be refreshed. Run this again; it carries on from here")
+    (nested / ".git" / MOVE_MARKER).unlink(missing_ok=True)
+    done.append("nested update finished")
     return done
 
 
 def verify(root: Path) -> list[tuple[bool, str]]:
-    """Checks on the upgraded folder: guardian hook resolves, skills load, the rules
-    copy is in AGENTS.md, no hidden clone left behind."""
+    """Checks on the moved folder: guardian hook resolves, skills load, the rules
+    copy is in AGENTS.md, no pristine clone left at .canvas-toolbox/."""
     out = []
     try:
         settings = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))
@@ -384,13 +481,14 @@ def verify(root: Path) -> list[tuple[bool, str]]:
     out.append((has_copy, "AGENTS.md holds the toolkit's rules, then the course's own section"
                 if has_copy else "AGENTS.md doesn't hold the toolkit's rules copy"))
     gone = not (root / CLONE_DIR).exists()
-    out.append((gone, f"no hidden {CLONE_DIR}/ left" if gone else f"{CLONE_DIR}/ is still here"))
+    out.append((gone, f"nothing left at {CLONE_DIR}/" if gone else f"{CLONE_DIR}/ is still here"))
     return out
 
 
 def main(argv: list[str] | None = None) -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     ap.add_argument("--course-root", type=Path, default=Path.cwd())
     ap.add_argument("--apply", action="store_true", help="make the changes (else preview)")
     ap.add_argument("--remove-old-copies", action="store_true",
@@ -401,29 +499,36 @@ def main(argv: list[str] | None = None) -> int:
 
     p = plan(root)
     if p["refuse"]:
-        print(f"Not upgraded: {p['refuse']}.")
+        print(f"Not moved: {p['refuse']}.")
         return 0 if p.get("already") else 2
-    print("Upgrading this course folder to the nested layout (the toolkit in "
-          f"{NESTED}/, the course's files on their own).")
+    if p["resume"]:
+        print(f"Carrying on with this course folder's move to the nested layout (the toolkit "
+              f"is already in {NESTED}/).")
+    else:
+        print("Moving this course folder to the nested layout (the toolkit in "
+              f"{NESTED}/, the course's files on their own).")
     print("" if args.apply else "Preview: nothing has changed yet.\n", flush=True)
     if not args.apply:
-        print(f"  • The hidden toolkit copy {CLONE_DIR}/ (v{p['version']}) becomes {NESTED}/.")
+        if not p["resume"]:
+            print(f"  • The toolkit's pristine clone {CLONE_DIR}/ (v{p['version']}) becomes "
+                  f"{NESTED}/.")
         if p["old_nested"] is not None:
             print(f"  • An older toolkit copy is already at {NESTED}/ ({p['old_nested']}, "
                   f"unused); it would be kept as {SET_ASIDE}/, not deleted.")
-        print(f"  • {len(p['unedited'])} toolkit files copied into this folder would be "
-              f"removed; the same files are in {NESTED}/.")
         if p["settings"]:
             print(f"  • The safety hooks and allow rules would point into {NESTED}/ "
                   f"({', '.join(p['settings'])}).")
+        print(f"  • {len(p['unedited'])} toolkit files copied into this folder would be "
+              f"removed; the same files are in {NESTED}/.")
         print("  • Then the usual update links the skills and refreshes AGENTS.md, keeping "
               "the course's own section (the old file is kept as a backup).")
         print("  • Everything else in the folder (course files, grading, .env) is left alone.")
-    if p["edited"]:
-        print(f"  • {len(p['edited'])} toolkit file(s) were edited in this folder, so they "
-              "stay where they are:")
-        for rel in p["edited"]:
-            print(f"      {rel}")
+    for key, why in (("edited", "were edited in this folder"),
+                     ("committed", "are committed by the course")):
+        if p[key]:
+            print(f"  • {len(p[key])} toolkit file(s) {why}, so they stay where they are:")
+            for rel in p[key]:
+                print(f"      {rel}")
     if p["old_copies"]:
         if args.remove_old_copies:
             what = "are removed" if args.apply else "would be removed"
@@ -445,8 +550,12 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         done = apply(root, p, remove_old_copies=args.remove_old_copies)
-    except RuntimeError as exc:
-        print(f"\n✗ {exc}")
+    except Stopped as exc:
+        print(f"\n✗ Not finished: {exc}.")
+        return 2
+    except OSError as exc:
+        print(f"\n✗ Not finished: the move stopped partway ({exc}). Run this again; it carries "
+              "on from where it stopped.")
         return 2
     print("\nDone:")
     for line in done:
@@ -461,7 +570,7 @@ def main(argv: list[str] | None = None) -> int:
               f"(lines {', '.join(map(str, flat))}). AGENT: with the instructor's yes, change "
               f"them to {NESTED}/lib/tools/…; this tool never rewrites the course's text.")
     print("\nStart a new session (or reload the window) so the agent reads the new rules.")
-    return 0 if all(ok for ok, _ in results) and "FAILED" not in " ".join(done) else 2
+    return 0 if all(ok for ok, _ in results) else 2
 
 
 if __name__ == "__main__":

@@ -124,9 +124,9 @@ twice in one rehearsal.
 for a flat course folder. Rehearsed on scratch copies of two real flat course folders (never the
 originals, remotes removed from the copies) and on a Windows 11 copy of the disposable
 `demo-master`, each first given the branch's toolkit and a flat update (whose open AGENTS.md
-merge the upgrade correctly refused until it was finished), then previewed and applied:
+merge the move correctly refused until it was finished), then previewed and applied:
 
-- Both macOS copies: the hidden clone renamed to `canvas-toolbox/`, the 326 recorded toolkit
+- Both macOS copies: the pristine clone renamed to `canvas-toolbox/`, the 326 recorded toolkit
   files removed, the safety hook, the allow-rule hooks and the git push check pointing into
   `canvas-toolbox/lib/tools/`, all 9 skills linked in `.claude/skills/` and `.agents/skills/`,
   AGENTS.md rebuilt with the course's own section kept (the old file kept as
@@ -138,7 +138,7 @@ merge the upgrade correctly refused until it was finished), then previewed and a
   was kept as `canvas-toolbox.before-nested/` and gitignored. Its course section's five flat
   commands were named, not rewritten.
 - Found by the rehearsal: `demo-master` held 140 files from an early setup that copied the whole
-  toolkit, unrecorded in the `.gitignore` block. The upgrade now names files that byte-match a
+  toolkit, unrecorded in the `.gitignore` block. The move now names files that byte-match a
   version the toolkit shipped and removes them only with `--remove-old-copies` (all 140 checked
   against the toolkit's history afterwards). A handoff and `.gitattributes` in the other folder
   matched too but are committed by the course, so files the course has committed are never
