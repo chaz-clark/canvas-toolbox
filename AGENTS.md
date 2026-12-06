@@ -422,22 +422,26 @@ canvas-toolbox/
 ├── docs/, examples/, README.md, CHANGELOG.md
 ```
 
-**Consumer usage (v2.0+, flat layout — current default):** `cb_init.py`/`cb_flatten.py`
-bootstrap a course repo directly at its own root — no visible `canvas-toolbox/`
-subdirectory. A hidden pristine clone (`.canvas-toolbox/`, gitignored) is the update
-source; `cb_flatten.py` copies the distribution manifest's allowlist into the course
-root and merges AGENTS.md (constitution + the course's own HERMES learning, joined by
-sentinel markers — see `merge_cleanup.py`). Run tools from the course root:
-`uv run python lib/tools/<script>`. Update: `uv run python lib/tools/cb_update.py --pull --apply`.
+**Nested layout (the default for a new course folder since 2.27, #690):** the course
+folder clones `canvas-toolbox` into its own root (gitignored) as a visible subfolder and
+runs `cb_init.py` from there (README Step 3). The course folder's AGENTS.md holds a copy
+of this constitution (toolkit-only sections left out), then the course's own section, so
+any AI tool opened there loads the rules (`course_agents_md.py`). Skills are linked into
+`.claude/skills/` and `.agents/skills/`. Run tools via
+`uv run python canvas-toolbox/lib/tools/<script>`. Update:
+`uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply`.
 
-**Legacy nested layout (v1.6–v1.22, still supported):** a course repo clones
-`canvas-toolbox` into its own root (gitignored) as a visible subdirectory, runs
-`cb_init.py` from there, and runs tools via
-`uv run python canvas-toolbox/lib/tools/<script>`. Update: `cd canvas-toolbox && git pull`.
-`migrate_nested_to_flat.py` converts an existing nested install to flat;
-`migrate_flat_to_nested.py` moves a flat course folder to nested (#707).
-[`docs/UPGRADING.md`](docs/UPGRADING.md) predates the flat layout — it currently
-only covers nested-layout version bumps.
+**Flat layout (the default from 2.0 to 2.26, still supported):** the toolkit's files live
+directly in the course root, copied by `cb_flatten.py` from a hidden pristine clone
+(`.canvas-toolbox/`, gitignored) using the distribution manifest's allowlist. AGENTS.md is
+merged (constitution + the course's own section, joined by sentinel markers — see
+`merge_cleanup.py`). Run tools from the course root: `uv run python lib/tools/<script>`.
+Update: `uv run python lib/tools/cb_update.py --pull --apply` (it hands off to
+`cb_flatten.py`).
+
+**Layout moves** are optional and preview first: `migrate_flat_to_nested.py` moves a flat
+course folder to nested (#707); `migrate_nested_to_flat.py` goes the other way.
+[`docs/UPGRADING.md`](docs/UPGRADING.md) covers updating in both layouts.
 
 Full setup/command reference: [`README.md`](README.md). Agent-layer taxonomy:
 [`lib/agents/AGENT_LAYERS.md`](lib/agents/AGENT_LAYERS.md).
@@ -508,9 +512,14 @@ loop, [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md); the skills' 
 
 ## Active Context
 
-_Last updated: 2026-11-29._ Latest few releases only; full history in
+_Last updated: 2026-12-06._ Latest few releases only; full history in
 [`CHANGELOG.md`](CHANGELOG.md).
 
+- **v2.27.x — nested is the default layout again (2026-12-05/06, #690, #704–#708):**
+  a nested course folder's AGENTS.md holds the course copy of the constitution, so any
+  AI tool opened there loads the rules; skills are linked for every AI tool; nested
+  folders hear about updates; `migrate_flat_to_nested.py` moves a flat folder to nested.
+  Flat folders keep working. See Repo structure & consumer model above.
 - **v2.20.0 — updates tell, don't gate (2026-11-29, #413):** an update that adds a
   Canvas-writing tool lists it ("NEW — <package>") for you to tell the instructor in
   plain words; it no longer waits for approval (`--approve` still runs, unneeded).
@@ -543,8 +552,7 @@ _Last updated: 2026-11-29._ Latest few releases only; full history in
   inside it. v2.1–v2.10 (grader_correct, TA reviewers, post-policy holds and more):
   see `CHANGELOG.md`.
 - **v2.0.0 — runtime-neutral agent packaging (2026-09-22, #317):** the flat layout
-  above, replacing the nested `canvas-toolbox/` subdirectory as the default consumer
-  model. Distribution manifest, schema-validated agent packages, and a
+  above, the default consumer model until 2.27. Distribution manifest, schema-validated agent packages, and a
   capability notice (since 2.20.0, #413: an update that adds a Canvas-writing tool
   lists what's new for you to tell the instructor in plain words; it no longer waits
   for approval; in Claude Code every run that changes Canvas asks the instructor

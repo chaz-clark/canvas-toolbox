@@ -378,10 +378,10 @@ One course's own folder (a git repository underneath): one course, one folder, o
 _Avoid_: Course repo, consumer repo, consumer
 
 **Flat layout**:
-The current install shape, where the toolkit's files live directly in the course folder.
+The older install shape, where the toolkit's files are copied directly into the course folder from a pristine clone. Still works and updates the same way; a layout move takes it to nested.
 
 **Nested layout**:
-The install shape where the toolkit is a visible subfolder of the course folder (`canvas-toolbox/`), and the course folder's AGENTS.md holds a copy of the constitution, then the course's own section, so any AI tool opened there loads the rules.
+The default install shape for a new course folder, where the toolkit is a visible subfolder of the course folder (`canvas-toolbox/`), and the course folder's AGENTS.md holds a copy of the constitution, then the course's own section, so any AI tool opened there loads the rules.
 _Avoid_: Legacy mode
 
 **Layout move**:

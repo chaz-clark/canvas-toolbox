@@ -11,6 +11,12 @@ behavior is recorded in
 
 ## Current readiness
 
+> **Where this stands (2026-12-06, #690):** the nested layout is the default for a new course
+> folder again (2.27), and README Step 3 sets it up. The flat layout this guide pilots is
+> supported but optional, so Stage 6 (making flat the README default) is not planned. A course
+> folder changes layout only by a layout move on the instructor's yes; the flat-to-nested move's
+> rehearsal is below. `feat/v2-agent-packaging`, named in the prompts further down, merged in 2.0.0.
+
 _Last updated: 2026-09-15, after real rehearsals against a live, verified-empty Canvas sandbox
 (macOS) and native Windows 11 (Parallels)._
 
