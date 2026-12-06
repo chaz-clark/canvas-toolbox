@@ -14,23 +14,26 @@ import pytest
 from dotenv import dotenv_values
 
 # ---------------------------------------------------------------------------
-# Load env — .env file takes precedence, then environment
+# Read the credentials WITHOUT writing them into os.environ (#696)
 #
-# load_env() first, so ~/.canvas/config is reachable (#293). Without it the live
-# sandbox tests SKIP for any operator who keeps the rotating token in the global
-# file rather than a repo .env — and a silent skip reads exactly like a pass.
+# The live sandbox tests must find a token kept only in ~/.canvas/config (#293):
+# without it they SKIP, and a silent skip reads exactly like a pass. But load_env()
+# writes into os.environ, which put the real token in every unit test's environment
+# and every child process's (a printed variable exposed it on 2026-12-05). So the
+# values go into this module's _env only, with load_env()'s precedence: a real
+# environment variable, then the repo .env, then the global file. The live
+# fixtures hand them over explicitly; _no_real_canvas strips them from the rest.
 # ---------------------------------------------------------------------------
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
-try:
-    from _env_loader import load_env
-    load_env()
-except ImportError:
-    pass
+import _env_loader  # noqa: E402
 
+_global, _ = _env_loader._global_values()
 # EMPTY COUNTS AS ABSENT, matching load_env(): cb_init scaffolds a bare
 # `CANVAS_API_TOKEN=` into every new repo, and letting that empty string win
 # would shadow the global file and skip every live test on day one.
-_env = {**os.environ, **{k: v for k, v in dotenv_values(".env").items() if v}}
+_env = {**_global,
+        **{k: v for k, v in os.environ.items() if v},
+        **{k: v for k, v in dotenv_values(".env").items() if v}}
 
 CANVAS_API_TOKEN = _env.get("CANVAS_API_TOKEN", "")
 CANVAS_BASE_URL = _env.get("CANVAS_BASE_URL", "").rstrip("/")
@@ -60,13 +63,19 @@ def _is_canvas(host: str | None) -> bool:
 
 
 @pytest.fixture(autouse=True)
-def _no_real_canvas(request, monkeypatch):
+def _no_real_canvas(request, monkeypatch, tmp_path_factory):
     """Live sandbox tests run from the sandbox folder; every other test that
     sends a request to Canvas fails with a plain message."""
     if _LIVE_FIXTURES & set(request.fixturenames):
         _skip_if_sandbox_unset()
         monkeypatch.chdir(request.getfixturevalue("sandbox_workdir"))
         return
+    # #696: no real credentials in a unit test's environment (or its children's),
+    # and load_env() inside a test can't reach the real token file.
+    for key in _env_loader.GLOBAL_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(_env_loader, "GLOBAL_CONFIG",
+                        tmp_path_factory.getbasetemp() / "no-canvas-config" / "config")
     import requests.adapters
     real_send = requests.adapters.HTTPAdapter.send
 
