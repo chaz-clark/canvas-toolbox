@@ -166,23 +166,29 @@ def post_graded(base: str, headers: dict, aid) -> tuple[bool, str]:
     return True, ""
 
 
-def _count_submissions(base: str, cid: str, headers: dict, aid, keep) -> int | None:
-    """How many of the assignment's submissions `keep` accepts, across every page.
-    Counts only; None on error."""
+def _matching_user_ids(base: str, cid: str, headers: dict, aid, keep) -> list | None:
+    """The user ids of the assignment's submissions `keep` accepts, across every page.
+    Ids only; None on error."""
     url = f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions"
     params: dict | None = {"per_page": 100}
-    n = 0
+    ids: list = []
     try:
         while url:
             r = _req("GET", url, headers=headers, params=params, timeout=_TIMEOUT)
             if r.status_code >= 400:
                 return None
-            n += sum(1 for s in r.json() if keep(s))
+            ids += [s.get("user_id") for s in r.json() if keep(s)]
             url = r.links.get("next", {}).get("url")
             params = None
     except Exception:
         return None
-    return n
+    return ids
+
+
+def _count_submissions(base: str, cid: str, headers: dict, aid, keep) -> int | None:
+    """How many of the assignment's submissions `keep` accepts. None on error."""
+    ids = _matching_user_ids(base, cid, headers, aid, keep)
+    return None if ids is None else len(ids)
 
 
 def count_hidden_graded(base: str, cid: str, headers: dict, aid) -> int | None:
@@ -196,6 +202,13 @@ def count_posted(base: str, cid: str, headers: dict, aid) -> int | None:
     on one shows to the student at once, even on a review hold (L51, #603). A
     resubmission over a posted grade reads 'submitted' and still counts."""
     return _count_submissions(base, cid, headers, aid, lambda s: bool(s.get("posted_at")))
+
+
+def posted_user_ids(base: str, cid: str, headers: dict, aid) -> list | None:
+    """The user ids count_posted counts, sorted, so --status can say who sees a new
+    grade or comment at once (#682). User ids only; None on error."""
+    ids = _matching_user_ids(base, cid, headers, aid, lambda s: bool(s.get("posted_at")))
+    return None if ids is None else sorted(i for i in ids if i is not None)
 
 
 # ---------------------------------------------------------------------------
@@ -250,9 +263,11 @@ def do_status(base, cid, headers, aid, spath) -> int:
     state = read_state(spath)
     print(f"Posting policy: {_name(current)}")
     print(f"Graded but hidden from students: {hidden if hidden is not None else 'unknown'}")
-    posted = count_posted(base, cid, headers, aid)
+    posted = posted_user_ids(base, cid, headers, aid)
     print("Already posted, so a new grade or comment shows at once: "
-          f"{posted if posted is not None else 'unknown'}")
+          f"{len(posted) if posted is not None else 'unknown'}")
+    if posted:
+        print(f"  user_id: {', '.join(str(i) for i in posted)}")
     if state:
         print(f"Recorded hold: yes (previous policy: "
               f"{_name(state.get('previous_post_manually'))}, since {state.get('held_at')})")
