@@ -1322,7 +1322,7 @@ def test_push_opt_out_skips_the_hold(monkeypatch, tmp_path, flag):
 
 
 # ---------------------------------------------------------------------------
-# #681: the posted comment stops at the next section, like the review document
+# #681: the sent comment stops at the next section, like the review document
 # ---------------------------------------------------------------------------
 
 _FB_681 = ("# KC1-A1B2C3 · 4\n\n## Score\n\n4\n\n## Comment to student\n\n"
@@ -1349,3 +1349,32 @@ def test_the_sections_left_out_are_named_681(tmp_path):
     fb.write_text("## Comment to student\n\nok\n", encoding="utf-8")
     assert sections_after_comment(str(fb)) == []
     assert sections_after_comment(str(tmp_path / "missing.md")) == []
+
+
+def test_a_code_comment_in_a_code_block_doesnt_end_the_comment_681(tmp_path):
+    from grader_push import sections_after_comment
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text("## Comment to student\n\nTry this:\n\n```python\n# drop the nulls first\n"
+                  "df = df.dropna()\n```\n\nNice work.\n\n~~~\n## not a heading\n~~~\n\n"
+                  "## Grader notes\n\nfake note\n", encoding="utf-8")
+    c = comment_for(str(fb))
+    assert "# drop the nulls first" in c and "Nice work." in c and "## not a heading" in c
+    assert "fake note" not in c
+    assert sections_after_comment(str(fb)) == ["## Grader notes"]
+
+
+def test_a_repeated_comment_heading_isnt_sent_681(tmp_path):
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text("## Comment to student\n## Comment to student\nsecond\n", encoding="utf-8")
+    assert comment_for(str(fb)) == "second"
+
+
+def test_the_roster_route_names_what_isnt_sent_681(tmp_path, capsys):
+    from grader_push import load_roster_comments
+    (tmp_path / "fb.md").write_text("## Comment to student\n\nok\n\n## Grader notes\n\nx\n",
+                                    encoding="utf-8")
+    roster = tmp_path / "roster.csv"
+    roster.write_text("user_id,comment_file\n900003,fb.md\n", encoding="utf-8")
+    assert load_roster_comments(roster, tmp_path) == [("900003", "ok")]
+    assert "user_id=900003: not sent to the student (after the comment): ## Grader notes" \
+        in capsys.readouterr().out

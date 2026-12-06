@@ -153,7 +153,7 @@ import _canvas_retry as _cr  # retry through a dropped connection; never send a 
 from _rubric_match import (  # by criterion name (#665)
     rubric_md_mismatches, rubric_grading_gaps, rubric_ratings, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX)
 import _rubric_marks as rmarks  # each grade is the sum of its rubric marks (#666)
-from grader_consensus import _extract_comment  # one reader for review and update (#681)
+from _comment_block import comment_block, sections_after  # one reader for review and update (#681)
 
 try:
     from __toolbox_version__ import __version__
@@ -226,11 +226,16 @@ def comment_for(feedback_file: str) -> str:
     The block ends at the next `##` or `#` heading (`###` stays in it), read by the
     same function grader_consensus uses for the review document (#681): it used to
     run to the end of the file, so a `## Grader notes` section after the comment
-    reached the student while the instructor reviewed the comment without it."""
+    reached the student while the instructor reviewed the comment without it.
+    Headings inside a fenced code block don't end it."""
     p = Path(feedback_file)
     if not p.exists():
         return ""
-    return _extract_comment(p.read_text(encoding="utf-8"))
+    return comment_block(p.read_text(encoding="utf-8"))
+
+
+_EMPTY_COMMENT_HINT = ("the comment is empty: its text is under a later heading. Use ### for "
+                       "sections inside the comment (#681).")
 
 
 def sections_after_comment(feedback_file: str) -> list[str]:
@@ -239,14 +244,7 @@ def sections_after_comment(feedback_file: str) -> list[str]:
     p = Path(feedback_file)
     if not feedback_file or not p.exists():
         return []
-    after, seen = [], False
-    for ln in p.read_text(encoding="utf-8").splitlines():
-        s = ln.strip()
-        if s.lower().startswith("## comment to student"):
-            seen = True
-        elif seen and (s.startswith("# ") or s.startswith("## ")):
-            after.append(s)
-    return after
+    return sections_after(p.read_text(encoding="utf-8"))
 
 
 def resolve_feedback_file(challenge: Path, feedback_file: str) -> str:
@@ -1341,7 +1339,14 @@ def load_roster_comments(path: Path, challenge: Path) -> list[tuple[str, str]]:
             comment = (row.get("comment") or "").strip()
             cfile = (row.get("comment_file") or "").strip()
             if cfile and not comment:
-                comment = comment_for(resolve_feedback_file(challenge, cfile)).strip()
+                fpath = resolve_feedback_file(challenge, cfile)
+                comment = comment_for(fpath).strip()
+                left_out = sections_after_comment(fpath)
+                if uid and left_out:
+                    print(f"  user_id={uid}: not sent to the student (after the comment): "
+                          f"{', '.join(left_out)}")
+                    if not comment:
+                        print(f"  user_id={uid}: {_EMPTY_COMMENT_HINT}")
             if uid and comment:
                 out.append((uid, comment))
     return out
@@ -2484,10 +2489,12 @@ def _main() -> int:
         # FERPA-safe console: key, grade, matched?, comment preview — NO names
         print(f"  [{mark}] {key}: grade={grade or '—'}  matched={'yes' if uid else 'NO'}  "
               f"comment=\"{comment[:50].replace(chr(10), ' ')}…\"{why}")
-        if comment and not args.grade_only:
+        if not args.grade_only:
             left_out = sections_after_comment(feedback_file)
             if left_out:
                 print(f"        not sent to the student (after the comment): {', '.join(left_out)}")
+                if not comment_for(feedback_file):
+                    print(f"        {_EMPTY_COMMENT_HINT}")
 
     if regrade_skipped:
         print(f"\n⛔ {regrade_skipped} row(s) SKIPPED — already graded in Canvas. Default mode "
