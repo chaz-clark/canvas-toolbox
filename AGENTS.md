@@ -434,7 +434,8 @@ sentinel markers — see `merge_cleanup.py`). Run tools from the course root:
 `canvas-toolbox` into its own root (gitignored) as a visible subdirectory, runs
 `cb_init.py` from there, and runs tools via
 `uv run python canvas-toolbox/lib/tools/<script>`. Update: `cd canvas-toolbox && git pull`.
-`migrate_nested_to_flat.py` converts an existing nested install to flat.
+`migrate_nested_to_flat.py` converts an existing nested install to flat;
+`migrate_flat_to_nested.py` moves a flat course folder to nested (#707).
 [`docs/UPGRADING.md`](docs/UPGRADING.md) predates the flat layout — it currently
 only covers nested-layout version bumps.
 

@@ -384,6 +384,10 @@ The current install shape, where the toolkit's files live directly in the course
 The install shape where the toolkit is a visible subfolder of the course folder (`canvas-toolbox/`), and the course folder's AGENTS.md holds a copy of the constitution, then the course's own section, so any AI tool opened there loads the rules.
 _Avoid_: Legacy mode
 
+**Layout move**:
+Switching a course folder from one layout to the other: flat to nested (`migrate_flat_to_nested.py`) or nested to flat (`migrate_nested_to_flat.py`). Optional; both layouts keep working. A preview first, then the change on the instructor's yes.
+_Avoid_: Upgrade, conversion
+
 **Update ping**:
 The anonymous note an update sends the toolkit's maintainer when a course folder's toolkit version changes: the old and new version, Mac/Windows/Linux, flat or nested, and the computer ID. Sent only after the instructor says yes, once per computer (`cb_update_pings.py`); never names, courses or students.
 _Avoid_: Telemetry, analytics, tracking
