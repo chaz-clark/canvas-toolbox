@@ -1319,3 +1319,33 @@ def test_push_aborts_before_writing_when_hold_fails(monkeypatch, tmp_path):
 def test_push_opt_out_skips_the_hold(monkeypatch, tmp_path, flag):
     rc, calls = _run_push_main(monkeypatch, tmp_path, [flag], (False, "should not be called"))
     assert calls == []
+
+
+# ---------------------------------------------------------------------------
+# #681: the posted comment stops at the next section, like the review document
+# ---------------------------------------------------------------------------
+
+_FB_681 = ("# KC1-A1B2C3 · 4\n\n## Score\n\n4\n\n## Comment to student\n\n"
+           "Nice work on the joins.\n\n### Next time\n\nName your columns.\n\n"
+           "## Grader notes\n\nPOSSIBLE-NOT-OWN-MODEL: check with the instructor.\n")
+
+
+def test_comment_stops_at_the_next_section_681(tmp_path):
+    import grader_consensus
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text(_FB_681, encoding="utf-8")
+    c = comment_for(str(fb))
+    assert "Nice work on the joins." in c and "Name your columns." in c   # ### stays
+    assert "Grader notes" not in c and "POSSIBLE-NOT-OWN-MODEL" not in c
+    # the instructor reviews exactly what the student gets
+    assert c == grader_consensus._extract_comment(_FB_681)
+
+
+def test_the_sections_left_out_are_named_681(tmp_path):
+    from grader_push import sections_after_comment
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text(_FB_681, encoding="utf-8")
+    assert sections_after_comment(str(fb)) == ["## Grader notes"]
+    fb.write_text("## Comment to student\n\nok\n", encoding="utf-8")
+    assert sections_after_comment(str(fb)) == []
+    assert sections_after_comment(str(tmp_path / "missing.md")) == []
