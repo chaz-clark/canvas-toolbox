@@ -442,9 +442,17 @@ _CONTENT_FILTER = re.compile(r"\b(grep|egrep|fgrep|rg|ag|awk|sed|cut|tr|xargs)\b
 
 # The token file and its folder in the HOME directory. Not a course folder's own
 # `.canvas/` (audit records, gradebook mirrors), which carries no credential.
+# _TOKEN_DIR is the folder and anything in it, except one plain file name other
+# than config: the instructor's voice file, ~/.canvas/FEEDBACK_VOICE.md, sits
+# beside the token file and the voicing skill loads it (#684).
 _HOME_DIR = (r"(?:~|\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE|/(?:Users|home)/[^/\s'\"]+"
              r"|[A-Za-z]:/Users/[^/\s'\"]+)")
-_TOKEN_DIR = re.compile(_HOME_DIR + r"/+\.canvas(?=/|[\s'\";|&)<>]|$)", re.IGNORECASE)
+# A plain file name in the folder other than config, ending the word: the one
+# thing _TOKEN_DIR lets through. Anything else after the folder (a quote trick
+# like con""fig, braces, a subfolder, `..`) still counts as the folder.
+_PLAIN_FILE = r"""/+(?!config\b)[A-Za-z0-9_][\w.-]*(?=['"]?(?:[\s;|&)<>]|$))"""
+_TOKEN_DIR = re.compile(_HOME_DIR + r"/+\.canvas(?!" + _PLAIN_FILE + r")(?=/|[\s'\";|&)<>]|$)",
+                        re.IGNORECASE)
 _TOKEN_FILE = re.compile(r"\.canvas/+(?:\./)*(?:config\b|[^\s/'\"]*[*?\[])", re.IGNORECASE)
 _HOME_GLOB = re.compile(_HOME_DIR + r"/\.[^/\s'\"]*[*?\[]", re.IGNORECASE)
 # The two names as separate pieces: Path.home() / ".canvas" / "config", Join-Path.
@@ -482,6 +490,13 @@ def _strip_search_pattern(seg: str) -> str:
     return re.sub(r"""(\s)(['"])(?:(?!\2).)*\2""", r"\1", seg, count=1)
 
 
+# Quoted text with a space in it and nothing that runs (`$(`, a backtick): prose,
+# such as a bug report's --body. Dropped only when checking a toolkit run for a
+# mention of the token FOLDER; the token file itself is checked on the whole
+# segment, so `--body-file "/Users/Fake Name/.canvas/config"` is still caught.
+_PROSE = re.compile(r"""(['"])(?=(?:(?!\1).)*\s)(?:(?!\1)[^$`])*\1""")
+
+
 def _names_token(seg: str, in_dir: bool) -> bool:
     return bool(_TOKEN_FILE.search(seg) or _TOKEN_DIR.search(seg) or _HOME_GLOB.search(seg)
                 or _SPLIT_NAME.search(seg)
@@ -512,8 +527,10 @@ def token_file_read(cmd: str) -> bool:
             continue
         body = _strip_search_pattern(seg)
         names = _names_token(body, in_dir)
-        if _RUNS_TOOL.search(body) and not names:
-            continue
+        if _RUNS_TOOL.search(body) and not (
+                _TOKEN_FILE.search(body) or _SPLIT_NAME.search(body)
+                or _names_token(_PROSE.sub(" ", body), in_dir)):
+            continue                                          # #684: a mention in text
         if _SEARCH_CMD.search(seg) and re.search(r"\s-\w*[rR]\b|--recursive|^\s*(?:rg|ag)\b", seg) \
                 and _HOME_ROOT.search(body):
             return True                                       # searching all of home
