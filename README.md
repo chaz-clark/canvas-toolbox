@@ -121,7 +121,7 @@ Hand them your course ID and Canvas address. Don't send your token: when setup r
 
 > **Already set up?** Ask your assistant: *"Update Canvas Toolbox in this course folder."* It tells you what will change before it changes anything.
 >
-> **No `canvas-toolbox` folder inside your course folder?** Your course folder uses the older flat layout, where the toolkit's files sit directly in the course folder. It keeps working and updates the same way. To switch it to the nested layout the steps above set up, ask: *"Move this course folder to the nested layout."* You'll see what will change and be asked first. Details for both layouts: [docs/UPGRADING.md](docs/UPGRADING.md).
+> **No `canvas-toolbox` folder inside your course folder?** Your course folder uses the older flat layout, where the toolkit's files sit directly in the course folder. It keeps working and updates the same way. To switch it to the nested layout the steps above set up, ask: *"Move this course folder to the nested layout."* You'll see what will change and be asked first. Details for your assistant: [docs/UPGRADING.md](docs/UPGRADING.md).
 
 ---
 

@@ -431,13 +431,14 @@ any AI tool opened there loads the rules (`course_agents_md.py`). Skills are lin
 `uv run python canvas-toolbox/lib/tools/<script>`. Update:
 `uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply`.
 
-**Flat layout (the default from 2.0 to 2.26, still supported):** the toolkit's files live
+**Flat layout (documented as the default from 2.0 to 2.26, still supported):** the toolkit's files live
 directly in the course root, copied by `cb_flatten.py` from a hidden pristine clone
 (`.canvas-toolbox/`, gitignored) using the distribution manifest's allowlist. AGENTS.md is
 merged (constitution + the course's own section, joined by sentinel markers — see
 `merge_cleanup.py`). Run tools from the course root: `uv run python lib/tools/<script>`.
 Update: `uv run python lib/tools/cb_update.py --pull --apply` (it hands off to
-`cb_flatten.py`).
+`cb_flatten.py`). README Step 3 never set it up; it came from `cb_flatten.py` or
+`migrate_nested_to_flat.py`.
 
 **Layout moves** are optional and preview first: `migrate_flat_to_nested.py` moves a flat
 course folder to nested (#707); `migrate_nested_to_flat.py` goes the other way.
@@ -515,7 +516,7 @@ loop, [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md); the skills' 
 _Last updated: 2026-12-06._ Latest few releases only; full history in
 [`CHANGELOG.md`](CHANGELOG.md).
 
-- **v2.27.x — nested is the default layout again (2026-12-05/06, #690, #704–#708):**
+- **v2.27.x — nested is the default layout (2026-12-05/06, #690, #704–#708):**
   a nested course folder's AGENTS.md holds the course copy of the constitution, so any
   AI tool opened there loads the rules; skills are linked for every AI tool; nested
   folders hear about updates; `migrate_flat_to_nested.py` moves a flat folder to nested.
