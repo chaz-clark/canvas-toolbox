@@ -182,3 +182,31 @@ def test_main_preview_names_edited_files_and_asks(course, capsys):
     out = capsys.readouterr().out
     assert "docs/edited.md" in out and "only after they say yes" in out
     assert (course / ".canvas-toolbox").is_dir()
+
+
+def test_old_toolkit_copies_setup_didnt_record_are_named_and_kept(course):
+    _write(course / ".canvas-toolbox/README.md", "toolkit readme\n")
+    _git(course / ".canvas-toolbox", "add", "-A")
+    _git(course / ".canvas-toolbox", "commit", "-qm", "v3")
+    _write(course / "README.md", "toolkit readme\n")         # an old copy, not in the block
+    _write(course / "docs/course-own.md", "the course's own doc\n")
+    p = m.plan(course)
+    assert p["old_copies"] == ["README.md"]
+    m.apply(course, p, update=lambda root: 0)
+    assert (course / "README.md").is_file()
+
+
+def test_old_copies_go_only_on_the_instructors_yes(course):
+    _write(course / ".canvas-toolbox/scripts/x.sh", "echo\n")
+    _git(course / ".canvas-toolbox", "add", "-A")
+    _git(course / ".canvas-toolbox", "commit", "-qm", "v3")
+    _write(course / "scripts/x.sh", "echo\n")
+    m.apply(course, m.plan(course), update=lambda root: 0, remove_old_copies=True)
+    assert not (course / "scripts").exists()
+    assert (course / "course/page.md").is_file()
+
+
+def test_course_owned_files_are_never_old_copies(course):
+    # pyproject.toml matches the toolkit's byte for byte, but it is the course's.
+    _write(course / "pyproject.toml", 'version = "9.9.9"\n')
+    assert "pyproject.toml" not in m.plan(course)["old_copies"]

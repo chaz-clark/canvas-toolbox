@@ -113,26 +113,51 @@ def _blob_history(clone: Path) -> dict[str, set[str]]:
     return out
 
 
-def classify(clone: Path, root: Path, paths: set[str]) -> tuple[list[str], list[str]]:
+def _shipped(clone: Path, rel: str, dst: Path, history: dict[str, set[str]]) -> bool:
+    """True when `dst` is byte-identical to a version of `rel` the toolkit shipped."""
+    src = clone / rel
+    if src.is_file() and dst.read_bytes() == src.read_bytes():
+        return True
+    if rel not in history:
+        return False
+    r = _git(clone, "hash-object", f"--path={rel}", str(dst))
+    return r.returncode == 0 and r.stdout.strip() in history[rel]
+
+
+def classify(clone: Path, root: Path, paths: set[str],
+             history: dict[str, set[str]]) -> tuple[list[str], list[str]]:
     """(unedited, edited) among the copied-in files that are still there. Unedited
     means byte-identical to the clone's copy, or to any version the toolkit ever
     shipped for that path (a folder flattened before its clone was pulled)."""
-    unedited, edited, history = [], [], None
+    unedited, edited = [], []
     for rel in sorted(paths):
-        dst, src = root / rel, clone / rel
+        dst = root / rel
         if dst.is_symlink() or not dst.is_file():
             if dst.exists() or dst.is_symlink():
                 edited.append(rel)       # replaced by something that isn't a plain file
             continue
-        if src.is_file() and dst.read_bytes() == src.read_bytes():
-            unedited.append(rel)
-            continue
-        if history is None:
-            history = _blob_history(clone)
-        r = _git(clone, "hash-object", f"--path={rel}", str(dst))
-        (unedited if r.returncode == 0 and r.stdout.strip() in history.get(rel, ())
-         else edited).append(rel)
+        (unedited if _shipped(clone, rel, dst, history) else edited).append(rel)
     return unedited, edited
+
+
+# Course-owned whatever their content: the files flat setup never copies over.
+_NEVER_OLD_COPY = {"AGENTS.md", ".gitignore", "pyproject.toml", "uv.lock", ".env",
+                   *SETTINGS_FILES}
+
+
+def old_copies(clone: Path, root: Path, recorded: set[str],
+               history: dict[str, set[str]]) -> list[str]:
+    """Files setup didn't record that are byte-identical to a version the toolkit
+    once shipped at the same path: copies left by an older setup (one that copied
+    the toolkit's whole file list). Named, and removed only with --remove-old-copies."""
+    found = []
+    for rel in sorted(history):
+        if rel in recorded or rel in _NEVER_OLD_COPY or rel.split("/")[0] == "grading":
+            continue
+        dst = root / rel
+        if not dst.is_symlink() and dst.is_file() and _shipped(clone, rel, dst, history):
+            found.append(rel)
+    return found
 
 
 _HOOK_PATH = re.compile(r"((?:\$\{?CLAUDE_PROJECT_DIR\}?|show-toplevel\))/)lib/tools/")
@@ -228,7 +253,8 @@ def flat_lines_in_course_section(root: Path) -> list[int]:
 def plan(root: Path) -> dict:
     """What the upgrade would do. Never writes. `refuse` is a plain reason, or ''."""
     clone = root / CLONE_DIR
-    p = {"refuse": "", "unedited": [], "edited": [], "old_nested": None, "settings": []}
+    p = {"refuse": "", "unedited": [], "edited": [], "old_copies": [], "old_nested": None,
+         "settings": []}
     if not (clone / ".git").is_dir():
         p["refuse"] = ("this isn't a flat course folder (there's no hidden toolkit copy, "
                        f"{CLONE_DIR}/), so there's nothing to upgrade")
@@ -248,7 +274,9 @@ def plan(root: Path) -> dict:
         p["refuse"] = ("the .gitignore has no record of which toolkit files setup copied "
                        "in, so the toolkit's files can't be told apart from the course's")
         return p
-    p["unedited"], p["edited"] = classify(clone, root, paths)
+    history = _blob_history(clone)
+    p["unedited"], p["edited"] = classify(clone, root, paths, history)
+    p["old_copies"] = old_copies(clone, root, paths, history)
     old = root / NESTED
     if old.exists() or old.is_symlink():
         tag = _git(old, "describe", "--tags").stdout.strip() if (old / ".git").exists() else ""
@@ -277,7 +305,8 @@ def run_nested_update(root: Path) -> int:
                            "--single-course"], cwd=root).returncode
 
 
-def apply(root: Path, p: dict, update=run_nested_update) -> list[str]:
+def apply(root: Path, p: dict, update=run_nested_update,
+          remove_old_copies: bool = False) -> list[str]:
     """Do the upgrade from a plan. Returns what was done, in plain words."""
     done = []
     clone, nested = root / CLONE_DIR, root / NESTED
@@ -298,12 +327,14 @@ def apply(root: Path, p: dict, update=run_nested_update) -> list[str]:
     done.append(f"the toolkit (v{p.get('version', '?')}) is now in {NESTED}/")
 
     dirs = set()
-    for rel in p["unedited"]:
+    for rel in p["unedited"] + (p["old_copies"] if remove_old_copies else []):
         (root / rel).unlink()
         dirs.add((root / rel).parent)
     _prune(dirs, root)
     done.append(f"{len(p['unedited'])} copied-in toolkit files removed (the same files are "
                 f"in {NESTED}/)")
+    if remove_old_copies and p["old_copies"]:
+        done.append(f"{len(p['old_copies'])} copies of older toolkit files removed")
 
     gi = root / ".gitignore"
     text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
@@ -315,7 +346,7 @@ def apply(root: Path, p: dict, update=run_nested_update) -> list[str]:
     if changed:
         done.append(f"safety hooks and allow rules now point into {NESTED}/: "
                     + ", ".join(changed))
-    print("\nRunning the nested update …\n")
+    print("\nRunning the nested update …\n", flush=True)
     rc = update(root)
     done.append("nested update finished" if rc == 0 else f"nested update FAILED (exit {rc})")
     return done
@@ -355,6 +386,9 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--course-root", type=Path, default=Path.cwd())
     ap.add_argument("--apply", action="store_true", help="make the changes (else preview)")
+    ap.add_argument("--remove-old-copies", action="store_true",
+                    help="also remove the copies of older toolkit files the preview lists. "
+                         "Ask the instructor first; this flag records their yes.")
     args = ap.parse_args(argv)
     root = args.course_root.resolve()
 
@@ -364,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print("Upgrading this course folder to the nested layout (the toolkit in "
           f"{NESTED}/, the course's files on their own).")
-    print("" if args.apply else "Preview: nothing has changed yet.\n")
+    print("" if args.apply else "Preview: nothing has changed yet.\n", flush=True)
     if not args.apply:
         print(f"  • The hidden toolkit copy {CLONE_DIR}/ (v{p['version']}) becomes {NESTED}/.")
         if p["old_nested"] is not None:
@@ -383,13 +417,27 @@ def main(argv: list[str] | None = None) -> int:
               "stay where they are:")
         for rel in p["edited"]:
             print(f"      {rel}")
+    if p["old_copies"]:
+        if args.remove_old_copies:
+            what = "are removed" if args.apply else "would be removed"
+        else:
+            what = "stay where they are"
+        print(f"  • {len(p['old_copies'])} file(s) are copies of older toolkit files that "
+              f"setup didn't record. They {what}:")
+        for rel in p["old_copies"][:15]:
+            print(f"      {rel}")
+        if len(p["old_copies"]) > 15:
+            print(f"      … and {len(p['old_copies']) - 15} more")
+        if not args.remove_old_copies:
+            print("    AGENT: an agent could mistake these for the toolkit's tools. Ask the "
+                  "instructor whether to remove them too; on a yes, add --remove-old-copies.")
     if not args.apply:
         print("\nAGENT: tell the instructor in plain words what this changes, and run it "
               "with --apply only after they say yes.")
         return 0
 
     try:
-        done = apply(root, p)
+        done = apply(root, p, remove_old_copies=args.remove_old_copies)
     except RuntimeError as exc:
         print(f"\n✗ {exc}")
         return 2
