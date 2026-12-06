@@ -87,6 +87,7 @@ from collections import Counter
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 import _rubric_marks as rmarks  # rubric marks per criterion (#666)
+from _comment_block import comment_block  # one reader for review and update (#681)
 from _rubric_match import rubric_ratings  # noqa: E402
 
 try:
@@ -266,24 +267,9 @@ def copy_winner_per_student(
 
 def _extract_comment(per_student_md: str) -> str:
     """Extract the '## Comment to student' section body from a per-student file.
-    Returns the body (without the heading), trimmed; '' if not found.
-    The section runs from '## Comment to student' to the next top-level
-    heading or end-of-file."""
-    lines = per_student_md.splitlines()
-    in_section = False
-    body: list[str] = []
-    for ln in lines:
-        if not in_section:
-            if ln.strip().lower().startswith("## comment to student"):
-                in_section = True
-            continue
-        # End at the next heading (## or #), but allow ### subheadings
-        stripped = ln.lstrip()
-        if stripped.startswith("# ") or (stripped.startswith("## ")
-                                         and not stripped.lower().startswith("## comment to student")):
-            break
-        body.append(ln)
-    return "\n".join(body).strip()
+    Returns the body (without the heading), trimmed; '' if not found. The same
+    reader grader_push uses for what's sent (#681): see _comment_block."""
+    return comment_block(per_student_md)
 
 
 def compile_all_comments(

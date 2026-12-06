@@ -391,6 +391,10 @@ The two halves serve different audiences:
   the instructor's voice (per the voice file). Specific strength + coaching
   + habit-to-build. **Never feeds back data values** (concept + question
   instead, per the voice contract — fairness + safety).
+- **The comment ends at the next `#` or `##` heading** (#681). Use `###` for
+  sections inside it (`### What worked`); anything under a later `##`
+  heading, such as `## Grader notes`, is never sent. Headings inside a
+  fenced code block don't count. The preview names any section left out.
 
 The two are written together by the same grader pass so the comment is
 grounded in the evidence above it.

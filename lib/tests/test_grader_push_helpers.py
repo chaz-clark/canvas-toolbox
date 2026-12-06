@@ -1319,3 +1319,62 @@ def test_push_aborts_before_writing_when_hold_fails(monkeypatch, tmp_path):
 def test_push_opt_out_skips_the_hold(monkeypatch, tmp_path, flag):
     rc, calls = _run_push_main(monkeypatch, tmp_path, [flag], (False, "should not be called"))
     assert calls == []
+
+
+# ---------------------------------------------------------------------------
+# #681: the sent comment stops at the next section, like the review document
+# ---------------------------------------------------------------------------
+
+_FB_681 = ("# KC1-A1B2C3 · 4\n\n## Score\n\n4\n\n## Comment to student\n\n"
+           "Nice work on the joins.\n\n### Next time\n\nName your columns.\n\n"
+           "## Grader notes\n\nPOSSIBLE-NOT-OWN-MODEL: check with the instructor.\n")
+
+
+def test_comment_stops_at_the_next_section_681(tmp_path):
+    import grader_consensus
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text(_FB_681, encoding="utf-8")
+    c = comment_for(str(fb))
+    assert "Nice work on the joins." in c and "Name your columns." in c   # ### stays
+    assert "Grader notes" not in c and "POSSIBLE-NOT-OWN-MODEL" not in c
+    # the instructor reviews exactly what the student gets
+    assert c == grader_consensus._extract_comment(_FB_681)
+
+
+def test_the_sections_left_out_are_named_681(tmp_path):
+    from grader_push import sections_after_comment
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text(_FB_681, encoding="utf-8")
+    assert sections_after_comment(str(fb)) == ["## Grader notes"]
+    fb.write_text("## Comment to student\n\nok\n", encoding="utf-8")
+    assert sections_after_comment(str(fb)) == []
+    assert sections_after_comment(str(tmp_path / "missing.md")) == []
+
+
+def test_a_code_comment_in_a_code_block_doesnt_end_the_comment_681(tmp_path):
+    from grader_push import sections_after_comment
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text("## Comment to student\n\nTry this:\n\n```python\n# drop the nulls first\n"
+                  "df = df.dropna()\n```\n\nNice work.\n\n~~~\n## not a heading\n~~~\n\n"
+                  "## Grader notes\n\nfake note\n", encoding="utf-8")
+    c = comment_for(str(fb))
+    assert "# drop the nulls first" in c and "Nice work." in c and "## not a heading" in c
+    assert "fake note" not in c
+    assert sections_after_comment(str(fb)) == ["## Grader notes"]
+
+
+def test_a_repeated_comment_heading_isnt_sent_681(tmp_path):
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text("## Comment to student\n## Comment to student\nsecond\n", encoding="utf-8")
+    assert comment_for(str(fb)) == "second"
+
+
+def test_the_roster_route_names_what_isnt_sent_681(tmp_path, capsys):
+    from grader_push import load_roster_comments
+    (tmp_path / "fb.md").write_text("## Comment to student\n\nok\n\n## Grader notes\n\nx\n",
+                                    encoding="utf-8")
+    roster = tmp_path / "roster.csv"
+    roster.write_text("user_id,comment_file\n900003,fb.md\n", encoding="utf-8")
+    assert load_roster_comments(roster, tmp_path) == [("900003", "ok")]
+    assert "user_id=900003: not sent to the student (after the comment): ## Grader notes" \
+        in capsys.readouterr().out
