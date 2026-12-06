@@ -10,6 +10,9 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import pytest  # noqa: E402
+
+import grader_letter_comments as glc  # noqa: E402
 from grader_letter_comments import load_comment_rows, plan_comments  # noqa: E402
 
 INDEX = {"1001": 1001, "1002": 1002, "dup": None}
@@ -46,3 +49,13 @@ def test_missing_comment_column_is_fatal(tmp_path):
     p.write_text("user_id,grade\n1001,B\n", encoding="utf-8")
     with pytest.raises(SystemExit):
         load_comment_rows(str(p), None, None)
+
+
+# #682: on automatic posting, a comment makes the submission visible
+@pytest.mark.parametrize("manual,warned", [(False, True), (True, False), (None, False)])
+def test_automatic_posting_is_named_before_sending(monkeypatch, capsys, manual, warned):
+    import grader_post_policy as gpp
+    monkeypatch.setattr(gpp, "get_post_manually", lambda *a: manual)
+    glc.note_automatic_posting("https://canvas.test", "42", {}, 77)
+    out = capsys.readouterr().out
+    assert ("shows grades to students automatically" in out) is warned

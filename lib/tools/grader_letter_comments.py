@@ -105,6 +105,22 @@ def plan_comments(rows, index):
     return plan, problems
 
 
+AUTOMATIC_POSTING_NOTE = (
+    "\n⚠️  This assignment shows grades to students automatically, so each comment makes "
+    "that student's submission visible now. A grade added to it later shows to them at "
+    "once, even if grades are held for review then (#682). To keep later grades hidden, "
+    "hold grades on this assignment before sending these comments.")
+
+
+def note_automatic_posting(base, cid, headers, aid) -> None:
+    """On an assignment that posts grades automatically, a comment posts the
+    submission, so a grade written later skips the review hold (#682). Says nothing
+    when the policy is manual or Canvas didn't answer."""
+    from grader_post_policy import get_post_manually
+    if get_post_manually(base, cid, headers, aid) is False:
+        print(AUTOMATIC_POSTING_NOTE)
+
+
 def main() -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(
@@ -150,6 +166,8 @@ def main() -> int:
         print(f"  ⛔ {m}", file=sys.stderr)
 
     print(f"\n{len(plan)} comment(s) to post, {len(problems)} unmatched.")
+    if plan:
+        note_automatic_posting(base, cid, headers, aid)
     if problems:
         print("⛔ Unmatched keys — nothing written. Fix the CSV/roster and re-run.",
               file=sys.stderr)
