@@ -12,13 +12,6 @@ Built at BYU-Idaho. Designed for all instructors. Works with any Canvas institut
 
 > **Follow your institution's AI policy** — refer to and abide by your university's generative-AI policy when using this tool.
 
-> [!IMPORTANT]
-> **Canvas Toolbox 2.0 is under development on `feat/v2-agent-packaging`.** The branch currently
-> contains validated architecture and runtime-discovery evidence, but it is not yet a faculty beta
-> and should not be installed into an existing course repository. Maintainer testing is tracked in
-> [the v2 pilot guide](docs/V2_TESTING.md). The setup steps below remain the supported 1.x workflow
-> until that guide marks the v2 fresh-install and migration stages ready.
-
 ---
 
 # Getting started
@@ -126,7 +119,9 @@ Hand them your course ID and Canvas address. Don't send your token: when setup r
 
 ---
 
-> **Already have an older canvas-toolbox setup?** Ask your agent to run `python3 canvas-toolbox/scaffold/migrate_to_clone_layout.py` — it dry-runs by default, reports what it would change, and only writes when you re-run with `--apply`.
+> **Already set up?** Ask your assistant: *"Update Canvas Toolbox in this course folder."* It tells you what will change before it changes anything.
+>
+> **No `canvas-toolbox` folder inside your course folder?** Your course folder uses the older flat layout, where the toolkit's files sit directly in the course folder. It keeps working and updates the same way. To switch it to the nested layout the steps above set up, ask: *"Move this course folder to the nested layout."* You'll see what will change and be asked first. Details for your assistant: [docs/UPGRADING.md](docs/UPGRADING.md).
 
 ---
 

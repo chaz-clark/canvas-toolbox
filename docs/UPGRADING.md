@@ -1,38 +1,76 @@
-# Upgrading canvas-toolbox
+# Updating the toolkit
 
-The migration guide — what changes about your *workflow*. For the
-mechanical per-version diff, see [`CHANGELOG.md`](../CHANGELOG.md).
-
----
-
-## What version am I on?
-
-Any grader tool's `--version` reports the toolkit version:
-
-```bash
-uv run python canvas-toolbox/lib/tools/grader_fetch.py --version
-# → canvas-toolbox 1.13.0
-```
-
-The current latest is **v1.20.0**.
+What a toolkit update changes about your *workflow*, in either layout. For
+the per-version detail, see [`CHANGELOG.md`](../CHANGELOG.md).
 
 ---
 
-## Quick upgrade (most common case)
+## Which layout is my course folder?
 
-If you cloned canvas-toolbox as a sibling directory inside your course
-repo (the recommended layout for m119 / ds460 / ds250 / itm327 /
-aol-student style adopters):
+- **Nested** (the default for a new course folder): a visible
+  `canvas-toolbox/` folder sits inside the course folder, and the course
+  folder's `AGENTS.md` holds a copy of the toolkit's rules, then the
+  course's own section. README Step 3 sets this up.
+- **Flat** (documented as the default from 2.0 to 2.26): there is no visible
+  `canvas-toolbox/` folder. The toolkit's files (`lib/`, `skills/`, …) sit
+  directly in the course folder, copied from the pristine clone in the hidden
+  `.canvas-toolbox/` folder. Flat folders keep working.
+
+Either way, any tool's `--version` reports the toolkit version:
 
 ```bash
-cd canvas-toolbox && git pull && uv sync
-cd .. && uv run python canvas-toolbox/lib/tools/cb_update.py          # dry run
-uv run python canvas-toolbox/lib/tools/cb_update.py --apply
+uv run python canvas-toolbox/lib/tools/grader_fetch.py --version   # nested
+uv run python lib/tools/grader_fetch.py --version                  # flat
 ```
 
-`cb_update` is the re-init step: it makes new toolkit standards active
-in a repo that was set up months ago. **It is dry-run by default** —
-run it without `--apply` first and read what it says it will do.
+The latest version is the top of [`CHANGELOG.md`](../CHANGELOG.md).
+
+---
+
+## Toolkit updates
+
+One command, run from the course folder. It brings the toolkit up to date
+first, then re-applies the toolkit's setup to the course folder:
+
+```bash
+uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply   # nested
+uv run python lib/tools/cb_update.py --pull --apply                  # flat
+```
+
+To preview first, run `cb_update.py` with neither flag: it shows what
+the toolkit as it stands would change in the course folder, and changes
+nothing. (Don't preview with `--pull` alone: in a nested folder that still
+brings the toolkit up to date, and in a flat one it skips that step, so
+the preview shows the old toolkit.) In a nested
+folder it refreshes the course folder's copy of the rules in `AGENTS.md`
+(the course's own section is never rewritten; an edited copy is backed up
+first), the skill links, the safety hook and the git push check. In a flat
+folder it hands off to `cb_flatten.py`, which copies the new files in;
+when the toolkit's rules changed it leaves `AGENTS.merge.md` for the agent
+to finish the merge.
+
+Tools check for a newer toolkit once a day and say so; the agent then asks
+the instructor whether to update now.
+
+---
+
+## Moving between layouts
+
+Optional; both layouts keep working. Each tool previews first and changes
+nothing without `--apply`, which the agent runs only after the instructor
+says yes.
+
+- **Flat to nested:** `uv run python lib/tools/migrate_flat_to_nested.py`.
+  The pristine clone becomes the visible `canvas-toolbox/` folder, the safety
+  hook and allow rules are re-pointed, the copied-in toolkit files are
+  removed (an edited or committed one is named and kept), and the nested
+  update runs.
+- **Nested to flat:** `uv run python canvas-toolbox/lib/tools/migrate_nested_to_flat.py --course-root .`.
+
+**Very old setups** that committed canvas-toolbox into the course's own
+history (a git subtree) move to their own clone first with
+`python3 canvas-toolbox/scaffold/migrate_to_clone_layout.py` (a preview
+unless given `--apply`).
 
 ---
 
@@ -229,7 +267,8 @@ When something doesn't work right, or you wish the toolkit did something
 it doesn't:
 
 ```bash
-uv run python canvas-toolbox/lib/tools/cb_report_bug.py
+uv run python canvas-toolbox/lib/tools/cb_report_bug.py   # nested
+uv run python lib/tools/cb_report_bug.py                  # flat
 ```
 
 No GitHub account needed. Title prefix `bug:` or `enhancement:`. The CLI
@@ -242,22 +281,15 @@ this repo.
 
 ## For agents
 
-When you're working in a consumer repo and notice `canvas-toolbox`
-isn't at the latest version, surface this file:
+When a tool says a newer toolkit is available, tell the instructor in
+plain words and ask whether to update now. Only on a yes, run the update
+for the folder's layout (see **Toolkit updates** above), with a preview
+first if anything about it is new to them. Never update silently, and never
+mid-task.
 
-> _The toolkit at `canvas-toolbox/` is at v{X}.{Y}.{Z}; latest is
-> v1.20.x. The upgrade is `cd canvas-toolbox && git pull && uv sync`,
-> then `cb_update.py` (dry-run) and `--apply`. Behavior changes worth
-> knowing in `canvas-toolbox/docs/UPGRADING.md` — from 1.19 onward
-> `--apply` installs a pre-push hook and may move the Canvas token._
-
-The toolkit doesn't auto-upgrade — that's by design (operator control).
-But agents can and should notice the gap.
-
-**Run `cb_update` without `--apply` first and show the operator the
-output.** From 1.19 it installs a hook that can block a push, and from
-1.20 it can rewrite `.env` and write to `$HOME`. All of that is correct
-and wanted — but it's the operator's call to see it before it happens.
+From 1.19 an update installs a git push check that can block a push, and
+from 1.20 it can move the Canvas token out of `.env`. Both are wanted, but
+say so before they happen.
 
 ---
 

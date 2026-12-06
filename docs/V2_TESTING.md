@@ -11,6 +11,12 @@ behavior is recorded in
 
 ## Current readiness
 
+> **Where this stands (2026-12-06, #690):** the nested layout is the default for a new course
+> folder (2.27), and README Step 3 sets it up. The flat layout this guide pilots is
+> supported but optional, so Stage 6 (a faculty beta of flat, then making it the README default) is not planned. A course
+> folder changes layout only by a layout move on the instructor's yes; the flat-to-nested move's
+> rehearsal is below. `feat/v2-agent-packaging`, named in the prompts further down, merged in 2.0.0.
+
 _Last updated: 2026-09-15, after real rehearsals against a live, verified-empty Canvas sandbox
 (macOS) and native Windows 11 (Parallels)._
 
@@ -22,7 +28,7 @@ _Last updated: 2026-09-15, after real rehearsals against a live, verified-empty 
 | **Stage 3** — Canvas sandbox, read-only first | **Rehearsed — real evidence, not a fixture** — see note | No — ran against a disposable `demo-master` repo, not an existing `*-master`. |
 | **Stage 4** — One selected `*-master` pilot | Not ready — mechanics rehearsed on both macOS and Windows, not on a real repo | No. |
 | **Stage 5** — Additional master repositories | Not ready | No. |
-| **Stage 6** — Faculty beta and release | Not ready | No. |
+| **Stage 6** — Faculty beta and release | Not planned — flat stays optional; see the note above | No. |
 
 **Do not migrate a real course while its stage says "Not ready."** A checked implementation task is
 not enough by itself; the preceding gate must pass and this table must be updated in the same pull
