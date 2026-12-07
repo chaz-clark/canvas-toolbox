@@ -16,13 +16,14 @@ WHAT IT DENIES
     endpoint or grade payload). ALSO the RUN of an existing bypass script: for a
     `python x.py` / `uv run … x.py` command it reads x.py and blocks if the file
     body carries that write signature (the create/edit hooks can't catch a script
-    that already exists, and the write is hidden inside the file). Invocations of
-    the sanctioned tools under lib/tools/ are exempt. ALSO a raw READ of a FERPA
+    that already exists, and the write is hidden inside the file). Running the
+    sanctioned tools under lib/tools/ is exempt from that read. ALSO a raw READ of a FERPA
     Zone-2 file in the shell (`cat`/`head`/`tail`/`less`/python `open()` on
     .keymap.json et al.) — the Read-tool block below doesn't cover `cat`, so an agent
     denied Read reached for the shell to reconstruct the code↔user_id map (#270).
     Metadata (`wc`/`ls`/`stat`) and the sanctioned `grep <code> … | cut -f1,2`
-    verification are not raw-display verbs and still pass; lib/tools/ readers exempt.
+    verification are not raw-display verbs and still pass. Only the part of a
+    command that runs a lib/tools/ script is exempt from the shell checks (#738).
   - Write/Edit: creating/editing a file (outside lib/tools/) whose contents carry
     that same Canvas-write signature — this catches the bypass SCRIPT at creation,
     which is the only reliable catch (a Bash hook can't see inside `python x.py`).
@@ -162,7 +163,7 @@ def _code_only(body: str) -> str:
         return body
 
 # The sanctioned tool source. Writing Canvas-write code here is legitimate — this
-# IS the reviewed tooling; running these scripts is the safe path.
+# IS the reviewed tooling (Write/Edit only; a shell command is checked part by part).
 _TOOLS_PATH = re.compile(r"/lib/tools/[^/\\]+\.py$")
 
 # Prose/doc files — a code example inside a design doc is not an executable bypass.
@@ -602,6 +603,42 @@ def token_file_read(cmd: str) -> bool:
     return False
 
 
+# A shell variable given a value: `f=…`, `export`/`local`/`declare`/`readonly f=…`,
+# or `for f in …` (#738).
+_VAR_BIND = re.compile(
+    r"""^\s*(?:(?:export|local|declare|typeset|readonly)(?:\s+-\w+)*\s+)?([A-Za-z_]\w*)=(['"]?)(\S+?)\2\s*$"""
+    r"""|^\s*for\s+([A-Za-z_]\w*)\s+in\s+(.+?)\s*$""")
+# uv options whose value is the next word (`--project canvas-toolbox`).
+_UV_VALUE_OPTS = {"--project", "--directory", "--with", "--with-requirements", "--with-editable",
+                  "--python", "-p", "--env-file", "--group", "--extra", "--package",
+                  "--index", "--index-url", "--extra-index-url", "--find-links", "-f", "-w"}
+_TOOL_SCRIPT = re.compile(r"(?:.*/)?lib/tools/[\w.-]+\.py")
+
+
+def _is_tool_run(seg: str) -> bool:
+    """True if this part runs a toolkit script: the tool's path is the script run,
+    after `uv run` and its options and an optional python and its options. A tool
+    path only mentioned (`python -c "…" lib/tools/x.py`) doesn't count (#738 review).
+    A heredoc fed to the tool is its input, so only the text before `<<` is read."""
+    words = _words(re.split(r"<<", seg.replace("\\", "/"), maxsplit=1)[0])
+    if not words:
+        return False
+    i = 0
+    while i < len(words) and re.fullmatch(r"[A-Za-z_]\w*=.*", words[i]):
+        i += 1                              # CB_X=1 uv run …
+    if words[i:i + 2] == ["uv", "run"]:
+        i += 2
+        while i < len(words) and words[i].startswith("-"):
+            i += 2 if words[i] in _UV_VALUE_OPTS else 1
+    if i < len(words) and re.fullmatch(r"python[\d.]*|py", words[i].rsplit("/", 1)[-1]):
+        i += 1
+        while i < len(words) and words[i].startswith("-"):
+            if words[i] in ("-c", "-m") or words[i].startswith(("-c", "-m")):
+                return False
+            i += 2 if words[i] in ("-X", "-W") else 1
+    return i < len(words) and bool(_TOOL_SCRIPT.fullmatch(words[i]))
+
+
 def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     """True if any single pipeline/command segment BOTH names a credential file AND
     reads its contents rawly. Segment-scoped so downstream `| head` on already-safe
@@ -610,15 +647,19 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     Copying it out counts as reading it (#729), and so does handing a name piped
     from an earlier part to xargs. Only a part that runs a toolkit script is exempt."""
     upstream = False
-    named: dict[str, str] = {}             # shell variables holding a credential path (#738)
+    cred_vars: dict[str, str] = {}         # shell variables holding a credential path (#738)
     for _sep, seg in _segments(cmd):
-        for name, value in named.items():
+        for name, value in cred_vars.items():
             seg = re.sub(rf"\$\{{?{name}\b\}}?", lambda _m, v=value: v, seg)
-        if _RUNS_TOOL.search(seg.replace("\\", "/")):
+        if _is_tool_run(seg):
             continue                       # a toolkit run loads it in-process
-        bind = re.match(r"""^\s*(?:export\s+)?([A-Za-z_]\w*)=(['"]?)(\S+?)\2\s*$""", seg)
-        if bind and cred_re.search(bind.group(3)):
-            named[bind.group(1)] = bind.group(3)
+        bind = _VAR_BIND.match(seg)
+        if bind:
+            name, value = bind.group(1) or bind.group(4), bind.group(3) or bind.group(5)
+            if cred_re.search(value):
+                cred_vars[name] = value
+            else:
+                cred_vars.pop(name, None)
         if upstream and re.search(r"\bxargs\b", seg) and (
                 _RAW_READ.search(seg) or _CONTENT_FILTER.search(seg.split("xargs", 1)[1])
                 or _copies_out(seg.split("xargs", 1)[1], re.compile(r"\S"))):
@@ -679,14 +720,19 @@ _OUT_VERB_ANY = re.compile(r"(?<![\w-])(?:" + "|".join(sorted(_OUT_VERBS)) + r")
 _SKIP_VALUE = {"--exclude", "--exclude-from", "-X", "-o", "--output", "-O"}
 # PowerShell options whose value is a source.
 _PS_SOURCE = {"-path", "-literalpath", "-lp"}
-# A copy, move or link call in program code whose first argument is a .env.
+# Program code that copies, moves, links or renames a file: a call whose first
+# argument is the file (shutil.copy, os.link, os.symlink), or a method on a Path.
+_CODE_ARG_VERBS = r"(?:copy\w*|move|symlink(?:_to)?|(?:hard)?link(?:_to)?|rename|replace)"
+_CODE_RECV_VERBS = r"(?:copy\w*|move|rename|replace|link_to)"
+_ENV_STR = r"""['"][^'"]*\.env['"]"""
+# ... whose first argument, or Path, is a .env.
 _CODE_COPY = re.compile(
-    r"""\b(?:copy\w*|move|symlink(?:_to)?|(?:hard)?link(?:_to)?|rename|replace)\s*\(\s*['"][^'"]*\.env['"]"""
-    r"""|Path\(\s*['"][^'"]*\.env['"]\s*\)\s*\.\s*(?:copy\w*|move|rename|replace)\s*\(""",
+    rf"""\b{_CODE_ARG_VERBS}\s*\(\s*{_ENV_STR}"""
+    rf"""|Path\(\s*{_ENV_STR}\s*\)\s*\.\s*{_CODE_RECV_VERBS}\s*\(""",
     re.IGNORECASE)
 _INTERPRETER_LOWER = {n.lower() for n in _INTERPRETER_NAMES}
-# A variable in program code holding a .env path (#738).
-_CODE_ENV_VAR = re.compile(r"""\b([A-Za-z_]\w*)\s*=\s*['"][^'"]*\.env['"]""")
+# A variable in program code holding a .env path, or a Path to one (#738).
+_CODE_ENV_VAR = re.compile(rf"""\b([A-Za-z_]\w*)\s*=\s*(?:{_ENV_STR}|Path\(\s*{_ENV_STR}\s*\))""")
 
 
 def _code_copies(seg: str) -> bool:
@@ -696,8 +742,8 @@ def _code_copies(seg: str) -> bool:
         return True
     for name in {m.group(1) for m in _CODE_ENV_VAR.finditer(seg)}:
         n = re.escape(name)
-        if re.search(rf"""\b(?:copy\w*|move|symlink(?:_to)?|(?:hard)?link(?:_to)?|rename|replace)\s*\(\s*{n}\b"""
-                     rf"""|Path\(\s*{n}\s*\)\s*\.\s*(?:copy\w*|move|rename|replace)\s*\(""", seg):
+        if re.search(rf"""\b{_CODE_ARG_VERBS}\s*\(\s*{n}\b"""
+                     rf"""|(?:Path\(\s*{n}\s*\)|\b{n})\s*\.\s*{_CODE_RECV_VERBS}\s*\(""", seg):
             return True
     return False
 _STDIN_FROM = re.compile(r"""(?<![<\d])\d?<(?![<(&])\s*(['"]?)([^\s;|&<>'"]+)\1""")
@@ -934,7 +980,7 @@ def zone2_read(cmd: str, raw_re: re.Pattern, zone2_re: re.Pattern):
     """
     # Only a part that runs a toolkit script is exempt (#738): it reads these files
     # in-process (grader_reidentify) and never shows them.
-    segs = [(sep, t) for sep, t in _segments(cmd) if not _RUNS_TOOL.search(t.replace("\\", "/"))]
+    segs = [(sep, t) for sep, t in _segments(cmd) if not _is_tool_run(t)]
     bound = next((zone2_re.search(t) for _, t in segs
                   if zone2_re.search(t) and _BINDING.search(t)), None)
     path_upstream = False
@@ -1026,7 +1072,7 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
 
     if tool_name == "Bash":
         cmd = tool_input.get("command", "") or ""
-        # The token file is checked first, part by part, before the toolkit exemption.
+        # The token file is checked first, part by part.
         if token_file_read(cmd):
             return _TOKEN_FILE_DENIAL
         if _WRITE_VERB.search(cmd) and _CANVAS_CTX.search(cmd):
