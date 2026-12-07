@@ -83,7 +83,7 @@ import requests
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
 from _challenge_dir_guard import resolve_challenge_dir
-from _comment_block import block_under  # one rule for where a block ends (#722)
+from _comment_block import block_under, unclosed_fence  # one rule for where a block ends (#722)
 
 try:
     from __toolbox_version__ import __version__
@@ -164,6 +164,10 @@ def collect_plan(task_dir: Path) -> list[dict]:
         uid = int(m.group(1))
         text = p.read_text(encoding="utf-8", errors="replace")
         comment = extract_comment_block(text).strip()
+        swallowed = unclosed_fence(text, lambda s: bool(_COMMENT_H2_RE.match(s)))
+        if swallowed:   # #727: the comment is withheld; say why
+            print(f"  user_id={uid}: not sent: a code block in the comment isn't closed, so it "
+                  f"would run into {', '.join(swallowed)}. Close the code block and run again.")
         rows.append({"uid": uid, "path": p, "comment": comment})
     return rows
 

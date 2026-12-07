@@ -153,7 +153,7 @@ import _canvas_retry as _cr  # retry through a dropped connection; never send a 
 from _rubric_match import (  # by criterion name (#665)
     rubric_md_mismatches, rubric_grading_gaps, rubric_ratings, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX)
 import _rubric_marks as rmarks  # each grade is the sum of its rubric marks (#666)
-from _comment_block import comment_block, sections_after  # one reader for review and update (#681)
+from _comment_block import comment_block, sections_after, unclosed_fence  # one reader for review and update (#681)
 
 try:
     from __toolbox_version__ import __version__
@@ -245,6 +245,29 @@ def sections_after_comment(feedback_file: str) -> list[str]:
     if not feedback_file or not p.exists():
         return []
     return sections_after(p.read_text(encoding="utf-8"))
+
+
+def unclosed_fence_note(feedback_file: str) -> str:
+    """Why a comment is withheld when a code block in it is never closed, naming
+    the sections it would have swallowed; '' otherwise (#727)."""
+    p = Path(feedback_file)
+    if not feedback_file or not p.exists():
+        return ""
+    swallowed = unclosed_fence(p.read_text(encoding="utf-8"))
+    if not swallowed:
+        return ""
+    return ("not sent: a code block in the comment (``` or ~~~) isn't closed, so the "
+            f"comment would run into {', '.join(swallowed)}. Close the code block and "
+            "run again (#727).")
+
+
+def row_comment(feedback_file: str, kind: str, default: str = "") -> str:
+    """The comment for one row, disclosure tag added. None at all when a code block
+    in it is never closed (#727): the default comment doesn't stand in, so the row
+    is skipped and the instructor fixes the file and runs again."""
+    if unclosed_fence_note(feedback_file):
+        return ""
+    return append_disclosure_tag(comment_for(feedback_file), kind) or default
 
 
 def resolve_feedback_file(challenge: Path, feedback_file: str) -> str:
@@ -1341,6 +1364,9 @@ def load_roster_comments(path: Path, challenge: Path) -> list[tuple[str, str]]:
             if cfile and not comment:
                 fpath = resolve_feedback_file(challenge, cfile)
                 comment = comment_for(fpath).strip()
+                fence_note = unclosed_fence_note(fpath)
+                if uid and fence_note:
+                    print(f"  user_id={uid}: {fence_note}")
                 left_out = sections_after_comment(fpath)
                 if uid and left_out:
                     print(f"  user_id={uid}: not sent to the student (after the comment): "
@@ -2451,9 +2477,8 @@ def _main() -> int:
         # Issue: feedback_file paths in .review.csv are relative to challenge dir,
         # but comment_for() uses Path() relative to CWD. Resolve them here.
         feedback_file = resolve_feedback_file(challenge, r.get("feedback_file", ""))  # #228
-        comment = "" if args.grade_only else (
-            append_disclosure_tag(comment_for(feedback_file), disclosure_kind)
-            or args.default_comment)
+        comment = "" if args.grade_only else row_comment(
+            feedback_file, disclosure_kind, args.default_comment)
         uid = resolve_user_id(r.get("submission_file", ""), subs)
         done = already_pushed(key, pushed_keys, args)
         # Duplicate-comment Andon + resubmission-only re-grade: default refuses any
@@ -2490,6 +2515,9 @@ def _main() -> int:
         print(f"  [{mark}] {key}: grade={grade or '—'}  matched={'yes' if uid else 'NO'}  "
               f"comment=\"{comment[:50].replace(chr(10), ' ')}…\"{why}")
         if not args.grade_only:
+            fence_note = unclosed_fence_note(feedback_file)
+            if fence_note:
+                print(f"        {fence_note}")
             left_out = sections_after_comment(feedback_file)
             if left_out:
                 print(f"        not sent to the student (after the comment): {', '.join(left_out)}")
