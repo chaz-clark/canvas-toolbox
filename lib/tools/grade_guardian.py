@@ -610,8 +610,43 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
             continue                       # this segment doesn't touch the file
         if _KEYNAME_GREP.search(seg) or _METADATA_ONLY.search(seg):
             continue                       # sanctioned: key names / metadata only
-        if _RAW_READ.search(seg) or _CONTENT_FILTER.search(seg):
+        if _RAW_READ.search(seg) or _CONTENT_FILTER.search(seg) or _copies_out(seg, cred_re):
             return True
+    return False
+
+
+# #729: commands that put a file's contents somewhere else. A copy of .env under
+# another name is a file this hook doesn't know, so copying one out counts as
+# showing it. Writing TO .env (`cp .env.example .env`) is not a copy out.
+_COPY_VERB = re.compile(r"^(?:cp|copy|copy-item|cpi|mv|move|move-item|mi|ln|rsync|scp|install)$",
+                        re.IGNORECASE)
+_ARCHIVE_VERB = re.compile(r"^(?:tar|zip|7z|gzip|bzip2|xz|compress-archive)$", re.IGNORECASE)
+_CODE_COPY = re.compile(r"\b(?:copy\w*|move|symlink|link|rename|replace)\s*\(", re.IGNORECASE)
+
+
+def _copies_out(seg: str, cred_re: re.Pattern) -> bool:
+    """True if this segment copies, moves, links or archives a credential file: one
+    of a copy command's sources (every operand but the last, or all of them after
+    `-t`), any operand of an archive command, or program code naming it beside a
+    copy/move/link call. A segment that won't parse counts when it has such a verb."""
+    if _INTERPRETER.search(seg) and _CODE_COPY.search(seg):
+        return True
+    words = _words(seg)
+    if words is None:
+        return bool(re.search(r"\b(?:cp|mv|ln|copy|move|tar|zip|rsync|scp)\b", seg, re.IGNORECASE))
+    while words and (words[0] in ("sudo", "command") or re.match(r"^\w+=", words[0])):
+        words = words[1:]
+    if not words:
+        return False
+    verb = re.split(r"[/\\]", words[0])[-1]
+    operands = [w for w in words[1:] if not w.startswith("-")]
+    if _ARCHIVE_VERB.match(verb):
+        return any(cred_re.search(w) for w in operands)
+    if _COPY_VERB.match(verb):
+        to_dir = any(w in ("-t", "--target-directory") or w.startswith("--target-directory=")
+                     for w in words[1:])
+        sources = operands if to_dir else operands[:-1]
+        return any(cred_re.search(w) for w in sources)
     return False
 
 # Raw display / read of a file's contents. The constitution forbids these on Zone-2
