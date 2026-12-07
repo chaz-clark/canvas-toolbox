@@ -23,6 +23,14 @@ uv run python canvas-toolbox/lib/tools/grader_fetch.py --version   # nested
 uv run python lib/tools/grader_fetch.py --version                  # flat
 ```
 
+A nested course folder with its own `pyproject.toml` needs `--project
+canvas-toolbox` on every toolkit command, because a bare `uv run` there uses
+the course's environment and the tool fails at import:
+
+```bash
+uv run --project canvas-toolbox python canvas-toolbox/lib/tools/grader_fetch.py --version
+```
+
 The latest version is the top of [`CHANGELOG.md`](../CHANGELOG.md).
 
 ---

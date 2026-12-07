@@ -126,7 +126,7 @@ def course_constitution(text: str) -> str:
         rest = rest[j + len(TOOLKIT_ONLY_END):].removeprefix("\n")
 
 
-def default_course_content(*, flat: bool) -> str:
+def default_course_content(*, flat: bool, own_project: bool = False) -> str:
     """The starter course-half body for a FIRST-TIME AGENTS.md — no prior course
     content exists to merge, so `apply_agents_md_step`'s "fresh" case (cb_flatten.py)
     and `step_12_generate_agents_md`'s nested stub (cb_init.py) both need SOMETHING
@@ -149,12 +149,16 @@ def default_course_content(*, flat: bool) -> str:
         # (course_agents_md), so its starter section is short: the quality loop,
         # grading rules and tools reminder are already in the copy above it, and
         # Codex reads only 32 KiB in all.
-        return """## This course folder
+        # #719: a folder with its own pyproject.toml gets no .venv link, and a bare
+        # `uv run` there uses the course's environment, so its commands say --project.
+        run = ("uv run --project canvas-toolbox python" if own_project else "uv run python")
+        why = ("`--project`, because this folder\nhas its own `pyproject.toml`" if own_project
+               else "setup links `.venv` here to the\ntoolkit's environment")
+        return f"""## This course folder
 
 The toolkit lives in `canvas-toolbox/`. Run its tools from this folder:
-`uv run python canvas-toolbox/lib/tools/<tool>.py` (setup links `.venv` here to the
-toolkit's environment). Skills are in `.claude/skills/`. To update the toolkit and the rules
-above: `uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply`, only after
+`{run} canvas-toolbox/lib/tools/<tool>.py` ({why}). Skills are in `.claude/skills/`. To update the toolkit and the rules
+above: `{run} canvas-toolbox/lib/tools/cb_update.py --pull --apply`, only after
 the instructor says yes.
 
 ## Course Context
