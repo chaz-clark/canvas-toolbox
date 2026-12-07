@@ -27,6 +27,7 @@ dependencies = [
 dev = [
     "pytest>=9.1.1",
     "ruff>=0.15.21",
+    "mypy>=1.20",
     "pre-commit>=4.0.0",
 ]
 

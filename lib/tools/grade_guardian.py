@@ -1444,7 +1444,7 @@ def _on(a: str | None) -> str:
     return f" on {a}" if a else ""
 
 
-def _accommodation_sentence(name: str, seg: str, a: str | None, c: str) -> str | None:
+def _accommodation_sentence(name: str, seg: str, a: str | None, c: str) -> tuple[str, str] | None:
     """What an accommodation run changes, for one student, never named, and when they
     see it (#610). Built from the flags the run actually uses."""
     def given(f):
