@@ -421,7 +421,6 @@ def credential_path_re() -> re.Pattern:
 # appeared *somewhere*, even though the only thing reaching it was key names. The
 # denial message recommends that exact command — so the guard was refusing its own
 # documented escape hatch, which is how a guardrail stops being respected.
-# _segments() below does the splitting, quotes respected (#724).
 
 # The sanctioned key-name inspection: `grep -o` with an ANCHORED pattern ending at
 # `=`, which by construction emits key names and never a value. Anything else that
@@ -539,30 +538,6 @@ def _names_token(seg: str, in_dir: bool, display: bool = False) -> bool:
                 or (in_dir and re.search(r"(?<![\w-])(?:\./)?config\b|\*", seg)))
 
 
-def _drop_comments(text: str) -> str:
-    """The text with shell comments removed: from a `#` at the start or after
-    whitespace, outside quotes, to the end of that line (#724). A `#` inside quotes
-    is text, so it can't hide the command after it; a heredoc program's later lines
-    are kept. A quote stays open across lines, as in the shell; if it's misread, more
-    text is kept and checked, never less."""
-    out, quote, i, n = [], "", 0, len(text)
-    while i < n:
-        ch = text[i]
-        if ch == "\\" and quote != "'" and i + 1 < n:
-            out.append(text[i:i + 2]); i += 2; continue
-        if quote:
-            if ch == quote:
-                quote = ""
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "#" and (i == 0 or text[i - 1].isspace()):
-            end = text.find("\n", i)
-            i = n if end < 0 else end
-            continue
-        out.append(ch); i += 1
-    return "".join(out)
-
-
 def token_file_read(cmd: str) -> bool:
     """True if some part of a shell command reads the Canvas token file
     (~/.canvas/config) or prints the token. Checked one part at a time, before any
@@ -573,7 +548,7 @@ def token_file_read(cmd: str) -> bool:
     # Split where the shell does (#724): a `;` or `|` inside quotes is part of the
     # program text, so a path in one statement and a read in the next stay together.
     for _sep, seg in _segments(cmd):
-        seg = _drop_comments(seg).replace("\\", "/")
+        seg = seg.replace("\\", "/")
         if _ENV_TOKEN.search(seg):
             return True
         cd = _CD.search(seg)
@@ -720,18 +695,45 @@ def _mask_quoted_heredocs(text: str) -> str:
     return "".join(out)
 
 
+# The plain split, used only as a fallback when a command ends inside a quote: the
+# shell would refuse such a command, so the quote-aware split misread it (#724).
+_PLAIN_SPLIT = re.compile(r"\|\||&&|[;|\n]")
+
+
+def _substitutions(body: str) -> list[str]:
+    """The commands an unquoted heredoc body runs: each `$(…)` and `…` (#731). An
+    unbalanced `$(` counts the rest of the body (fail closed)."""
+    found = re.findall(r"`([^`]*)`", body)
+    i = body.find("$(")
+    while i >= 0:
+        depth, j = 1, i + 2
+        while j < len(body) and depth:
+            depth += {"(": 1, ")": -1}.get(body[j], 0)
+            j += 1
+        found.append(body[i + 2:j - 1] if depth == 0 else body[i + 2:])
+        i = body.find("$(", j)
+    return found
+
+
 def _segments(cmd: str) -> list[tuple[str, str]]:
     """Split a shell command into [(separator_before, text)] at `||` `&&` `;` `|` and
     newlines that sit OUTSIDE quotes. Quoted text stays inside its segment, so
     `python3 -c "f='x'; print(open(f).read())"` is ONE unit — a `;` in it cannot separate
-    the path from the read. A heredoc body joins the segment of the last command on the
-    line that opened it, and is dropped unless that segment runs an interpreter.
+    the path from the read. `$'…'` is a quote in which a backslash escapes.
+    A comment (a `#` outside quotes, at the start or after a space or separator) is
+    dropped to the end of its line, so an apostrophe in it opens no quote (#724).
+    A heredoc body joins the segment of the last command on the line that opened it
+    when that segment runs an interpreter. Otherwise it is text being written, and is
+    dropped, except that in an unquoted heredoc each command the shell runs in it
+    (`$(…)`, backticks) becomes a segment of its own (#731).
+    If the command ends inside a quote, the plain split's pieces are added too, so
+    a misread can only make the check stricter.
     Not a shell parser: a regex-level tripwire like the rest of this hook."""
     segs: list[tuple[str, str]] = []
     cur: list[str] = []
     sep = ""
-    pending: list[str] = []
-    quote = ""
+    pending: list[tuple[str, bool]] = []          # (delimiter, quoted)
+    quote = ""                                    # '"', "'" or "$'"
     i, n = 0, len(cmd)
 
     def flush(next_sep: str) -> None:
@@ -742,19 +744,25 @@ def _segments(cmd: str) -> list[tuple[str, str]]:
     while i < n:
         ch = cmd[i]
         if quote:
-            if ch == "\\" and quote == '"' and i + 1 < n:
+            if ch == "\\" and quote in ('"', "$'") and i + 1 < n:
                 cur.append(cmd[i:i + 2]); i += 2; continue
-            if ch == quote:
+            if ch == quote[-1]:
                 quote = ""
             cur.append(ch); i += 1; continue
+        if cmd.startswith("$'", i):
+            quote = "$'"; cur.append("$'"); i += 2; continue
         if ch in "'\"":
             quote = ch; cur.append(ch); i += 1; continue
         if ch == "\\" and i + 1 < n:
             cur.append(cmd[i:i + 2]); i += 2; continue
+        if ch == "#" and (i == 0 or cmd[i - 1] in " \t\n;|&("):
+            end = cmd.find("\n", i)
+            i = n if end < 0 else end
+            continue
         if cmd.startswith("<<", i) and not cmd.startswith("<<<", i):
             m = _HEREDOC.match(cmd, i)
             if m:
-                pending.append(m.group(2))
+                pending.append((m.group(2), bool(m.group(1))))
                 cur.append(m.group(0)); i = m.end(); continue
         two = cmd[i:i + 2]
         if two in ("||", "&&"):
@@ -762,26 +770,35 @@ def _segments(cmd: str) -> list[tuple[str, str]]:
         if ch in ";|":
             flush(ch); i += 1; continue
         if ch == "\n":
+            runs: list[str] = []
             if pending:
+                delim, quoted = pending[0]
                 body_start, body = i + 1, []
                 lines = cmd[body_start:].split("\n")
                 consumed = 0
                 for line in lines:
                     consumed += len(line) + 1
-                    if line.strip() == pending[0]:
+                    if line.strip() == delim:
                         break
                     body.append(line)
                 seg_text = "".join(cur)
                 if _INTERPRETER.search(seg_text):
                     cur.append(" " + "\n".join(body))
+                elif not quoted:
+                    runs = _substitutions("\n".join(body))
                 pending.clear()
                 i = body_start + consumed
             else:
                 i += 1
-            flush("\n"); continue
+            flush("\n")
+            for run in runs:
+                segs.extend(_segments(run))
+            continue
         cur.append(ch); i += 1
     if cur or not segs:
         flush("")
+    if quote:
+        segs.extend(("", piece) for piece in _PLAIN_SPLIT.split(cmd))
     return segs
 
 
