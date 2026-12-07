@@ -11,7 +11,6 @@ from bloom_verbs import (
     BLOOM_RANK,
     BLOOM_VERBS,
     AI_AUTOMATABLE,
-    NON_OBSERVABLE,
     detect_bloom,
     all_bloom_levels,
     primary_verb,
