@@ -779,6 +779,18 @@ When building a new Canvas-touching tool, run through this checklist:
 
 ---
 
+### L52 — A new Classic Quiz shows correct answers unless told not to; quiz feedback needs the `_html` fields
+
+**What Canvas does:** `POST /courses/:id/quizzes` turns `show_correct_answers` on when the request doesn't name it, whatever the quiz it was copied from did. On a quiz question, the plain feedback fields (`correct_comments`, `incorrect_comments`, `neutral_comments`, per-answer `answer_comments`) are shown escaped, so HTML in them reaches students as literal tags; the `*_comments_html` and `answer_comments_html` fields are shown formatted.
+
+**Why it matters:** a quiz rebuilt through the toolkit from one that hides answers would show students the answers after they submit, and formatted feedback would arrive as raw markup.
+
+**How the toolkit handles it (2.27.21, #749, #750):** `canvas_shell_create` sends `show_correct_answers`, `shuffle_answers` and `scoring_policy` when a quiz draft names them and compares each with what Canvas returns, stopping with a plain message if one wasn't kept. It refuses a scoring policy on a one-attempt quiz before creating anything (Canvas's API docs say the policy applies only when `allowed_attempts` isn't 1; not checked live). `canvas_quiz_questions --update` sends the `_html` feedback fields alongside the plain ones.
+
+**Provenance:** chapmjs, PR #464 (2026-11-17), on a hosted course: a Classic Quiz created with `show_correct_answers: false` read back false, and 29 questions sent with HTML feedback read back intact.
+
+---
+
 ## References
 
 Full provenance per fact in the frontmatter's `provenance.sources` — each lesson cites its discovery issue, the production incident (if any), and the defending tool.

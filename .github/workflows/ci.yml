@@ -141,7 +141,7 @@ jobs:
         run: bin/cb-init --check
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --group dev
-      - run: uv run pytest lib/tests/test_cb_secure_token.py lib/tests/test_env_loader.py -v
+      - run: uv run pytest lib/tests/test_cb_secure_token.py lib/tests/test_env_loader.py lib/tests/test_force_utf8_console.py -v
 
   # The Rust group recalc (fix_override_recalc_rs): its unit tests cover the
   # Link-header parsing and the touch form (#518). Built here so a change that
