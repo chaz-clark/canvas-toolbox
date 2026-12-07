@@ -153,7 +153,7 @@ import _canvas_retry as _cr  # retry through a dropped connection; never send a 
 from _rubric_match import (  # by criterion name (#665)
     rubric_md_mismatches, rubric_grading_gaps, rubric_ratings, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX)
 import _rubric_marks as rmarks  # each grade is the sum of its rubric marks (#666)
-from _comment_block import comment_block, sections_after, unclosed_fence  # one reader for review and update (#681)
+from _comment_block import comment_block, sections_after, unclosed_fence, unclosed_note  # one reader for review and update (#681)
 
 try:
     from __toolbox_version__ import __version__
@@ -248,17 +248,15 @@ def sections_after_comment(feedback_file: str) -> list[str]:
 
 
 def unclosed_fence_note(feedback_file: str) -> str:
-    """Why a comment is withheld when a code block in it is never closed, naming
-    the sections it would have swallowed; '' otherwise (#727)."""
+    """Why a comment isn't sent when a code block in it is never closed, naming
+    the sections it would have run into; '' otherwise (#727)."""
     p = Path(feedback_file)
     if not feedback_file or not p.exists():
         return ""
     swallowed = unclosed_fence(p.read_text(encoding="utf-8"))
     if not swallowed:
         return ""
-    return ("not sent: a code block in the comment (``` or ~~~) isn't closed, so the "
-            f"comment would run into {', '.join(swallowed)}. Close the code block and "
-            "run again (#727).")
+    return f"not sent: {unclosed_note(swallowed)}"
 
 
 def row_comment(feedback_file: str, kind: str, default: str = "") -> str:
@@ -2496,8 +2494,11 @@ def _main() -> int:
             ok = bool(grade and uid and (comment or args.grade_only)) and not done and gate_ok
         plan.append((key, uid, grade, comment, ok))
         hold = hold_by_key.get(key)
+        fence_note = "" if args.grade_only else unclosed_fence_note(feedback_file)
         if done:
             mark, why = "done", "  (already sent)"
+        elif fence_note:
+            mark, why = "SKIP", "  (a code block in the comment isn't closed)"
         elif not gate_ok and not args.comments_only:
             regrade_skipped += 1
             mark, why = "SKIP", f"  ({gate_reason})"
@@ -2515,7 +2516,6 @@ def _main() -> int:
         print(f"  [{mark}] {key}: grade={grade or '—'}  matched={'yes' if uid else 'NO'}  "
               f"comment=\"{comment[:50].replace(chr(10), ' ')}…\"{why}")
         if not args.grade_only:
-            fence_note = unclosed_fence_note(feedback_file)
             if fence_note:
                 print(f"        {fence_note}")
             left_out = sections_after_comment(feedback_file)
@@ -2651,7 +2651,7 @@ def _main() -> int:
         for r in rows:
             key = r.get("key", "")
             feedback_file = resolve_feedback_file(challenge, r.get("feedback_file", ""))  # #228
-            comment = comment_for(feedback_file) or args.default_comment
+            comment = row_comment(feedback_file, disclosure_kind, args.default_comment)
             if comment and comment_has_resubmit_language(comment):
                 locked_resubmit_keys.append((key, comment))
     # ---- end availability + grading-type metadata -----------------------

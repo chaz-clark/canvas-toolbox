@@ -83,7 +83,7 @@ import requests
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
 from _challenge_dir_guard import resolve_challenge_dir
-from _comment_block import block_under, unclosed_fence  # one rule for where a block ends (#722)
+from _comment_block import block_under, unclosed_fence, unclosed_note  # one rule for where a block ends (#722)
 
 try:
     from __toolbox_version__ import __version__
@@ -132,6 +132,10 @@ _COMMENT_H2_RE = re.compile(
 )
 
 
+def _is_comment_h2(s: str) -> bool:
+    return bool(_COMMENT_H2_RE.match(s))
+
+
 def extract_comment_block(md_text: str) -> str:
     """Pull the body of `## Suggested Canvas Comment`, ended by the same rule as
     the review document's comment block (#722, _comment_block): the next `#` or
@@ -139,7 +143,7 @@ def extract_comment_block(md_text: str) -> str:
     leading `> ` blockquote markers from each captured line. Returns empty
     string if the block isn't found."""
     captured: list[str] = []
-    for ln in block_under(md_text, lambda s: bool(_COMMENT_H2_RE.match(s))).splitlines():
+    for ln in block_under(md_text, _is_comment_h2).splitlines():
         # Strip leading blockquote marker
         stripped = ln
         if stripped.lstrip().startswith("> "):
@@ -164,10 +168,9 @@ def collect_plan(task_dir: Path) -> list[dict]:
         uid = int(m.group(1))
         text = p.read_text(encoding="utf-8", errors="replace")
         comment = extract_comment_block(text).strip()
-        swallowed = unclosed_fence(text, lambda s: bool(_COMMENT_H2_RE.match(s)))
-        if swallowed:   # #727: the comment is withheld; say why
-            print(f"  user_id={uid}: not sent: a code block in the comment isn't closed, so it "
-                  f"would run into {', '.join(swallowed)}. Close the code block and run again.")
+        swallowed = unclosed_fence(text, _is_comment_h2)
+        if swallowed:   # #727: the comment isn't sent; say why
+            print(f"  user_id={uid}: not sent: {unclosed_note(swallowed)}")
         rows.append({"uid": uid, "path": p, "comment": comment})
     return rows
 

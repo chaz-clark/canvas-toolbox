@@ -71,3 +71,11 @@ def test_grader_push_skips_the_row_even_with_a_default_comment(tmp_path):
     f.write_text("## Comment to student\nNice.\n```python\nx = 1\n```\n## Grader notes\nprivate\n")
     assert "Nice." in gp.row_comment(str(f), gp.DEFAULT_DISCLOSURE, "Graded.")
     assert gp.row_comment(str(tmp_path / "none.md"), gp.DEFAULT_DISCLOSURE, "Graded.") == "Graded."
+
+
+def test_a_tilde_code_block_left_open_counts_too():
+    from _comment_block import comment_block, unclosed_fence
+    md = "## Comment to student\nNice.\n~~~\nx = 1\n# Grader notes\nprivate\n"
+    assert comment_block(md) == "" and unclosed_fence(md) == ["# Grader notes"]
+    closed = md.replace("x = 1\n", "x = 1\n~~~\n")
+    assert comment_block(closed) == "Nice.\n~~~\nx = 1\n~~~" and unclosed_fence(closed) == []

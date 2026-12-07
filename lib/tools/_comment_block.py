@@ -6,7 +6,11 @@ The block runs from its heading to the next `#` or `##` heading. `###` and
 deeper stay in it, and so does any line inside a fenced code block (``` or ~~~),
 where `# drop the nulls first` is a code comment, not a heading.
 grader_push_comments reads its `## Suggested Canvas Comment` block by the same
-rule (`block_under`, #722)."""
+rule (`block_under`, #722).
+
+A code block opened in the comment and never closed would run to the end of the
+file, so a `#`/`##` section after it (grader notes) would reach the student. Then
+there's no comment at all, and `unclosed_fence` names those sections (#727)."""
 from __future__ import annotations
 
 import re
@@ -81,5 +85,11 @@ def block_under(md: str, is_heading: Callable[[str], bool]) -> str:
 
 def unclosed_fence(md: str, is_heading: Callable[[str], bool] = _is_comment_heading) -> list[str]:
     """The `#`/`##` headings a never-closed code block in the comment would swallow;
-    [] if there's none. When there are, the comment is withheld (#727)."""
+    [] if there's none. When there are, the comment isn't sent (#727)."""
     return _split(md, is_heading)[2]
+
+
+def unclosed_note(swallowed: list[str]) -> str:
+    """The instructor's sentence for a comment whose code block is never closed."""
+    return (f"a code block in the comment isn't closed, so it would run into "
+            f"{', '.join(swallowed)}. Close the code block and run again.")
