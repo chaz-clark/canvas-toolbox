@@ -236,15 +236,20 @@ _UPDATE_NOTICE_NESTED = (
 )
 
 
+def _project_flag(course_root: Path, kit: str) -> str:
+    """`--project <kit> ` when the course folder has its own pyproject.toml, where a
+    bare `uv run` would use the course's environment (#719); else ''."""
+    return f"--project {kit} " if (course_root / "pyproject.toml").is_file() else ""
+
+
 def nested_update_notice(course_root: Path, kit: str) -> str:
-    """The nested notice, with `--project <kit>` when the course folder has its own
-    pyproject.toml: a bare `uv run` would use the course's environment (#719)."""
-    project = f"--project {kit} " if (course_root / "pyproject.toml").is_file() else ""
-    return _UPDATE_NOTICE_NESTED.format(kit=kit, project=project)
+    return _UPDATE_NOTICE_NESTED.format(kit=kit, project=_project_flag(course_root, kit))
+
+
 _RULES_NOTICE = (
     "canvas-toolbox: the rules in this course folder's AGENTS.md come from v{old}, but "
     "the toolkit is v{new}. AGENT: tell the instructor and ask whether to bring them up "
-    "to date now; if yes, run `uv run python {kit}/lib/tools/cb_update.py --apply` from "
+    "to date now; if yes, run `uv run {project}python {kit}/lib/tools/cb_update.py --apply` from "
     "the course folder."
 )
 
@@ -262,7 +267,8 @@ def _check_rules_copy(course_root: Path, kit: Path) -> None:
             return
         from __toolbox_version__ import __version__
         if m.group(1) != __version__:
-            print(_RULES_NOTICE.format(old=m.group(1), new=__version__, kit=kit.name),
+            print(_RULES_NOTICE.format(old=m.group(1), new=__version__, kit=kit.name,
+                                       project=_project_flag(course_root, kit.name)),
                   file=sys.stderr)
     except Exception:  # noqa: BLE001 — a notice must never break a tool run
         pass

@@ -48,24 +48,31 @@ _TOOLKIT_DIRS = ("lib", "knowledge", "docs", "skills", "agent-packages", "distri
 _TOOLKIT_PATH = re.compile(r"(?<![\w./~-])(" + "|".join(_TOOLKIT_DIRS) + r")/")
 
 
-def nested_paths(text: str, toolkit_subdir: str = "canvas-toolbox",
-                 own_project: bool = False) -> str:
+def nested_paths(text: str, toolkit_subdir: str = "canvas-toolbox") -> str:
     """Prefix toolkit paths with the subfolder, so every path and command in the
-    copy works from the course folder (#705, Q2). In a course folder with its own
-    pyproject.toml a bare `uv run` uses the course's environment, so commands say
-    `uv run --project <subfolder>` there (#719); elsewhere the short form stays,
-    the one remembered allow rules match."""
-    text = _TOOLKIT_PATH.sub(lambda m: f"{toolkit_subdir}/{m.group(1)}/", text)
-    if own_project:
-        text = text.replace(f"uv run python {toolkit_subdir}/lib/tools/",
-                            f"uv run --project {toolkit_subdir} python {toolkit_subdir}/lib/tools/")
-    return text
+    copy works from the course folder (#705, Q2)."""
+    return _TOOLKIT_PATH.sub(lambda m: f"{toolkit_subdir}/{m.group(1)}/", text)
+
+
+def has_own_project(course_root: Path) -> bool:
+    """A course folder with its own pyproject.toml: a bare `uv run` there uses the
+    course's environment, not the toolkit's (#719)."""
+    return (course_root / "pyproject.toml").is_file()
+
+
+def project_form(text: str, toolkit_subdir: str = "canvas-toolbox") -> str:
+    """Tool commands in the `uv run --project <subfolder>` form, for a course folder
+    with its own pyproject.toml (#719). Elsewhere the short form stays: it's the
+    one remembered allow rules match."""
+    return text.replace(f"uv run python {toolkit_subdir}/lib/tools/",
+                        f"uv run --project {toolkit_subdir} python {toolkit_subdir}/lib/tools/")
 
 
 def nested_copy(source_text: str, version: str, toolkit_subdir: str = "canvas-toolbox",
                 own_project: bool = False) -> str:
     """The toolkit half of a nested course folder's AGENTS.md. Pure."""
-    body = nested_paths(course_constitution(source_text), toolkit_subdir, own_project).rstrip()
+    body = nested_paths(course_constitution(source_text), toolkit_subdir)
+    body = (project_form(body, toolkit_subdir) if own_project else body).rstrip()
     return f"{body}\n\n{COPY_STAMP.format(version=version)}\n"
 
 
@@ -151,20 +158,15 @@ def ensure_nested_agents_md(course_root: Path, toolkit_dir: Path, version: str,
         return "skip-no-toolkit-agents-md"
     source = (toolkit_dir / "AGENTS.md").read_text(encoding="utf-8")
     try:
-        own_project = (course_root / "pyproject.toml").is_file()
+        own_project = has_own_project(course_root)
         copy = nested_copy(source, version, toolkit_dir.name, own_project)
     except ValueError:  # an unmatched toolkit-only marker: leave the course's file alone
         return "skip-bad-markers"
     target = course_root / "AGENTS.md"
     backup = None
     if not target.is_file():
-        starter = default_course_content(flat=False)
-        if own_project:  # #719: no .venv link in such a folder; say why --project
-            starter = nested_paths(starter.replace(
-                " (setup links `.venv` here to the\ntoolkit's environment)",
-                " (`--project`, because this folder\nhas its own `pyproject.toml`)"),
-                toolkit_dir.name, own_project=True)
-        status, new = "fresh", _join(copy, starter)
+        status, new = "fresh", _join(copy, default_course_content(flat=False,
+                                                                  own_project=own_project))
     else:
         old = target.read_text(encoding="utf-8")
         if COURSE_MARKER in old:
@@ -203,7 +205,7 @@ def ensure_venv_link(course_root: Path, toolkit_dir: Path, apply: bool) -> str:
     linked / present / skip-course-project / skip-exists / skip-no-toolkit-venv /
     failed (would-link in a dry run). Never replaces anything already there."""
     link, target = course_root / ".venv", toolkit_dir / ".venv"
-    if (course_root / "pyproject.toml").is_file():
+    if has_own_project(course_root):
         return "skip-course-project"  # uv uses the course's own project there
     if link.is_symlink() or link.exists():
         try:
