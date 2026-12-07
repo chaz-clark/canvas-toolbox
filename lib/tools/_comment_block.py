@@ -19,6 +19,8 @@ from collections.abc import Callable
 _HEADING = "## comment to student"
 # A `#` or `##` heading: a space or a tab after the hashes (#722 review).
 _ENDS = re.compile(r"#{1,2}[ \t]")
+# A code fence: three or more backticks or tildes (#740).
+_FENCE = re.compile(r"`{3,}|~{3,}")
 
 
 def _is_comment_heading(s: str) -> bool:
@@ -40,13 +42,15 @@ def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
     for ln in md.splitlines():
         s = ln.strip()
         if fence:
-            if s.startswith(fence):
+            # Markdown's rule: the same character, at least as long, nothing after (#740).
+            if len(s) >= len(fence) and s == fence[0] * len(s):
                 fence = ""
             if state == "in":
                 body.append(ln)
             continue
-        if s.startswith("```") or s.startswith("~~~"):
-            fence = s[:3]
+        opener = _FENCE.match(s)
+        if opener:
+            fence = opener.group(0)
             if state == "in":
                 opened = len(body)
                 body.append(ln)
