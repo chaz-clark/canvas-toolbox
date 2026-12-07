@@ -454,24 +454,16 @@ def force_utf8_console() -> None:
     # Reconfigure stdout and stderr to UTF-8 encoding
     # This mirrors the behavior of PYTHONUTF8=1 environment variable
     # reconfigure() changes the encoding IN PLACE. Wrapping .buffer in a NEW
-    # TextIOWrapper (the old approach) leaves two wrappers sharing one buffer; when
-    # either is garbage-collected it closes that buffer, which on Windows broke
+    # TextIOWrapper (the old approach) left two wrappers sharing one buffer; when
+    # either was garbage-collected it closed that buffer, which on Windows broke
     # pytest's output capture ("I/O operation on closed file") for every test that
-    # calls a tool's main(). The wrapper is kept only as a fallback for streams
-    # without reconfigure().
-    import io
-
+    # calls a tool's main() (#751). A stream that can't be reconfigured is left as
+    # it is: never wrap it a second time.
     for name in ("stdout", "stderr"):
         stream = getattr(sys, name)
-        if stream is None:
+        if stream is None or not hasattr(stream, "reconfigure"):
             continue
-        if hasattr(stream, "reconfigure"):
-            try:
-                stream.reconfigure(encoding="utf-8", errors="replace")
-                continue
-            except (ValueError, OSError):
-                pass
-        if hasattr(stream, "buffer"):
-            setattr(sys, name, io.TextIOWrapper(
-                stream.buffer, encoding="utf-8", errors="replace", line_buffering=True
-            ))
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+        except (ValueError, OSError):
+            pass

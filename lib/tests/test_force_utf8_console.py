@@ -45,3 +45,25 @@ def test_none_streams_are_tolerated(monkeypatch):
     monkeypatch.setattr(sys, "stdout", None)
     monkeypatch.setattr(sys, "stderr", None)
     force_utf8_console()  # must not raise
+
+
+def test_keeps_line_buffering(monkeypatch):
+    """The old wrapper flushed each line; re-encoding in place keeps that."""
+    out = _cp1252_stream()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "stdout", out)
+    force_utf8_console()
+    assert out.line_buffering is True
+
+
+def test_stream_without_reconfigure_is_left_alone(monkeypatch):
+    """Never wrap a second time over the same buffer (#751): leave the stream as is."""
+    class Plain:
+        encoding = "cp1252"
+        buffer = io.BytesIO()
+    plain = Plain()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "stdout", plain)
+    monkeypatch.setattr(sys, "stderr", None)
+    force_utf8_console()
+    assert sys.stdout is plain

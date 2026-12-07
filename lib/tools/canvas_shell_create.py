@@ -277,6 +277,11 @@ def validate_draft(draft: dict) -> list[str]:
     sp = draft.get("scoring_policy")
     if sp is not None and sp not in _VALID_SCORING_POLICIES:
         errors.append(f'"scoring_policy" {sp!r} is not one of {sorted(_VALID_SCORING_POLICIES)}')
+    elif sp is not None and draft.get("allowed_attempts") in (None, 1):
+        # Canvas applies a scoring policy only to a quiz with several attempts, so it
+        # may not keep one here; refuse before the quiz exists, not after.
+        errors.append('"scoring_policy" only applies when students get more than one attempt '
+                      '(set "allowed_attempts" above 1, or -1 for unlimited)')
     st = draft.get("submission_types")
     if st is not None and (not isinstance(st, list) or not st):
         errors.append('"submission_types" must be a non-empty list when given')
@@ -489,6 +494,16 @@ def find_existing(course_id: str, kind: str, title: str) -> dict | None:
     return None
 
 
+def _setting_not_kept(setting: str, want) -> str:
+    """The course-words consequence of Canvas not keeping one quiz setting."""
+    if setting == "show_correct_answers":
+        return ("students will see the correct answers after submitting" if want is False
+                else "students won't see the correct answers after submitting")
+    if setting == "shuffle_answers":
+        return "answers will be shuffled" if want is False else "answers won't be shuffled"
+    return f"the quiz won't {want.replace('_', ' ')} score"
+
+
 def create_shell(course_id: str, draft: dict) -> tuple[dict | None, str]:
     kind = draft["kind"]
     endpoint = _KIND_ENDPOINT[kind]
@@ -508,9 +523,11 @@ def create_shell(course_id: str, draft: dict) -> tuple[dict | None, str]:
         for setting in _QUIZ_VERIFIED_SETTINGS:
             want = draft.get(setting)
             if want is not None and back.get(setting) != want:
-                return None, (f"Canvas created the quiz (id {created.get(id_field)}) but "
-                              f"{setting} read back as {back.get(setting)!r}, not {want!r}. "
-                              "Fix it in Canvas before students see the quiz.")
+                return None, (f"Canvas created the quiz but didn't keep its settings: "
+                              f"{_setting_not_kept(setting, want)}. Fix it in the quiz's "
+                              "settings in Canvas before students see it "
+                              f"(quiz id {created.get(id_field)}; {setting} is "
+                              f"{back.get(setting)!r}, asked for {want!r}).")
     return back, ""
 
 

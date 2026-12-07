@@ -733,7 +733,8 @@ def test_modules_and_assignment_groups_cannot_be_published(monkeypatch, kind):
 # verified on read-back.
 
 _HIDDEN_ANSWERS_DRAFT = {**_QUIZ_DRAFT, "show_correct_answers": False,
-                         "shuffle_answers": False, "scoring_policy": "keep_highest"}
+                         "shuffle_answers": False, "scoring_policy": "keep_highest",
+                         "allowed_attempts": 2}
 
 
 def test_quiz_settings_are_sent_when_given():
@@ -780,3 +781,36 @@ def test_create_shell_passes_when_quiz_settings_read_back(monkeypatch):
                                                 "scoring_policy": "keep_highest"})
     back, err = sc.create_shell("1", _HIDDEN_ANSWERS_DRAFT)
     assert back and err == ""
+
+
+@pytest.mark.parametrize("attempts", [None, 1])
+def test_scoring_policy_needs_more_than_one_attempt(attempts):
+    """Canvas applies a scoring policy only when students get more than one attempt;
+    refuse it before the quiz is created, not after (#749 review)."""
+    draft = {"kind": "quiz", "title": "x", "scoring_policy": "keep_highest"}
+    if attempts is not None:
+        draft["allowed_attempts"] = attempts
+    errors = validate_draft(draft)
+    assert any("more than one attempt" in e for e in errors)
+
+
+@pytest.mark.parametrize("attempts", [2, -1])
+def test_scoring_policy_allowed_with_several_attempts(attempts):
+    draft = {"kind": "quiz", "title": "x", "scoring_policy": "keep_latest",
+             "allowed_attempts": attempts}
+    assert validate_draft(draft) == []
+
+
+def test_setting_not_kept_message_talks_about_the_quiz(monkeypatch):
+    """A setting Canvas didn't keep is reported in course words, not field names."""
+    monkeypatch.setattr(sc, "_post", lambda ep, form: ({"id": 9}, ""))
+    monkeypatch.setattr(sc, "_get", lambda ep: {"id": 9, "title": "Prep check", "published": False,
+                                                "show_correct_answers": True,
+                                                "shuffle_answers": False,
+                                                "scoring_policy": "keep_highest"})
+    back, err = sc.create_shell("1", _HIDDEN_ANSWERS_DRAFT)
+    assert back is None
+    assert err.startswith("Canvas created the quiz")
+    assert "students will see the correct answers" in err
+    plain = err.split("(")[0]  # details may follow the plain sentence, in parentheses
+    assert "show_correct_answers" not in plain and "True" not in plain
