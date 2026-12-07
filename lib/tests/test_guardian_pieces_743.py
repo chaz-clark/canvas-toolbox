@@ -25,6 +25,13 @@ def denied(cmd: str) -> bool:
     "python3 -c \"import shutil; shutil.copyfile(src='.env', dst='o')\"",
     "python3 -c \"import os, shutil; p = os.path.join('course', '.env'); shutil.copy(p, 'o')\"",
     "python3 -c \"import shutil; from pathlib import Path; p = Path('course') / '.env'; shutil.copy(p, 'o')\"",
+    # #743 review: inline, nested, any keyword position, mixed quotes, filter loops
+    "python3 -c \"import os, shutil; shutil.copy(os.path.join('c', '.env'), 'o')\"",
+    "python3 -c \"import os, shutil; shutil.copy(os.path.join(os.getcwd(), '.env'), 'o')\"",
+    "python3 -c \"import shutil; from pathlib import Path; shutil.copy(Path.cwd() / '.env', 'o')\"",
+    "python3 -c \"import shutil; shutil.copyfile(dst='o', src='.env')\"",
+    "python3 -c \"import os; print(open(os.path.expanduser('~/.can' \\\"vas/config\\\")).read())\"",
+    "while read f; do grep '' \"$f\"; done <<EOF\n.env\nEOF",
 ])
 def test_pieces_keywords_and_loops_are_refused(cmd):
     assert denied(cmd)
@@ -36,6 +43,9 @@ def test_pieces_keywords_and_loops_are_refused(cmd):
     "while read f; do wc -l \"$f\"; done <<EOF\nREADME.md\nEOF",
     "python3 -c \"import shutil; shutil.copyfile(src='.env.example', dst='.env')\"",
     "python3 -c \"import os; p = os.path.join('course', '.env.example'); print(p)\"",
+    # #743 review: a loop that only echoes text mentioning the path or a .env
+    "while read l; do echo \"$l\"; done <<EOF\nsee ~/.canvas/FEEDBACK_VOICE.md\nEOF",
+    "cat \"$Y\"; while read l; do echo \"$l\"; done <<EOF\ncp .env.example .env\nEOF",
 ])
 def test_ordinary_code_and_loops_stay_allowed(cmd):
     assert not denied(cmd)
