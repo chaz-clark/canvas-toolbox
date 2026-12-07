@@ -308,8 +308,8 @@ _BARE_TOOLKIT_PATH = re.compile(r"(?<![\w./~-])((?:lib|skills|knowledge|docs)/[\
 
 
 def _bare_toolkit_path(root: Path, line: str) -> bool:
-    kit = root / NESTED
-    return any((kit / m.group(1).rstrip(".")).exists()
+    kit = root / NESTED       # os.path.exists: never raises on an odd path (too long, …)
+    return any(os.path.exists(kit / m.group(1).rstrip("."))
                for m in _BARE_TOOLKIT_PATH.finditer(line))
 
 

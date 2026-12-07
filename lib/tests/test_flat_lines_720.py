@@ -57,3 +57,8 @@ def test_the_course_text_is_never_rewritten(tmp_path):
     root, original = _folder(tmp_path, ["(flat layout)", "see lib/agents/knowledge/learned/"])
     m.flat_lines_in_course_section(root)
     assert (root / "AGENTS.md").read_text(encoding="utf-8") == original
+
+
+def test_an_odd_path_in_the_course_text_doesnt_stop_the_report(tmp_path):
+    root, _ = _folder(tmp_path, ["see docs/" + "x" * 5000])
+    assert _named(root) == []
