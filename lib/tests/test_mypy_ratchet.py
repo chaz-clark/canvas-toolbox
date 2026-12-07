@@ -1,0 +1,29 @@
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location(
+    "mypy_ratchet", Path(__file__).resolve().parents[2] / "scripts" / "mypy_ratchet.py")
+mr = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(mr)
+
+
+def test_parse_counts_and_strips_line_numbers():
+    out = "lib/tools/a.py:3: error: Bad thing  [arg-type]\nlib/tools/a.py:9: error: Bad thing  [arg-type]\n"
+    assert mr.parse(out)["lib/tools/a.py: [arg-type] Bad thing"] == 2
+
+
+def test_parse_fails_on_unparseable_error_line():
+    with pytest.raises(SystemExit):
+        mr.parse("lib/tools/a.py:3: error: no code here\n")
+
+
+def test_current_fails_closed_when_mypy_missing(monkeypatch):
+    class R:
+        returncode = 1 + 1
+        stdout = ""
+        stderr = "No module named mypy"
+    monkeypatch.setattr(mr.subprocess, "run", lambda *a, **k: R())
+    with pytest.raises(SystemExit):
+        mr.current()

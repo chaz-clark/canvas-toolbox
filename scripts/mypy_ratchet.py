@@ -16,15 +16,25 @@ LINE = re.compile(r"^(?P<path>[^:\n]+):\d+: error: (?P<msg>.*?)\s+\[(?P<code>[\w
 
 
 def current() -> Counter:
-    out = subprocess.run(
+    r = subprocess.run(
         [sys.executable, "-m", "mypy", "lib/tools", "--ignore-missing-imports",
          "--no-error-summary", "--hide-error-context"],
-        capture_output=True, text=True).stdout
+        capture_output=True, text=True)
+    # mypy exits 0 (clean) or 1 (type errors). Anything else = it did not run
+    # properly (missing, crashed, usage error): fail closed, never report OK.
+    if r.returncode not in (0, 1):
+        sys.exit(f"::error::mypy failed to run (exit {r.returncode}):\n{r.stderr or r.stdout}")
+    return parse(r.stdout)
+
+
+def parse(out: str) -> Counter:
     c: Counter = Counter()
     for ln in out.splitlines():
         m = LINE.match(ln)
         if m:
             c[f"{m['path']}: [{m['code']}] {m['msg']}"] += 1
+        elif ": error:" in ln:
+            sys.exit(f"::error::unparseable mypy error line (ratchet cannot count it): {ln}")
     return c
 
 
