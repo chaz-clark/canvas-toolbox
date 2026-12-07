@@ -429,7 +429,10 @@ of this constitution (toolkit-only sections left out), then the course's own sec
 any AI tool opened there loads the rules (`course_agents_md.py`). Skills are linked into
 `.claude/skills/` and `.agents/skills/`. Run tools via
 `uv run python canvas-toolbox/lib/tools/<script>`. Update:
-`uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply`.
+`uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply`. A course folder
+with its own `pyproject.toml` needs `uv run --project canvas-toolbox python
+canvas-toolbox/lib/tools/<script>` (a bare `uv run` uses the course's environment);
+the course copy of the rules says so in such a folder (#719).
 
 **Flat layout (documented as the default from 2.0 to 2.26, still supported):** the toolkit's files live
 directly in the course root, copied by `cb_flatten.py` from a hidden pristine clone
