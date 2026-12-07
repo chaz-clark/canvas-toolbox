@@ -478,7 +478,7 @@ def _token_alias(text: str) -> bool:
 _TOKEN_FILE = re.compile(r"\.canvas/+(?:\./)*(?:config\b|[^\s/'\"]*[*?\[])", re.IGNORECASE)
 _HOME_GLOB = re.compile(_HOME_DIR + r"/\.[^/\s'\"]*[*?\[]", re.IGNORECASE)
 # The two names as separate pieces: Path.home() / ".canvas" / "config", Join-Path.
-_SPLIT_NAME = re.compile(r"""\.canvas['"\s,)]""" + r"""[\s\S]*?['"\s,(/]config['"\s,)]""",
+_SPLIT_NAME = re.compile(r"""\.canvas/?['"\s,)]""" + r"""[\s\S]*?['"\s,(/]config['"\s,)]""",
                          re.IGNORECASE)
 _HOME_ROOT = re.compile(r"(?:^|\s)['\"]?" + _HOME_DIR + r"/?['\"]?(?=\s|$)", re.IGNORECASE)
 _CD = re.compile(r"^\s*(?:cd|pushd|Set-Location|sl|chdir)\b\s*(?P<to>\S*)", re.IGNORECASE)
@@ -545,6 +545,7 @@ def token_file_read(cmd: str) -> bool:
     when it doesn't itself name the token file."""
     in_dir = at_home = upstream = False
     named_var = None
+    cmd = cmd.replace("\\\n", "")   # the shell joins a line ending in a backslash (#732)
     # Split where the shell does (#724): a `;` or `|` inside quotes is part of the
     # program text, so a path in one statement and a read in the next stay together.
     for _sep, seg in _segments(cmd):
@@ -608,6 +609,7 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     Copying it out counts as reading it (#729), and so does handing a name piped
     from an earlier part to xargs. Only a part that runs a toolkit script is exempt."""
     upstream = False
+    cmd = cmd.replace("\\\n", "")   # the shell joins a line ending in a backslash (#732)
     for _sep, seg in _segments(cmd):
         if _RUNS_TOOL.search(seg.replace("\\", "/")):
             continue                       # a toolkit run loads it in-process
@@ -865,7 +867,8 @@ def _segments(cmd: str) -> list[tuple[str, str]]:
                         break
                     body.append(line)
                 seg_text = "".join(cur)
-                if _INTERPRETER.search(seg_text):
+                # xargs turns the body's lines into arguments: file names (#732).
+                if _INTERPRETER.search(seg_text) or re.search(r"\bxargs\b", seg_text):
                     cur.append(" " + "\n".join(body))
                 elif not quoted:
                     runs = _substitutions("\n".join(body))
