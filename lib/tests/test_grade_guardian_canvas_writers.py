@@ -51,6 +51,7 @@ def test_every_listed_flag_is_one_the_tool_really_has(name):
     "uv run python lib/tools/grader_post_policy.py --assignment-id 7 --apply",
     "uv run python lib/tools/clo_catalog_import.py --write=yes",
     "uv run python lib/tools/export_imscc.py --output /tmp/x.imscc",
+    "uv run python lib/tools/cb_snapshot.py",
     "git status && uv run python lib/tools/exempt_by_date.py --user-id 5 --undo --apply",
     # Write flags that slipped past this list (found by auditing each listed tool's
     # flags, #445 follow-up): each changes Canvas on its own.

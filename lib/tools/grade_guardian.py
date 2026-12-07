@@ -1406,7 +1406,7 @@ _U = ("--update", "--push")
 CANVAS_WRITERS = {
     "apply_sas_accommodations.py": ("--apply",), "blueprint_orphan_pages.py": ("--apply",),
     "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U + ("--clear",),
-    "canvas_shell_create.py": ("--apply",),
+    "canvas_shell_create.py": ("--apply",), "cb_snapshot.py": (),
     "canvas_sync.py": ("--apply",) + _U + ("--upload", "--set-todo-dates"),
     "clo_catalog_import.py": ("--write",), "course_homepage_build.py": ("--apply",),
     "course_mirror.py": _U, "course_quality_check.py": ("--fix",),
@@ -1558,6 +1558,11 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
                 "Students don't see outcomes on their own.")
     if name == "export_imscc.py":
         return (f"Export {c} from Canvas as a package file.", "Nothing in the course changes.")
+    if name == "cb_snapshot.py":
+        out = _flag(seg, "--output-dir")[1]
+        where = f"is saved in {out}" if out else "stays in the course folder"
+        return (f"Save a snapshot of {c}: Canvas exports the course, and the zip {where}.",
+                "Nothing in the course changes.")
     return None
 
 
