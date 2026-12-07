@@ -41,10 +41,12 @@ OFFER_AT = 3
 ASKED_FOR = 30 * 60  # seconds a prompt's note waits for its run to complete
 STATE_FILE = "canvas-toolbox-allow.json"
 CODEX_RULES = Path(".codex") / "rules" / "canvas-toolbox.rules"
-# The update tools download and run new code, and sync_grading_protocol writes into
-# other course folders: they always ask (same list as _allow_rules.NEVER_ALLOWED,
-# whose other names are Canvas writers the manifests already leave out).
-_ALWAYS_ASK = {"cb_update.py", "cb_flatten.py", "cb_init.py", "sync_grading_protocol.py"}
+# The update tools download and run new code, sync_grading_protocol writes into
+# other course folders, and grader_print prints student work (it can't be undone):
+# they always ask (same list as _allow_rules.NEVER_ALLOWED, whose other names are
+# Canvas writers the manifests already leave out).
+_ALWAYS_ASK = {"cb_update.py", "cb_flatten.py", "cb_init.py", "sync_grading_protocol.py",
+               "grader_print.py"}
 _LOCAL_EFFECTS = {"read", "local_write"}
 # A run of a toolkit tool (python … lib/tools/<tool>.py), not a mention of the file.
 _TOOL_RUN = re.compile(r"(?:^|[\s;&|(])(?:uv\s+run\s+(?:--?\S+\s+)*)?(?:python3?|py)"

@@ -278,6 +278,17 @@ The twelve files cover overlapping but distinct ground. Quick routing:
 
 ---
 
+### [`print_manual_review_knowledge.md`](print_manual_review_knowledge.md)
+
+**Source:** PR #452 (Mac and Windows 11 conversion runs; no physical print), rebuilt as #755.
+**Core idea:** How student work gets printed for manual review without the AI reading it: Word and Office files converted to PDF (LibreOffice, Word via PowerShell on Windows, `textutil` + Chrome on a Mac), printing per OS (`lp`, SumatraPDF, PrintTo), and what to install when a step fails.
+**When to use:** The instructor wants submissions on paper.
+**Audit tag:** none.
+**Status:** v1.0, never tested on a real printer.
+**Consumed by:** `skills/printing`.
+
+---
+
 ### [`voice_coaching_knowledge.md`](voice_coaching_knowledge.md)
 
 **Sources:** Hattie & Timperley (2007) *The Power of Feedback* — three feedback questions; Wiggins (2012) *Seven Keys to Effective Feedback* (ASCD); Dweck (1998-ongoing) process vs ability praise; Brookhart (2008/2017) *How to Give Effective Feedback*; Sweller (1988-ongoing) Cognitive Load Theory; Hammond (2014) *Culturally Responsive Teaching and the Brain* (warm-demander pedagogy); Black & Wiliam (1998/2009) *Inside the Black Box* + *Assessment for Learning* (formative-feedback closing-the-gap); AI voice preservation literature (2025-2026); validated against DS 250 + DS 460 voice artifacts. Full audit trail at `handoffs/2026-06-25_voice-coaching-research.md` (gitignored).

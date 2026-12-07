@@ -86,7 +86,7 @@ except ImportError:
     _global_problems = None
 
 SKILLS = ["grading", "course-build", "audit", "accommodations", "ferpa-deid",
-          "title-iv", "voicing", "improve", "scheduled-peer-review"]
+          "title-iv", "voicing", "improve", "scheduled-peer-review", "printing"]
 # #706: Claude Code (and Copilot, Cline) read .claude/skills; Codex, Copilot and
 # Antigravity read .agents/skills. The toolkit ships both (generate_adapters.py).
 SKILL_RUNTIMES = (".claude", ".agents")

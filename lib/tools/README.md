@@ -70,6 +70,12 @@ Complete reference for all toolkit tools. For agent/LLM usage guidance, see [AGE
 |---|---|---|
 | `grader_voice_samples.py` | **Read-only on Canvas; writes one local file.** Gathers the instructor's own past feedback comments from Course Sections of this course they taught (current or concluded), for drafting a voicing profile (#591). `--find` lists those Course Sections; `--course-ids` (at most 3) reads only ones with this course's code where they were the instructor, leaves out every comment with a disclosure tag, removes every name against each course's roster (held in memory only), and saves `grading/voice_samples.json`: comment text grouped by course id then assignment, no codes, scores or dates. Saves nothing if a name survives; refuses a path git would commit. Prints ids and counts only. | Drafting or refining a voicing profile from how the instructor actually writes (the `voicing` skill). |
 
+## Printing Tools
+
+| Tool | Purpose | When to use |
+|---|---|---|
+| `grader_print.py` | **Prints student work; nothing reaches Canvas.** Prints the chosen files on a named printer, converting Word and other Office files to PDF first (LibreOffice, then Word on Windows, then the Mac's converter with Chrome). Without `--apply` it only previews the count and file types; output never names a file. Asks every run (never offered as a tool to remember). See the `printing` skill. | When the instructor wants submissions on paper for manual review |
+
 ## Shared Modules
 
 | Module | Purpose |
@@ -86,6 +92,7 @@ offers to remember each one for that course (#559, Claude Code and Codex). `cb_u
 
 - **The update:** `cb_update.py`, `cb_flatten.py`, `cb_init.py`. They download new toolkit code (git pull) and run it.
 - **Writes into other course folders:** `sync_grading_protocol.py`.
+- **Prints student work (can't be undone):** `grader_print.py`.
 - **Tools that change Canvas** (from the agent packages, `approval: always`): `apply_sas_accommodations.py`, `blueprint_orphan_pages.py`, `blueprint_sync.py`, `canvas_pages.py`, `canvas_quiz_questions.py`, `canvas_shell_create.py`, `canvas_sync.py`, `cb_snapshot.py`, `clo_catalog_import.py`, `course_homepage_build.py`, `course_mirror.py`, `course_quality_check.py`, `exempt_by_date.py`, `export_imscc.py`, `grader_audit_workflow.py`, `grader_correct.py`, `grader_letter_comments.py`, `grader_post_policy.py`, `grader_push.py`, `grader_push_comments.py`, `grader_quiz_clear_pending.py`, `grader_quiz_mirror.py`, `grader_standing.py`, `grading_scheme_setup.py`, `module_settings_sync.py`, `new_quiz_crud_probe.py`, `peer_review_assign.py`, `peer_review_schedule.py`, `peer_review_setup.py`, `rubric_clone_without_criterion.py`, `rubric_recommender.py`, `sandbox_new_quiz_fixtures.py`, `sandbox_rubric_fixtures.py`, `student_late_accommodation.py`, `student_quiz_time_extension.py`, `submit_on_behalf.py`, `sync_to_new.py`.
 
 `lib/tests/test_allow_rules.py` checks this list against the agent packages.
