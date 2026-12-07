@@ -4,14 +4,24 @@ student (grader_push), so the instructor reviews exactly what's sent (#681).
 
 The block runs from its heading to the next `#` or `##` heading. `###` and
 deeper stay in it, and so does any line inside a fenced code block (``` or ~~~),
-where `# drop the nulls first` is a code comment, not a heading."""
+where `# drop the nulls first` is a code comment, not a heading.
+grader_push_comments reads its `## Suggested Canvas Comment` block by the same
+rule (`block_under`, #722)."""
 from __future__ import annotations
+
+from typing import Callable
 
 _HEADING = "## comment to student"
 
 
-def _split(md: str) -> tuple[str, list[str]]:
-    """(the comment block's body, the `#`/`##` headings after it)."""
+def _is_comment_heading(s: str) -> bool:
+    return s.lower().startswith(_HEADING)
+
+
+def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
+           ) -> tuple[str, list[str]]:
+    """(the block's body, the `#`/`##` headings after it). `is_heading` is given
+    each stripped line and says whether it's the block's own heading."""
     body: list[str] = []
     after: list[str] = []
     state = "before"            # before -> in -> after
@@ -29,7 +39,7 @@ def _split(md: str) -> tuple[str, list[str]]:
             if state == "in":
                 body.append(ln)
             continue
-        if s.lower().startswith(_HEADING):
+        if is_heading(s):
             if state == "before":
                 state = "in"
             continue            # a repeated heading is never part of the comment
@@ -51,3 +61,9 @@ def comment_block(md: str) -> str:
 def sections_after(md: str) -> list[str]:
     """The `#`/`##` headings after the comment block: sections not sent."""
     return _split(md)[1]
+
+
+def block_under(md: str, is_heading: Callable[[str], bool]) -> str:
+    """The body of the block under another heading (`is_heading` is given each
+    stripped line), ended by the same rule as the comment block; '' if none."""
+    return _split(md, is_heading)[0]
