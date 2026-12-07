@@ -21,6 +21,8 @@ from collections.abc import Callable
 _HEADING = "## comment to student"
 # A `#` or `##` heading: a space or a tab after the hashes (#722 review).
 _ENDS = re.compile(r"#{1,2}[ \t]")
+# A `##` section heading (not `#`, which is usually a code comment), #745.
+_SECTION = re.compile(r"##[ \t]")
 # A code fence: three or more backticks or tildes (#740).
 _FENCE = re.compile(r"`{3,}|~{3,}")
 
@@ -30,14 +32,15 @@ def _is_comment_heading(s: str) -> bool:
 
 
 def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
-           ) -> tuple[str, list[str], list[str]]:
+           ) -> tuple[str, list[str], list[str], list[str]]:
     """(the block's body, the `#`/`##` headings after it, the headings an unclosed
     code block swallowed). `is_heading` is given each stripped line and says
     whether it's the block's own heading. When a code block opened in the comment
     is never closed and has `#`/`##` headings after it, the body is '' (#727): the
     comment would run into those sections, so nothing is sent. The same when a
     line in the block looked like its closing fence but had words after it (so it
-    didn't close it) and a heading follows inside the block (#740 review)."""
+    didn't close it) and a heading follows inside the block (#740 review). Last,
+    the `##` lines inside code blocks of a comment that is sent (#745)."""
     body: list[str] = []
     after: list[str] = []
     state = "before"            # before -> in -> after
@@ -45,6 +48,7 @@ def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
     opened = 0                  # where in body the open code block started
     suspect = False             # a line in the block looked like its closing fence
     crossed: list[str] = []     # headings in a suspect block
+    in_code: list[str] = []     # `##` lines inside code blocks in the comment
     for ln in md.splitlines():
         s = ln.strip()
         if fence:
@@ -56,6 +60,8 @@ def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
                 suspect = True  # ```python where the block's closing fence was meant?
             elif suspect and state == "in" and _ENDS.match(s):
                 crossed.append(s)
+            if fence and state == "in" and _SECTION.match(s):
+                in_code.append(s)
             if state == "in":
                 body.append(ln)
             continue
@@ -80,7 +86,8 @@ def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
     unclosed = ([ln.strip() for ln in body[opened + 1:] if _ENDS.match(ln.strip())]
                 if fence and state == "in" else [])
     swallowed = list(dict.fromkeys(crossed + unclosed))
-    return ("" if swallowed else "\n".join(body).strip()), after, swallowed
+    sent = "" if swallowed else "\n".join(body).strip()
+    return sent, after, swallowed, (in_code if sent else [])
 
 
 def comment_block(md: str) -> str:
@@ -109,3 +116,16 @@ def unclosed_note(swallowed: list[str]) -> str:
     """The instructor's sentence for a comment whose code block is never closed."""
     return (f"a code block in the comment isn't closed, so it would run into "
             f"{', '.join(swallowed)}. Close the code block and run again.")
+
+
+def headings_in_code(md: str, is_heading: Callable[[str], bool] = _is_comment_heading) -> list[str]:
+    """The `##` lines inside code blocks of a comment that will be sent (#745)."""
+    return _split(md, is_heading)[3]
+
+
+def heading_in_code_note(lines: list[str]) -> str:
+    """The instructor's sentence when a code block in the comment holds a line
+    that looks like a section heading: sent as written, so check it."""
+    return (f"check before sending: a code block in the comment contains {', '.join(lines)}, "
+            "which looks like a section heading. If the code block was meant to end before "
+            "it, that section would go to the student as part of the comment.")

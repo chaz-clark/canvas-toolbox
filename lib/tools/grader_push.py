@@ -153,7 +153,9 @@ import _canvas_retry as _cr  # retry through a dropped connection; never send a 
 from _rubric_match import (  # by criterion name (#665)
     rubric_md_mismatches, rubric_grading_gaps, rubric_ratings, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX)
 import _rubric_marks as rmarks  # each grade is the sum of its rubric marks (#666)
-from _comment_block import comment_block, sections_after, unclosed_fence, unclosed_note  # one reader for review and update (#681)
+from _comment_block import (  # one reader for review and update (#681)
+    comment_block, heading_in_code_note, headings_in_code,
+    sections_after, unclosed_fence, unclosed_note)
 
 try:
     from __toolbox_version__ import __version__
@@ -257,6 +259,16 @@ def unclosed_fence_note(feedback_file: str) -> str:
     if not swallowed:
         return ""
     return f"not sent: {unclosed_note(swallowed)}"
+
+
+def heading_in_code_warning(feedback_file: str) -> str:
+    """A check-before-sending line when a code block in the comment holds a `##`
+    line that looks like a section heading (#745); '' otherwise."""
+    p = Path(feedback_file)
+    if not feedback_file or not p.exists():
+        return ""
+    lines = headings_in_code(p.read_text(encoding="utf-8"))
+    return heading_in_code_note(lines) if lines else ""
 
 
 def row_comment(feedback_file: str, kind: str, default: str = "") -> str:
@@ -1362,7 +1374,7 @@ def load_roster_comments(path: Path, challenge: Path) -> list[tuple[str, str]]:
             if cfile and not comment:
                 fpath = resolve_feedback_file(challenge, cfile)
                 comment = comment_for(fpath).strip()
-                fence_note = unclosed_fence_note(fpath)
+                fence_note = unclosed_fence_note(fpath) or heading_in_code_warning(fpath)
                 if uid and fence_note:
                     print(f"  user_id={uid}: {fence_note}")
                 left_out = sections_after_comment(fpath)
@@ -2518,6 +2530,8 @@ def _main() -> int:
         if not args.grade_only:
             if fence_note:
                 print(f"        {fence_note}")
+            elif comment and (warn := heading_in_code_warning(feedback_file)):
+                print(f"        {warn}")
             left_out = sections_after_comment(feedback_file)
             if left_out:
                 print(f"        not sent to the student (after the comment): {', '.join(left_out)}")
