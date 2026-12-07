@@ -57,11 +57,20 @@ WHY A HELPER VS. INLINING
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 
-GLOBAL_CONFIG = Path.home() / ".canvas" / "config"
+# #723: CB_TOKEN_FILE_OFF (any value) turns the token file off for this process and every
+# process it starts (the unit tests set it). The path then never exists and can't
+# be created, since its parent is this module's own file: nothing is read from it
+# and nothing written to it. The switch can only turn the file off, never point
+# tools at another file.
+TOKEN_FILE_OFF = "CB_TOKEN_FILE_OFF"
+GLOBAL_CONFIG = (Path(__file__).resolve() / "token-file-off" / "config"
+                 if os.environ.get(TOKEN_FILE_OFF)
+                 else Path.home() / ".canvas" / "config")
 
 # What the GLOBAL file is allowed to supply. An allowlist, not a denylist: a
 # denylist would have to be extended for every future per-course key (S3_COURSE_ID,

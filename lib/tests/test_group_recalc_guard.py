@@ -21,7 +21,7 @@ _TOOL = Path(__file__).resolve().parent.parent / "tools" / "fix_group_override_r
 
 
 def _run(tmp_path, *args, extra_env=None, cwd=None):
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path),
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path), "CB_TOKEN_FILE_OFF": "1",
            "CANVAS_API_TOKEN": "x", "CANVAS_BASE_URL": "http://127.0.0.1:9",
            "CANVAS_COURSE_ID": "423164", **(extra_env or {})}
     return subprocess.run([sys.executable, str(_TOOL), *args], capture_output=True, text=True,

@@ -126,7 +126,10 @@ def run(env_path: Path, apply: bool, replace: bool, test_dir: Path | None = None
     real = _env_loader.GLOBAL_CONFIG
     global_path = real if test_dir is None else test_dir / "config"
     if test_dir is not None:
-        if global_path.resolve() == real.resolve():
+        # The home path itself, not GLOBAL_CONFIG: with CB_TOKEN_FILE_OFF set that's a
+        # stand-in path, and the real folder must still be refused (#723 review).
+        home_file = Path.home() / ".canvas" / "config"
+        if global_path.resolve() in (real.resolve(), home_file.resolve()):
             print("Refusing: --test-dir points at your real ~/.canvas folder.")
             return 1
         print(f"TEST MODE: using {global_path}; token check skipped; real global file untouched.")

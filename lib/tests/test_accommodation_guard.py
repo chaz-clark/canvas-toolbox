@@ -140,7 +140,7 @@ def test_each_tool_refuses_from_a_folder_above_several_courses(tool, tmp_path):
         (tmp_path / name).mkdir()
         (tmp_path / name / ".env").write_text("CANVAS_COURSE_ID=1\n", encoding="utf-8")
     (tmp_path / "essay.txt").write_text("x\n", encoding="utf-8")
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path),
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path), "CB_TOKEN_FILE_OFF": "1",
            "CANVAS_API_TOKEN": "x", "CANVAS_BASE_URL": "http://127.0.0.1:9",
            "CANVAS_COURSE_ID": _CID}
     r = subprocess.run([sys.executable, str(_TOOLS_DIR / f"{tool}.py"), *TOOLS[tool], "--apply"],

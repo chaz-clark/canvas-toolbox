@@ -145,7 +145,7 @@ GATED = {
 
 @pytest.mark.parametrize("tool", sorted(GATED))
 def test_gated_tools_refuse_shortened_flags(tool, tmp_path):
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "CANVAS_API_TOKEN": "x",
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "CB_TOKEN_FILE_OFF": "1", "CANVAS_API_TOKEN": "x",
            "CANVAS_BASE_URL": "http://127.0.0.1:9", "CANVAS_COURSE_ID": "1"}
     r = subprocess.run([sys.executable, str(_TOOLS_DIR / f"{tool}.py"), *GATED[tool]],
                        capture_output=True, text=True, timeout=60, cwd=tmp_path, env=env)

@@ -76,6 +76,8 @@ def _no_real_canvas(request, monkeypatch, tmp_path_factory):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(_env_loader, "GLOBAL_CONFIG",
                         tmp_path_factory.getbasetemp() / "no-canvas-config" / "config")
+    # #723: and a tool a test starts as a child process can't reach it either.
+    monkeypatch.setenv(_env_loader.TOKEN_FILE_OFF, "1")
     import requests.adapters
     real_send = requests.adapters.HTTPAdapter.send
 
