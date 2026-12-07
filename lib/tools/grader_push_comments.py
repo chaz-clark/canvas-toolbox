@@ -83,6 +83,7 @@ import requests
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
 from _challenge_dir_guard import resolve_challenge_dir
+from _comment_block import block_under  # one rule for where a block ends (#722)
 
 try:
     from __toolbox_version__ import __version__
@@ -129,23 +130,16 @@ _COMMENT_H2_RE = re.compile(
     r"^##\s+suggested\s+canvas\s+comment\s*(?:\([^)]*\))?\s*$",
     re.IGNORECASE,
 )
-_NEXT_H2_RE = re.compile(r"^##\s+", re.IGNORECASE)
 
 
 def extract_comment_block(md_text: str) -> str:
-    """Pull the body of `## Suggested Canvas Comment` until the next H2
-    or EOF. Strips leading `> ` blockquote markers from each captured
-    line. Returns empty string if the block isn't found."""
-    lines = md_text.splitlines()
-    in_block = False
+    """Pull the body of `## Suggested Canvas Comment`, ended by the same rule as
+    the review document's comment block (#722, _comment_block): the next `#` or
+    `##` heading, never `###`, never a line inside a fenced code block. Strips
+    leading `> ` blockquote markers from each captured line. Returns empty
+    string if the block isn't found."""
     captured: list[str] = []
-    for ln in lines:
-        if not in_block:
-            if _COMMENT_H2_RE.match(ln.strip()):
-                in_block = True
-            continue
-        if _NEXT_H2_RE.match(ln):
-            break
+    for ln in block_under(md_text, lambda s: bool(_COMMENT_H2_RE.match(s))).splitlines():
         # Strip leading blockquote marker
         stripped = ln
         if stripped.lstrip().startswith("> "):
@@ -154,12 +148,7 @@ def extract_comment_block(md_text: str) -> str:
         elif stripped.strip() == ">":
             stripped = ""
         captured.append(stripped)
-    # Trim leading/trailing blank lines
-    while captured and not captured[0].strip():
-        captured.pop(0)
-    while captured and not captured[-1].strip():
-        captured.pop()
-    return "\n".join(captured)
+    return "\n".join(captured).strip()
 
 
 def collect_plan(task_dir: Path) -> list[dict]:
