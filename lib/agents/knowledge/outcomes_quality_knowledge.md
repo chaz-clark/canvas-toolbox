@@ -1,7 +1,7 @@
 ---
 name: outcomes_quality_knowledge
 version: '1.1'
-last_updated: '2026-10-29'
+last_updated: '2026-12-07'
 description: Judging the wording quality of a learning outcome — alignment to a poorly-written outcome is meaningless; criteria for measurable, well-formed outcomes.
 skill_type: knowledge
 shape: reference
@@ -189,25 +189,28 @@ Only the leading verb counts: "Recommend … using calculated shadow prices" doe
 
 **Reading `kinds_gaps`.** Which kinds a course must name is the institution's call,
 so the kinds and their keywords come from `outcome_kinds.json` in the course folder;
-without one, the audit says the check is off. A keyword matches as a whole word or
-the start of one ("ethic" matches "ethical"), in any case. Keep keywords narrow: a
-gap is a prompt, and a broad word hides it ("values" also matches "values of a
-variable", "commit" matches "commit code"). A gap is often intended; it matters when
+without one, the audit says the check is off. A keyword matches the whole word, in
+any case; end it with `*` to match the start of a word ("ethic*" matches "ethical",
+never "metaethic"). Keep keywords narrow: a gap is a prompt, and a broad word hides
+it ("values" also matches "values of a variable", "character*" matches
+"characterize"). A gap is often intended; it matters when
 a program outcome (e.g., a discipleship PLO) expects the course to contribute to
 that kind.
 
 Example `outcome_kinds.json` for BYU-Idaho's two most often missing kinds (copy it
-to the course folder and edit; the shape matches `learning_model_audit.py
---phases-config`):
+to the course folder, next to `course/`, and edit; the audit finds it there by
+itself. The shape is the one `learning_model_audit.py --phases-config` takes):
 
 ```json
 {"kinds": [
   {"name": "character_values",
-   "keywords": ["ethic", "integrity", "honest", "disciple", "steward", "moral",
-                "character", "desire", "willingness", "respect", "humility", "compassion"]},
+   "keywords": ["ethic*", "integrity", "honest*", "disciple", "disciples", "steward*",
+                "moral*", "character", "desire", "willingness", "respect*", "humility",
+                "compassion*"]},
   {"name": "learning_to_learn",
-   "keywords": ["reflect", "self-assess", "self-evaluat", "metacogniti", "own learning",
-                "learning process", "learning strateg", "learn independently", "how to learn"]}
+   "keywords": ["reflect*", "self-assess*", "self-evaluat*", "metacogniti*", "own learning",
+                "learning process", "learning strateg*", "learn independently",
+                "how to learn"]}
 ]}
 ```
 

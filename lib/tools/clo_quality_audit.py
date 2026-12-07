@@ -134,8 +134,15 @@ _PROCESS_PATTERNS = [
 # kinds and their keywords come from the course folder, never built in: which kinds
 # a course must name is the institution's call. Shape (like learning_model_audit's
 # --phases-config): {"kinds": [{"name": "...", "keywords": ["...", ...]}, ...]}.
-# A keyword matches as a whole word or word start ("ethic" → "ethical"), any case.
+# A keyword matches the whole word, any case; ending it with * matches the start of a
+# word instead ("ethic*" → "ethical", never "metaethic"). The file is found by the
+# audit itself (no flag), next to the course/ folder it reads.
 OUTCOME_KINDS_FILE = "outcome_kinds.json"
+
+
+def kinds_folder(course_dir: str | None) -> Path:
+    """Where outcome_kinds.json lives: the course folder, which holds course/."""
+    return Path(course_dir).resolve().parent if course_dir else Path.cwd()
 
 
 def load_outcome_kinds(course_root: Path) -> list[dict] | None:
@@ -144,7 +151,8 @@ def load_outcome_kinds(course_root: Path) -> list[dict] | None:
     path = Path(course_root) / OUTCOME_KINDS_FILE
     if not path.exists():
         return None
-    problem = (f"{OUTCOME_KINDS_FILE} in the course folder can't be used: it needs "
+    problem = ("The course's list of kinds of outcome can't be read, so I stopped before "
+               f"auditing. Check {path}: it needs "
                '{"kinds": [{"name": "...", "keywords": ["...", ...]}, ...]}')
     try:
         kinds = json.loads(path.read_text(encoding="utf-8")).get("kinds")
@@ -160,8 +168,12 @@ def load_outcome_kinds(course_root: Path) -> list[dict] | None:
 
 
 def _kind_pattern(keywords: list[str]) -> re.Pattern:
-    words = "|".join(r"\s+".join(map(re.escape, w.split())) for w in keywords)
-    return re.compile(rf"\b(?:{words})\w*", re.IGNORECASE)
+    def one(w: str) -> str:
+        w = w.strip()
+        star = w.endswith("*")
+        body = r"\s+".join(map(re.escape, w.rstrip("*").split()))
+        return body + (r"\w*" if star else r"\b")
+    return re.compile(r"\b(?:" + "|".join(map(one, keywords)) + ")", re.IGNORECASE)
 
 
 # Scope thresholds (AoL): 3-6 ideal, 3-8 acceptable.
@@ -384,8 +396,8 @@ def _render(course_id: str, course_name: str, res: dict, detailed: bool, ts: str
     if res["course_flags"]:
         lines.append(f"Course-level flags: {', '.join(res['course_flags'])}")
     if res["kinds_gaps"] is None:
-        lines.append(f"Kinds of outcome: not checked (add {OUTCOME_KINDS_FILE} to the course "
-                     "folder to check which kinds no CLO names)")
+        lines.append("Kinds of outcome: not checked, since this course folder has no list of "
+                     f"the kinds its outcomes should cover ({OUTCOME_KINDS_FILE})")
     elif res["kinds_gaps"]:
         lines.append(f"Kinds no CLO names (review, not a flag): {', '.join(res['kinds_gaps'])}")
     lines.append("")
@@ -490,6 +502,11 @@ def main() -> None:
     args = ap.parse_args()
 
     use_local = args.local or bool(args.course_dir) or _is_offline()
+    try:  # before any Canvas call: a broken list stops the run at once
+        kinds = load_outcome_kinds(kinds_folder(args.course_dir))
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        sys.exit(2)
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     if use_local:
@@ -540,11 +557,6 @@ def main() -> None:
 
         clos = fetch_course_outcomes(course_id)
 
-    try:
-        kinds = load_outcome_kinds(Path.cwd())
-    except ValueError as e:
-        print(str(e), file=sys.stderr)
-        sys.exit(2)
     res = audit_clos(clos, kinds)
 
     if args.emit_json:

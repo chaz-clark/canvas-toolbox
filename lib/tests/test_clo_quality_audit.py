@@ -130,8 +130,8 @@ import pytest  # noqa: E402
 from clo_quality_audit import load_outcome_kinds, _render  # noqa: E402
 
 KINDS = [
-    {"name": "character_values", "keywords": ["ethic", "integrity", "disciple", "act with"]},
-    {"name": "learning_to_learn", "keywords": ["reflect", "own learning"]},
+    {"name": "character_values", "keywords": ["ethic*", "integrity", "act with"]},
+    {"name": "learning_to_learn", "keywords": ["reflect*", "own learning"]},
 ]
 
 
@@ -143,15 +143,25 @@ def test_kinds_gaps_reports_kinds_no_clo_names():
 
 def test_kinds_gaps_cleared_by_matching_clo():
     res = audit_clos(["Formulate an optimization model.",
-                      "Recognize and deal with ethical issues as a disciple of Christ.",
+                      "Recognize and deal with ethical issues at work.",
                       "Reflect on how their own learning process changed over the course."], KINDS)
     assert res["kinds_gaps"] == []
 
 
-def test_keyword_matches_whole_words_and_endings_only():
-    """'ethic' matches 'ethical', never the middle of a word ('unethically' aside)."""
+def test_a_star_keyword_matches_word_starts_never_the_middle_of_a_word():
+    """'ethic*' matches 'ethical', never 'metaethic'."""
     res = audit_clos(["Apply a metaethic framework.", "Model the data."],
-                     [{"name": "character_values", "keywords": ["ethic"]}])
+                     [{"name": "character_values", "keywords": ["ethic*"]}])
+    assert res["kinds_gaps"] == ["character_values"]
+    res = audit_clos(["Weigh ethical trade-offs."],
+                     [{"name": "character_values", "keywords": ["ethic*"]}])
+    assert res["kinds_gaps"] == []
+
+
+def test_a_plain_keyword_matches_the_whole_word_only():
+    """'character' must not match 'Characterize'; 'desire' not 'desired accuracy'."""
+    kinds = [{"name": "character_values", "keywords": ["character", "desire"]}]
+    res = audit_clos(["Characterize the sampling distribution to the desired accuracy."], kinds)
     assert res["kinds_gaps"] == ["character_values"]
 
 
@@ -202,9 +212,31 @@ def test_the_example_file_in_the_knowledge_doc_works(tmp_path):
     kinds = load_outcome_kinds(tmp_path)
     assert audit_clos(["Formulate an optimization model.", "Evaluate inventory policies."],
                       kinds)["kinds_gaps"] == ["character_values", "learning_to_learn"]
-    assert audit_clos(["Recognize and deal with ethical issues as a disciple of Christ.",
+    assert audit_clos(["Recognize and deal with ethical issues at work.",
                        "Reflect on how their own learning process changed."],
                       kinds)["kinds_gaps"] == []
     # narrow on purpose: "values of a variable" is not a character outcome
     assert "character_values" in audit_clos(["Compute the values of a variable."],
                                             kinds)["kinds_gaps"]
+
+
+def test_report_says_plainly_that_the_kinds_check_is_off():
+    res = audit_clos(["Formulate an optimization model."], None)
+    line = next(l for l in _render("1", "Course", res, False, "now") if "outcome_kinds.json" in l)
+    assert line.index("outcome_kinds.json") > line.index("(")  # the file name follows the sentence
+
+
+def test_kinds_file_found_next_to_course_dir(tmp_path):
+    from clo_quality_audit import kinds_folder
+    assert kinds_folder(str(tmp_path / "other" / "course")) == tmp_path / "other"
+    assert kinds_folder(None) == Path.cwd()
+
+
+@pytest.mark.parametrize("clo,flagged", [
+    ("Listen to stakeholder concerns and propose a plan.", False),
+    ("Defines the key terms of inventory theory.", True),
+    ("Listing the steps of the simplex method.", True),
+    ("Summarizing a case for a manager.", True),
+])
+def test_leading_verb_endings_are_real_endings(clo, flagged):
+    assert ("ai_automatable" in score_clo(clo)["advisory"]) is flagged

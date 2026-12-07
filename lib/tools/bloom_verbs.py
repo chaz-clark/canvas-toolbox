@@ -109,10 +109,17 @@ def all_bloom_levels(text: str) -> set[str]:
 
 
 def _base_verb(tok: str, known: set[str] | dict) -> str | None:
-    """`tok` or its -s/-es/-ed/-ing-stripped base, if that base is in `known`."""
-    for base in (tok, tok[:-1], tok[:-2], tok[:-3]):
-        if base in known:
-            return base
+    """`tok`, or its base with a real -s/-es/-ed/-d/-ing ending taken off (and an e
+    put back: summarizing → summarize), if that base is in `known`. Only real
+    endings: "listen" is not "list" + "en"."""
+    if tok in known:
+        return tok
+    for suffix in ("ing", "es", "ed", "s", "d"):
+        if tok.endswith(suffix) and len(tok) > len(suffix) + 2:
+            stem = tok[:-len(suffix)]
+            for base in (stem, stem + "e"):
+                if base in known:
+                    return base
     return None
 
 
@@ -125,7 +132,7 @@ def primary_verb(text: str) -> str | None:
     plain = re.sub(r"^.*?\b(students?|learners?|you|the\s+student)\s+will\b\s*", "", plain)
     plain = plain.lstrip("•-–*0123456789.): ")
     known = set(_VERB_TO_LEVEL) | AI_AUTOMATABLE
-    for t in re.findall(r"[a-z]+", plain)[:3]:
+    for t in re.findall(r"[a-z]+", plain)[:3]:  # the action verb is among the first few words
         base = _base_verb(t, known)
         if base:
             return base
