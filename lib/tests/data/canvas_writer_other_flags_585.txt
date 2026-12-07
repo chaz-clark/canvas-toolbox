@@ -45,10 +45,10 @@ canvas_sync.py --rebind
 canvas_sync.py --status
 canvas_sync.py --to
 canvas_sync.py --version
-cb_snapshot.py --local-dir
 cb_snapshot.py --no-canvas
 cb_snapshot.py --no-local
 cb_snapshot.py --output-dir
+cb_snapshot.py --version
 clo_catalog_import.py --allow-enrolled
 clo_catalog_import.py --catalog
 clo_catalog_import.py --catalog-host

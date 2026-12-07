@@ -135,6 +135,9 @@ CONTENT = {
     "cb_snapshot.py":
         ("Save a snapshot of ABC 101: Canvas exports the course, and the zip stays in the course "
          "folder.", "Nothing in the course changes."),
+    "cb_snapshot.py --output-dir ~/Backups":
+        ("Save a snapshot of ABC 101: Canvas exports the course, and the zip is saved in "
+         "~/Backups.", "Nothing in the course changes."),
 }
 
 

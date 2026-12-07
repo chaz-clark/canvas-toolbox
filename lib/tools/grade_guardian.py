@@ -1559,8 +1559,10 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
     if name == "export_imscc.py":
         return (f"Export {c} from Canvas as a package file.", "Nothing in the course changes.")
     if name == "cb_snapshot.py":
-        return (f"Save a snapshot of {c}: Canvas exports the course, and the zip stays in the "
-                "course folder.", "Nothing in the course changes.")
+        out = _flag(seg, "--output-dir")[1]
+        where = f"is saved in {out}" if out else "stays in the course folder"
+        return (f"Save a snapshot of {c}: Canvas exports the course, and the zip {where}.",
+                "Nothing in the course changes.")
     return None
 
 

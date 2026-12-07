@@ -61,20 +61,37 @@ def test_old_pattern_file_still_read(tmp_path):
         assert "local/course/secret_roster.csv" not in z.namelist()
 
 
-def test_whole_course_folder_leaves_out_env_and_earlier_snapshots(tmp_path):
-    """--local-dir . must not zip settings files or the snapshots folder itself."""
-    imscc = _course(tmp_path)
-    (tmp_path / ".env").write_text("CANVAS_COURSE_ID=123\n")
-    (tmp_path / ".env.local").write_text("X=1\n")
-    (tmp_path / ".env.example").write_text("CANVAS_COURSE_ID=\n")
-    first = cb_snapshot.build_snapshot("123", imscc, tmp_path / "course",
-                                       tmp_path / "snapshots", tmp_path, NOW)
-    later = datetime(2026, 11, 17, tzinfo=timezone.utc)
-    out = cb_snapshot.build_snapshot("123", imscc, tmp_path, tmp_path / "snapshots",
-                                     tmp_path, later)
-    names = set(zipfile.ZipFile(out).namelist())
-    root = f"local/{tmp_path.name}/"
-    assert root + ".env" not in names and root + ".env.local" not in names
-    assert root + ".env.example" in names
-    assert not any(n.startswith(root + "snapshots/") for n in names)
-    assert first.exists()
+def test_raw_submissions_at_the_course_root_pattern_still_applies(tmp_path):
+    """The built-in `/submissions_raw/` pattern is anchored by a slash; a path
+    checked relative to the course root must still match it."""
+    _course(tmp_path)
+    raw = tmp_path / "course" / "submissions_raw"
+    raw.mkdir()
+    (raw / "a.txt").write_text("x")
+    keep, _ = cb_snapshot.collect_local_files(tmp_path / "course", tmp_path / "course")
+    assert raw / "a.txt" not in keep
+
+
+def test_output_outside_the_course_folder_gets_no_gitignore(tmp_path):
+    """A folder the instructor chose elsewhere (~/Backups) isn't written into
+    beyond the zip itself."""
+    imscc = _course(tmp_path / "c")
+    elsewhere = tmp_path / "Backups"
+    cb_snapshot.build_snapshot("123", imscc, None, elsewhere, tmp_path / "c", NOW)
+    assert not (elsewhere / ".gitignore").exists()
+
+
+def test_snapshot_folder_is_always_course(tmp_path, monkeypatch):
+    """No --local-dir: the snapshot holds course/ only, never the whole folder."""
+    monkeypatch.setattr(sys, "argv", ["cb_snapshot.py", "--local-dir", "."])
+    import pytest
+    with pytest.raises(SystemExit):
+        cb_snapshot.main()
+
+
+def test_version_flag(monkeypatch, capsys):
+    import pytest
+    monkeypatch.setattr(sys, "argv", ["cb_snapshot.py", "--version"])
+    with pytest.raises(SystemExit) as e:
+        cb_snapshot.main()
+    assert e.value.code == 0 and "canvas-toolbox" in capsys.readouterr().out

@@ -6,14 +6,13 @@ The zip holds:
   local/<dir>/...       the local mirror folder (default `course/`), if present
   SNAPSHOT.json         course id, timestamp, toolkit version, file counts
 
-Read-only against Canvas (it asks Canvas to build an export; no course content
-changes). Local-only files (the built-in list + `.claude/local_only.txt`) are never
-added to the zip, nor is any `.env` file (it may hold settings or an old token) or an
-earlier snapshot.
+Nothing in the course changes, but asking Canvas for the export creates an export
+there (as export_imscc does), so every run asks the instructor first. Local-only
+files (the built-in list + `.claude/local_only.txt`) are never added to the zip.
 
 Usage:
     uv run python lib/tools/cb_snapshot.py
-    uv run python lib/tools/cb_snapshot.py --output-dir ~/Backups --no-local
+    uv run python lib/tools/cb_snapshot.py --no-canvas
 """
 from __future__ import annotations
 
@@ -32,6 +31,7 @@ try:
 except ImportError:
     force_utf8_console = lambda: None  # noqa: E731
 
+from __toolbox_version__ import __version__
 from export_imscc import export_course
 from grade_guardian import compile_zone2, load_zone2, load_zone2_exempt
 
@@ -43,35 +43,17 @@ DEFAULT_OUTPUT_DIR = "snapshots"
 DEFAULT_LOCAL_DIR = "course"
 
 
-def _toolkit_version() -> str:
-    try:
-        for line in (Path(__file__).resolve().parents[2] / "pyproject.toml").read_text().splitlines():
-            if line.startswith("version"):
-                return line.split("=", 1)[1].strip().strip('"')
-    except OSError:
-        pass
-    return "unknown"
-
-
-def collect_local_files(local_dir: Path, course_root: Path,
-                        output_dir: Path | None = None) -> tuple[list[Path], int]:
+def collect_local_files(local_dir: Path, course_root: Path) -> tuple[list[Path], int]:
     """(files safe to include, count skipped as local only). Paths are checked
-    relative to the course root, the form the local-only patterns are written for.
-    A `.env` file and anything under `output_dir` (earlier snapshots) are left out
-    too, so pointing --local-dir at the whole course folder stays safe."""
+    relative to the course root with a leading slash, so a folder pattern anchored
+    by one (`/submissions_raw/`) matches at the top level too."""
     entries, _ = load_zone2(course_root)
     path_re, _ = compile_zone2(entries, load_zone2_exempt(course_root))
-    out = output_dir.resolve() if output_dir is not None else None
     keep, skipped = [], 0
     for p in sorted(local_dir.rglob("*")):
         if not p.is_file() or p.is_symlink():
             continue
-        if p.name == ".env" or p.name.startswith(".env."):
-            if p.name != ".env.example":
-                continue
-        if out is not None and p.resolve().is_relative_to(out):
-            continue
-        if path_re.search(p.relative_to(course_root).as_posix()):
+        if path_re.search("/" + p.relative_to(course_root).as_posix()):
             skipped += 1
         else:
             keep.append(p)
@@ -84,20 +66,21 @@ def build_snapshot(course_id: str, imscc: Path | None, local_dir: Path | None,
     now = now or datetime.now(timezone.utc)
     output_dir.mkdir(parents=True, exist_ok=True)
     # A per-directory `*` ignore ships with the directory, so snapshots can't be
-    # committed even if the root .gitignore predates this tool.
+    # committed even if the root .gitignore predates this tool. A folder outside
+    # the course folder (one the instructor chose) gets only the zip.
     gi = output_dir / ".gitignore"
-    if not gi.exists():
+    if output_dir.resolve().is_relative_to(course_root.resolve()) and not gi.exists():
         gi.write_text("*\n", encoding="utf-8")
 
     out = output_dir / f"course-{course_id}-{now.strftime('%Y-%m-%d-%H%M%S')}.zip"
     files, skipped = ([], 0)
     if local_dir is not None:
-        files, skipped = collect_local_files(local_dir, course_root, output_dir)
+        files, skipped = collect_local_files(local_dir, course_root)
 
     meta = {
         "course_id": course_id,
         "created_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "toolkit_version": _toolkit_version(),
+        "toolkit_version": __version__,
         "canvas_export": bool(imscc),
         "local_dir": local_dir.name if local_dir else None,
         "local_files": len(files),
@@ -115,10 +98,9 @@ def build_snapshot(course_id: str, imscc: Path | None, local_dir: Path | None,
 def main() -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(description="Save a local zip snapshot of the course.")
+    ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     ap.add_argument("--output-dir", type=Path, default=Path(DEFAULT_OUTPUT_DIR),
                     help=f"Where to save the zip (default: ./{DEFAULT_OUTPUT_DIR}/, self-ignored by git)")
-    ap.add_argument("--local-dir", type=Path, default=Path(DEFAULT_LOCAL_DIR),
-                    help=f"Local mirror folder to include (default: ./{DEFAULT_LOCAL_DIR}/)")
     ap.add_argument("--no-local", action="store_true", help="Canvas export only")
     ap.add_argument("--no-canvas", action="store_true", help="Local files only (works offline)")
     args = ap.parse_args()
@@ -143,14 +125,14 @@ def main() -> int:
 
     local_dir = None
     if not args.no_local:
-        if args.local_dir.is_dir():
-            local_dir = args.local_dir.resolve()
+        if Path(DEFAULT_LOCAL_DIR).is_dir():
+            local_dir = Path(DEFAULT_LOCAL_DIR).resolve()
         elif args.no_canvas:
-            print(f"There's no {args.local_dir}/ folder here, so there are no course files "
+            print(f"There's no {Path(DEFAULT_LOCAL_DIR)}/ folder here, so there are no course files "
                   "to save.", file=sys.stderr)
             return 1
         else:
-            print(f"Note: there's no {args.local_dir}/ folder here, so the snapshot will hold "
+            print(f"Note: there's no {Path(DEFAULT_LOCAL_DIR)}/ folder here, so the snapshot will hold "
                   "the Canvas export only.")
 
     with tempfile.TemporaryDirectory() as tmp:
