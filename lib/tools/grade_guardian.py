@@ -534,6 +534,18 @@ def _words(seg: str) -> list[str] | None:
         return None
 
 
+# Two string literals side by side, joined or not by + or . ("/.can" + "vas/config",
+# '~/.can' 'vas/config'). Closing one and opening the next is removed, so the name
+# they spell is seen whole (#743). A path computed at run time (from a variable, an
+# environment value, chr() or a decoder) is out of a pattern's reach: the hook is a
+# tripwire, and the token file's own permissions are the lock.
+_LITERAL_JOIN = re.compile(r"""(['"])\s*[+.]?\s*\1""")
+
+
+def _join_literals(text: str) -> str:
+    return _LITERAL_JOIN.sub("", text)
+
+
 def _names_token(seg: str, in_dir: bool, display: bool = False) -> bool:
     folder = _TOKEN_DIR if display else _TOKEN_DIR_ANY
     return bool(_TOKEN_FILE.search(seg) or folder.search(seg) or _HOME_GLOB.search(seg)
@@ -567,7 +579,8 @@ def token_file_read(cmd: str) -> bool:
         words = _words(body)
         display = bool(_DISPLAY_ONLY.search(body))
         names = _names_token(body, in_dir, display) or (
-            words is not None and _names_token(" ".join(words), in_dir, display))
+            words is not None and _names_token(" ".join(words), in_dir, display)) or (
+            _names_token(_join_literals(body), in_dir, display))
         if _RUNS_TOOL.search(body):
             # #684: a toolkit run may mention the folder in prose (a bug report's
             # --body): one shell word with a space in it and nothing that runs. The
@@ -646,7 +659,7 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     the raw read — is not. Split where the shell does, quotes respected (#724).
     Copying it out counts as reading it (#729), and so does handing a name piped
     from an earlier part to xargs. Only a part that runs a toolkit script is exempt."""
-    upstream = False
+    upstream = loop_reads = False
     cred_vars: dict[str, str] = {}         # shell variables holding a credential path (#738)
     for _sep, seg in _segments(cmd):
         for name, value in cred_vars.items():
@@ -664,8 +677,12 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
                 _RAW_READ.search(seg) or _CONTENT_FILTER.search(seg.split("xargs", 1)[1])
                 or _copies_out(seg.split("xargs", 1)[1], re.compile(r"\S"))):
             return True
+        if "$" in seg and (_RAW_READ.search(seg) or _OUT_VERB_ANY.search(seg)):
+            loop_reads = True              # a read or copy of a variable, as in a loop body
         if not cred_re.search(seg):
             continue                       # this segment doesn't touch the file
+        if loop_reads and _LOOP_INPUT.match(seg) and "<<" in seg:
+            return True                    # #743: `done <<EOF` feeds the loop the names
         upstream = True
         if _KEYNAME_GREP.search(seg) or _METADATA_ONLY.search(seg):
             continue                       # sanctioned: key names / metadata only
@@ -727,12 +744,14 @@ _CODE_RECV_VERBS = r"(?:copy\w*|move|rename|replace|link_to)"
 _ENV_STR = r"""['"][^'"]*\.env['"]"""
 # ... whose first argument, or Path, is a .env.
 _CODE_COPY = re.compile(
-    rf"""\b{_CODE_ARG_VERBS}\s*\(\s*{_ENV_STR}"""
+    rf"""\b{_CODE_ARG_VERBS}\s*\(\s*(?:\w+\s*=\s*)?{_ENV_STR}"""
     rf"""|Path\(\s*{_ENV_STR}\s*\)\s*\.\s*{_CODE_RECV_VERBS}\s*\(""",
     re.IGNORECASE)
 _INTERPRETER_LOWER = {n.lower() for n in _INTERPRETER_NAMES}
 # A variable in program code holding a .env path, or a Path to one (#738).
-_CODE_ENV_VAR = re.compile(rf"""\b([A-Za-z_]\w*)\s*=\s*(?:{_ENV_STR}|Path\(\s*{_ENV_STR}\s*\))""")
+_CODE_ENV_VAR = re.compile(
+    rf"""\b([A-Za-z_]\w*)\s*=\s*(?:{_ENV_STR}|(?:Path|os\.path\.join)\([^)]*{_ENV_STR}\s*\)"""
+    rf"""|Path\([^)]*\)\s*/\s*{_ENV_STR})""")
 
 
 def _code_copies(seg: str) -> bool:
@@ -742,7 +761,7 @@ def _code_copies(seg: str) -> bool:
         return True
     for name in {m.group(1) for m in _CODE_ENV_VAR.finditer(seg)}:
         n = re.escape(name)
-        if re.search(rf"""\b{_CODE_ARG_VERBS}\s*\(\s*{n}\b"""
+        if re.search(rf"""\b{_CODE_ARG_VERBS}\s*\(\s*(?:\w+\s*=\s*)?{n}\b"""
                      rf"""|(?:Path\(\s*{n}\s*\)|\b{n})\s*\.\s*{_CODE_RECV_VERBS}\s*\(""", seg):
             return True
     return False
@@ -799,6 +818,7 @@ def _copies_out(seg: str, cred_re: re.Pattern) -> bool:
 # interpreter name mentioned earlier in the same string (#374 item 4).
 # Commands that turn their input lines into arguments (#732).
 _ARGS_FROM_INPUT = re.compile(r"\b(?:xargs|parallel)\b")
+_LOOP_INPUT = re.compile(r"\s*done\b")
 
 _CMD_BOUNDARY = re.compile(r";|&&|&|\|\||\||\(|`|\$\(")
 
@@ -941,7 +961,9 @@ def _segments(cmd: str) -> list[tuple[str, str]]:
                     body.append(line)
                 seg_text = "".join(cur)
                 # xargs and parallel turn the body's lines into file names (#732).
-                if _INTERPRETER.search(seg_text) or _ARGS_FROM_INPUT.search(seg_text):
+                # So does a shell loop's `done <<EOF`: `while read f` reads each line (#743).
+                if (_INTERPRETER.search(seg_text) or _ARGS_FROM_INPUT.search(seg_text)
+                        or _LOOP_INPUT.match(seg_text)):
                     cur.append(" " + "\n".join(body))
                 elif not quoted:
                     runs = _substitutions("\n".join(body))
