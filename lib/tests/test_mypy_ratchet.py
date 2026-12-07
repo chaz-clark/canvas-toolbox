@@ -21,9 +21,19 @@ def test_parse_fails_on_unparseable_error_line():
 
 def test_current_fails_closed_when_mypy_missing(monkeypatch):
     class R:
-        returncode = 1 + 1
+        returncode = 1  # what `python -m mypy` really returns when mypy is absent
         stdout = ""
-        stderr = "No module named mypy"
+        stderr = "/usr/bin/python: No module named mypy"
+    monkeypatch.setattr(mr.subprocess, "run", lambda *a, **k: R())
+    with pytest.raises(SystemExit):
+        mr.current()
+
+
+def test_current_fails_closed_on_unexpected_exit_code(monkeypatch):
+    class R:
+        returncode = 2
+        stdout = ""
+        stderr = "usage error"
     monkeypatch.setattr(mr.subprocess, "run", lambda *a, **k: R())
     with pytest.raises(SystemExit):
         mr.current()

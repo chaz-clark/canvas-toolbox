@@ -24,6 +24,10 @@ def current() -> Counter:
     # properly (missing, crashed, usage error): fail closed, never report OK.
     if r.returncode not in (0, 1):
         sys.exit(f"::error::mypy failed to run (exit {r.returncode}):\n{r.stderr or r.stdout}")
+    # `python -m mypy` with mypy missing also exits 1 (stderr "No module named
+    # mypy", empty stdout). A real exit-1 run always emits >=1 `error:` line.
+    if r.returncode == 1 and ": error:" not in r.stdout:
+        sys.exit(f"::error::mypy exited 1 but reported no errors (not installed?):\n{r.stderr or r.stdout}")
     return parse(r.stdout)
 
 
