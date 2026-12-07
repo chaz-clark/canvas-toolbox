@@ -6,7 +6,11 @@ The block runs from its heading to the next `#` or `##` heading. `###` and
 deeper stay in it, and so does any line inside a fenced code block (``` or ~~~),
 where `# drop the nulls first` is a code comment, not a heading.
 grader_push_comments reads its `## Suggested Canvas Comment` block by the same
-rule (`block_under`, #722)."""
+rule (`block_under`, #722).
+
+A code block opened in the comment and never closed would run to the end of the
+file, so a `#`/`##` section after it (grader notes) would reach the student. Then
+there's no comment at all, and `unclosed_fence` names those sections (#727)."""
 from __future__ import annotations
 
 import re
@@ -22,13 +26,17 @@ def _is_comment_heading(s: str) -> bool:
 
 
 def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
-           ) -> tuple[str, list[str]]:
-    """(the block's body, the `#`/`##` headings after it). `is_heading` is given
-    each stripped line and says whether it's the block's own heading."""
+           ) -> tuple[str, list[str], list[str]]:
+    """(the block's body, the `#`/`##` headings after it, the headings an unclosed
+    code block swallowed). `is_heading` is given each stripped line and says
+    whether it's the block's own heading. When a code block opened in the comment
+    is never closed and has `#`/`##` headings after it, the body is '' (#727): the
+    comment would run into those sections, so nothing is sent."""
     body: list[str] = []
     after: list[str] = []
     state = "before"            # before -> in -> after
     fence = ""
+    opened = 0                  # where in body the open code block started
     for ln in md.splitlines():
         s = ln.strip()
         if fence:
@@ -40,6 +48,7 @@ def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
         if s.startswith("```") or s.startswith("~~~"):
             fence = s[:3]
             if state == "in":
+                opened = len(body)
                 body.append(ln)
             continue
         if is_heading(s):
@@ -53,7 +62,9 @@ def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
             body.append(ln)
         elif state == "after" and heading:
             after.append(s)
-    return "\n".join(body).strip(), after
+    swallowed = ([ln.strip() for ln in body[opened + 1:] if _ENDS.match(ln.strip())]
+                 if fence and state == "in" else [])
+    return ("" if swallowed else "\n".join(body).strip()), after, swallowed
 
 
 def comment_block(md: str) -> str:
@@ -70,3 +81,15 @@ def block_under(md: str, is_heading: Callable[[str], bool]) -> str:
     """The body of the block under another heading (`is_heading` is given each
     stripped line), ended by the same rule as the comment block; '' if none."""
     return _split(md, is_heading)[0]
+
+
+def unclosed_fence(md: str, is_heading: Callable[[str], bool] = _is_comment_heading) -> list[str]:
+    """The `#`/`##` headings a never-closed code block in the comment would swallow;
+    [] if there's none. When there are, the comment isn't sent (#727)."""
+    return _split(md, is_heading)[2]
+
+
+def unclosed_note(swallowed: list[str]) -> str:
+    """The instructor's sentence for a comment whose code block is never closed."""
+    return (f"a code block in the comment isn't closed, so it would run into "
+            f"{', '.join(swallowed)}. Close the code block and run again.")

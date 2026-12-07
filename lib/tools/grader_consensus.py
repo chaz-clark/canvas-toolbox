@@ -87,7 +87,7 @@ from collections import Counter
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 import _rubric_marks as rmarks  # rubric marks per criterion (#666)
-from _comment_block import comment_block  # one reader for review and update (#681)
+from _comment_block import comment_block, unclosed_fence, unclosed_note  # one reader for review and update (#681)
 from _rubric_match import rubric_ratings  # noqa: E402
 
 try:
@@ -312,6 +312,10 @@ def compile_all_comments(
         if not body:
             # Per-student file exists but has no Comment-to-student section
             # (e.g., grade-only output). Skip rather than emit an empty block.
+            # #727: or its code block is never closed; say so, by key.
+            swallowed = unclosed_fence(ws.read_text(encoding="utf-8", errors="replace"))
+            if swallowed:
+                print(f"  {key}: left out of the review: {unclosed_note(swallowed)}")
             missing += 1
             continue
         sc = score_by_key[key]
