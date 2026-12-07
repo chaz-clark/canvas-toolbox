@@ -104,6 +104,12 @@ jobs:
       - name: Ruff (lint)
         run: uv run ruff check .
 
+      # ── Tier 2a: mypy ratchet (BYU-58) — no NEW type errors in lib/tools.
+      # Baseline: lib/mypy-baseline.txt. After fixing errors, tighten it with
+      # `uv run python scripts/mypy_ratchet.py --update`.
+      - name: mypy ratchet
+        run: uv run python scripts/mypy_ratchet.py
+
       # ── Tier 2b: actionlint — catch workflow drift early. The hook also
       # runs in pre-commit, but a CI mirror catches PRs from contributors
       # who didn't install the hook locally.

@@ -66,7 +66,7 @@ def parse_checkability(rubric_text: str) -> tuple:
     issues: list = []
     lines = rubric_text.splitlines()
 
-    header_idx = None
+    header_idx: int | None = None
     header = None
     for i, ln in enumerate(lines):
         if "|" not in ln:
@@ -76,7 +76,7 @@ def parse_checkability(rubric_text: str) -> tuple:
             header_idx, header = i, lowered
             break
 
-    if header is None:
+    if header is None or header_idx is None:
         issues.append("No criteria table with a 'Checkability' column found in RUBRIC.md. "
                       "Add one so each criterion is routed by checkability (mechanical / "
                       "coverage / judgment).")
@@ -87,6 +87,9 @@ def parse_checkability(rubric_text: str) -> tuple:
     ci_hint = _col_index(header, _HINT_COLS)
     if ci_crit is None:
         issues.append("The checkability table has no 'Criterion' column.")
+        return rows, issues
+    if ci_check is None:  # defensive: header is chosen for having a check column
+        issues.append("The checkability table has no 'Checkability' column.")
         return rows, issues
 
     for ln in lines[header_idx + 1:]:
