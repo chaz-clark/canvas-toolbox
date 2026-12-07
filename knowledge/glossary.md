@@ -303,6 +303,10 @@ _Avoid_: Criterion scores, rubric assessment (Canvas's API name)
 A learning goal tracked across assignments through rubrics.
 _Avoid_: Objective, competency (unless the course names it so)
 
+**Kind of outcome**:
+A category of learning outcome an institution expects its courses to address, such as character and values, or learning how to learn. The course lists its kinds in `outcome_kinds.json` in the course folder; the toolkit has no built-in list.
+_Avoid_: Outcome type, outcome category
+
 **Display grade as**:
 How an assignment's grade appears: points, percentage, letter grade, complete/incomplete, or GPA scale.
 _Avoid_: Grading type, grade format
