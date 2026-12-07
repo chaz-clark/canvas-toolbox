@@ -83,7 +83,7 @@ import requests
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
 from _challenge_dir_guard import resolve_challenge_dir
-from _comment_block import block_under, unclosed_fence, unclosed_note  # one rule for where a block ends (#722)
+from _comment_block import block_under, heading_in_code_note, headings_in_code, unclosed_fence, unclosed_note  # one rule for where a block ends (#722)
 
 try:
     from __toolbox_version__ import __version__
@@ -171,6 +171,8 @@ def collect_plan(task_dir: Path) -> list[dict]:
         swallowed = unclosed_fence(text, _is_comment_h2)
         if swallowed:   # #727: the comment isn't sent; say why
             print(f"  user_id={uid}: not sent: {unclosed_note(swallowed)}")
+        elif comment and (in_code := headings_in_code(text, _is_comment_h2)):
+            print(f"  user_id={uid}: {heading_in_code_note(in_code)}")  # #745
         rows.append({"uid": uid, "path": p, "comment": comment})
     return rows
 

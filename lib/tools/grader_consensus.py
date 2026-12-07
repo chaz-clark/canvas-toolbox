@@ -87,7 +87,7 @@ from collections import Counter
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 import _rubric_marks as rmarks  # rubric marks per criterion (#666)
-from _comment_block import comment_block, unclosed_fence, unclosed_note  # one reader for review and update (#681)
+from _comment_block import comment_block, heading_in_code_note, headings_in_code, unclosed_fence, unclosed_note  # one reader for review and update (#681)
 from _rubric_match import rubric_ratings  # noqa: E402
 
 try:
@@ -318,6 +318,9 @@ def compile_all_comments(
                 print(f"  {key}: left out of the review: {unclosed_note(swallowed)}")
             missing += 1
             continue
+        in_code = headings_in_code(ws.read_text(encoding="utf-8", errors="replace"))
+        if in_code:   # #745: sent as written; the reviewer should look
+            print(f"  {key}: {heading_in_code_note(in_code)}")
         sc = score_by_key[key]
         label = f"{sc}/{score_max}" if score_max else str(sc)
         # #666: the rubric marks, one line per criterion, under the heading.
