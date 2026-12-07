@@ -65,7 +65,7 @@ extend-exclude = [
 # critical pycodestyle errors. Defer stylistic rules (line length, import
 # ordering, line-ending warnings) to a future dedicated style sweep so
 # this PR doesn't churn 60+ tool files.
-select = ["E", "W", "F", "B", "I"]
+select = ["E", "W", "F", "B", "I", "BLE"]
 ignore = [
     # Style-only — defer to a future style-sweep PR. Each has dozens of
     # occurrences across lib/tools/ that would inflate the diff without
@@ -90,7 +90,67 @@ ignore = [
 # from conftest with a `# noqa: F401` for ruff's import-detector, then
 # accept it as a function parameter — which F811 mis-flags as "redefining"
 # the import).
-"lib/tests/*" = ["E402", "F811"]
+"lib/tests/*" = ["E402", "F811", "BLE001"]
+"scaffold/migrate_to_clone_layout.py" = ["BLE001"]
 # CLI tools commonly import inside main() for lazy-loading + env-loading
 # patterns; E402 fires on those legitimately-deferred imports.
 "lib/tools/*" = ["E402"]
+
+# BYU-57: BLE001 (blind except) is enforced. Write/guard paths (canvas_sync, grader_push,
+# grader_post_policy, grade_guardian, ...) are clean or carry a justified `# noqa: BLE001`.
+# The files below still have unaudited read/report-path blind excepts: shrink this list,
+# never grow it.
+"lib/tools/__toolbox_version__.py" = ["E402", "BLE001"]
+"lib/tools/_fix_group_override_recalc_python.py" = ["E402", "BLE001"]
+"lib/tools/_md_to_pdf.py" = ["E402", "BLE001"]
+"lib/tools/_override_recalc_helper.py" = ["E402", "BLE001"]
+"lib/tools/accessibility_audit.py" = ["E402", "BLE001"]
+"lib/tools/ai_engagement_classifier.py" = ["E402", "BLE001"]
+"lib/tools/blueprint_exception_report.py" = ["E402", "BLE001"]
+"lib/tools/blueprint_presync_check.py" = ["E402", "BLE001"]
+"lib/tools/blueprint_sync.py" = ["E402", "BLE001"]
+"lib/tools/canvas_api_tool.py" = ["E402", "BLE001"]
+"lib/tools/canvas_course_guard.py" = ["E402", "BLE001"]
+"lib/tools/canvas_shell_create.py" = ["E402", "BLE001"]
+"lib/tools/cb_report_bug.py" = ["E402", "BLE001"]
+"lib/tools/clo_quality_audit.py" = ["E402", "BLE001"]
+"lib/tools/content_representation_audit.py" = ["E402", "BLE001"]
+"lib/tools/course_alignment_audit.py" = ["E402", "BLE001"]
+"lib/tools/course_audit.py" = ["E402", "BLE001"]
+"lib/tools/course_engagement_audit.py" = ["E402", "BLE001"]
+"lib/tools/course_map_build.py" = ["E402", "BLE001"]
+"lib/tools/course_mirror.py" = ["E402", "BLE001"]
+"lib/tools/course_quality_check.py" = ["E402", "BLE001"]
+"lib/tools/formative_variety_audit.py" = ["E402", "BLE001"]
+"lib/tools/grader_competency_grade.py" = ["E402", "BLE001"]
+"lib/tools/grader_config_audit.py" = ["E402", "BLE001"]
+"lib/tools/grader_consensus.py" = ["E402", "BLE001"]
+"lib/tools/grader_deidentify_comments.py" = ["E402", "BLE001"]
+"lib/tools/grader_deidentify_databricks.py" = ["E402", "BLE001"]
+"lib/tools/grader_deidentify_docx.py" = ["E402", "BLE001"]
+"lib/tools/grader_deidentify_jupyter.py" = ["E402", "BLE001"]
+"lib/tools/grader_deidentify_pdf.py" = ["E402", "BLE001"]
+"lib/tools/grader_deidentify_text.py" = ["E402", "BLE001"]
+"lib/tools/grader_deidentify_xlsx.py" = ["E402", "BLE001"]
+"lib/tools/grader_fetch.py" = ["E402", "BLE001"]
+"lib/tools/grader_follow_share_url.py" = ["E402", "BLE001"]
+"lib/tools/grader_list_assignments.py" = ["E402", "BLE001"]
+"lib/tools/grader_submission_health.py" = ["E402", "BLE001"]
+"lib/tools/grading_load_audit.py" = ["E402", "BLE001"]
+"lib/tools/grading_scheme_setup.py" = ["E402", "BLE001"]
+"lib/tools/grading_structure_audit.py" = ["E402", "BLE001"]
+"lib/tools/learning_model_audit.py" = ["E402", "BLE001"]
+"lib/tools/peer_review_assign.py" = ["E402", "BLE001"]
+"lib/tools/peer_review_setup.py" = ["E402", "BLE001"]
+"lib/tools/peer_review_summary.py" = ["E402", "BLE001"]
+"lib/tools/rubric_coverage_audit.py" = ["E402", "BLE001"]
+"lib/tools/rubric_quality_audit.py" = ["E402", "BLE001"]
+"lib/tools/rubric_recommender.py" = ["E402", "BLE001"]
+"lib/tools/sandbox_rubric_fixtures.py" = ["E402", "BLE001"]
+"lib/tools/student_late_accommodation.py" = ["E402", "BLE001"]
+"lib/tools/student_quiz_time_extension.py" = ["E402", "BLE001"]
+"lib/tools/submit_on_behalf.py" = ["E402", "BLE001"]
+"lib/tools/syllabus_audit.py" = ["E402", "BLE001"]
+"lib/tools/sync_to_new.py" = ["E402", "BLE001"]
+"lib/tools/vote_feature.py" = ["E402", "BLE001"]
+"lib/tools/workload_audit.py" = ["E402", "BLE001"]
