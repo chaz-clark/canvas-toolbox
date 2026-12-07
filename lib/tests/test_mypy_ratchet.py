@@ -48,3 +48,31 @@ def test_update_refuses_to_grow_baseline(tmp_path, monkeypatch):
     monkeypatch.setattr(mr.sys, "argv", ["r", "--update"])
     assert mr.main() == 1
     assert base.read_text() == "a.py: [x] old\n"
+
+
+def _run_main(tmp_path, monkeypatch, base_text, cur, argv):
+    import collections
+    base = tmp_path / "b.txt"
+    base.write_text(base_text)
+    monkeypatch.setattr(mr, "BASELINE", base)
+    monkeypatch.setattr(mr, "current", lambda: collections.Counter(cur))
+    monkeypatch.setattr(mr.sys, "argv", argv)
+    return mr.main(), base
+
+
+def test_main_passes_when_equal(tmp_path, monkeypatch):
+    rc, _ = _run_main(tmp_path, monkeypatch, "a.py: [x] old\n", {"a.py: [x] old": 1}, ["r"])
+    assert rc == 0
+
+
+def test_main_fails_on_new_error(tmp_path, monkeypatch):
+    rc, _ = _run_main(tmp_path, monkeypatch, "a.py: [x] old\n",
+                      {"a.py: [x] old": 1, "b.py: [y] new": 1}, ["r"])
+    assert rc == 1
+
+
+def test_update_shrinks_baseline(tmp_path, monkeypatch):
+    rc, base = _run_main(tmp_path, monkeypatch, "a.py: [x] old\nb.py: [y] gone\n",
+                         {"a.py: [x] old": 1}, ["r", "--update"])
+    assert rc == 0
+    assert base.read_text() == "a.py: [x] old\n"
