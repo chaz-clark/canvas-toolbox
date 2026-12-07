@@ -4,7 +4,9 @@ student (grader_push), so the instructor reviews exactly what's sent (#681).
 
 The block runs from its heading to the next `#` or `##` heading. `###` and
 deeper stay in it, and so does any line inside a fenced code block (``` or ~~~),
-where `# drop the nulls first` is a code comment, not a heading.
+where `# drop the nulls first` is a code comment, not a heading. A code block
+ends the way Markdown ends one: a fence of the same character, at least as long
+as the opening fence, with nothing after it (#740).
 grader_push_comments reads its `## Suggested Canvas Comment` block by the same
 rule (`block_under`, #722).
 
@@ -33,18 +35,27 @@ def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
     code block swallowed). `is_heading` is given each stripped line and says
     whether it's the block's own heading. When a code block opened in the comment
     is never closed and has `#`/`##` headings after it, the body is '' (#727): the
-    comment would run into those sections, so nothing is sent."""
+    comment would run into those sections, so nothing is sent. The same when a
+    line in the block looked like its closing fence but had words after it (so it
+    didn't close it) and a heading follows inside the block (#740 review)."""
     body: list[str] = []
     after: list[str] = []
     state = "before"            # before -> in -> after
     fence = ""
     opened = 0                  # where in body the open code block started
+    suspect = False             # a line in the block looked like its closing fence
+    crossed: list[str] = []     # headings in a suspect block
     for ln in md.splitlines():
         s = ln.strip()
         if fence:
-            # Markdown's rule: the same character, at least as long, nothing after (#740).
-            if len(s) >= len(fence) and s == fence[0] * len(s):
-                fence = ""
+            run = _FENCE.match(s)
+            same = bool(run) and run.group(0)[0] == fence[0] and len(run.group(0)) >= len(fence)
+            if same and s == run.group(0):
+                fence, suspect = "", False
+            elif same:
+                suspect = True  # ```python where the block's closing fence was meant?
+            elif suspect and state == "in" and _ENDS.match(s):
+                crossed.append(s)
             if state == "in":
                 body.append(ln)
             continue
@@ -66,8 +77,9 @@ def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
             body.append(ln)
         elif state == "after" and heading:
             after.append(s)
-    swallowed = ([ln.strip() for ln in body[opened + 1:] if _ENDS.match(ln.strip())]
-                 if fence and state == "in" else [])
+    unclosed = ([ln.strip() for ln in body[opened + 1:] if _ENDS.match(ln.strip())]
+                if fence and state == "in" else [])
+    swallowed = list(dict.fromkeys(crossed + unclosed))
     return ("" if swallowed else "\n".join(body).strip()), after, swallowed
 
 
