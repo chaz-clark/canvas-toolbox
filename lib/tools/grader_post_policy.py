@@ -118,7 +118,7 @@ def get_post_manually(base: str, cid: str, headers: dict, aid) -> bool | None:
         if r.status_code >= 400:
             return None
         value = r.json().get("post_manually")
-    except Exception:
+    except (OSError, ValueError):  # network (requests errors subclass OSError) or bad JSON
         return None
     return None if value is None else bool(value)
 
@@ -135,7 +135,7 @@ def set_post_manually(base: str, headers: dict, aid, manual: bool) -> tuple[bool
                        "variables": {"a": str(aid), "m": bool(manual)}},
                  timeout=_TIMEOUT)
         body = r.json() or {}
-    except Exception as e:
+    except (OSError, ValueError) as e:  # network (requests errors subclass OSError) or bad JSON
         return False, str(e)
     payload = (body.get("data") or {}).get("setAssignmentPostPolicy") or {}
     errs = payload.get("errors") or body.get("errors")
@@ -157,7 +157,7 @@ def post_graded(base: str, headers: dict, aid) -> tuple[bool, str]:
                        "variables": {"a": str(aid), "go": True}},
                  timeout=_TIMEOUT)
         body = r.json() or {}
-    except Exception as e:
+    except (OSError, ValueError) as e:  # network (requests errors subclass OSError) or bad JSON
         return False, str(e)
     payload = (body.get("data") or {}).get("postAssignmentGrades") or {}
     errs = payload.get("errors") or body.get("errors")
@@ -180,7 +180,7 @@ def _matching_user_ids(base: str, cid: str, headers: dict, aid, keep) -> list | 
             ids += [s.get("user_id") for s in r.json() if keep(s)]
             url = r.links.get("next", {}).get("url")
             params = None
-    except Exception:
+    except (OSError, ValueError):  # network (requests errors subclass OSError) or bad JSON
         return None
     return ids
 

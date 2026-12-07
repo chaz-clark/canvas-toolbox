@@ -689,7 +689,7 @@ def main() -> int:
                 )
                 try:
                     resp = llm.grade(SYSTEM_PROMPT, user_prompt, temperature=temp)
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 — provider SDKs raise many types; P-003 stops the pass (logged, rc=2)
                     # P-003 STOP on first persistent failure — surface key + abort the pass.
                     # All rows written so far are already on disk (append mode).
                     print(f"  {key}: LLM call failed ({type(e).__name__}: {e}). "
