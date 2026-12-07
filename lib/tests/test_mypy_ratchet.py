@@ -27,3 +27,14 @@ def test_current_fails_closed_when_mypy_missing(monkeypatch):
     monkeypatch.setattr(mr.subprocess, "run", lambda *a, **k: R())
     with pytest.raises(SystemExit):
         mr.current()
+
+
+def test_update_refuses_to_grow_baseline(tmp_path, monkeypatch):
+    import collections
+    base = tmp_path / "b.txt"
+    base.write_text("a.py: [x] old\n")
+    monkeypatch.setattr(mr, "BASELINE", base)
+    monkeypatch.setattr(mr, "current", lambda: collections.Counter({"a.py: [x] old": 1, "b.py: [y] new": 1}))
+    monkeypatch.setattr(mr.sys, "argv", ["r", "--update"])
+    assert mr.main() == 1
+    assert base.read_text() == "a.py: [x] old\n"

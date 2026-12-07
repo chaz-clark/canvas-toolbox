@@ -41,6 +41,11 @@ def parse(out: str) -> Counter:
 def main() -> int:
     cur = current()
     if "--update" in sys.argv:
+        old = Counter(BASELINE.read_text().splitlines()) if BASELINE.exists() else Counter()
+        grown = cur - old
+        if grown:  # shrink-only: never absorb new errors into the baseline
+            print(f"::error::refusing --update: {sum(grown.values())} new mypy error(s) would be added; fix them first")
+            return 1
         BASELINE.write_text("".join(f"{k}\n" for k in sorted(cur.elements())))
         print(f"baseline written: {sum(cur.values())} errors")
         return 0

@@ -88,7 +88,8 @@ def parse_checkability(rubric_text: str) -> tuple:
     if ci_crit is None:
         issues.append("The checkability table has no 'Criterion' column.")
         return rows, issues
-    if ci_check is None:  # unreachable: the header was chosen for having a check column
+    if ci_check is None:  # defensive: header is chosen for having a check column
+        issues.append("The checkability table has no 'Checkability' column.")
         return rows, issues
 
     for ln in lines[header_idx + 1:]:
