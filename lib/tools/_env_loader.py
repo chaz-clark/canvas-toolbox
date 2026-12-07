@@ -62,7 +62,7 @@ import sys
 from pathlib import Path
 
 
-# #723: CB_TOKEN_FILE_OFF=1 turns the token file off for this process and every
+# #723: CB_TOKEN_FILE_OFF (any value) turns the token file off for this process and every
 # process it starts (the unit tests set it). The path then never exists and can't
 # be created, since its parent is this module's own file: nothing is read from it
 # and nothing written to it. The switch can only turn the file off, never point

@@ -68,7 +68,7 @@ def _run_dispatcher(tmp_path, *flags):
                        "    - key: occasional_extensions\n"
                        "    - key: spelling_grammar\n", encoding="utf-8")
     log = tmp_path / "applied.log"
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path),
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(tmp_path), "CB_TOKEN_FILE_OFF": "1",
            "CANVAS_API_TOKEN": "x", "CANVAS_BASE_URL": "http://127.0.0.1:9",
            "CANVAS_COURSE_ID": "423164"}
     r = subprocess.run([sys.executable, str(_TOOLS_DIR / "apply_sas_accommodations.py"),

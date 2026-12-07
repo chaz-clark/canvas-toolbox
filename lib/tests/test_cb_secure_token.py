@@ -113,3 +113,16 @@ def test_test_mode_never_touches_real_global_file(paths, tmp_path, monkeypatch, 
 def test_test_mode_refuses_real_folder(paths):
     env, glob = paths
     assert cst.run(env, apply=True, replace=False, test_dir=glob.parent) == 1
+
+
+def test_test_mode_refuses_the_home_folder_even_with_the_token_file_off(paths, tmp_path,
+                                                                         monkeypatch, capsys):
+    """#723 review: with CB_TOKEN_FILE_OFF, GLOBAL_CONFIG is a stand-in path, so the
+    refusal also checks the home folder itself. A fake home keeps the real one out."""
+    from pathlib import Path
+    env, _glob = paths
+    home = tmp_path / "instructor-home"       # not where GLOBAL_CONFIG points
+    (home / ".canvas").mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    assert cst.run(env, apply=False, replace=False, test_dir=home / ".canvas") == 1
+    assert "Refusing" in capsys.readouterr().out

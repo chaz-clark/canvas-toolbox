@@ -7,6 +7,7 @@ because pytest's failure message would otherwise show os.environ or the parsed
 token file.
 """
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -41,7 +42,6 @@ def test_a_child_process_cannot_read_the_token_file(tmp_path):
     """#723: the setup's repointing of GLOBAL_CONFIG is in this process only; a tool
     a test starts imports _env_loader afresh. Here the child's home holds a token
     file with a fake token: with the switch inherited, load_env() loads nothing."""
-    import shutil
     home = tmp_path / "home"
     (home / ".canvas").mkdir(parents=True)
     (home / ".canvas" / "config").write_text(
@@ -62,12 +62,14 @@ def test_a_child_process_cannot_read_the_token_file(tmp_path):
 
 
 def test_with_the_switch_the_token_file_cannot_be_created():
-    """#723: a child run of a tool that writes the token file (the update moving a
-    token, the token-entry tool saving one) can't write the real one, or any other."""
+    """#723: with the switch, the token file's folder can't be created, so a child
+    run of a tool that writes the token file (the update moving a token, the
+    token-entry tool saving one) can't write it anywhere."""
     out = subprocess.run(
         [sys.executable, "-c",
          f"import sys; sys.path.insert(0, {str(_TOOLS)!r}); import _env_loader as e\n"
          "try:\n    e.GLOBAL_CONFIG.parent.mkdir(parents=True, exist_ok=True)\n"
          "    print('created')\nexcept OSError:\n    print('refused')"],
-        capture_output=True, text=True, check=True)
+        capture_output=True, text=True, check=True,
+        env={**os.environ, _env_loader.TOKEN_FILE_OFF: "1"})
     assert out.stdout.strip() == "refused"
