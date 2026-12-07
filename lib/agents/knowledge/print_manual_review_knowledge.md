@@ -1,7 +1,7 @@
 ---
 name: print_manual_review_knowledge
 version: '1.0'
-last_updated: '2026-11-11'
+last_updated: '2026-12-07'
 description: How the toolkit prints student work for manual review — Word to PDF conversion, printer selection, and per-OS printing behavior and failure modes.
 skill_type: knowledge
 shape: reference

@@ -49,10 +49,17 @@ _SUMATRA_PATHS = [
 ]
 
 
+_PS_QUOTES = "'\u2018\u2019\u201a\u201b"  # PowerShell ends a '…' string at any of these
+
+
 def _ps_quote(value) -> str:
-    """A PowerShell single-quoted string: a ' inside is doubled, so a student's
-    file named O'Brien_essay.docx can't end the string early."""
-    return "'" + str(value).replace("'", "''") + "'"
+    """A PowerShell single-quoted string: each quote character inside is doubled, so
+    a file named "O'Brien_essay.docx" (fake name), or with a curly ’ from Word or a
+    Mac, can't end the string early."""
+    text = str(value)
+    for q in _PS_QUOTES:
+        text = text.replace(q, q + q)
+    return "'" + text + "'"
 
 
 def _first_existing(names: list[str], paths: list[str]) -> str | None:
@@ -156,7 +163,8 @@ def print_pdf(pdf: Path, printer: str) -> tuple[bool, str]:
         if not IS_WIN:
             r = subprocess.run(["lp", "-d", printer, str(pdf)], capture_output=True,
                                text=True, timeout=60)
-            return r.returncode == 0, (r.stderr.strip() or "ok")
+            # never pass lp's own message on: it can quote the file's path (a name)
+            return r.returncode == 0, f"the printer didn't accept it (code {r.returncode})"
         sumatra = _first_existing(["SumatraPDF"], _SUMATRA_PATHS)
         if sumatra:
             r = subprocess.run([sumatra, "-print-to", printer, "-silent", str(pdf)],
@@ -167,8 +175,8 @@ def print_pdf(pdf: Path, printer: str) -> tuple[bool, str]:
         r = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
                            capture_output=True, text=True, timeout=120)
         return r.returncode == 0, "PrintTo (install SumatraPDF if this fails)"
-    except (OSError, subprocess.SubprocessError) as e:
-        return False, type(e).__name__
+    except (OSError, subprocess.SubprocessError):
+        return False, "the print command couldn't run"
 
 
 def run(paths: list[Path], printer: str | None, apply: bool) -> int:
@@ -182,7 +190,8 @@ def run(paths: list[Path], printer: str | None, apply: bool) -> int:
     if not pdfs and not office:
         return 1
     if not printer:
-        print("No --printer given. Use --list-printers to see names.")
+        print("No printer was named, so nothing printed. List the printers "
+              "(--list-printers) and name one (--printer).")
         return 1
     known = list_printers()
     if known and printer not in known:
@@ -194,7 +203,10 @@ def run(paths: list[Path], printer: str | None, apply: bool) -> int:
         return 0
 
     done = failed = 0
-    with tempfile.TemporaryDirectory(prefix="cb_print_") as tmp:
+    # A PDF app or Word can still hold a converted copy open when the run ends;
+    # cleanup then skips it rather than raising an error that names the file.
+    temp = tempfile.TemporaryDirectory(prefix="cb_print_", ignore_cleanup_errors=True)
+    with temp as tmp:
         for i, f in enumerate(pdfs + office, 1):
             pdf = f
             if f.suffix.lower() not in PDF_EXT:
@@ -213,6 +225,9 @@ def run(paths: list[Path], printer: str | None, apply: bool) -> int:
             done += ok
             failed += not ok
     print(f"Done: {done} sent to {printer!r}, {failed} failed.")
+    if Path(temp.name).exists():
+        print(f"Note: a program still had some temporary copies open, so they weren't "
+              f"removed. Delete this folder once printing finishes: {temp.name}")
     return 0 if not failed else 1
 
 

@@ -25,8 +25,9 @@ Canvas.
    `uv run python lib/tools/grader_print.py <paths> --printer "<name>"` reports how many
    PDFs, how many Word/Office files (to be converted), and any unsupported types.
 4. **Tell the instructor the count and the printer, wait for a plain yes, then** run it
-   again with `--apply`. Printing is physical and can't be undone, and every run asks
-   first in Claude Code.
+   again with `--apply`. Printing is physical and can't be undone. The toolkit never
+   offers to remember this tool, so Claude Code asks each time (unless a broader rule
+   the instructor added already allows it); your chat question is the safeguard.
 5. Report the tool's final line (sent / failed). If conversions failed, relay the reason.
 
 ## Word and Office files

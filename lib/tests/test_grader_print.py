@@ -19,7 +19,7 @@ import grader_print as gp  # noqa: E402
 def work(tmp_path, monkeypatch):
     d = tmp_path / "subs"
     d.mkdir()
-    for n in ("Fake Alice essay.pdf", "Fake Bob report.docx", "carol.py", ".hidden.pdf"):
+    for n in ("Fake Alice essay.pdf", "Fake Bob report.docx", "fake_carol.py", ".hidden.pdf"):
         (d / n).write_bytes(b"x")
     monkeypatch.setattr(gp, "list_printers", lambda: ["LAB-1", "LAB-2"])
     return d
@@ -127,9 +127,9 @@ def test_word_conversion_on_windows_survives_an_apostrophe(tmp_path, monkeypatch
     monkeypatch.setattr(gp, "IS_MAC", False)
     monkeypatch.setattr(gp, "_first_existing", lambda n, p: None)
     monkeypatch.setattr(gp.subprocess, "run", lambda cmd, **k: calls.append(cmd) or _proc())
-    gp.convert_to_pdf(tmp_path / "O'Brien essay.docx", tmp_path)
+    gp.convert_to_pdf(tmp_path / "Fake O'Brien essay.docx", tmp_path)
     ps = calls[0][-1]
-    assert "O''Brien essay.docx" in ps and "O'Brien" not in ps.replace("O''Brien", "")
+    assert "Fake O''Brien essay.docx" in ps and "O'Brien" not in ps.replace("O''Brien", "")
 
 
 def test_printto_on_windows_survives_an_apostrophe(tmp_path, monkeypatch):
@@ -137,12 +137,63 @@ def test_printto_on_windows_survives_an_apostrophe(tmp_path, monkeypatch):
     monkeypatch.setattr(gp, "IS_WIN", True)
     monkeypatch.setattr(gp, "_first_existing", lambda n, p: None)
     monkeypatch.setattr(gp.subprocess, "run", lambda cmd, **k: calls.append(cmd) or _proc())
-    gp.print_pdf(tmp_path / "O'Brien.pdf", "Bob's Printer")
+    gp.print_pdf(tmp_path / "Fake O'Brien.pdf", "Fake Bob's Printer")
     ps = calls[0][-1]
-    assert "O''Brien.pdf" in ps and "Bob''s Printer" in ps
+    assert "Fake O''Brien.pdf" in ps and "Fake Bob''s Printer" in ps
 
 
 def test_version_flag(capsys):
     with pytest.raises(SystemExit) as e:
         gp.main(["--version"])
     assert e.value.code == 0 and "canvas-toolbox" in capsys.readouterr().out
+
+
+def test_printer_error_text_never_reaches_the_output(work, monkeypatch, capsys):
+    """CUPS errors can quote the file path (a student's name); print a fixed reason."""
+    monkeypatch.setattr(gp, "IS_WIN", False)
+    monkeypatch.setattr(gp, "convert_to_pdf", lambda s, o: ((o / "x.pdf").write_bytes(b"p") or o / "x.pdf", "fake"))
+    monkeypatch.setattr(gp.subprocess, "run", lambda cmd, **k: type(
+        "R", (), {"returncode": 1, "stderr": 'lp: Error - unable to access "/subs/Fake Alice essay.pdf"'})())
+    assert gp.run([work], "LAB-1", apply=True) == 1
+    out = capsys.readouterr().out
+    assert "Alice" not in out and "Bob" not in out and "FAILED" in out
+
+
+def test_curly_apostrophes_are_escaped_for_powershell():
+    """PowerShell treats ‘ ’ ‚ ‛ as single quotes too (O’Brien from Word or a Mac)."""
+    q = gp._ps_quote("O’Brien ‘x‚‛.docx")
+    assert q == "'O’’Brien ‘‘x‚‚‛‛.docx'"
+
+
+def test_a_temp_copy_left_open_never_crashes_or_names_a_file(work, monkeypatch, capsys, tmp_path):
+    """A PDF app or Word holding a converted copy open must not raise a traceback
+    naming the student's file; the run says only that the temp folder remains."""
+    seen = {}
+    real = gp.tempfile.TemporaryDirectory
+    stuck = tmp_path / "cb_print_stuck"
+
+    class Recording:
+        def __init__(self, **k):
+            seen.update(k)
+            self.d = real(**k)
+
+        def __enter__(self):
+            return self.d.__enter__()
+
+        def __exit__(self, *a):
+            self.d.__exit__(*a)
+            stuck.mkdir()  # as if a file inside couldn't be removed
+            seen["name"] = str(stuck)
+            return False
+
+        @property
+        def name(self):
+            return seen.get("name", self.d.name)
+
+    monkeypatch.setattr(gp.tempfile, "TemporaryDirectory", Recording)
+    monkeypatch.setattr(gp, "convert_to_pdf", lambda s, o: ((o / "x.pdf").write_bytes(b"p") or o / "x.pdf", "f"))
+    monkeypatch.setattr(gp, "print_pdf", lambda pdf, pr: (True, "ok"))
+    assert gp.run([work], "LAB-1", apply=True) == 0
+    assert seen.get("ignore_cleanup_errors") is True
+    out = capsys.readouterr().out
+    assert "Bob" not in out and "cb_print_stuck" in out

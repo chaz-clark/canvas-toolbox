@@ -70,6 +70,12 @@ Complete reference for all toolkit tools. For agent/LLM usage guidance, see [AGE
 |---|---|---|
 | `grader_voice_samples.py` | **Read-only on Canvas; writes one local file.** Gathers the instructor's own past feedback comments from Course Sections of this course they taught (current or concluded), for drafting a voicing profile (#591). `--find` lists those Course Sections; `--course-ids` (at most 3) reads only ones with this course's code where they were the instructor, leaves out every comment with a disclosure tag, removes every name against each course's roster (held in memory only), and saves `grading/voice_samples.json`: comment text grouped by course id then assignment, no codes, scores or dates. Saves nothing if a name survives; refuses a path git would commit. Prints ids and counts only. | Drafting or refining a voicing profile from how the instructor actually writes (the `voicing` skill). |
 
+## Printing Tools
+
+| Tool | Purpose | When to use |
+|---|---|---|
+| `grader_print.py` | **Prints student work; nothing reaches Canvas.** Prints the chosen files on a named printer, converting Word and other Office files to PDF first (LibreOffice, then Word on Windows, then the Mac's converter with Chrome). Without `--apply` it only previews the count and file types; output never names a file. Asks every run (never offered as a tool to remember). See the `printing` skill. | When the instructor wants submissions on paper for manual review |
+
 ## Shared Modules
 
 | Module | Purpose |
