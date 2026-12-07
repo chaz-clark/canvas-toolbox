@@ -883,9 +883,10 @@ def main() -> int:
               f"with `uv run --project {toolkit_subdir} python {toolkit_subdir}/lib/tools/"
               "cb_update.py`.")
     else:
+        from allow_learning import run_prefix  # #736: --project where the folder needs it
         rules_status, rules_n = ensure_allow_rules(
             course_root, course_root / toolkit_subdir,
-            f"uv run python {toolkit_subdir}/lib/tools/", args.apply, args.allow_rules)
+            run_prefix(course_root, toolkit_subdir), args.apply, args.allow_rules)
         from _allow_rules import status_label
         print(f"recommended allow rules (.claude/settings.json): {status_label(rules_status)}")
         for line in explain_allow_rules(rules_status, rules_n, "--allow-rules"):

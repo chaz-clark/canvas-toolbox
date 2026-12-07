@@ -53,6 +53,17 @@ _TOOL_RUN = re.compile(r"(?:^|[\s;&|(])(?:uv\s+run\s+(?:--?\S+\s+)*)?(?:python3?
 
 # --- where things are ------------------------------------------------------------
 
+def run_prefix(course_root: Path, toolkit_subdir: str) -> str:
+    """How tools are run in this course folder, up to the tool's file name. A nested
+    folder with its own pyproject.toml needs `--project`: a bare `uv run` there uses
+    the course's environment (#719, #736). Flat folders keep the short form."""
+    if not toolkit_subdir:
+        return "uv run python lib/tools/"
+    project = (f"--project {toolkit_subdir} "
+               if (course_root / "pyproject.toml").is_file() else "")
+    return f"uv run {project}python {toolkit_subdir}/lib/tools/"
+
+
 def layout(here: Path | None = None) -> tuple[Path, str]:
     """(course root, run prefix) from where this file sits: <root>/lib/tools (flat)
     or <root>/canvas-toolbox/lib/tools (nested)."""
@@ -60,8 +71,8 @@ def layout(here: Path | None = None) -> tuple[Path, str]:
     top = tools.parent.parent
     if top.name == "canvas-toolbox" and any((top.parent / f).exists()
                                             for f in (".env", "AGENTS.md", ".git")):
-        return top.parent, "uv run python canvas-toolbox/lib/tools/"
-    return top, "uv run python lib/tools/"
+        return top.parent, run_prefix(top.parent, "canvas-toolbox")
+    return top, run_prefix(top, "")
 
 
 def eligible(toolkit_root: Path) -> set[str]:
@@ -129,14 +140,13 @@ def claude_rule(prefix: str, tool: str) -> str:
 # --- the hook ----------------------------------------------------------------------
 
 def offer_text(tool: str, prefix: str) -> str:
-    here = prefix.replace("uv run python ", "")
     return (f"The instructor has now been asked {OFFER_AT} times in this course to allow "
             f"{tool}, and allowed it each time. Ask "
             "them once, in plain words about what it does for their course (not the tool "
             "name): should this course remember that, so it doesn't ask again? It never "
-            "changes Canvas. On a yes, run `uv run python "
-            f"{here}allow_learning.py --remember {tool}`; on a no, run `uv run python "
-            f"{here}allow_learning.py --decline {tool}`. No answer means no; don't ask again.")
+            "changes Canvas. On a yes, run "
+            f"`{prefix}allow_learning.py --remember {tool}`; on a no, run "
+            f"`{prefix}allow_learning.py --decline {tool}`. No answer means no; don't ask again.")
 
 
 def _tool(command: str, toolkit_root: Path) -> str | None:
@@ -228,7 +238,7 @@ def remember(tool: str, root: Path, prefix: str, toolkit_root: Path) -> list[str
         done.append("Claude Code")
     if Path(root, ".codex").is_dir():
         rules = Path(root, CODEX_RULES)
-        words = prefix.split()  # ["uv", "run", "python", "lib/tools/"]
+        words = prefix.split()  # ["uv", "run", ("--project", "<kit>",) "python", "lib/tools/"]
         pattern = words[:-1] + [words[-1] + tool]
         line = (f"prefix_rule(pattern = {json.dumps(pattern)}, decision = \"allow\", "
                 f"justification = \"The instructor said this course may run {tool} without "
