@@ -186,7 +186,7 @@ class AnthropicGraderLLM(GraderLLM):
                 resp = self.client.messages.create(
                     model=self.model,
                     max_tokens=max_tokens,
-                    temperature=temperature,
+                    # anthropic>=2 removed `temperature`; the arg is kept for API compat but unused.
                     system=system,
                     messages=[{"role": "user", "content": user}],
                 )

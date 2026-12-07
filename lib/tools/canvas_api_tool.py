@@ -932,7 +932,6 @@ def run_agent(zip_path: str, dry_run: bool = False):
         create_kwargs = dict(
             model=llm_cfg["model"],
             max_tokens=llm_cfg["parameters"]["max_tokens"],
-            temperature=llm_cfg["parameters"]["temperature"],
             system=system_prompt,
             tools=tools,
             messages=messages,

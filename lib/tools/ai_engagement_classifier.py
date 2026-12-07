@@ -101,7 +101,7 @@ class AnthropicClassifierLLM(ClassifierLLM):
         for attempt in range(3):
             try:
                 resp = self.client.messages.create(
-                    model=self.model, max_tokens=max_tokens, temperature=temperature,
+                    model=self.model, max_tokens=max_tokens,  # anthropic>=2 removed `temperature` (arg kept, unused)
                     system=system, messages=[{"role": "user", "content": user}],
                 )
                 return "".join(b.text for b in resp.content if hasattr(b, "text"))
