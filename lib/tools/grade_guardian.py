@@ -421,7 +421,7 @@ def credential_path_re() -> re.Pattern:
 # appeared *somewhere*, even though the only thing reaching it was key names. The
 # denial message recommends that exact command — so the guard was refusing its own
 # documented escape hatch, which is how a guardrail stops being respected.
-_SEGMENTS = re.compile(r"\|\||&&|[;|\n]")
+# _segments() below does the splitting, quotes respected (#724).
 
 # The sanctioned key-name inspection: `grep -o` with an ANCHORED pattern ending at
 # `=`, which by construction emits key names and never a value. Anything else that
@@ -539,17 +539,41 @@ def _names_token(seg: str, in_dir: bool, display: bool = False) -> bool:
                 or (in_dir and re.search(r"(?<![\w-])(?:\./)?config\b|\*", seg)))
 
 
+def _drop_comments(text: str) -> str:
+    """The text with shell comments removed: from a `#` at the start or after
+    whitespace, outside quotes, to the end of that line (#724). A `#` inside quotes
+    is text, so it can't hide the command after it; a heredoc program's later lines
+    are kept. A quote stays open across lines, as in the shell; if it's misread, more
+    text is kept and checked, never less."""
+    out, quote, i, n = [], "", 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and quote != "'" and i + 1 < n:
+            out.append(text[i:i + 2]); i += 2; continue
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (i == 0 or text[i - 1].isspace()):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        out.append(ch); i += 1
+    return "".join(out)
+
+
 def token_file_read(cmd: str) -> bool:
     """True if some part of a shell command reads the Canvas token file
     (~/.canvas/config) or prints the token. Checked one part at a time, before any
     other exemption; only a part that runs a toolkit script is exempt, and only
     when it doesn't itself name the token file."""
-    cmd = cmd.replace("\\", "/")
-    if re.search(r"(?:^|\s)#", cmd):
-        cmd = re.sub(r"(?:^|\s)#[^\n]*", "", cmd)           # a shell comment runs nothing
     in_dir = at_home = upstream = False
     named_var = None
-    for seg in _SEGMENTS.split(cmd):
+    # Split where the shell does (#724): a `;` or `|` inside quotes is part of the
+    # program text, so a path in one statement and a read in the next stay together.
+    for _sep, seg in _segments(cmd):
+        seg = _drop_comments(seg).replace("\\", "/")
         if _ENV_TOKEN.search(seg):
             return True
         cd = _CD.search(seg)
@@ -605,8 +629,8 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     """True if any single pipeline/command segment BOTH names a credential file AND
     reads its contents rawly. Segment-scoped so downstream `| head` on already-safe
     output is fine, while `cat file | head` — where the segment touching the file is
-    the raw read — is not."""
-    for seg in _SEGMENTS.split(cmd):
+    the raw read — is not. Split where the shell does, quotes respected (#724)."""
+    for _sep, seg in _segments(cmd):
         if not cred_re.search(seg):
             continue                       # this segment doesn't touch the file
         if _KEYNAME_GREP.search(seg) or _METADATA_ONLY.search(seg):
