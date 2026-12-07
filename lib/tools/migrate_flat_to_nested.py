@@ -298,12 +298,26 @@ def _prune(dirs: set[Path], root: Path) -> None:
             d = d.parent
 
 
-_FLAT_HINT = re.compile(r"(?<![\w./~-])lib/tools/|\.canvas-toolbox|cb_flatten")
+_FLAT_HINT = re.compile(r"(?<![\w./~-])lib/tools/|\.canvas-toolbox|cb_flatten|\bflat[ -]layout\b",
+                        re.IGNORECASE)
+# A path into the toolkit written from the course folder's root, without the
+# canvas-toolbox/ prefix (#720). Named only if the toolkit ships it, and only when
+# it names something inside the folder: a bare `knowledge/` or `docs/` is usually a
+# folder diagram or another repo's folder.
+_BARE_TOOLKIT_PATH = re.compile(r"(?<![\w./~-])((?:lib|skills|knowledge|docs)/[\w.-]+[\w./-]*)")
+
+
+def _bare_toolkit_path(root: Path, line: str) -> bool:
+    kit = root / NESTED       # os.path.exists: never raises on an odd path (too long, …)
+    return any(os.path.exists(kit / m.group(1).rstrip("."))
+               for m in _BARE_TOOLKIT_PATH.finditer(line))
 
 
 def flat_lines_in_course_section(root: Path) -> list[int]:
-    """Line numbers in the course's own section of AGENTS.md that still give
-    flat-layout paths or commands."""
+    """Line numbers in the course's own section of AGENTS.md that still describe
+    the flat layout: flat-layout commands or paths, a mention of the flat layout,
+    or a path the toolkit ships written without the canvas-toolbox/ prefix (#720).
+    Only named; the course's text is never rewritten."""
     path = root / "AGENTS.md"
     if not path.is_file():
         return []
@@ -313,7 +327,8 @@ def flat_lines_in_course_section(root: Path) -> list[int]:
     except ValueError:
         return []
     return [i + 1 for i in range(start + 1, len(lines))
-            if lines[i] != COURSE_END and _FLAT_HINT.search(lines[i])]
+            if lines[i] != COURSE_END
+            and (_FLAT_HINT.search(lines[i]) or _bare_toolkit_path(root, lines[i]))]
 
 
 def plan(root: Path) -> dict:
@@ -566,9 +581,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {'✓' if ok else '✗'} {msg}")
     flat = flat_lines_in_course_section(root)
     if flat:
-        print(f"\n  ⚠ The course's own section of AGENTS.md still gives flat-layout paths "
-              f"(lines {', '.join(map(str, flat))}). AGENT: with the instructor's yes, change "
-              f"them to {NESTED}/lib/tools/…; this tool never rewrites the course's text.")
+        print(f"\n  ⚠ The course's own section of AGENTS.md still describes the flat layout "
+              f"(lines {', '.join(map(str, flat))}): flat-layout commands, a mention of the "
+              f"flat layout, or toolkit paths without the {NESTED}/ prefix. AGENT: with the "
+              f"instructor's yes, add the {NESTED}/ prefix to those paths and drop the "
+              "flat-layout wording; this tool never rewrites the course's text.")
     print("\nStart a new session (or reload the window) so the agent reads the new rules.")
     return 0 if all(ok for ok, _ in results) else 2
 
