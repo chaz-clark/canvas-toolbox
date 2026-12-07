@@ -477,9 +477,11 @@ def _token_alias(text: str) -> bool:
     return False
 _TOKEN_FILE = re.compile(r"\.canvas/+(?:\./)*(?:config\b|[^\s/'\"]*[*?\[])", re.IGNORECASE)
 _HOME_GLOB = re.compile(_HOME_DIR + r"/\.[^/\s'\"]*[*?\[]", re.IGNORECASE)
-# The two names as separate pieces: Path.home() / ".canvas" / "config", Join-Path.
-_SPLIT_NAME = re.compile(r"""\.canvas/?['"\s,)]""" + r"""[\s\S]*?['"\s,(/]config['"\s,)]""",
-                         re.IGNORECASE)
+# The two names as separate pieces: Path.home() / ".canvas" / "config", Join-Path,
+# and "/.canvas/" + "config" (#732: the folder string ending in a slash, then the
+# name as the very next string, so a course's own .canvas/ folder isn't caught).
+_SPLIT_NAME = re.compile(r"""\.canvas['"\s,)]""" + r"""[\s\S]*?['"\s,(/]config['"\s,)]"""
+                         r"""|\.canvas/['"]\s*[+.,]?\s*['"]config['"]""", re.IGNORECASE)
 _HOME_ROOT = re.compile(r"(?:^|\s)['\"]?" + _HOME_DIR + r"/?['\"]?(?=\s|$)", re.IGNORECASE)
 _CD = re.compile(r"^\s*(?:cd|pushd|Set-Location|sl|chdir)\b\s*(?P<to>\S*)", re.IGNORECASE)
 # Running a toolkit script with an interpreter (or directly). Only that part of a
@@ -545,7 +547,6 @@ def token_file_read(cmd: str) -> bool:
     when it doesn't itself name the token file."""
     in_dir = at_home = upstream = False
     named_var = None
-    cmd = cmd.replace("\\\n", "")   # the shell joins a line ending in a backslash (#732)
     # Split where the shell does (#724): a `;` or `|` inside quotes is part of the
     # program text, so a path in one statement and a read in the next stay together.
     for _sep, seg in _segments(cmd):
@@ -609,7 +610,6 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     Copying it out counts as reading it (#729), and so does handing a name piped
     from an earlier part to xargs. Only a part that runs a toolkit script is exempt."""
     upstream = False
-    cmd = cmd.replace("\\\n", "")   # the shell joins a line ending in a backslash (#732)
     for _sep, seg in _segments(cmd):
         if _RUNS_TOOL.search(seg.replace("\\", "/")):
             continue                       # a toolkit run loads it in-process
@@ -730,6 +730,9 @@ def _copies_out(seg: str, cred_re: re.Pattern) -> bool:
 # A command-start boundary: `;` `&&` `&` `||` `|` `(` a backtick, or `$(`. Used to
 # find the word that actually governs a `<<` heredoc, as opposed to an unrelated
 # interpreter name mentioned earlier in the same string (#374 item 4).
+# Commands that turn their input lines into arguments (#732).
+_ARGS_FROM_INPUT = re.compile(r"\b(?:xargs|parallel)\b")
+
 _CMD_BOUNDARY = re.compile(r";|&&|&|\|\||\||\(|`|\$\(")
 
 
@@ -812,8 +815,11 @@ def _segments(cmd: str) -> list[tuple[str, str]]:
     dropped, except that in an unquoted heredoc each command the shell runs in it
     (`$(…)`, backticks) becomes a segment of its own (#731).
     If the command ends inside a quote, the plain split's pieces are added too, so
-    a misread can only make the check stricter.
+    a misread can only make the check stricter. A line ending in a backslash is
+    joined to the next first, as the shell does (#732; inside single quotes the
+    shell wouldn't, which again only makes the check stricter).
     Not a shell parser: a regex-level tripwire like the rest of this hook."""
+    cmd = cmd.replace("\\\n", "")   # the shell joins a line ending in a backslash (#732)
     segs: list[tuple[str, str]] = []
     cur: list[str] = []
     sep = ""
@@ -867,8 +873,8 @@ def _segments(cmd: str) -> list[tuple[str, str]]:
                         break
                     body.append(line)
                 seg_text = "".join(cur)
-                # xargs turns the body's lines into arguments: file names (#732).
-                if _INTERPRETER.search(seg_text) or re.search(r"\bxargs\b", seg_text):
+                # xargs and parallel turn the body's lines into file names (#732).
+                if _INTERPRETER.search(seg_text) or _ARGS_FROM_INPUT.search(seg_text):
                     cur.append(" " + "\n".join(body))
                 elif not quoted:
                     runs = _substitutions("\n".join(body))
