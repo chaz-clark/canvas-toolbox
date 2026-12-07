@@ -65,6 +65,14 @@ says yes.
   hook and allow rules are re-pointed, the copied-in toolkit files are
   removed (an edited or committed one is named and kept), and the nested
   update runs.
+
+  If the course has committed some of those toolkit files, the move names
+  them and leaves them. To have them removed too, stop tracking them first,
+  on a branch: `git rm --cached <those files>`, commit, open a PR and merge it.
+  Then return to main with `git fetch` and `git checkout -B main origin/main`.
+  **Not** `git checkout main` and `git pull`: that pull deletes the files from
+  the folder, with any edits not yet committed (it happened in a rollout).
+  Then run the move again.
 - **Nested to flat:** `uv run python canvas-toolbox/lib/tools/migrate_nested_to_flat.py --course-root .`.
 
 **Very old setups** that committed canvas-toolbox into the course's own

@@ -500,6 +500,19 @@ def verify(root: Path) -> list[tuple[bool, str]]:
     return out
 
 
+# #721: the safe way to stop tracking committed toolkit files. In the rollout, the
+# usual "switch to main and pull" after merging deleted them from the folder, with
+# any edits not yet committed, because the merged commit deletes files that main's
+# working tree still tracked. docs/UPGRADING.md gives the same steps.
+COMMITTED_STEPS = (
+    "    AGENT: if the instructor wants these gone too, they must stop being tracked first,\n"
+    "    on a branch: `git rm --cached <those files>`, commit, open a PR and merge it.\n"
+    "    Then return to main with `git fetch` and `git checkout -B main origin/main`.\n"
+    "    Not `git checkout main` and `git pull`: that pull deletes the files from this\n"
+    "    folder, with any edits not yet committed. Then run this move again; unedited\n"
+    "    copies are removed, edited ones named and kept.")
+
+
 def main(argv: list[str] | None = None) -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -544,6 +557,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  • {len(p[key])} toolkit file(s) {why}, so they stay where they are:")
             for rel in p[key]:
                 print(f"      {rel}")
+            if key == "committed":
+                print(COMMITTED_STEPS)
     if p["old_copies"]:
         if args.remove_old_copies:
             what = "are removed" if args.apply else "would be removed"
