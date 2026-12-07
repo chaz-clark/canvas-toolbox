@@ -9,9 +9,12 @@ grader_push_comments reads its `## Suggested Canvas Comment` block by the same
 rule (`block_under`, #722)."""
 from __future__ import annotations
 
-from typing import Callable
+import re
+from collections.abc import Callable
 
 _HEADING = "## comment to student"
+# A `#` or `##` heading: a space or a tab after the hashes (#722 review).
+_ENDS = re.compile(r"#{1,2}[ \t]")
 
 
 def _is_comment_heading(s: str) -> bool:
@@ -43,7 +46,7 @@ def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
             if state == "before":
                 state = "in"
             continue            # a repeated heading is never part of the comment
-        heading = s.startswith("# ") or s.startswith("## ")
+        heading = bool(_ENDS.match(s))
         if state == "in" and heading:
             state = "after"
         if state == "in":

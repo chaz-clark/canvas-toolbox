@@ -139,7 +139,7 @@ def extract_comment_block(md_text: str) -> str:
     leading `> ` blockquote markers from each captured line. Returns empty
     string if the block isn't found."""
     captured: list[str] = []
-    for ln in block_under(md_text, _COMMENT_H2_RE.match).splitlines():
+    for ln in block_under(md_text, lambda s: bool(_COMMENT_H2_RE.match(s))).splitlines():
         # Strip leading blockquote marker
         stripped = ln
         if stripped.lstrip().startswith("> "):
