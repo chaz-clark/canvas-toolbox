@@ -610,9 +610,15 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     Copying it out counts as reading it (#729), and so does handing a name piped
     from an earlier part to xargs. Only a part that runs a toolkit script is exempt."""
     upstream = False
+    named: dict[str, str] = {}             # shell variables holding a credential path (#738)
     for _sep, seg in _segments(cmd):
+        for name, value in named.items():
+            seg = re.sub(rf"\$\{{?{name}\b\}}?", lambda _m, v=value: v, seg)
         if _RUNS_TOOL.search(seg.replace("\\", "/")):
             continue                       # a toolkit run loads it in-process
+        bind = re.match(r"""^\s*(?:export\s+)?([A-Za-z_]\w*)=(['"]?)(\S+?)\2\s*$""", seg)
+        if bind and cred_re.search(bind.group(3)):
+            named[bind.group(1)] = bind.group(3)
         if upstream and re.search(r"\bxargs\b", seg) and (
                 _RAW_READ.search(seg) or _CONTENT_FILTER.search(seg.split("xargs", 1)[1])
                 or _copies_out(seg.split("xargs", 1)[1], re.compile(r"\S"))):
@@ -675,10 +681,25 @@ _SKIP_VALUE = {"--exclude", "--exclude-from", "-X", "-o", "--output", "-O"}
 _PS_SOURCE = {"-path", "-literalpath", "-lp"}
 # A copy, move or link call in program code whose first argument is a .env.
 _CODE_COPY = re.compile(
-    r"""\b(?:copy\w*|move|symlink|(?:hard)?link(?:_to)?|rename|replace)\s*\(\s*['"][^'"]*\.env['"]"""
+    r"""\b(?:copy\w*|move|symlink(?:_to)?|(?:hard)?link(?:_to)?|rename|replace)\s*\(\s*['"][^'"]*\.env['"]"""
     r"""|Path\(\s*['"][^'"]*\.env['"]\s*\)\s*\.\s*(?:copy\w*|move|rename|replace)\s*\(""",
     re.IGNORECASE)
 _INTERPRETER_LOWER = {n.lower() for n in _INTERPRETER_NAMES}
+# A variable in program code holding a .env path (#738).
+_CODE_ENV_VAR = re.compile(r"""\b([A-Za-z_]\w*)\s*=\s*['"][^'"]*\.env['"]""")
+
+
+def _code_copies(seg: str) -> bool:
+    """Program code copying, moving, linking or renaming a .env, named directly
+    or through a variable (`p = '.env'; shutil.copy(p, 'o')`)."""
+    if _CODE_COPY.search(seg):
+        return True
+    for name in {m.group(1) for m in _CODE_ENV_VAR.finditer(seg)}:
+        n = re.escape(name)
+        if re.search(rf"""\b(?:copy\w*|move|symlink(?:_to)?|(?:hard)?link(?:_to)?|rename|replace)\s*\(\s*{n}\b"""
+                     rf"""|Path\(\s*{n}\s*\)\s*\.\s*(?:copy\w*|move|rename|replace)\s*\(""", seg):
+            return True
+    return False
 _STDIN_FROM = re.compile(r"""(?<![<\d])\d?<(?![<(&])\s*(['"]?)([^\s;|&<>'"]+)\1""")
 
 
@@ -691,9 +712,9 @@ def _copies_out(seg: str, cred_re: re.Pattern) -> bool:
         return True
     words = _words(seg)
     if words is None:
-        return bool(_OUT_VERB_ANY.search(seg) or (_INTERPRETER.search(seg) and _CODE_COPY.search(seg)))
+        return bool(_OUT_VERB_ANY.search(seg) or (_INTERPRETER.search(seg) and _code_copies(seg)))
     names = [re.split(r"[/\\]", w)[-1].lower() for w in words]
-    if _CODE_COPY.search(seg) and any(re.fullmatch(r"python[\d.]*", n) or n in _INTERPRETER_LOWER
+    if _code_copies(seg) and any(re.fullmatch(r"python[\d.]*", n) or n in _INTERPRETER_LOWER
                                       for n in names):
         return True
     at = next((i for i, n in enumerate(names) if n in _OUT_VERBS), None)
@@ -911,7 +932,9 @@ def zone2_read(cmd: str, raw_re: re.Pattern, zone2_re: re.Pattern):
         `done < <path>`) with a read of a `$var` elsewhere in the command;
       - a path piped into `xargs <read verb>`.
     """
-    segs = _segments(cmd)
+    # Only a part that runs a toolkit script is exempt (#738): it reads these files
+    # in-process (grader_reidentify) and never shows them.
+    segs = [(sep, t) for sep, t in _segments(cmd) if not _RUNS_TOOL.search(t.replace("\\", "/"))]
     bound = next((zone2_re.search(t) for _, t in segs
                   if zone2_re.search(t) and _BINDING.search(t)), None)
     path_upstream = False
@@ -930,12 +953,6 @@ def zone2_read(cmd: str, raw_re: re.Pattern, zone2_re: re.Pattern):
         if path_m:
             path_upstream = path_m
     return None
-
-
-def _runs_toolkit(cmd: str) -> bool:
-    """The command runs a toolkit script — with or without a leading slash, so
-    `python lib/tools/x.py` is treated like `./lib/tools/x.py` (#334)."""
-    return bool(re.search(r"(?:^|[\s\"'/])lib/tools/", cmd.replace("\\", "/")))
 
 
 # A `*.py` token in a shell command — `python push.py`, `uv run … x.py`. The `\b`
@@ -1012,8 +1029,6 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
         # The token file is checked first, part by part, before the toolkit exemption.
         if token_file_read(cmd):
             return _TOKEN_FILE_DENIAL
-        if _TOOLS_PATH.search(cmd):
-            return None  # invoking the sanctioned tools is the safe path
         if _WRITE_VERB.search(cmd) and _CANVAS_CTX.search(cmd):
             return _redirect("a direct Canvas grade write in a shell command")
         # FERPA Zone-2 (#270): block a RAW read/display of a name-bearing file in a
@@ -1036,7 +1051,7 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
                 "via _env_loader.load_env() and never surface the value. To see WHICH "
                 "keys are set without values: grep -o '^[A-Z_]*=' <file>"
             )
-        hit = None if _runs_toolkit(cmd) else zone2_read(cmd, _RAW_READ, _FERPA_FILE)
+        hit = zone2_read(cmd, _RAW_READ, _FERPA_FILE)
         if hit:
             read_m, file_m = hit
             return (
