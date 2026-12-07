@@ -534,6 +534,18 @@ def _words(seg: str) -> list[str] | None:
         return None
 
 
+# Two string literals side by side, joined or not by + or . ("/.can" + "vas/config",
+# '~/.can' 'vas/config'). Closing one and opening the next is removed, so the name
+# they spell is seen whole (#743). A path computed at run time (from a variable, an
+# environment value, chr() or a decoder) is out of a pattern's reach: the hook is a
+# tripwire, and the token file's own permissions are the lock.
+_LITERAL_JOIN = re.compile(r"""['"]\s*[+.]?\s*['"]""")
+
+
+def _join_literals(text: str) -> str:
+    return _LITERAL_JOIN.sub("", text)
+
+
 def _names_token(seg: str, in_dir: bool, display: bool = False) -> bool:
     folder = _TOKEN_DIR if display else _TOKEN_DIR_ANY
     return bool(_TOKEN_FILE.search(seg) or folder.search(seg) or _HOME_GLOB.search(seg)
@@ -551,6 +563,8 @@ def token_file_read(cmd: str) -> bool:
     # Split where the shell does (#724): a `;` or `|` inside quotes is part of the
     # program text, so a path in one statement and a read in the next stay together.
     for _sep, seg in _segments(cmd):
+        # before / for \, so an escaped quote stays one (#743); a search pattern isn't a path
+        shell_words = _words(_strip_search_pattern(seg))
         seg = seg.replace("\\", "/")
         if _ENV_TOKEN.search(seg):
             return True
@@ -567,7 +581,10 @@ def token_file_read(cmd: str) -> bool:
         words = _words(body)
         display = bool(_DISPLAY_ONLY.search(body))
         names = _names_token(body, in_dir, display) or (
-            words is not None and _names_token(" ".join(words), in_dir, display))
+            words is not None and _names_token(" ".join(words), in_dir, display)) or (
+            _names_token(_join_literals(body), in_dir, display)) or (
+            shell_words is not None and _names_token(
+                _join_literals(" ".join(shell_words)).replace("\\", "/"), in_dir, display))
         if _RUNS_TOOL.search(body):
             # #684: a toolkit run may mention the folder in prose (a bug report's
             # --body): one shell word with a space in it and nothing that runs. The
@@ -666,6 +683,8 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
             return True
         if not cred_re.search(seg):
             continue                       # this segment doesn't touch the file
+        if _LOOP_INPUT.match(seg) and "<<" in seg:
+            return True                    # #743: a reading loop is fed these names
         upstream = True
         if _KEYNAME_GREP.search(seg) or _METADATA_ONLY.search(seg):
             continue                       # sanctioned: key names / metadata only
@@ -725,14 +744,20 @@ _PS_SOURCE = {"-path", "-literalpath", "-lp"}
 _CODE_ARG_VERBS = r"(?:copy\w*|move|symlink(?:_to)?|(?:hard)?link(?:_to)?|rename|replace)"
 _CODE_RECV_VERBS = r"(?:copy\w*|move|rename|replace|link_to)"
 _ENV_STR = r"""['"][^'"]*\.env['"]"""
+# A .env path as code writes it: a string, os.path.join(…, '.env'), Path(…) / '.env' (#743).
+_ENV_PATH = (rf"""(?:{_ENV_STR}|os\.path\.join\([^;\n]*?{_ENV_STR}\s*\)"""
+             rf"""|Path[\w.]*\([^;\n]*?\)\s*/\s*{_ENV_STR})""")
+_KW_ARG = r"(?:\w+\s*=\s*)?"               # copyfile(src=…): a keyword before the value
+_SRC_KW = r"[^;\n]*?\b(?:src|source)\s*=\s*"  # … or a later src= keyword
 # ... whose first argument, or Path, is a .env.
 _CODE_COPY = re.compile(
-    rf"""\b{_CODE_ARG_VERBS}\s*\(\s*{_ENV_STR}"""
+    rf"""\b{_CODE_ARG_VERBS}\s*\(\s*{_KW_ARG}{_ENV_PATH}|\b{_CODE_ARG_VERBS}\s*\({_SRC_KW}{_ENV_PATH}"""
     rf"""|Path\(\s*{_ENV_STR}\s*\)\s*\.\s*{_CODE_RECV_VERBS}\s*\(""",
     re.IGNORECASE)
 _INTERPRETER_LOWER = {n.lower() for n in _INTERPRETER_NAMES}
 # A variable in program code holding a .env path, or a Path to one (#738).
-_CODE_ENV_VAR = re.compile(rf"""\b([A-Za-z_]\w*)\s*=\s*(?:{_ENV_STR}|Path\(\s*{_ENV_STR}\s*\))""")
+_CODE_ENV_VAR = re.compile(
+    rf"""\b([A-Za-z_]\w*)\s*=\s*(?:{_ENV_PATH}|Path\(\s*{_ENV_STR}\s*\))""")
 
 
 def _code_copies(seg: str) -> bool:
@@ -742,7 +767,7 @@ def _code_copies(seg: str) -> bool:
         return True
     for name in {m.group(1) for m in _CODE_ENV_VAR.finditer(seg)}:
         n = re.escape(name)
-        if re.search(rf"""\b{_CODE_ARG_VERBS}\s*\(\s*{n}\b"""
+        if re.search(rf"""\b{_CODE_ARG_VERBS}\s*\(\s*{_KW_ARG}{n}\b|\b{_CODE_ARG_VERBS}\s*\({_SRC_KW}{n}\b"""
                      rf"""|(?:Path\(\s*{n}\s*\)|\b{n})\s*\.\s*{_CODE_RECV_VERBS}\s*\(""", seg):
             return True
     return False
@@ -794,12 +819,29 @@ def _copies_out(seg: str, cred_re: re.Pattern) -> bool:
     return any(cred_re.search(w) for w in (operands if to_dir else operands[:-1]))
 
 
+# Commands that turn their input lines into arguments (#732).
+_ARGS_FROM_INPUT = re.compile(r"\b(?:xargs|parallel)\b")
+# The `done` that closes a shell loop, and the `while`/`until` that opens one. A
+# heredoc on `done` is the loop's input; when the loop's body reads, copies or
+# filters a variable (`while read f; do cat "$f"`), its lines are file names (#743).
+# Out of reach: a heredoc that reaches the loop through a pipe (`done <<EOF | head`)
+# or a `{ …; } <<EOF` group, where the body attaches to another part.
+_LOOP_INPUT = re.compile(r"\s*done\b")
+_LOOP_START = re.compile(r"\s*(?:while|until)\b")
+
+
+def _loop_reads(segs: list[tuple[str, str]]) -> bool:
+    """The loop the next `done` closes reads, copies or filters a variable."""
+    for k in range(len(segs) - 1, -1, -1):
+        if _LOOP_START.match(segs[k][1]):
+            return any("$" in t and (_RAW_READ.search(t) or _OUT_VERB_ANY.search(t)
+                                     or _CONTENT_FILTER.search(t)) for _, t in segs[k:])
+    return False
+
+
 # A command-start boundary: `;` `&&` `&` `||` `|` `(` a backtick, or `$(`. Used to
 # find the word that actually governs a `<<` heredoc, as opposed to an unrelated
 # interpreter name mentioned earlier in the same string (#374 item 4).
-# Commands that turn their input lines into arguments (#732).
-_ARGS_FROM_INPUT = re.compile(r"\b(?:xargs|parallel)\b")
-
 _CMD_BOUNDARY = re.compile(r";|&&|&|\|\||\||\(|`|\$\(")
 
 
@@ -941,7 +983,9 @@ def _segments(cmd: str) -> list[tuple[str, str]]:
                     body.append(line)
                 seg_text = "".join(cur)
                 # xargs and parallel turn the body's lines into file names (#732).
-                if _INTERPRETER.search(seg_text) or _ARGS_FROM_INPUT.search(seg_text):
+                # So does a shell loop's `done <<EOF`: `while read f` reads each line (#743).
+                if (_INTERPRETER.search(seg_text) or _ARGS_FROM_INPUT.search(seg_text)
+                        or (_LOOP_INPUT.match(seg_text) and _loop_reads(segs))):
                     cur.append(" " + "\n".join(body))
                 elif not quoted:
                     runs = _substitutions("\n".join(body))
