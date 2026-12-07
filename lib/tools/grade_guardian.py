@@ -604,22 +604,33 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     """True if any single pipeline/command segment BOTH names a credential file AND
     reads its contents rawly. Segment-scoped so downstream `| head` on already-safe
     output is fine, while `cat file | head` — where the segment touching the file is
-    the raw read — is not. Split where the shell does, quotes respected (#724)."""
+    the raw read — is not. Split where the shell does, quotes respected (#724).
+    Copying it out counts as reading it (#729), and so does handing a name piped
+    from an earlier part to xargs. Only a part that runs a toolkit script is exempt."""
+    upstream = False
     for _sep, seg in _segments(cmd):
+        if _RUNS_TOOL.search(seg.replace("\\", "/")):
+            continue                       # a toolkit run loads it in-process
+        if upstream and re.search(r"\bxargs\b", seg) and (
+                _RAW_READ.search(seg) or _CONTENT_FILTER.search(seg.split("xargs", 1)[1])
+                or _copies_out(seg.split("xargs", 1)[1], re.compile(r"\S"))):
+            return True
         if not cred_re.search(seg):
             continue                       # this segment doesn't touch the file
+        upstream = True
         if _KEYNAME_GREP.search(seg) or _METADATA_ONLY.search(seg):
             continue                       # sanctioned: key names / metadata only
-        if _RAW_READ.search(seg) or _CONTENT_FILTER.search(seg):
+        if _RAW_READ.search(seg) or _CONTENT_FILTER.search(seg) or _copies_out(seg, cred_re):
             return True
     return False
+
 
 # Raw display / read of a file's contents. The constitution forbids these on Zone-2
 # files ("not with Read, cat, head, tail, or bare grep"). Deliberately EXCLUDES the
 # sanctioned filtered verification (`grep <code> .deid_master.csv | cut -d',' -f1,2`,
 # and `wc -l`/`ls`/`stat`) — those don't dump raw rows, so they still pass.
 _RAW_READ = re.compile(  # case-sensitive: match the `head` command, not git `HEAD`
-    r"\b(cat|bat|head|tail|less|more|nl|xxd|od|strings)\b"
+    r"\b(cat|bat|head|tail|less|more|nl|xxd|od|strings|base64)\b"
     r"|\bopen\s*\(|\.read(?:_text|lines)?\s*\(|\bjson\.load\b"
 )
 
@@ -641,6 +652,78 @@ _INTERPRETER = re.compile(
     r"\b(python3?|node|perl|ruby|php|Rscript|bash|sh|zsh|osascript)\b")
 _INTERPRETER_NAMES = {"python", "python3", "node", "perl", "ruby", "php",
                       "Rscript", "bash", "sh", "zsh", "osascript"}
+
+
+# #729: commands that put a file's contents somewhere else. A copy of .env under
+# another name is a file this hook doesn't know, so copying one out counts as
+# showing it. Writing TO .env (`cp .env.example .env`) is not a copy out.
+# Copy verbs: every operand but the last is a source (all of them after -t).
+_COPY_VERBS = {"cp", "copy", "copy-item", "cpi", "mv", "move", "move-item", "mi", "ln",
+               "rsync", "scp", "install", "xcopy", "ditto", "rename-item", "rni", "ren"}
+# Archive and transfer verbs: any operand is read.
+_ARCHIVE_VERBS = {"tar", "zip", "7z", "gzip", "bzip2", "xz", "compress-archive", "robocopy",
+                  "mklink", "curl", "wget"}
+_OUT_VERBS = _COPY_VERBS | _ARCHIVE_VERBS | {"dd", "new-item", "ni"}
+_OUT_VERB_ANY = re.compile(r"(?<![\w-])(?:" + "|".join(sorted(_OUT_VERBS)) + r")(?![\w-])",
+                           re.IGNORECASE)
+# Options whose value names what is left OUT (`rsync --exclude .env`), or where
+# the output goes (`curl -o`): never a source.
+_SKIP_VALUE = {"--exclude", "--exclude-from", "-X", "-o", "--output", "-O"}
+# PowerShell options whose value is a source.
+_PS_SOURCE = {"-path", "-literalpath", "-lp"}
+# A copy, move or link call in program code whose first argument is a .env.
+_CODE_COPY = re.compile(
+    r"""\b(?:copy\w*|move|symlink|(?:hard)?link(?:_to)?|rename|replace)\s*\(\s*['"][^'"]*\.env['"]"""
+    r"""|Path\(\s*['"][^'"]*\.env['"]\s*\)\s*\.\s*(?:copy\w*|move|rename|replace)\s*\(""",
+    re.IGNORECASE)
+_INTERPRETER_LOWER = {n.lower() for n in _INTERPRETER_NAMES}
+_STDIN_FROM = re.compile(r"""(?<![<\d])\d?<(?![<(&])\s*(['"]?)([^\s;|&<>'"]+)\1""")
+
+
+def _copies_out(seg: str, cred_re: re.Pattern) -> bool:
+    """True if this segment copies, moves, links, uploads or archives a credential
+    file, or feeds it to a command on standard input. The copy command may sit
+    after a wrapper (sudo, env, git, aws s3). A segment that won't parse counts
+    when it names such a command."""
+    if any(cred_re.search(m.group(2)) for m in _STDIN_FROM.finditer(seg)):
+        return True
+    words = _words(seg)
+    if words is None:
+        return bool(_OUT_VERB_ANY.search(seg) or (_INTERPRETER.search(seg) and _CODE_COPY.search(seg)))
+    names = [re.split(r"[/\\]", w)[-1].lower() for w in words]
+    if _CODE_COPY.search(seg) and any(re.fullmatch(r"python[\d.]*", n) or n in _INTERPRETER_LOWER
+                                      for n in names):
+        return True
+    at = next((i for i, n in enumerate(names) if n in _OUT_VERBS), None)
+    if at is None:
+        return False
+    verb, args = names[at], words[at + 1:]
+    if any("{" in w and cred_re.search(w) for w in args):
+        return True                          # cp .env{,.bak}: the shell makes the names
+    if verb == "dd":
+        return any(w.startswith("if=") and cred_re.search(w) for w in args)
+    operands, skip, to_dir = [], False, False
+    for i, w in enumerate(args):
+        if skip:
+            skip = False
+            continue
+        low = w.lower()
+        if low in _PS_SOURCE or (low == "-target" and verb in ("new-item", "ni")):
+            if i + 1 < len(args) and cred_re.search(args[i + 1]):
+                return True
+            skip = True
+        elif w in _SKIP_VALUE or low == "-destination" or (w == "-x" and verb == "zip"):
+            skip = True
+        elif w.startswith("--target-directory") or re.fullmatch(r"-[a-z]{0,3}t(?:[a-z]{0,3}|[/.~$].*)", w):
+            to_dir = True
+        elif not w.startswith("-"):
+            operands.append(w)
+    if verb in ("new-item", "ni"):
+        return False
+    if verb in _ARCHIVE_VERBS:
+        return any(cred_re.search(w) for w in operands)
+    return any(cred_re.search(w) for w in (operands if to_dir else operands[:-1]))
+
 
 # A command-start boundary: `;` `&&` `&` `||` `|` `(` a backtick, or `$(`. Used to
 # find the word that actually governs a `<<` heredoc, as opposed to an unrelated
@@ -936,8 +1019,7 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
         # printed into a transcript is exposed even if the transcript is private,
         # and this fires on the python `open()`/`.read_text()` forms too, which is
         # how it actually gets leaked in practice (a script that prints a file).
-        if (not _runs_toolkit(cmd)
-                and _credential_leak(cmd, _CRED_SHELL)):
+        if _credential_leak(cmd, _CRED_SHELL):
             return (
                 "⛔ Canvas credential file — never cat/head/print it. It holds an API "
                 "token; anything displayed here is in the transcript for good, and a "
