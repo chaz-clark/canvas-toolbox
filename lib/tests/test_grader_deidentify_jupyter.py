@@ -209,6 +209,19 @@ def test_scrub_strips_ansi_before_matching_names():
     assert text == "[REDACTED]"
 
 
+@pytest.mark.parametrize("prefix", [
+    "\x1b(B\x1b[m",   # tput sgr0: charset designation (nF escape) then reset
+    "\x1b(B",
+    "\x1b)0",
+    "\x1b#8",
+    "\x9b0;31m",      # 8-bit CSI introducer
+])
+def test_scrub_strips_nf_and_8bit_escapes_before_names(prefix):
+    text, _ = gj.scrub(f"{prefix}{FAKE}", [FAKE, "Zelda", "Quixotic"])
+    assert "zelda" not in text.lower() and "quixotic" not in text.lower()
+    assert "\x1b" not in text and "\x9b" not in text
+
+
 @pytest.mark.parametrize("path", [
     "/Users/zquix/hw/a.py",
     "/home/zquix/hw/a.py",

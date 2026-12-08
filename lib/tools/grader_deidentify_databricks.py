@@ -68,8 +68,14 @@ USERPATH_RE = re.compile(
     r"(?:/Users/|/home/|(?i:\b[A-Z]:(?:\\+|/)users(?:\\+|/)))[^/\\\s\"']+")
 # Terminal colour codes (ipykernel tracebacks are full of "\x1b[0;31m"). Their final
 # letter defeats the name match's (?<![A-Za-z]) lookbehind, so a name right after a
-# code slips through. Strip them before any scrub (BYU-311).
-ANSI_RE = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])")
+# code slips through. Strip them before any scrub (BYU-311). Covers OSC (ESC ] ... BEL/ST),
+# CSI (ESC [ or 8-bit \x9b), nF escapes like the charset switch ESC ( B that
+# `tput sgr0` prints, and the remaining two-byte Fe escapes.
+ANSI_RE = re.compile(
+    r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"
+    r"|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
+    r"|\x1b[ -/]+[0-~]"
+    r"|\x1b[@-Z\\-_]")
 
 
 def strip_ansi(text: str) -> str:
