@@ -82,9 +82,12 @@ gh pr create --base main --title "..." --body "..."
 
 ### Pre-commit hooks (required)
 
-After cloning, install the pre-commit hooks once:
+After cloning (and in each new worktree), install the developer tools and the
+pre-commit hooks once. Instructors' setup leaves the developer tools out
+(`default-groups = []` in `pyproject.toml`), so they need asking for:
 
 ```bash
+uv sync --group dev
 uv run pre-commit install
 ```
 
@@ -154,12 +157,65 @@ If you don't have Windows 11 available, note that in your PR and the maintainer 
   preserved, deid before any LLM call, the salt+pseudonym pattern).
 - New tools have a `--help` that explains what they do + `--version` flag +
   some pure-logic unit tests.
+- A tool that changes Canvas declares the flag that turns writing on with
+  `add_write_flag` (`lib/tools/_write_flag.py`; `add_update_flag` for `--update`),
+  or says `WRITES_ON_EVERY_RUN = True`, and lists the same in
+  `grade_guardian.CANVAS_WRITERS`, so the instructor is asked before every run that
+  changes Canvas (#585). A new flag in such a tool that doesn't write on its own goes
+  in `lib/tests/data/canvas_writer_other_flags_585.txt`.
 - Changes that touch multiple tools are split across multiple commits where
   reasonable, not a single mega-diff.
 
 If you're not sure whether your change fits the project's shape, **open a
 draft PR early** or use `cb-share` first — easier to course-correct before
 hours of code than after.
+
+### How PRs get reviewed here
+
+This toolkit reads and writes real student data (FERPA-protected) and makes
+live changes to real Canvas courses with enrolled students. That shapes how
+pull requests get reviewed, separately from whether the idea is good.
+
+**Small, minimal changes are the most likely to be merged as your own PR** —
+a one-line fix, a bug with an obvious small patch, a change contained to a
+single function. These are fully reviewable in minutes, low-risk even if
+something's missed, and get merged directly with you as the commit author.
+
+**Anything larger, or touching higher-risk surfaces, is more likely to be
+credited and implemented separately rather than merged as submitted** —
+regardless of size, this includes anything touching Canvas-write-gated code,
+FERPA de-id/re-id logic, or the `grade_guardian` hook. In these cases the
+maintainer reviews your PR, verifies it, and applies the fix directly —
+crediting you by name in the commit (`Co-authored-by:`) and the closing
+comment, same as an idea filed through `cb-share`.
+
+**This isn't a judgment on the contribution.** Both paths are equally welcome
+and equally credited — it's a statement about what gets a direct merge vs. a
+maintainer-applied patch, made explicit up front so it's not a surprise
+after you've done the work.
+
+---
+
+## Agent skills
+
+Maintainers change the toolkit with the AI coding loop
+([`knowledge/ai-coding-loop.md`](../knowledge/ai-coding-loop.md)) and Matt Pocock's skills.
+This is the setup those skills read. Edit the files in `docs/agents/` directly; don't re-run
+`setup-matt-pocock-skills`, which would write a second copy of this block into AGENTS.md.
+
+### Issue tracker
+
+GitHub Issues on this (public) repo, via `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`,
+`wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+One context, reached through `GLOSSARY-MAP.md` → `knowledge/glossary.md`. Decision records go
+in `docs/architecture/adr-NNN-*.md`, **never** `docs/adr/`. See `docs/agents/domain.md`.
 
 ---
 

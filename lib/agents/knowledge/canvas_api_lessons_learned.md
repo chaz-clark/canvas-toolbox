@@ -138,17 +138,17 @@ data = {"quiz[due_at]": new_due, "quiz[lock_at]": None, "quiz[unlock_at]": None}
 
 **Provenance:** `canvas_sync.py` Discussion path.
 
-### L8 — NewQuiz / ExternalTool items can't be content-pushed via REST
+### L8 — NewQuiz / ExternalTool items use a separate REST surface
 
 **What Canvas does:** New Quizzes (formerly Quizzes.Next) is a separate **LTI 1.3 tool**, not part of the core Canvas REST API (`/api/v1/`). In the core API a New Quiz surfaces only as an **Assignment shell** with `submission_types == ["external_tool"]`: the assignment *metadata* (title, points, due dates, module placement) is REST-addressable, but the quiz *body* (questions/items, settings, stimulus) lives in the New Quizzes engine, exposed through a **separate API at `/api/quiz/v1/`**. Classic Quizzes, by contrast, is fully REST-addressable (`/api/v1/courses/:id/quizzes` + `quiz_questions`), which is why Classic content syncs cleanly and New does not. (LTI integration is documented in `canvas_api_knowledge.md` D4; this lesson is the empirical sync consequence.)
 
-**Read/write asymmetry (the crux):** The `/api/quiz/v1/` engine API supports **reads** — the toolkit pulls a read-only sidecar of a New Quiz's settings + items (`_pull_new_quiz_sidecar` → `quiz_engine: new_quiz`). But there is **no reliable REST create/write path** for the quiz content. So a sync tool can recreate the assignment *shell* (the external_tool link) in a target course, yet has no API to repopulate the questions — and the recreated link points at source-course quiz content that doesn't exist in the target.
+**Current status (verified 2026-09-23):** The toolkit pulls a read-only sidecar of a New Quiz's settings + items (`_pull_new_quiz_sidecar` → `quiz_engine: new_quiz`). Current Canvas documentation also describes quiz CRUD and QuestionItem CRUD under `/api/quiz/v1`. The sandbox probe `new_quiz_crud_probe.py` successfully created an unpublished quiz, created and read back a true/false QuestionItem, updated both resources, and deleted both. Production sync remains unimplemented; do not treat the probe as proof that arbitrary course migrations are safe until local mapping and full fixture coverage exist.
 
 **Why it matters:** Both the module shell and the assignment shell sync, and the API reports success, so the operation *looks* clean — but the item body lands **empty** in the target: students see a module entry / assignment with no quiz behind it. The failure is silent; nothing errors.
 
 **Detection signal:** The toolkit classifies an assignment as `NewQuiz` when `submission_types == ["external_tool"]` (`canvas_sync.py:674`). That plus `ExternalTool`, `ExternalUrl`, and the sub-header types form `NO_PUSH_TYPES`.
 
-**How the toolkit handles it:** Sync scripts **warn-and-skip** anything in `NO_PUSH_TYPES` with a pre-write warning; `course_quality_check.py` flags the resulting empty/floating items afterward. Read-only New Quiz content is preserved in the sidecar for backup/inspection, not re-pushed. **Correct remediation** (what actually moves a New Quiz between courses): Canvas's own server-side machinery — **content migration / course copy / blueprint association** — not REST item recreation. `course_mirror.py` explicitly notes New Quiz content must be set manually in Canvas.
+**How the toolkit handles it today:** Sync scripts **warn-and-skip** anything in `NO_PUSH_TYPES` with a pre-write warning; `course_quality_check.py` flags the resulting empty/floating items afterward. Read-only New Quiz content is preserved in the sidecar for backup/inspection, not re-pushed. Until a sanctioned writer and sandbox CRUD verification land, Canvas's own server-side machinery — **content migration / course copy / blueprint association** — remains the supported cross-course path. `course_mirror.py` explicitly notes New Quiz content must be set manually in Canvas.
 
 **Provenance:** `canvas_sync.py` (`_get_new_quiz` → `/api/quiz/v1/`, `_pull_new_quiz_sidecar`, NewQuiz detection at :674), `blueprint_sync.py` / `course_mirror.py` (`NO_PUSH_TYPES`, warn-and-skip), `course_quality_check.py` (post-sync flag).
 
@@ -277,7 +277,7 @@ data = {"quiz[due_at]": new_due, "quiz[lock_at]": None, "quiz[unlock_at]": None}
 
 ### L20 — Grades pushed under a MANUAL posting policy are entered but HIDDEN, not "stuck"
 
-**What Canvas does:** `PUT .../submissions/:user_id` with `submission[posted_grade]` sets the grade and transitions `workflow_state` to `graded` correctly — but if the assignment's posting policy is **manual** (`post_manually: true`), the grade is **not released**: `posted_at` stays `null`, the student can't see it, and the gradebook reads **"needs grading."** This looks like a workflow_state bug but is the posting policy. `submission[workflow_state]` is **not** a settable parameter — Canvas ignores it — so "force the state to graded" fixes are a no-op. Verified on the sandbox: the *identical* `posted_grade` call leaves `posted_at` set under an automatic policy and `null` under a manual one.
+**What Canvas does:** `PUT .../submissions/:user_id` with `submission[posted_grade]` sets the grade and transitions `workflow_state` to `graded` correctly — but if the assignment's posting policy is **manual** (`post_manually: true`), the grade is **not released**: `posted_at` stays `null`, the student can't see it, and the gradebook reads **"needs grading."** This looks like a workflow_state bug but is the posting policy. `submission[workflow_state]` is **not** a settable parameter — Canvas ignores it — so "force the state to graded" fixes are a no-op. Verified on the sandbox: the *identical* `posted_grade` call leaves `posted_at` set under an automatic policy and `null` under a manual one. Not so for a submission that was already posted before the policy went manual: it stays posted (L51).
 
 **Why it matters:** a bulk API grading run against manual-posting assignments (e.g. pass/fail Core Tasks) leaves every grade entered-but-invisible — it reads as done to the script and as "needs grading" to the instructor. The naive "fixes" (a null→value double-PUT, or setting `workflow_state`) don't *post* the grade; only posting does.
 
@@ -287,13 +287,220 @@ data = {"quiz[due_at]": new_due, "quiz[lock_at]": None, "quiz[unlock_at]": None}
 
 **Provenance:** issue #199 (DS460 run — grades across pass/fail sprints read "needs grading", 2026-07-15); root cause + fix reproduced end-to-end on sandbox 427808 (2026-07-16): auto policy posts, manual policy hides, `postAssignmentGrades` releases. Canvas dev docs confirm `workflow_state` is a response-only field.
 
+### L21 — Page `todo_date` needs `student_todo_at` sent in the same PUT
+
+**What Canvas does:** `PUT /courses/:course_id/pages/:url` with `wiki_page[todo_date]` alone returns `200` and echoes the *old* value back — the write silently no-ops. Sending `wiki_page[todo_date]` **and** `wiki_page[student_todo_at]` together in the same payload (both set to the same ISO timestamp) persists correctly. This mirrors the Canvas UI, which only exposes `todo_date` behind an "Add to student to-do" checkbox — the checkbox state is `student_todo_at`, and Canvas appears to require both fields present to accept the write.
+
+**Why it matters:** a first attempt at bulk-fixing Page to-do dates (M119 Fall 2026 semester date migration, 65 pages) looked like a genuine platform limitation — the toolkit's existing `_push_page` never sent `todo_date` at all, and a same-shaped PUT with only `todo_date` also silently failed, matching the "Canvas refuses every write" assumption. It was only a real limitation for the field *alone*; the companion field was the missing piece.
+
+**The fix:** `_push_page_todo_date(page_url, todo_date)` in `canvas_sync.py` sends both fields together. Clearing has its own gotcha (below).
+
+**Clearing gotcha:** a JSON `null` for both fields also returns `200` and *also* silently no-ops — Canvas leaves the stale date in place. Confirmed by re-GET after a batch run reported 64/64 "success": two pages meant to be cleared (no real class day that week) still showed their old spring-semester `todo_date`. An **empty string** (`""`) for both fields is what actually clears it. `_push_page_todo_date` converts `todo_date=None` to `""` before sending — callers still pass `None` to mean "clear."
+
+**How the toolkit handles it:** `--set-todo-dates FILE` (new CLI flag) batch-applies a JSON `{page_url: iso_date_or_null}` mapping via `cmd_set_todo_dates`, gated by the same `--allow-enrolled` startup guard as `--push`.
+
+**Provenance:** M119 Fall 2026 date migration handoff (2026-09-15); confirmed on live course 425166 against `w01-monday-class-prep-reminder` (set) and `w14-friday-class-prep-reminder` (clear) — `todo_date` alone, and `null` for clearing, both left the field unchanged on re-GET despite a `200` response; `student_todo_at` alongside a real value, and empty string for clearing, both persisted.
+
+### L22 — `peer_reviews=true` is accepted on quiz, discussion and paper assignments; only `external_tool` refuses it
+
+**What Canvas does:** the Assignments docs say `peer_reviews` only applies when `submission_types` excludes `external_tool`, `discussion_topic`, `online_quiz` and `on_paper`. In practice `POST /courses/:cid/assignments` with `peer_reviews=true` stored `true` for `online_quiz`, `discussion_topic` and `on_paper`, and returned `false` only for `external_tool`. A create with `peer_reviews=true` + `anonymous_peer_reviews=true` + `automatic_peer_reviews=false` on an `online_text_entry` assignment round-trips all three flags (unpublished by default; `peer_review_count` and `intra_group_peer_reviews` come back `null` / `false`).
+
+**Why it matters:** a tool that trusts the echoed `peer_reviews` flag would report success on an assignment type where peer review does not actually work in the UI. Whether Canvas honours the stored flag on those types was not tested.
+
+**How the toolkit should handle it:** a peer-review setup tool creates `online_text_entry` / `online_upload` assignments only and refuses other `submission_types` itself rather than reading the echo.
+
+**Provenance:** sandbox 427808 probe, 2026-09-21 (issue #331).
+
+### L23 — Peer-review creation needs a real second student; the submission id exists before anything is submitted
+
+**What Canvas does:** an unsubmitted student already has a placeholder submission — `GET /assignments/:aid/submissions/:user_id` returns an `id` with `workflow_state: unsubmitted`. `POST .../submissions/:submission_id/peer_reviews` then behaved as follows: instructor as reviewer → `404 The specified resource does not exist`; the submission's own author as reviewer → `400 {"base": "Create failed"}`. The reviewer must be a different enrolled student. `DELETE` for a review that does not exist → `404`.
+
+**Why it matters:** an instructor cannot be assigned as a peer reviewer this way, and self-review is refused, so `peer_review_assign` must skip self (as the issue says) and only pair enrolled students. Whether a review can be created against an *unsubmitted* submission was **not** resolved — the sandbox has one student, so the only failures seen were the reviewer-side ones above.
+
+**Provenance:** sandbox 427808 probe, 2026-09-21. Open: repeat with two students.
+
+### L24 — Peer rubric assessments are invisible on the submission; read them from the rubric
+
+**What Canvas does:** `POST /courses/:cid/rubric_associations/:id/rubric_assessments` with `rubric_assessment[assessment_type]=peer_review` succeeds for an instructor (`assessor_id` = the instructor) and does **not** change the submission score (stayed `null`). Reading back: `GET .../submissions/:user_id?include[]=rubric_assessment` and `include[]=full_rubric_assessment` return only the `grading` assessment — with no grading assessment they return `null`. `GET /courses/:cid/rubrics/:rid?include[]=assessments&style=full` also returns only `grading`. The peer assessments come from `GET /courses/:cid/rubrics/:rid?include[]=peer_assessments&style=full`, each with `assessment_type: peer_review`, `assessor_id`, `artifact_id` (the submission) and per-criterion `data`. A point value that matches no rating comes back with `description: "No details"` and a `null` rating id. `use_for_grading=false` on the rubric association is accepted and honoured.
+
+**Why it matters:** the peer-review list endpoint carries no scores (D7), so `peer_review_summary` must aggregate from the rubric's `peer_assessments`, joined to reviewees by `artifact_id` → submission → `user_id`. Anything reading only the submission will report peer ratings as missing.
+
+**One assessment per assessor per submission:** a second `peer_review` assessment by the same assessor on the same submission **replaces** the first — two posts of different scores left one peer assessment (the later scores), not two. A summary's `n_peer` therefore counts distinct reviewers, and re-posting is an edit, not an addition.
+
+**Provenance:** sandbox 427808 probe, 2026-09-21. Not yet confirmed: what a reviewee sees, and whether anonymity hides `assessor_id` from students — both need a second student.
+
+### L25 — Group-assignment and peer-review fields behave identically on self-signup and teacher-assigned group sets
+
+**What Canvas does:** `group_category_id`, `peer_reviews`, `anonymous_peer_reviews`, `intra_group_peer_reviews` and `grade_group_students_individually` all round-trip on `POST /courses/:cid/assignments`, with the same result against a teacher-assigned set (`self_signup: null`) and a self-signup set (`self_signup: enabled`, `group_limit`). Automatic mode round-trips too: `automatic_peer_reviews=true` + `peer_review_count=2` + `peer_reviews_assign_at` (after `due_at`). `PUT` with only `group_category_id` on an existing individual assignment returned `200` and set it (on an assignment with no submissions or overrides; the docs' "must be set at creation for overrides" was not exercised). `intra_group_peer_reviews=true` is also *stored* on an assignment with no `group_category_id` — the docs describe it as group-assignment-only, so a stored flag proves nothing about effect. `assign_unassigned_members` with `sync=true` returns `200` with an empty body when nobody is unassigned.
+
+**Why it matters:** a peer-review tool can treat a group set as an opaque source of membership. It should not branch on how the set was populated. `GET /group_categories/:id/users` and `.../groups` are the read surface either way.
+
+**Sandbox limits:** the Test Student is not listed among a group set's users (`unassigned=true` returned 0), and a `POST /groups/:id/memberships` returned `403` on both set types — the token's `/courses/:id/permissions` showed `manage_groups: false` (also `add_student_to_course`, `manage_students`, and account-level `manage_user_logins` all false), so the 403 is a permission gap, not proof about the Test Student. Real membership, per-group submissions, and actual pairing behavior (does automatic mode skip your own group, what `intra_group_peer_reviews` really changes) are still **unverified** and need enrolled fake students.
+
+**Provenance:** sandbox 427808 probe, 2026-09-21.
+
+### Group sets (also verified 2026-09-21)
+
+`POST /courses/:cid/group_categories` with `self_signup=enabled`, `create_group_count=1`, `group_limit=4` returned `200` and echoed `self_signup` and `group_limit`; `GET /group_categories/:id/users?unassigned=true` returned `200`. Deleting the category removed its groups.
+
+### L26 — Quiz `points_possible` is derived from questions, not settable at creation
+
+**What Canvas does:** `POST /courses/:cid/quizzes` with `quiz[points_possible]` in the
+payload returns `201` and echoes back the value in-memory, but a follow-up `GET` shows
+`points_possible: null` — the field is ignored. An assignment created the same way
+(`POST /courses/:cid/assignments` with `assignment[points_possible]`) DOES persist the
+value exactly as sent. A Classic Quiz's points are the sum of its questions' points;
+with no questions yet (a fresh shell), there is nothing to sum, and the field cannot be
+pre-set to a target value the way an assignment's can.
+
+**Why it matters:** a tool that creates a quiz shell and trusts the `201`/its own
+echoed payload for `points_possible` would report success on a field that silently
+didn't take. `canvas_quiz_questions.py` is the tool that actually determines a quiz's
+points, by adding questions with their own point values.
+
+**How the toolkit handles it:** `canvas_shell_create.py` still accepts
+`points_possible` in a quiz draft (harmless to send, and Canvas doesn't reject it) but
+does not claim it as verified, and tells the operator directly: sent, but won't take
+effect until questions are added via `canvas_quiz_questions.py`.
+
+### L27 — Assignment Groups API rejects the wrapped-key payload shape every other object type here uses
+
+**What Canvas does:** `POST /courses/:cid/assignment_groups` with a body wrapped in an
+`"assignment_group"` key — `{"assignment_group": {"name": ..., "group_weight": ...}}`,
+the same shape that works for quizzes, assignments, pages, and modules — returns `200`
+but silently ignores every field sent, creating a group named "Assignments" with
+`group_weight: 0`. The same request sent FLAT — `{"name": ..., "group_weight": ...}`,
+no wrapper key — creates the group exactly as asked. Discussion Topics (L-none, but see
+`_push_discussion()` in `canvas_sync.py`) is the only other endpoint in this project
+that takes a flat body; every other object type wraps.
+
+**Why it matters:** the wrapped-key convention was assumed to generalize from
+quiz/assignment/page/module (verified in #349, #351) to assignment groups without
+checking — and `sync_to_new.py`'s `create_assignment_group()`, shipped as part of the
+whole-course-clone tool, had carried this exact bug, untested, since it was written.
+Caught only because `canvas_shell_create.py` reads every create back and verifies the
+title before reporting success — a `200` was not proof the write landed as asked, same
+principle as L26, different failure shape (wrong values on a *different* object,
+not a null on the one sent).
+
+**How the toolkit handles it:** `canvas_shell_create.py`'s `build_assignment_group_payload()`
+sends the flat shape. `sync_to_new.py`'s `create_assignment_group()` was fixed
+alongside this finding (#351), with a regression test (`test_sync_to_new.py`) pinning
+it. **Do not assume a payload wrapper convention generalizes across Canvas object
+types without a sandbox read-back — verify per endpoint.**
+
+**Provenance:** sandbox 427808 probe, 2026-09-23 (issue #349) — an assignment and a
+quiz created via the identical code path, same field, only the assignment's value
+read back correctly.
+
+---
+
+### L28 — New Quiz `quiz_settings.filters.ips` writes silently no-op; `multiple_attempts`/`result_view_settings` need per-field expansion
+
+**What Canvas does:** `PATCH /api/quiz/v1/courses/:cid/quizzes/:id` with
+`quiz[quiz_settings][multiple_attempts][...]` or
+`quiz[quiz_settings][result_view_settings][...]` sent as individually-expanded,
+form-encoded sub-keys (one key per nested field, e.g.
+`quiz[quiz_settings][multiple_attempts][max_attempts]=3`) writes and reads back
+correctly — confirmed for every sub-key both objects can return. But
+`quiz[quiz_settings][filters][ips]`, tried as a form bracket-list
+(`filters][ips][]=<ip>`), a JSON array, and a JSON string, all return `200` with the
+value silently dropped — `GET` afterward always reads back `"ips": []`.
+`filter_ip_address` (the sibling boolean toggle) writes correctly by itself; only the
+IP list is affected.
+
+**Why it matters:** `_pull_new_quiz_sidecar()` stores the full `GET` response
+verbatim, so an instructor who edits `multiple_attempts`/`result_view_settings`/
+`filters.ips` in a pulled sidecar and pushes would previously see ALL of it silently
+no-op (none were in the settings whitelist). Now that the whitelist covers the first
+two, an instructor editing `filters.ips` specifically would still see a silent no-op
+— worth flagging because it's the one field in this group that no encoding gets to
+stick, not a whitelist gap.
+
+**How the toolkit handles it:** `_push_newquiz_content()` in `canvas_sync.py` expands
+`multiple_attempts` and `result_view_settings` into individually-keyed form fields
+and includes `filter_ip_address`. `filters.ips` is deliberately left out of the push
+whitelist — pushing it would report success while silently discarding the value,
+which is worse than the pre-existing no-op-with-a-log-line the whole function already
+uses for genuinely unsupported cases.
+
+**Provenance:** sandbox probe, 2026-09-23 (issue #364) — created an unpublished
+sandbox quiz, PATCHed all three field groups with several encodings each, read the
+quiz back after each attempt.
+
+---
+
+### L29 — Hot-spot media upload is a two-step presigned-URL flow, not a direct POST
+
+**What Canvas does:** `GET /api/quiz/v1/courses/:cid/quizzes/:quiz_id/items/media_upload_url`
+(no query params required — `content_type`/`filename` params are accepted but don't
+change the response shape) returns `{"url": "<presigned S3 PUT URL>"}`. The URL
+carries `X-Amz-Expires=120` — **a 2-minute window** to `PUT` the actual file bytes to
+that S3 URL before it expires. The uploaded object's URL (the S3 URL minus its query
+string) is presumably what a hot-spot item's `interaction_data` then references, but
+that second half — referencing a REAL uploaded media asset from an item payload —
+is still untested.
+
+**Why it matters:** this endpoint isn't mentioned in either knowledge file, so a
+naive hot-spot implementation would look for a single upload endpoint and not find
+one. The 2-minute expiry also means the upload step can't be deferred — request the
+URL immediately before the PUT, not as a separate prep step.
+
+**How the toolkit handles it:** not yet consumed by any tool — `sandbox_new_quiz_fixtures.py`
+has a hot-spot fixture (#366) that round-trips correctly, but it uses a placeholder
+`image_url`, not a real asset from this endpoint. Documented here so the next person
+wiring up real hot-spot media doesn't have to rediscover the endpoint or its expiry.
+
+**Provenance:** sandbox probe, 2026-09-23 (issue #364) — `GET` against an unpublished
+sandbox quiz with no items, three param variations, all returning the same presigned
+URL shape.
+
+---
+
+### L30 — New Quiz `student_analysis` report job reports `completed` on a file that was never written
+
+**What Canvas does:** `POST /api/quiz/v1/courses/:cid/quizzes/:id/reports` with
+`{"quiz_report": {"report_type": "student_analysis", "includes_all_versions": true}}`
+returns `201` with a `progress` object. Polling `GET /api/v1/progress/:id` reaches
+`workflow_state: completed` at `completion: 100.0`, with a `results.url` pointing to
+a real-looking inst-fs-hosted `student_analysis.csv` (signed URL, real `file_name`).
+But fetching that URL returns `200 text/csv` whose body is the literal JSON string
+`{"errors":["The specified resource does not exist"]}` — the export was never
+actually generated. Confirmed against a quiz with a real Test Student submission, so
+it isn't a missing-submission problem. The alternative flat (unwrapped) body shape
+`{"report_type": "student_analysis", "format": "csv"}` was also tried — that returns
+a clean `400 {"message": "invalid quiz report type"}` regardless of submission
+state, so it isn't the fix either.
+
+**Why it matters:** `grader_fetch_nq_responses.py` is the only path this toolkit has
+for per-student New Quiz item responses (New Quizzes don't expose them any other
+way). This bug blocks that path entirely, with no client-side workaround found —
+the request is correct and Canvas's own job pipeline is misreporting success.
+
+**How the toolkit handles it:** nothing to defend against client-side — this is
+filed upstream as **instructure/canvas-lms#2663**. `grader_fetch_nq_responses.py`'s
+docstring points here and at that issue. Revisit when the upstream issue gets a
+response, or opportunistically any time Canvas ships New Quiz Reporting API changes
+(no announcement should be assumed — just try `grader_fetch_nq_responses.py` again
+against a real submission).
+
+**Secondary finding, possibly related:** after this report job ran, `DELETE
+/api/quiz/v1/courses/:cid/quizzes/:id` started returning `502 Bad Gateway` for that
+same quiz, which had deleted cleanly before the report ran. `DELETE
+/api/v1/courses/:cid/assignments/:id` (the classic Assignments endpoint) worked as a
+workaround and fully removed both the quiz and its assignment shell.
+
+**Provenance:** sandbox probe, 2026-09-23 (issue #364, filed upstream as
+instructure/canvas-lms#2663) — real Test Student submission via Canvas Student View,
+full request/poll/download trace captured, both body shapes tried.
+
 ---
 
 ## Cross-Cutting Patterns
 
 These are the toolkit conventions that bake defenses against the 20 lessons into every new tool.
 
-### P-LL1 — Form-encoded for nested writes (defends L1, L2, L16)
+### P-LL1 — Form-encoded for nested writes (defends L1, L2, L16, L46)
 
 Default to `application/x-www-form-urlencoded` for any write that uses the nested `parent[child]` parameter shape. JSON works for flat objects; for anything nested, form-encoded is the safer path. Canvas's docs say either works (U2 in `canvas_api_knowledge.md`); empirically, several endpoints accept-but-no-op on JSON.
 
@@ -307,19 +514,21 @@ Every create must check title-existence first. Reference: `canvas_pages.upsert_p
 
 ### P-LL4 — Startup safety guard for writes (defends L12)
 
-Every write tool wires in `canvas_course_guard.enforce()` before any mutation. Read tools call it advisory-only.
+Every write tool wires in `canvas_course_guard.enforce()` before any mutation. Read tools call it advisory-only. A tool that writes an intervention for one student (an accommodation, marking work Excused, a submission on their behalf) passes `per_student=True`: a course with students enrolled is its normal target, so it gets an advisory, while the wrong-folder check still refuses (#475). The session-scope check reads the same environment the tool takes its course from, so for a tool that reads `CANVAS_COURSE_ID` it can't fail. `fix_group_override_recalc` takes `--course-id` instead, so there the check does refuse a course outside the folder (#502). It passes `per_student=True` for a `--group-id` run as well: that changes a group's dates rather than one student's, but it's the same targeted change, and the tool has no `--allow-enrolled`.
 
 ### P-LL5 — Plan-first, apply-second with explicit confirmation (defends every L)
 
 Operations that modify Canvas emit a plan; require explicit operator confirmation; THEN apply. `--plan` default / `--apply` confirmation-gated. Reference: `module_settings_sync.py`. Pre-empts amplification of any of the 16 by giving the operator a chance to abort.
 
-### P-LL6 — Post-write verification (defends L5, L11)
+### P-LL6 — Post-write verification (defends L5, L11, L48, L49, L50)
 
 After any write, GET the affected resource and verify the change took. L5 (quiz points_possible) and L11 (Blueprint migration silent skips) both require post-write reads to detect. `blueprint_exception_report.py` is the post-write reader for Blueprint sync.
 
 ### P-LL7 — Polite throttling and pagination (universal hygiene)
 
 Use `per_page=100` for list reads (U1 in canvas_api_knowledge). Add request timeouts (the toolkit uses 20-30s). Don't hammer Canvas — every tool here paginates and respects `Retry-After` headers when they appear.
+
+**Canvas says "slow down" with a 403, not a 429, by default (#574).** Canvas's request throttle (`app/middleware/request_throttle.rb`) is a leaky bucket per token (high-water mark 600 cost units, draining 10 a second by default). Over it, Canvas answers `403 Forbidden (Rate Limit Exceeded)` with `X-Rate-Limit-Remaining: 0.0`, and 429 only where the school has turned on `request_throttle.send_429_response`. Every answer carries `X-Rate-Limit-Remaining` and `X-Request-Cost`. `_canvas_retry` treats that 403 as a 429 (pause and retry; a create is sent again, since the throttle refuses before handling it); any other 403 is a permission refusal. Seen on a real school instance (2026-12-05): a full read-only refresh of a 12-module course, sequential, ~72 s, met no slow-down answers and no dropped connections.
 
 ---
 
@@ -374,6 +583,211 @@ When building a new Canvas-touching tool, run through this checklist:
 - [`canvas_api_knowledge.md`](canvas_api_knowledge.md) — always read both. This file is meaningless without its companion's documented baseline.
 - [`rubrics_knowledge.md`](rubrics_knowledge.md) — L9 + the rubric-specific lessons in `canvas_rubrics_api_survey.md` feed the audit tags this file emits.
 - [`outcomes_quality_knowledge.md`](outcomes_quality_knowledge.md) — the alignment chain that walks the API surface uses both documented patterns (parent file) and the workaround patterns documented here.
+
+### L31 — Quiz `question_count` and `points_possible` don't reflect essay questions
+
+**What Canvas does:** on a classic quiz built entirely of `essay_question` items (a `graded_survey` reflection quiz, 4–7 questions each), `GET /courses/:cid/quizzes` reports `question_count: 0` and leaves `points_possible` at the `1.0` set when the shell was created, while `GET /courses/:cid/quizzes/:id/questions` lists every question. Stable for more than 24 hours, so it is not cache lag. Best guess, unconfirmed against Canvas docs: the denormalised fields count only auto-scorable question types.
+
+**Why it matters:** `question_count == 0` is not proof a quiz is empty. `course_quality_check` used it alone and flagged valid essay-only quizzes as empty shells. Any tool deciding emptiness should read the `/questions` list.
+
+**Provenance:** found in course 425166 (M119), issue #359; fixed by confirming zero counts against `/questions` in `course_quality_check`.
+
+### L32 — New Quiz create ignores `assignment_group_id`; a PATCH sets it
+
+**What Canvas does:** `POST /api/quiz/v1/courses/:cid/quizzes` with `quiz[assignment_group_id]=<id>` returns `200` and creates the quiz in the course's default group ("Assignments"), whatever id was sent. `PATCH /api/quiz/v1/courses/:cid/quizzes/:id` with the same form field returns `200` and moves it — read back via `GET /courses/:cid/assignments/:id` → `assignment_group_id`.
+
+**Ids are strings:** the New Quiz API returns `assignment_group_id` as a string (`"2383715"`), unlike `/api/v1` where it is an int — a lookup keyed by the int id silently misses.
+
+**Why it matters:** a tool that creates a New Quiz and sets its group in the create payload silently lands every quiz in the default group, with no error. `sync_to_new.py` creates, then PATCHes.
+
+**Provenance:** sandbox 427952, cloning the 427808 DS 250 sandbox, issue #367. Create then read-back showed the default group; the PATCH fixed it.
+
+### L33 — Classic quiz `published` must be in the quiz PUT; unpublish is refused once students have submitted
+
+**What Canvas does:** `PUT /courses/:cid/quizzes/:id` with `quiz[published]=true|false` publishes or unpublishes. A mirror that pushes only description/title/points/time/attempts and leaves `published` out returns `200` and changes nothing. Unpublishing a quiz with student submissions is rejected: `"Can't unpublish if there are student submissions"`.
+
+**Why it matters:** `canvas_sync --push` printed `OK` for a `"published": true` edit in a quiz JSON while the quiz stayed unpublished; students got "access denied". Read the quiz back (`GET /courses/:cid/quizzes/:id` → `published`) before reporting a publish as done.
+
+**Provenance:** found in course M119, issue #411; fixed in `_push_quiz`, which now sends `published` and names the unpublish refusal distinctly.
+
+### L34 — A dropped connection does not mean the write failed
+
+**What happens:** during long tasks the connection to Canvas sometimes drops. A `POST` that times out or loses its connection may have already been committed server-side. Create endpoints (announcements, assignments, pages) are not idempotent, so re-sending creates a duplicate.
+
+**Why it matters:** a retry loop that simply re-runs the request double-posts announcements and duplicates assignments. Resuming a batch from the start repeats every item already done.
+
+**Defence:** after any ambiguous failure, read back state (match by title) before re-issuing; resume only items verified as missing; bound retries, then report done / not done / unsure. Since 2.15.0 `lib/tools/_canvas_retry.py` does the tool side (#445): reads and updates are retried through a dropped connection; a create that may have reached Canvas is never sent again and is reported as unsure. `canvas_sync` uses it, and `sync_to_new` too since 2.15.1, which also reads what the target course already has and reuses a same-titled item instead of creating it again, so a re-run continues where a dropped run stopped. Other tools move to it one at a time. Checked on a local Canvas through a proxy that cut the reply to a create: Canvas made it once, the toolkit didn't resend it.
+
+**Provenance:** field reports from faculty training, issue #445.
+
+### L35 — An override date you leave out isn't overridden
+
+**What Canvas does:** a per-student assignment override applies only the dates it sends. Leave `assignment_override[lock_at]` out and the override's JSON has no `lock_at` key: the assignment's own Until date still applies to that student. Send it as an empty value to mean "no Until date".
+
+**Why it matters:** `student_late_accommodation` left `lock_at` out on purpose, believing Canvas read it as none. The override was listed on the assignment, so it looked right, but the student stayed locked out: their submission was refused (HTTP 403). Instructors saw accommodations "added correctly but not recognized", and fixing them by hand in Assign To worked because the tray sends the Until date empty.
+
+**The same holds for a PUT.** Every overridden date must be sent again, with a null one sent empty, and every student id as its own field. On a local Canvas, a touch that left out a late grace's null Until date put the assignment's Until date back, and one form key per student id kept only the last, so the PUT removed the other students (#506).
+
+**Provenance:** issue #505 (fixed in 2.13.4). Checked with a real student account on a local Canvas, and as the Test Student on a hosted sandbox.
+
+### L36 — The overrides list ignores `?page=`
+
+**What Canvas does:** `GET /courses/:cid/assignments/:id/overrides` returns the same overrides for `page=1`, `2`, `3`, `50` or `500`, with no `Link: next` header.
+
+**Why it matters:** a loop that counts pages until one comes back empty never ends once an assignment has any override. `force_recalc_for_student` hung for 15+ minutes this way (likely the "10+ minute hangs" in `docs/research/accommodation-recalc-findings.md`). Follow the `Link` header instead of counting pages.
+
+**Provenance:** DS 250 sandbox, 2026-11-25; issue #506. Fixed in 2.14.1: `_override_recalc_helper`, the group recalc tool's Python version and `student_late_accommodation.list_overrides` follow the Link header. The Rust version (`fix_override_recalc_rs`) was fixed in 2.14.6 (#518), and the wrapper runs a binary only if it reports the fixed source's version. Assignments, quizzes, discussion topics and modules were probed the same way and do honor `?page=`.
+
+### L37 — A module's Lock until date wins over a student's override
+
+**What Canvas does:** an item in a module that opens later stays locked for a student whose own override gives an earlier Available from. Read as the student, the item has the override's `unlock_at`, but `locked_for_user: true` and `lock_info.context_module` names the module. This is the same whether the override was saved through the overrides API or `date_details` (the Assign To tray's API). Canvas has no per-student date on a module.
+
+**Why it matters:** a tool that gives a student early access reports OK, and the override shows on the page, but the student can't open the item. A module whose prerequisites the student hasn't finished stays locked the same way, which can defeat late grace for a student who is behind. Canvas has **no per-student dates on a module**: a module override (`PUT /courses/:id/modules/:id/assignment_overrides`) takes only `student_ids`, `course_section_id` and `group_id`, never a date (`module_assignment_overrides_controller.rb`). Since 2.14.2, `student_late_accommodation` reads the student's module state (`GET /modules?student_id=…`, which gives `state`, `unlock_at` and `prerequisite_module_ids`) and warns before writing.
+
+**Provenance:** DS 250 sandbox and a local Canvas with real student accounts, 2026-11-25/26; issue #508.
+
+### L38 — New Quizzes accommodations can't be read back, and "successful" isn't proof
+
+**What Canvas does:** extra time and attempts on New Quizzes go through `POST /api/quiz/v1/courses/:cid/quizzes/:assignment_id/accommodations` (JSON array, `extra_time` in minutes). The response lists `successful` and `failed`, and a 200 can contain failures. There is no GET for accommodations, and the classic `/quizzes/:id/extensions` endpoint doesn't apply to New Quizzes.
+
+**Why it matters:** a 200 with the student under `successful` still showed the base time limit when the student had no attempt left. Once an extra attempt was added, the student saw the extra time and the timer began with it. Check `failed` on every response, and confirm in Moderate or as the student. The Assign To tray won't take the Test Student, but this API does. `extra_attempts` is the **total** of extra attempts, not an addition: sending 1 again to a student who already had 1 gave no new attempt; sending 3 did. `student_quiz_time_extension` writes these from 2.14.0.
+
+**Provenance:** DS 250 sandbox, fixture New Quiz, Test Student, 2026-11-26; issue #513.
+
+
+### L39 — A read in the Teacher role applies students' overrides to an assignment's dates
+
+**What Canvas does:** `GET /courses/:cid/assignments/:id` and `GET /courses/:cid/assignments` default to `override_assignment_dates=true`. For an instructor (the Teacher role), the dates that come back can be a student's override, not the assignment's own: with one student's late grace on an assignment, its `lock_at` read as null; with `override_assignment_dates=false` it read as the assignment's own Until date.
+
+**Why it matters:** a tool that builds one student's override from those dates copies another student's. `student_late_accommodation` gave a reschedule no Until date after another student's late grace, and gave late grace another student's moved Due date. Read with `override_assignment_dates=false` whenever the dates will be written somewhere. When **one student's** dates are what matter, read `GET /users/:user_id/courses/:course_id/assignments` instead: each assignment comes back with that student's own dates (their override's, else the assignment's), and an assignment not given to them isn't listed (checked on a local Canvas; `exempt_by_date` uses it since 2.14.5, #523).
+
+**Provenance:** DS 250 sandbox and a local Canvas with two real student accounts, 2026-11-26; issue #521, fixed in 2.14.4.
+
+
+### L40 — A student sees new override dates at once; the stored Due date waits for a job
+
+**What Canvas does:** after an override is written, through the overrides API or `date_details` (the Assign To tray's API) alike, the student's own view of the assignment (Due, Until, `locked_for_user`) shows the new dates immediately. The Due date Canvas stores on the student's submission (`cached_due_date`, which the gradebook's late and missing marks use) changes only when the `SubmissionLifecycleManager#recompute` job runs. Both paths queue the same job; `date_details` adds `Assignment#run_if_overrides_changed!`. A Classic Quiz time extension (`extra_time`) applies to the next attempt at once, with no job.
+
+**Why it matters:** the two write paths behave the same, so saving in Assign To doesn't avoid the wait. When the job queue is slow, a student can submit before their new Due date and still be marked late until the job runs. The toolkit's "force recalc" touch only queues the same job. Checked on a local production-mode Canvas with the job worker stopped: the student's dates changed at once, the stored Due date stayed old for 30+ seconds, and it updated within 45 seconds of starting the worker. A development-mode Canvas runs this job inline (`delay_if_production`), so it can't show the wait.
+
+**Provenance:** local Canvas (production mode) with real student accounts, 2026-11-26; issue #509.
+
+
+### L41 — A course copy duplicates a target's own same-titled items, but not its own earlier copy
+
+**What Canvas does:** a content migration (`course_copy_importer`) into a course that has its own content adds everything again: a module or assignment with the same title as one already there now appears twice. Copying the **same** source course again into a course that holds an earlier copy of it doesn't duplicate: Canvas updates the items it copied before. The target's import history (`GET /courses/:id/content_migrations`) records each completed copy's `settings.source_course_id`.
+
+**Why it matters:** `canvas_sync --migrate-from` into a course that wasn't empty silently mixed in duplicates. Since 2.15.2 it refuses a target that has content, unless that content came from an earlier copy of the same course. A read that fails refuses too, because an error must never look like an empty course.
+
+**Provenance:** local Canvas, 2026-11-27; issue #456.
+
+### L42 — An upload's file is real only after its redirect; resending it with overwrite replaces it
+
+**What Canvas does:** a file upload has three steps. First, `POST /courses/:id/files` asks for an upload slot. Second, the file is sent to the slot's `upload_url`. On a local Canvas, that send is answered with a redirect to `/api/v1/files/:id/create_success`, and the file appears in the course only once the redirect is followed. Hosted Canvas may store files elsewhere and answer the send with the file directly; that wasn't checked. Either way, a dropped connection can come before or after the file exists. A slot asked for with `on_duplicate=overwrite` (Canvas's documented upload option) replaces a file of the same name in the same folder instead of adding `name-1`; the replacement gets a new file ID.
+
+**Why it matters:** a connection that drops during the send can leave either nothing or a finished file, and the tool can't tell which. Before 2.15.4, `canvas_sync --upload` reported "failed" in both cases, even when the file was in Canvas. Sending again with the same file handle would send an empty file, because the handle had already been read. `_canvas_retry.send_file` asks for a new slot and reopens the file for each attempt. Because the slot says overwrite, a resend after a send that landed leaves one file.
+
+**Provenance:** local Canvas, 2026-11-28; issue #445.
+
+### L43 — A late grade sent again gets the current late policy; a changed policy isn't applied to a waiting submission
+
+**What Canvas does:** sending a grade (`posted_grade`) to a late submission applies the course's late policy as it is **now**: the deduction is worked out again from `seconds_late` and the current percent, interval and minimum. Sending the submission's `score` (already deducted) deducts again; sending its `entered_score` (the score before the deduction) keeps the grade, as long as the policy hasn't changed. Changing the late policy doesn't update a New Quiz submission that is waiting (`pending_review`): it keeps the deduction it was scored with until a grade is sent. A New Quiz with an essay or file-upload question leaves the whole submission waiting, and no API scores one New Quiz question. A course that never had a late policy answers `GET /courses/:id/late_policy` with 404.
+
+**Why it matters:** clearing a New Quiz stuck in To-Do means sending a grade. Sending `score` would take the late deduction twice. Sending `entered_score` can still change the grade when the policy was changed after the quiz was scored: in the sandbox, a 1-point attempt scored at 0.5 under 25% a day dropped to 0 under 50%. Since 2.16.0, `grader_quiz_clear_pending` works out the grade the current policy would give before writing, leaves the student unchanged when it differs, and checks the grade Canvas returns after writing.
+
+**Provenance:** local Canvas (entered 8, 3 off: sending 8 again stayed 5, sending 5 dropped to 2) and the DS 250 sandbox (a New Quiz with a 0-point essay), 2026-11-28 to 2026-11-29; Canvas source `app/models/late_policy.rb` and `app/controllers/late_policy_controller.rb`; issue #427.
+
+### L44 — A new grading rubric association replaces an assignment's old one
+
+**What Canvas does:** an assignment has one grading rubric. Creating a rubric with a grading association to an assignment (`POST /courses/:id/rubrics` with `rubric_association[...]`), or adding a grading association to an existing rubric (`POST /courses/:id/rubric_associations`), moves the assignment onto the new rubric: the old rubric's association for that assignment is gone, and the old rubric stays on its other assignments unchanged. A rubric left with no associations is deleted: it disappears from the course's rubric list and `GET /rubrics/:id` answers 404.
+
+**Why it matters:** moving some assignments off a shared rubric needs no separate detach step. `rubric_clone_without_criterion` creates the copy on the first assignment, associates the rest, then reads every assignment back to confirm which rubric each shows. Running it again looks for its copy by title and reuses it; if Canvas has deleted the copy because nothing used it any more, a new one is made, so there is never a second live copy.
+
+**Provenance:** DS 250 sandbox, 2026-11-29: three fixture assignments sharing one rubric; after the two writes above, the original rubric listed only the assignment that wasn't moved. Issue #425.
+
+---
+
+### L45 — Sending the same peer review pairing twice gives back the same pairing
+
+**What Canvas does:** `POST /courses/:id/assignments/:aid/submissions/:sid/peer_reviews` with the same `user_id` (reviewer) a second time, sent after the first had finished, answers 200 with the existing pairing (the same id), and the assignment's peer review listing still shows it once. Two requests sent at the same time were not tested.
+
+**Why it matters:** running `peer_review_assign` again after a dropped connection can't double a pairing, even one whose reply was lost. Within a run it still doesn't send a pairing again after a lost reply, since the first request may still be running on Canvas: the read-back at the end shows whether it landed.
+
+**Provenance:** local Canvas (fake data), 2026-11-30: an assignment with peer reviews on, two fake students' submissions, the same pairing sent twice — both answers carried id 1, and the listing held one pair. Issue #445.
+
+---
+
+### L46 — A JSON `false` for `submission[excuse]` is ignored; form-encoded `false` unexcuses
+
+**What Canvas does:** `PUT /courses/:id/assignments/:aid/submissions/:uid` with the JSON body `{"submission": {"excuse": false}}` answers 200 and leaves the submission excused (the answer's `excused` is still `true`). The same value sent form-encoded, `submission[excuse]=false` (or `0`), unexcuses it. JSON `true` and form `true` both excuse. Another case of P-LL1.
+
+**Why it matters:** `exempt_by_date --undo` sent the JSON form, so it never unexcused anything; it reported each as "still excused" because it checks the answer. It now sends both values form-encoded.
+
+**Provenance:** local Canvas (fake data), 2026-11-30: a fake student's submission, the five bodies above sent in turn (JSON `true` by `exempt_by_date` before the change, the others directly) and read back after each. Issue #445.
+
+---
+
+### L47 — The course's students/submissions list pages by bookmark: `page=2` answers 400
+
+**What Canvas does:** `GET /courses/:id/students/submissions?student_ids[]=…&page=2` answers 400 with "Invalid page; please restart iteration and follow `next` links". Its Link header gives bookmark URLs (`page=first`, then `page=bookmark:…`), not page numbers.
+
+**Why it matters:** a loop asking for `page=1, 2, 3…` fails on the second request for any student with a submission. `exempt_by_date --undo` did that, so it stopped before changing anything; it now follows the `next` link, as the toolkit's other list reads do (P-LL7).
+
+**Provenance:** local Canvas (fake data), 2026-11-30: `page=1` returned 29 submissions and Link headers with `page=first`; `page=2` returned the 400 above. Issue #445.
+
+---
+
+### L48 — A Classic Quiz extension sets the values; sending it again doesn't add to them
+
+**What Canvas does:** `POST /courses/:id/quizzes/:qid/extensions` with `quiz_extensions[][user_id]` and `[extra_time]`, `[extra_attempts]`, `[manually_unlocked]` sets those values on the student's quiz submission. The same values sent twice left one row with them unchanged (10 and 1, not 20 and 2), and smaller values sent next replaced them (10 and 2, then 5 and 1). They read back from `GET /courses/:id/quizzes/:qid/submissions` (`quiz_submissions[].extra_time`, `.extra_attempts`, `.manually_unlocked`), unlike New Quizzes (L38). `[extend_from_end_at]` doesn't show there: the submission's `end_at` didn't move for a student without an attempt in progress.
+
+**Why it matters:** running `student_quiz_time_extension` again can't stack extra time. Within a run, a Classic extension whose reply was lost still isn't sent again: the student's quiz submission is read back after 5 and 20 seconds, and the extension counts as done only if everything it set shows there (P-LL6). With `--extend-from-end-at`, which can't be read back, a lost reply stays unsure.
+
+**Provenance:** local Canvas (fake data), 2026-11-30: a fake student on a 30-minute Classic Quiz; the same extension sent twice, then smaller values, then `manually_unlocked`, read back after each; then a run of the tool with the extension's reply cut by a proxy, which read back 30 minutes. Issue #445.
+
+---
+
+### L49 — Canvas keeps one override per student per assignment; a second is refused
+
+**What Canvas does:** `POST /courses/:id/assignments/:aid/overrides` with `assignment_override[student_ids][]` for a student who is already in an override on that assignment answers 400 with `assignment_override_students: "already belongs to an assignment override"` (`type: taken`), and nothing is created. Sent twice in a row for the same student, the first made the override (201) and the second was refused.
+
+**Why it matters:** a late-grace or reschedule override sent again can't make a second override for the student. `student_late_accommodation` still doesn't send one again after a lost reply: it reads the assignment's overrides back after 5 and 20 seconds (P-LL6) and counts it done only if this run's override is there: its title and dates, for this student alone. The refusal is also how `--apply` finds an override the student already has (#511).
+
+**Provenance:** local Canvas (fake data), 2026-11-30: a fake student on an assignment with no overrides, the same override sent twice, then deleted; then a run of the tool with the override's reply cut by a proxy, which read back one override. Issue #445.
+
+---
+
+### L50 — A submission comment sent twice is added twice; a proxy submission can be read back
+
+**What Canvas does:** `PUT /courses/:id/assignments/:aid/submissions/:uid` with `comment[text_comment]` adds a comment each time it's sent: the same body sent twice left two identical comments. A proxy submission (GraphQL `createSubmission` with `studentId`) shows up in `GET …/submissions/:uid`: its top-level `attempt` goes up by one and its `attachments` carry the uploaded file (`include[]=submission_history` lists every attempt).
+
+**Why it matters:** a comment write is not an update, so it must never be retried blindly, whatever its HTTP method: `_canvas_retry` treats PUT as safe to repeat unless told otherwise (`safe_to_repeat=False`). `submit_on_behalf` never sends the comment or the submission twice: after a lost reply it reads the submission back and counts the comment done only if there is one more copy of its text than before, and the submission only if a new attempt carries this file (P-LL6).
+
+**Provenance:** local Canvas (fake data), 2026-11-30: the same comment PUT twice on a fake student's submission, two comments, both deleted. A hosted sandbox course, its Test Student, 2026-11-30: two `submit_on_behalf` runs with the submission's and then the comment's reply cut by a proxy; the first was confirmed from the top-level `attempt` and `attachments`; Canvas then showed attempts 1 and 2 and two comments, one per run; the probe assignment was deleted. The local Canvas has no proxy submissions. Issue #445.
+
+---
+
+### L51 — A submission already posted stays posted: a manual posting policy doesn't hide later grades or comments on it
+
+**What Canvas does:** posting is per submission, not per grade. Once a submission is posted (`posted_at` set, by an automatic policy or by posting), switching the assignment to a manual policy doesn't unpost it. A resubmission keeps the same `posted_at`, and a new grade or comment written to it afterwards shows to the student at once. Under the same manual policy, a submission never posted stays hidden, as L20 says. The policy's hidden count (`count_hidden_graded`) counts only the second kind.
+
+**Why it matters:** a review hold is promised to keep what a run sends hidden until the instructor posts grades. For a regrade over a grade students have already seen, or over a placeholder 0 posted earlier, that promise is false: the new grade and the AI-drafted comment reach the student immediately, and the status used to say nothing about them.
+
+**How the toolkit handles it (2.21.17, #603):** `grader_push` (under the review hold), `grader_correct` and `grader_push_comments` (when the assignment posts manually, or the policy can't be read) read each target submission's `posted_at` before writing. They name every already-posted one, by key or user id, in the preview and again after sending, and they still send: the review was done before sending. `grader_push` leaves already-posted grades out of its "entered but not posted" count. `grader_post_policy --status` counts already-posted submissions, whatever their grading state (a resubmission over a posted grade reads `submitted`). Hiding them first is not done.
+
+**Provenance:** issue #603 (a hosted course: `grader_push --comments-only` and `grader_correct` under a hold reached students whose placeholder 0 was posted weeks earlier). Reproduced on the local Canvas (fake data), 2026-11-30, assignment 134: fake student 2 graded 1/4 under an automatic policy (posted), resubmitted, the assignment switched to manual with `grader_post_policy --hold`, then graded 3/4 with a comment via `grader_correct`. Reading as the student showed 3 and the new comment, with `posted_at` unchanged. Fake student 3, first graded during the hold, saw no score and no comment. `--status` reported 1 hidden. Issue #596 part 3.
+
+---
+
+### L52 — A new Classic Quiz shows correct answers unless told not to; quiz feedback needs the `_html` fields
+
+**What Canvas does:** `POST /courses/:id/quizzes` turns `show_correct_answers` on when the request doesn't name it, whatever the quiz it was copied from did. On a quiz question, the plain feedback fields (`correct_comments`, `incorrect_comments`, `neutral_comments`, per-answer `answer_comments`) are shown escaped, so HTML in them reaches students as literal tags; the `*_comments_html` and `answer_comments_html` fields are shown formatted.
+
+**Why it matters:** a quiz rebuilt through the toolkit from one that hides answers would show students the answers after they submit, and formatted feedback would arrive as raw markup.
+
+**How the toolkit handles it (2.27.21, #749, #750):** `canvas_shell_create` sends `show_correct_answers`, `shuffle_answers` and `scoring_policy` when a quiz draft names them and compares each with what Canvas returns, stopping with a plain message if one wasn't kept. It refuses a scoring policy on a one-attempt quiz before creating anything (Canvas's API docs say the policy applies only when `allowed_attempts` isn't 1; not checked live). `canvas_quiz_questions --update` sends the `_html` feedback fields alongside the plain ones.
+
+**Provenance:** chapmjs, PR #464 (2026-11-17), on a hosted course: a Classic Quiz created with `show_correct_answers: false` read back false, and 29 questions sent with HTML feedback read back intact.
 
 ---
 

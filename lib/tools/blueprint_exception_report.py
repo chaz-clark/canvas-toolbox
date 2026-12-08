@@ -65,7 +65,15 @@ from dotenv import load_dotenv
 
 from __toolbox_version__ import __version__
 
-load_dotenv()
+# ~/.canvas/config holds the shared, rotating token and ONLY _env_loader
+# reads it (#293). A bare load_dotenv() sees .env alone, so a repo whose
+# .env carries no token resolves to an empty bearer and 401s as though the
+# token were revoked.
+try:
+    from _env_loader import load_env
+    load_env()
+except ImportError:
+    load_dotenv()
 
 CANVAS_API_TOKEN    = os.environ.get("CANVAS_API_TOKEN", "")
 # Normalize the base URL: the .env convention is scheme-less; requests needs a
@@ -410,7 +418,7 @@ def main() -> None:
         summary_msg = (
             "FAIL = at least one section has `content` or `deleted` exceptions "
             "that did not sync. Lock the listed items in the blueprint and "
-            "trigger a resync to push them. Use --suggest-locks for the script."
+            "trigger a resync to carry them to the sections. Use --suggest-locks for the script."
         )
     elif overall == "WARN":
         summary_msg = (
@@ -435,7 +443,7 @@ def main() -> None:
             "# Pipe to sh after verifying. Requires CANVAS_BASE_URL and",
             "# CANVAS_API_TOKEN in your environment. After running, trigger",
             "# a Blueprint sync (Canvas UI or REST migrations endpoint) to",
-            "# push the now-locked items into associated sections.",
+            "# carry the now-locked items into associated sections.",
             "",
             *lock_lines,
         ]

@@ -7,11 +7,11 @@ Each quiz is defined as a JSON file (e.g. course/.../my-quiz.questions.json).
 The tool reads that file and pushes questions to the matching Canvas quiz.
 
 Usage:
-    uv run python tools/canvas_quiz_questions.py --push <questions-file.json>
+    uv run python tools/canvas_quiz_questions.py --update <questions-file.json>
     uv run python tools/canvas_quiz_questions.py --list  <questions-file.json>
     uv run python tools/canvas_quiz_questions.py --clear <questions-file.json>
 
-    --push   Delete all existing questions, then create from file (idempotent)
+    --update Delete all existing questions, then create from file (idempotent)
     --list   Show current questions in Canvas for this quiz (no changes)
     --clear  Delete all existing questions (no create)
 
@@ -54,19 +54,26 @@ Access modes (--mode):
     student_view               — strips answer weights and correct answer indicators
 
 Notes:
-    - --push always clears existing questions first (fully idempotent)
-    - Classic quizzes only. NewQuiz (external_tool) questions cannot be managed via REST API.
+    - --update always clears existing questions first (fully idempotent)
+    - Classic quizzes only. NewQuiz questions use the separate `/api/quiz/v1`
+      surface and are managed by the New Quiz sync workstream instead.
     - After pushing questions, Canvas recalculates points_possible on the quiz automatically.
+    - Formatted feedback: use "incorrect_comments_html" / "correct_comments_html" /
+      "neutral_comments_html" (and "answer_comments_html" per answer). The plain
+      variants render escaped, so HTML in them shows up as literal tags.
     - student_view mode is designed for NGAI peer/QC agent workflows (Feature 2)
 """
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import json
 import os
 import sys
 from pathlib import Path
 
 import requests
+
+from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
 try:
     from _env_loader import load_env, force_utf8_console
@@ -153,6 +160,12 @@ def _filter_student_view(questions: list) -> list:
     return filtered
 
 
+_COMMENT_FIELDS = (
+    "correct_comments", "incorrect_comments", "neutral_comments",
+    "correct_comments_html", "incorrect_comments_html", "neutral_comments_html",
+)
+
+
 def _create_question(course_id: str, quiz_id: int, q: dict) -> dict:
     payload = {
         "question": {
@@ -164,20 +177,23 @@ def _create_question(course_id: str, quiz_id: int, q: dict) -> dict:
     }
     # Include answers for question types that use them
     if "answers" in q and q["question_type"] != "essay_question":
-        payload["question"]["answers"] = [
-            {
+        answers = []
+        for a in q["answers"]:
+            ans = {
                 "answer_text":   a.get("answer_text", ""),
                 "answer_weight": a.get("answer_weight", 0),
                 "answer_comments": a.get("answer_comments", ""),
             }
-            for a in q["answers"]
-        ]
-    if q.get("correct_comments"):
-        payload["question"]["correct_comments"] = q["correct_comments"]
-    if q.get("incorrect_comments"):
-        payload["question"]["incorrect_comments"] = q["incorrect_comments"]
-    if q.get("neutral_comments"):
-        payload["question"]["neutral_comments"] = q["neutral_comments"]
+            if a.get("answer_comments_html"):
+                ans["answer_comments_html"] = a["answer_comments_html"]
+            answers.append(ans)
+        payload["question"]["answers"] = answers
+    # Plain-text comments render ESCAPED in Canvas (tags show literally), so formatted
+    # feedback — bullets, italics, bold — must go in the *_html variant. Both may be
+    # sent; Canvas displays the _html one when present.
+    for field in _COMMENT_FIELDS:
+        if q.get(field):
+            payload["question"][field] = q[field]
 
     r = requests.post(
         f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/quizzes/{quiz_id}/questions",
@@ -281,7 +297,7 @@ def cmd_push(file_path: str):
         print("ERROR: No questions found in file.")
         sys.exit(1)
 
-    print(f"Pushing {len(questions)} question(s) to quiz {quiz_id} in course {course_id}...\n")
+    print(f"Sending {len(questions)} question(s) to quiz {quiz_id} in course {course_id}...\n")
 
     # Clear existing questions first (idempotent)
     existing = _get_questions(course_id, quiz_id)
@@ -330,18 +346,19 @@ Exit codes:
   2 = configuration error
 """
     )
-    parser.add_argument("--push",  metavar="FILE", help="Clear existing + create from file (idempotent)")
+    add_update_flag(parser, metavar="FILE", help="Clear existing + create from file (idempotent)")
     parser.add_argument("--list",  metavar="FILE", help="List current questions in Canvas")
-    parser.add_argument("--clear", metavar="FILE", help="Delete all existing questions")
+    add_write_flag(parser, "--clear", metavar="FILE", help="Delete all existing questions")
     parser.add_argument("--mode", choices=["student_view", "instructor_view"],
                        default="instructor_view",
                        help="Access mode: student_view (no answers) or instructor_view (with answers). Default: instructor_view")
     parser.add_argument("--json", action="store_true", dest="emit_json",
                        help="Output structured JSON (for n8n integration)")
     args = parser.parse_args()
+    note_old_flag()
 
-    if args.push:
-        cmd_push(args.push)
+    if args.update:
+        cmd_push(args.update)
     elif args.list:
         cmd_list(args.list, mode=args.mode, emit_json=args.emit_json)
     elif args.clear:

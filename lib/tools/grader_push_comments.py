@@ -22,7 +22,7 @@ WHAT IT DOES
        - Resolve `uid-<N>.md` → user_id=N. NO .keymap.json read.
   3. Build the (uid → comment) plan; print preview.
   4. Apply the standard write-path guards:
-       - --dry-run by default; --push to actually POST.
+       - --dry-run by default; --update to actually POST.
        - Active enrollment filter (issue #61) — Test Student + inactive
          dropped.
        - Pre-push comment-collision guard (issue #62) — peek at existing
@@ -30,8 +30,11 @@ WHAT IT DOES
          warn before posting on a thread with recent non-self activity.
        - Availability awareness (issue #63) — warn if the assignment is
          locked AND any comment contains resubmit-style language.
-       - Idempotency: skip a uid whose latest non-self comment matches
-         the stage block exactly (no double-post on re-run).
+       - Idempotency: skip a uid whose thread already holds the staged
+         words, ignoring the disclosure tag (never sends the same comment twice on a re-run, or
+         when the tag switches between instructor and TA, #453).
+  5. Append the disclosure tag: --disclosure, else $CANVAS_DISCLOSURE_DEFAULT,
+     else 'ai'. Use a -ta kind when a TA the instructor authorized reviewed.
 
 FERPA
   - Tool reads ONLY `_pass1/uid-<N>.md` (already FERPA-safe — names
@@ -54,7 +57,7 @@ USAGE
   # Push for real (requires --allow-enrolled on a live course)
   uv run python lib/tools/grader_push_comments.py \\
       --task-dir grading/p1t1_combined/ai_log \\
-      --assignment-id 16958397 --push --allow-enrolled
+      --assignment-id 16958397 --update --allow-enrolled
 
 EXIT CODES
   0  ran (push or dry-run); no fatal errors
@@ -77,7 +80,10 @@ from pathlib import Path
 
 import requests
 
+from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
+
 from _challenge_dir_guard import resolve_challenge_dir
+from _comment_block import block_under, heading_in_code_note, headings_in_code, unclosed_fence, unclosed_note  # one rule for where a block ends (#722)
 
 try:
     from __toolbox_version__ import __version__
@@ -98,7 +104,13 @@ except ImportError:
 # Reuse the existing write-path guards rather than reimplementing them
 # (issues #61 / #62 / #63 / #65).
 from grader_push import (  # noqa: E402
+    DISCLOSURE_TAGS,
     append_disclosure_tag,
+    assignment_posts_manually,
+    note_already_posted,
+    posted_ids,
+    resolve_disclosure_kind,
+    strip_disclosure_tag,
     fetch_active_filter,
     fetch_assignment_lock_state,
     comment_has_resubmit_language,
@@ -118,23 +130,20 @@ _COMMENT_H2_RE = re.compile(
     r"^##\s+suggested\s+canvas\s+comment\s*(?:\([^)]*\))?\s*$",
     re.IGNORECASE,
 )
-_NEXT_H2_RE = re.compile(r"^##\s+", re.IGNORECASE)
+
+
+def _is_comment_h2(s: str) -> bool:
+    return bool(_COMMENT_H2_RE.match(s))
 
 
 def extract_comment_block(md_text: str) -> str:
-    """Pull the body of `## Suggested Canvas Comment` until the next H2
-    or EOF. Strips leading `> ` blockquote markers from each captured
-    line. Returns empty string if the block isn't found."""
-    lines = md_text.splitlines()
-    in_block = False
+    """Pull the body of `## Suggested Canvas Comment`, ended by the same rule as
+    the review document's comment block (#722, _comment_block): the next `#` or
+    `##` heading, never `###`, never a line inside a fenced code block. Strips
+    leading `> ` blockquote markers from each captured line. Returns empty
+    string if the block isn't found."""
     captured: list[str] = []
-    for ln in lines:
-        if not in_block:
-            if _COMMENT_H2_RE.match(ln.strip()):
-                in_block = True
-            continue
-        if _NEXT_H2_RE.match(ln):
-            break
+    for ln in block_under(md_text, _is_comment_h2).splitlines():
         # Strip leading blockquote marker
         stripped = ln
         if stripped.lstrip().startswith("> "):
@@ -143,12 +152,7 @@ def extract_comment_block(md_text: str) -> str:
         elif stripped.strip() == ">":
             stripped = ""
         captured.append(stripped)
-    # Trim leading/trailing blank lines
-    while captured and not captured[0].strip():
-        captured.pop(0)
-    while captured and not captured[-1].strip():
-        captured.pop()
-    return "\n".join(captured)
+    return "\n".join(captured).strip()
 
 
 def collect_plan(task_dir: Path) -> list[dict]:
@@ -164,6 +168,11 @@ def collect_plan(task_dir: Path) -> list[dict]:
         uid = int(m.group(1))
         text = p.read_text(encoding="utf-8", errors="replace")
         comment = extract_comment_block(text).strip()
+        swallowed = unclosed_fence(text, _is_comment_h2)
+        if swallowed:   # #727: the comment isn't sent; say why
+            print(f"  user_id={uid}: not sent: {unclosed_note(swallowed)}")
+        elif comment and (in_code := headings_in_code(text, _is_comment_h2)):
+            print(f"  user_id={uid}: {heading_in_code_note(in_code)}")  # #745
         rows.append({"uid": uid, "path": p, "comment": comment})
     return rows
 
@@ -202,24 +211,28 @@ def main() -> int:
     force_utf8_console()  # Fix issue #123 — Windows cp1252 console crash
 
     ap = argparse.ArgumentParser(
-        description="Push staged '## Suggested Canvas Comment' markdown blocks to Canvas (#57).")
+        description="Send staged '## Suggested Canvas Comment' markdown blocks to Canvas (#57).")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     ap.add_argument("--task-dir", required=True,
                     help="Convention base path (e.g. grading/p1t1_combined/ai_log). Reads "
                          "feedback/_pass1/uid-*.md.")
     ap.add_argument("--assignment-id", required=True, type=int,
-                    help="Canvas assignment id to post comments against.")
+                    help="Canvas assignment id to send comments to.")
     ap.add_argument("--course-id", default=None,
                     help="Override CANVAS_COURSE_ID env var.")
-    ap.add_argument("--push", action="store_true",
-                    help="Actually post (default: dry-run preview).")
+    add_update_flag(ap, action="store_true",
+                    help="Actually send (default: dry-run preview).")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="Bypass canvas_course_guard for enrolled-course writes.")
+    ap.add_argument("--disclosure", default=None, choices=sorted(DISCLOSURE_TAGS),
+                    help="disclosure tag appended to each comment (default: "
+                         "$CANVAS_DISCLOSURE_DEFAULT, else 'ai'). Use a -ta kind when a TA "
+                         "the instructor authorized did the review (#453).")
     ap.add_argument("--yes", action="store_true", help="Skip interactive confirmations.")
     ap.add_argument("--include-inactive", action="store_true",
                     help="Issue #61: include Test Student + inactive enrollments (off by default).")
     ap.add_argument("--no-collision-check", action="store_true",
-                    help="Issue #62: skip the pre-push comment-collision guard.")
+                    help="Issue #62: skip the comment-collision guard that runs before comments are sent.")
     ap.add_argument("--collision-window-days", type=int, default=14,
                     help="Issue #62: how many days back to look. Default: 14.")
     ap.add_argument("--allow-collisions", action="store_true",
@@ -229,6 +242,8 @@ def main() -> int:
     ap.add_argument("--allow-locked-resubmit", action="store_true",
                     help="Issue #63: bypass the 'type locked to confirm' interactive step.")
     args = ap.parse_args()
+    note_old_flag()
+    disclosure_kind = resolve_disclosure_kind(args.disclosure)
 
     tok, cid, base = _env_canvas(args.course_id)
     for var, val in (("CANVAS_API_TOKEN", tok), ("CANVAS_BASE_URL", base), ("CANVAS_COURSE_ID", cid)):
@@ -237,10 +252,10 @@ def main() -> int:
             return 2
     headers = {"Authorization": f"Bearer {tok}"}
 
-    task_dir = resolve_challenge_dir(args.task_dir, verb="pushing comments from")
+    task_dir = resolve_challenge_dir(args.task_dir, verb="sending comments to Canvas from")
     plan = collect_plan(task_dir)
     if not plan:
-        print(f"No feedback/_pass1/uid-*.md files under {task_dir}. Nothing to push.",
+        print(f"No feedback/_pass1/uid-*.md files under {task_dir}. Nothing to send to Canvas.",
               file=sys.stderr)
         return 1
     plan = [p for p in plan if p["comment"]]
@@ -273,7 +288,7 @@ def main() -> int:
         plan = kept
 
     if not plan:
-        print("All rows excluded by the active-enrollment filter. Nothing to push.")
+        print("All rows excluded by the active-enrollment filter. Nothing to send to Canvas.")
         return 0
 
     # Fetch the full thread (for #62 collision + idempotency dedupe).
@@ -283,8 +298,8 @@ def main() -> int:
         print(f"Canvas API error fetching thread: {e}", file=sys.stderr)
         return 2
 
-    # Idempotency: skip rows whose comment already exactly matches a
-    # prior posted comment. Cheap dedupe to prevent double-post on re-run.
+    # Idempotency: skip rows whose words are already in the thread (any
+    # disclosure tag), so a re-run never sends the same comment twice.
     roster_namesfile = task_dir / ".known_names.txt"
     roster = ([ln.strip() for ln in roster_namesfile.read_text(encoding="utf-8").splitlines() if ln.strip()]
               if roster_namesfile.exists() else [])
@@ -301,8 +316,11 @@ def main() -> int:
         # Cheap exact-text idempotency: don't even need the deid layer
         # for this check (we're just comparing what's about to be posted
         # against what's already there — the comparison is internal to
-        # the operator's own machine).
-        if any((c.get("comment") or "").strip() == row["comment"] for c in existing_raw):
+        # the operator's own machine). Compared without the disclosure tag:
+        # Canvas holds the comment with its tag, and a switch between an
+        # instructor and a TA tag must not send the same words twice (#453).
+        words = strip_disclosure_tag(row["comment"])
+        if any(strip_disclosure_tag(c.get("comment") or "") == words for c in existing_raw):
             duplicates.append(row["uid"])
             row["status"] = "duplicate"
             continue
@@ -311,7 +329,7 @@ def main() -> int:
 
     if duplicates:
         print(f"\n  skipped (issue #57 idempotency): {len(duplicates)} uid(s) already have "
-              f"this exact comment in the thread:")
+              f"these words in the thread (any disclosure tag):")
         for u in duplicates:
             print(f"    user_id={u}")
 
@@ -349,8 +367,10 @@ def main() -> int:
                 collisions[row["uid"]] = others
 
     # FERPA-safe plan print: per uid, chars only — never the comment text.
-    print(f"\nPlan: {len(pushable)} comment(s) ready to push to assignment "
+    print(f"\nPlan: {len(pushable)} comment(s) ready to send to assignment "
           f"{args.assignment_id} (course {cid})")
+    print(f"  Disclosure tag on each comment: {DISCLOSURE_TAGS[disclosure_kind]!r} "
+          f"(--disclosure {disclosure_kind})")
     for row in pushable:
         marks = []
         if row["uid"] in collisions:
@@ -360,27 +380,34 @@ def main() -> int:
         suffix = f"  [{', '.join(marks)}]" if marks else ""
         print(f"  user_id={row['uid']:<10}  {len(row['comment'])} chars{suffix}")
 
+    # #603: where grades are held (manual posting, or unknown), name the students
+    # whose submission is already posted: they see the comment at once.
+    posted_uids: set = set()
+    if assignment_posts_manually(base, cid, headers, args.assignment_id) is not False:
+        posted_uids = set(posted_ids((row["uid"], thread.get(row["uid"])) for row in pushable))
+        note_already_posted([f"user_id={u}" for u in sorted(posted_uids)], sent=False)
+
     if locked_resubmit:
         print(f"\n  ⚠️  availability guard (issue #63): assignment is locked "
               f"({lock_state.get('reason', 'unknown')}); {len(locked_resubmit)} comment(s) "
               f"contain resubmit-style language students can't act on. Fix the lock window "
-              f"or revise these comments before --push.")
+              f"or revise these comments before --update.")
 
     if collisions:
         print(f"\n  ⚠️  comment-collision guard (issue #62; window={args.collision_window_days}d): "
-              f"{len(collisions)} uid(s) have recent non-self thread activity. Review before --push.")
+              f"{len(collisions)} uid(s) have recent non-self thread activity. Review before --update.")
 
-    if not args.push:
-        print(f"\nDry run — nothing posted. Re-run with --push to send to Canvas.")
+    if not args.update:
+        print(f"\nDry run — nothing sent. Re-run with --update to send to Canvas.")
         return 0
     if not pushable:
-        print("\nNothing to push.")
+        print("\nNothing to send to Canvas.")
         return 0
 
     if guard is not None:
         try:
             guard.enforce(base, headers, cid, mode="write",
-                          allow_override=args.allow_enrolled, label="comment push target")
+                          allow_override=args.allow_enrolled, label="comment target course")
         except SystemExit:
             raise
 
@@ -394,8 +421,8 @@ def main() -> int:
             print("Aborted (collision guard).")
             return 1
     if not args.yes:
-        if input(f"\nType 'push' to post {len(pushable)} comment(s) to LIVE course {cid}: "
-                 ).strip().lower() != "push":
+        if input(f"\nType 'update canvas' to send {len(pushable)} comment(s) to LIVE course {cid}: "
+                 ).strip().lower() != "update canvas":
             print("Aborted.")
             return 1
 
@@ -404,9 +431,13 @@ def main() -> int:
     log = task_dir / ".push_log.md"
     pushed = 0
     failed: list[int] = []
+    sent_uids: list[int] = []
     with log.open("a", encoding="utf-8") as lg:
         for row in pushable:
-            data = {"comment[text_comment]": append_disclosure_tag(row["comment"])}
+            # The chosen tag replaces any tag already typed into the staged block,
+            # so what's sent says what the plan said (#453).
+            data = {"comment[text_comment]": append_disclosure_tag(
+                strip_disclosure_tag(row["comment"]), disclosure_kind)}
             resp = requests.put(
                 f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}"
                 f"/submissions/{row['uid']}",
@@ -418,13 +449,14 @@ def main() -> int:
                     new_id = (sc_list[-1] if sc_list else {}).get("id")
                 except (ValueError, TypeError):
                     new_id = None
-                print(f"  user_id={row['uid']} → {len(row['comment'])} chars posted")
+                print(f"  user_id={row['uid']} → {len(row['comment'])} chars sent")
                 # Idempotency log entry — matches grader_push's format so
                 # --retract can find it.
                 key = f"uid-{row['uid']}"
-                lg.write(f"- {key}: comment {new_id or '?'} pushed to assignment "
+                lg.write(f"- {key}: comment {new_id or '?'} updated on assignment "
                          f"{args.assignment_id}\n")
                 pushed += 1
+                sent_uids.append(row["uid"])
             else:
                 print(f"  ERROR user_id={row['uid']}: {resp.status_code} {resp.text[:120]}")
                 failed.append(row["uid"])
@@ -433,7 +465,8 @@ def main() -> int:
                           f"then re-run; idempotency dedupes successes.")
                     break
 
-    print(f"\nPushed {pushed}/{len(pushable)} comment(s). Logged to {log} (gitignored).")
+    print(f"\nSent {pushed}/{len(pushable)} comment(s) to Canvas. Logged to {log} (gitignored).")
+    note_already_posted([f"user_id={u}" for u in sorted(posted_uids & set(sent_uids))], sent=True)
     if failed:
         return 2
     return 0

@@ -34,7 +34,8 @@ WHAT IT DOES (default chain — opt out with --no-chain)
      (GET /courses/:id/users?enrollment_type[]=student). This catches
      peer mentions of students who didn't submit too — round-1 KC1
      surfaced cases where a submitter named a non-submitting peer; the
-     submitter-only roster missed them. --no-roster opts out.
+     submitter-only roster missed them. Always on: a failed pull stops the fetch.
+     Each student's Canvas display name (often a preferred name) is added too.
   2. Lists the assignment's submissions via
      GET /courses/:id/assignments/:aid/submissions?include[]=user
         &include[]=submission_history
@@ -47,13 +48,16 @@ WHAT IT DOES (default chain — opt out with --no-chain)
          never read by the AI)
        - append it to `.known_names.txt` (the peer-mention scrub roster,
          deduplicated, gitignored, never read by the AI)
-  5. AUTO-CHAIN (default): detects the submission file type and runs:
+  5. Follows ChatGPT / Gemini share URLs (--follow-share-urls, #51) into
+     *_external.md files in submissions_raw/. This runs with --no-chain too
+     (#537): it's part of the fetch, not the de-id chain.
+  6. AUTO-CHAIN (default): detects the submission file type and runs:
        a. grader_deidentify_docx.py    (if .docx submissions)
        b. grader_deidentify_databricks.py  (if .html with Databricks marker)
      followed by grader_name_leak_check.py. Any leak surface beyond the
      known set → non-zero exit; the operator MUST investigate before
      letting the AI read submissions_deid/.
-  6. Prints keys + counts ONLY. Never a name to stdout/stderr.
+  7. Prints keys + counts ONLY. Never a name to stdout/stderr.
 
 FERPA / SECURITY BOUNDARY — read this before changing anything
   * The student name is fetched from Canvas, used locally, and is NEVER
@@ -80,20 +84,20 @@ USAGE
   # First run on a new assignment — validate on Test Student only
   uv run python lib/tools/grader_fetch.py \\
     --challenge-dir grading/kc1 \\
-    --assignment-id 16958677 \\
+    --assignment-id 345678 \\
     --prefix kc1 \\
     --test-student-only
 
   # Full cohort fetch (after Test Student validates clean)
   uv run python lib/tools/grader_fetch.py \\
     --challenge-dir grading/kc1 \\
-    --assignment-id 16958677 \\
+    --assignment-id 345678 \\
     --prefix kc1
 
   # Re-download a cohort (e.g., after late submissions came in)
   uv run python lib/tools/grader_fetch.py \\
     --challenge-dir grading/kc1 \\
-    --assignment-id 16958677 \\
+    --assignment-id 345678 \\
     --prefix kc1 \\
     --force
 
@@ -118,6 +122,8 @@ import sys
 import urllib.parse
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
+from _rubric_match import rubric_grading_gaps, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX  # #665
+from _rubric_marks import marks_required  # #666
 
 import requests
 
@@ -211,10 +217,22 @@ def fetch_roster(base: str, cid: str, headers: dict) -> list[dict]:
         batch = r.json()
         if not batch:
             break
+        if not isinstance(batch, list):
+            raise requests.RequestException("Canvas didn't answer with a list of students")
         for u in batch:
             name = (u.get("name") or u.get("display_name") or "").strip()
             if name and name != _TEST_STUDENT_NAME:
                 roster.append({"user_id": u.get("id"), "display_name": name})
+                # The name the student goes by in Canvas (their display name, often a
+                # preferred name or nickname) is scrubbed too.
+                # A one-word name under 3 letters ("Al", "Ai") is skipped: scrubbing it would
+                # also remove ordinary words ("et al.", "AI"), the same minimum the scrub
+                # uses for the parts of a full name.
+                preferred = (u.get("short_name") or "").strip()
+                too_short = " " not in preferred and len(preferred) < 3
+                if (preferred and not too_short and preferred.lower() != name.lower()
+                        and preferred != _TEST_STUDENT_NAME):
+                    roster.append({"user_id": u.get("id"), "display_name": preferred})
         page += 1
     return roster
 
@@ -628,12 +646,12 @@ def render_unique_group_memos_md(
         parts.append(
             "> Mode: `grade_group_students_individually=true`. Each member gets a "
             "separate grade — grade every row independently. This list is "
-            "advisory; no row collapsing happens at push time."
+            "advisory; no row collapsing happens when grades are sent to Canvas."
         )
     else:
         parts.append(
             "> Mode: shared grade (Canvas default for group assignments). "
-            "Grade ONE representative per group; the push collapses mirrored "
+            "Grade ONE representative per group; grader_push collapses mirrored "
             "rows so Canvas's group-grade distribution applies one grade to "
             "all members."
         )
@@ -767,10 +785,57 @@ def fetch_task_page_text(url: str, timeout: int = 30) -> str:
     return markdownify(r.text, heading_style="ATX")
 
 
+_MAX_SIBLING_PAGES = 8
+
+
+def extract_sibling_page_urls(page_html: str, page_url: str) -> list[str]:
+    """Issue #398: links on the task page that point at other .html pages in the
+    SAME directory (the same module). Case-study courses keep the real
+    requirements there (project / discussion / intro), and the task page is only
+    an index. Same host + same directory only, fragment/query dropped, the page
+    itself excluded, document order, capped."""
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:  # pragma: no cover — bs4 is a required dep
+        return []
+    base = urllib.parse.urlsplit(page_url)
+    base_dir = base.path.rsplit("/", 1)[0]
+    found: list[str] = []
+    for a in BeautifulSoup(page_html or "", "html.parser").find_all("a", href=True):
+        u = urllib.parse.urlsplit(urllib.parse.urljoin(page_url, a["href"].strip()))
+        if (u.scheme, u.netloc) != (base.scheme, base.netloc):
+            continue
+        if not u.path.lower().endswith((".html", ".htm")) or u.path.rsplit("/", 1)[0] != base_dir:
+            continue
+        clean = urllib.parse.urlunsplit((u.scheme, u.netloc, u.path, "", ""))
+        if u.path == base.path or clean in found:
+            continue
+        found.append(clean)
+    return found[:_MAX_SIBLING_PAGES]
+
+
+def fetch_sibling_pages(task_page_url: str, timeout: int = 30) -> list[tuple[str, str]]:
+    """Issue #398: (url, markdown) for each sibling page of the task page.
+    Fail-soft per page — one unreachable page is skipped, not fatal."""
+    try:
+        r = requests.get(task_page_url, timeout=timeout, allow_redirects=True)
+        r.raise_for_status()
+    except requests.RequestException:
+        return []
+    pages: list[tuple[str, str]] = []
+    for url in extract_sibling_page_urls(r.text, task_page_url):
+        try:
+            pages.append((url, fetch_task_page_text(url, timeout=timeout)))
+        except requests.RequestException:
+            continue
+    return pages
+
+
 def render_assignment_spec(
     canvas_description_html: str,
     task_page_url: str | None,
     task_page_text: str | None,
+    sibling_pages: list[tuple[str, str]] | None = None,
 ) -> str:
     """Issue #102: render the assignment_spec.md content (pure function — no
     file I/O). Caller writes to disk separately so this is unit-testable
@@ -812,6 +877,9 @@ def render_assignment_spec(
             parts.append(
                 "_(task page fetch failed — review the URL above manually before grading.)_"
             )
+        for url, text in sibling_pages or []:
+            parts.extend(["", "## Related Module Page", "", f"**URL:** {url}", "",
+                          text.strip() or "_(empty page)_"])
     else:
         parts.extend([
             "",
@@ -829,6 +897,7 @@ def write_assignment_spec_md(
     canvas_description_html: str,
     task_page_url: str | None,
     task_page_text: str | None,
+    sibling_pages: list[tuple[str, str]] | None = None,
 ) -> Path:
     """Issue #102: write <challenge-dir>/assignment_spec.md.
 
@@ -838,7 +907,7 @@ def write_assignment_spec_md(
     """
     out = challenge_dir / "assignment_spec.md"
     content = render_assignment_spec(
-        canvas_description_html, task_page_url, task_page_text
+        canvas_description_html, task_page_url, task_page_text, sibling_pages
     )
     out.write_text(content, encoding="utf-8")
     return out
@@ -1159,6 +1228,24 @@ def run_chain_step(name: str, cmd: list[str]) -> int:
     return proc.returncode
 
 
+def ensure_deid_master(master: Path, tok: str, cid: str, base: str) -> str:
+    """#395: the course-wide user_id <-> name map that re-identify and push join
+    on. Nothing else in the fetch/sync flow builds it, so build it when missing
+    via build_deid_master.py (the sanctioned builder; credentials go in the
+    environment, never argv). Returns 'present', 'built', or 'failed'. Output
+    carries no names."""
+    if master.is_file():
+        return "present"
+    cmd = [sys.executable, str(Path(__file__).with_name("build_deid_master.py")),
+           "--out", str(master)]
+    env = {**os.environ, "CANVAS_API_TOKEN": tok, "CANVAS_COURSE_ID": cid,
+           "CANVAS_BASE_URL": base}
+    result = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    if result.returncode == 0 and master.is_file():
+        return "built"
+    return "failed"
+
+
 def update_known_names(path: Path, new_names: list[str]) -> int:
     """Append display names to .known_names.txt, dedup case-insensitively.
     Returns count of names added."""
@@ -1209,13 +1296,17 @@ def main() -> int:
                          "name is 'Test Student'. Run this FIRST on every new "
                          "assignment to validate the path before fetching cohort data.")
     ap.add_argument("--no-roster", action="store_true",
-                    help="Skip the default course-roster pre-fetch that populates "
-                         ".known_names.txt with ALL enrolled students (peer-mention "
-                         "scrub for non-submitters too). Default: roster fetch ON.")
+                    help="No longer skips anything: the course's students are always added to "
+                         ".known_names.txt before grading. Kept so older commands still run.")
+    ap.add_argument("--no-sibling-pages", action="store_true",
+                    help="Do not also capture the other pages in the task page's "
+                         "module directory (project / discussion / intro) into "
+                         "assignment_spec.md. Default: captured (#398).")
     ap.add_argument("--no-chain", action="store_true",
                     help="Skip the default chain into deidentify + name_leak_check after "
                          "download. Default: chain ON — a single grader_fetch.py call "
-                         "lands at a fully-de-identified, leak-verified state.")
+                         "lands at a fully-de-identified, leak-verified state. Share "
+                         "URLs are still followed (see --follow-share-urls).")
     ap.add_argument("--deid-adapter",
                     choices=("auto", "databricks", "docx", "text", "pdf", "xlsx", "jupyter", "none"),
                     default="auto",
@@ -1256,21 +1347,39 @@ def main() -> int:
     # whose name is MENTIONED inside another student's submission would miss
     # peer-mention scrubbing if we only had submitters. Fetch the full roster
     # FIRST so the scrub roster is comprehensive before deid runs.
+    # The course's students always go into the known-names list before grading: it
+    # is what scrubs a submission with no Name: line, so a fetch never goes on without it.
     roster_added = 0
-    if not args.no_roster and not args.test_student_only:
-        try:
-            roster = fetch_roster(base, cid, headers)
-            roster_names = [r["display_name"] for r in roster]
-            roster_added = update_known_names(names_file, roster_names) if roster_names else 0
-            # FERPA: count only — no names in stdout. Roster size is operator-facing
-            # but not student-identifying on its own (it's a course enrollment count).
-            print(f"Roster pre-fetch: {len(roster)} enrolled students; "
-                  f"{roster_added} new name(s) added to {names_file.name} "
-                  f"(gitignored, never read by AI).")
-        except requests.HTTPError as e:
-            print(f"WARNING: roster pre-fetch failed (HTTP {e.response.status_code}); "
-                  "peer-mention scrub may be incomplete. "
-                  "Continuing with submitter-only roster.", file=sys.stderr)
+    if args.no_roster:
+        print("Note: --no-roster no longer skips anything; the course's students are always "
+              "added to the known-names list.")
+    try:
+        roster = fetch_roster(base, cid, headers)
+    except requests.RequestException as e:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        why = f"Canvas answered HTTP {status}" if status else "no connection to Canvas"
+        print(f"⛔ Couldn't get the course's students from Canvas ({why}). Nothing was "
+              "fetched: their names are what de-identification removes, so grading doesn't "
+              "go on without them. Try again in a few minutes.", file=sys.stderr)
+        return 2
+    roster_names = [r["display_name"] for r in roster]
+    roster_added = update_known_names(names_file, roster_names) if roster_names else 0
+    # FERPA: count only — no names in stdout. Roster size is operator-facing
+    # but not student-identifying on its own (it's a course enrollment count).
+    print(f"Students: {len({r['user_id'] for r in roster})} in the course "
+          f"({len(roster)} names, including preferred names); "
+          f"{roster_added} new name(s) added to {names_file.name} "
+          f"(gitignored, never read by AI).")
+
+    master = cd.parent / ".deid_master.csv"
+    master_status = ("present" if args.test_student_only
+                     else ensure_deid_master(master, tok, cid, base))
+    if master_status == "built":
+        print(f"Built {master} (course-wide roster map; gitignored, never read by AI).")
+    elif master_status == "failed":
+        print(f"WARNING: {master} is missing and could not be built. Re-identifying and "
+              f"updating grades in Canvas need it. Run: uv run python lib/tools/build_deid_master.py "
+              f"--out {master}", file=sys.stderr)
 
     # ── Branch by submission_type. One up-front call to the assignment
     # endpoint tells us whether this is a regular attachment-based assignment,
@@ -1286,6 +1395,46 @@ def main() -> int:
               f"{args.assignment_id} (metadata lookup). Check CANVAS_COURSE_ID + "
               "token scope.", file=sys.stderr)
         return 2
+
+    # #665: an assignment that grades from its Canvas rubric is graded per criterion
+    # (#583), so RUBRIC.md must match the rubric before any submission is downloaded.
+    if asg_meta.get("use_rubric_for_grading") and asg_meta.get("rubric"):
+        rubric_md = cd / "RUBRIC.md"
+        if not rubric_md.is_file():
+            print("Note: this assignment grades from its rubric in Canvas, and there's no "
+                  "RUBRIC.md yet. Bring the rubric in from Canvas before grading, so each "
+                  "criterion gets a rating. (Tool: grader_rubric_fetch.py.)")
+        else:
+            gaps = rubric_grading_gaps(rubric_md, asg_meta["rubric"])
+            if gaps:
+                print(RUBRIC_GAPS_HEAD.format(done="Nothing was downloaded"), file=sys.stderr)
+                for g in gaps:
+                    print(f"   - {g}", file=sys.stderr)
+                print(RUBRIC_GAPS_FIX, file=sys.stderr)
+                return 2
+            if marks_required(rubric_md, asg_meta):
+                print("This assignment grades from its rubric in Canvas: each grading pass picks "
+                      "a rating per criterion of RUBRIC.md for every student, written to "
+                      "feedback/_pass<N>/_marks.csv (key,criterion,rating,points); the grade "
+                      "is their sum.")
+
+    # Cache the assignment's grading rules (grading_type, points_possible, name) —
+    # NO student data, so Zone-1. Lets offline tools (grader_reidentify) validate
+    # scores against grading_type without a Canvas call: catch 'incomplete' on a
+    # `points` assignment at .review.csv creation, not at push (issue #99, shift-left).
+    try:
+        (cd / ".assignment_meta.json").write_text(json.dumps({
+            "assignment_id": str(args.assignment_id),
+            "grading_type": asg_meta.get("grading_type"),
+            "points_possible": asg_meta.get("points_possible"),
+            "name": asg_meta.get("name"),
+            # #666: grading passes pick a rating per criterion when this is true.
+            "use_rubric_for_grading": bool(asg_meta.get("use_rubric_for_grading")
+                                           and asg_meta.get("rubric")),
+            "rubric_criteria": [c.get("description") for c in asg_meta.get("rubric") or []],
+        }, indent=2), encoding="utf-8")
+    except OSError:
+        pass
 
     # Issue #102: capture the student-facing task definition as the
     # rubric-authoritative spec. The Canvas description is often just a
@@ -1305,8 +1454,13 @@ def main() -> int:
                   f"assignment_spec.md will reference the URL only — "
                   f"review the link manually before grading.",
                   file=sys.stderr)
+    sibling_pages: list[tuple[str, str]] = []
+    if task_page_text is not None and not args.no_sibling_pages:
+        sibling_pages = fetch_sibling_pages(task_page_url)
+        if sibling_pages:
+            print(f"Module pages captured alongside the task page: {len(sibling_pages)}")
     spec_path = write_assignment_spec_md(
-        cd, canvas_desc_html, task_page_url, task_page_text
+        cd, canvas_desc_html, task_page_url, task_page_text, sibling_pages
     )
     print(f"Assignment spec captured -> {spec_path.relative_to(cd)} "
           f"(task page = source of truth for what is REQUIRED; "
@@ -1908,6 +2062,30 @@ def main() -> int:
         return 0 if failed == 0 else 2
 
     fetch_exit = 0 if failed == 0 else 2
+    return _after_download(args, cd, raw_dir, prefix, ok, skipped, fetch_exit)
+
+
+def _after_download(args, cd: Path, raw_dir: Path, prefix: str, ok: int, skipped: int,
+                    fetch_exit: int) -> int:
+    """Everything after the download: follow share URLs, then the de-id chain."""
+    if ok == 0 and skipped == 0:
+        # Nothing fetched and nothing pre-existing — no follow or de-id work to do.
+        if args.no_chain or args.deid_adapter == "none":
+            print("\nChain skipped (--no-chain or --deid-adapter none).")
+        return fetch_exit
+
+    # Issue #51 — follow share URLs BEFORE deid. The follow step writes
+    # <prefix>_<userid>_external.md files into submissions_raw/, which the
+    # downstream text adapter then deids alongside the original files. It runs
+    # before the --no-chain check (#537): it only adds files to submissions_raw/,
+    # so it's part of the fetch, and skipping it left a link-only submission to be
+    # de-identified and graded as a bare URL.
+    if args.follow_share_urls != "never":
+        share_rc = _maybe_follow_share_urls(args.follow_share_urls, cd)
+        if share_rc != 0:
+            print(f"\nStopped — grader_follow_share_url exited {share_rc}.",
+                  file=sys.stderr)
+            return share_rc
 
     # ── Default chain: deidentify (auto-detect adapter) → name_leak_check.
     # FERPA: stops on any non-zero exit so the operator MUST investigate before
@@ -1918,20 +2096,6 @@ def main() -> int:
               "and grader_name_leak_check manually before letting any AI read "
               "submissions_deid/.")
         return fetch_exit
-
-    if ok == 0 and skipped == 0:
-        # Nothing fetched and nothing pre-existing — no de-id work to do.
-        return fetch_exit
-
-    # Issue #51 — follow share URLs BEFORE deid. The follow step writes
-    # <prefix>_<userid>_external.md files into submissions_raw/, which the
-    # downstream text adapter then deids alongside the original files.
-    if args.follow_share_urls != "never":
-        share_rc = _maybe_follow_share_urls(args.follow_share_urls, cd)
-        if share_rc != 0:
-            print(f"\nChain stopped — grader_follow_share_url exited {share_rc}.",
-                  file=sys.stderr)
-            return share_rc
 
     adapter = args.deid_adapter if args.deid_adapter != "auto" else detect_adapter(raw_dir)
     if adapter == "mixed_or_unknown":

@@ -86,6 +86,13 @@ import re
 import sys
 
 import requests
+import _canvas_retry as _cr  # retry through a dropped connection (#445, #616)
+
+
+def _get(url: str, **kwargs):
+    """Reads only, through the shared retry rules (#445, #616). This tool runs without
+    a permission prompt, so it never sends anything but GET."""
+    return _cr.request("GET", url, client=requests, **kwargs)
 
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 
@@ -111,6 +118,7 @@ except ImportError:
 from grader_deidentify_databricks import (  # noqa: E402
     EMAIL_RE,
     USERPATH_RE,
+    redact_handle_urls,
     SECRET_PREFIX_RE,
     SECRET_ASSIGN_RE,
     expand_name_terms,
@@ -167,9 +175,9 @@ def _get_paged(base: str, headers: dict, path: str, params: dict | None = None) 
     url = f"{base}/api/v1{path}"
     base_params = {**(params or {}), "per_page": 100}
     while url:
-        r = requests.get(url, headers=headers,
-                         params=base_params if "?" not in url else None,
-                         timeout=_TIMEOUT)
+        r = _get(url, headers=headers,
+                 params=base_params if "?" not in url else None,
+                 timeout=_TIMEOUT)
         r.raise_for_status()
         page = r.json()
         if isinstance(page, list):
@@ -239,6 +247,7 @@ def scrub_comment(body: str, extra_names: list[str]) -> tuple[str, int]:
         n += k
     body, k1 = EMAIL_RE.subn("[REDACTED]", body)
     body, k2 = USERPATH_RE.subn("[REDACTED]", body)
+    body, kU = redact_handle_urls(body)
     body, k3 = SECRET_PREFIX_RE.subn("[REDACTED-SECRET]", body)
     body, k4 = SECRET_ASSIGN_RE.subn(r"\1=[REDACTED-SECRET]", body)
     # Issue #94 (FERPA): safety-net scrub for greeting-position names that
@@ -249,7 +258,7 @@ def scrub_comment(body: str, extra_names: list[str]) -> tuple[str, int]:
         lambda m: f"{m.group('greeting')}{m.group('sep')}[REDACTED]",
         body,
     )
-    return body, n + k1 + k2 + k3 + k4 + k5
+    return body, n + k1 + k2 + k3 + k4 + kU + k5
 
 
 def leak_count(scrubbed: str, roster_names: list[str]) -> int:

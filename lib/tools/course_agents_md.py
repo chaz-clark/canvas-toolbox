@@ -1,0 +1,281 @@
+"""The nested course folder's AGENTS.md holds the toolkit's rules (#705, #690).
+
+Every AI tool checked loads the AGENTS.md at the folder it opens; none follows a
+pointer to another file. So in the nested layout (toolkit in a visible
+`canvas-toolbox/` subfolder) the course folder's AGENTS.md carries a copy of the
+constitution, then the course's own section:
+
+    <course copy of canvas-toolbox/AGENTS.md, toolkit paths prefixed>
+    <!-- canvas-toolbox:copy vX.Y.Z ... -->
+    <!-- canvas-toolbox:course-content -->
+    <the course's own section: never rewritten>
+    <!-- /canvas-toolbox:course-content -->
+
+Setup writes it; every update refreshes the toolkit half when it no longer
+matches, and keeps the course half byte for byte. An older AGENTS.md without the
+course marker (the short "see canvas-toolbox/AGENTS.md" file setup used to write,
+or one the course wrote itself) becomes the course half, after a backup.
+
+Also here: the `.venv` link that lets `uv run python canvas-toolbox/lib/tools/…`
+work from the course folder. uv uses a `.venv` in the current folder when there
+is no project there, so the link points at the toolkit's own environment.
+"""
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _legacy_course_blocks import LEGACY_NESTED_BLOCKS  # noqa: E402
+from merge_cleanup import (  # noqa: E402
+    CODEX_BUDGET_BYTES, COURSE_END, COURSE_MARKER, course_constitution, default_course_content,
+)
+
+COPY_STAMP = ("<!-- canvas-toolbox:copy v{version} (updates rewrite everything above the "
+              "course's own section; edit that section) -->")
+_STAMP = re.compile(r"<!-- canvas-toolbox:copy v(\S+) ")
+BACKUP_NAME = "AGENTS.before-nested-copy.md"
+REFRESH_BACKUP_NAME = "AGENTS.before-update.md"
+
+# Toolkit folders the constitution names by path. In a nested course folder they
+# live under canvas-toolbox/. A path already inside another path (`.claude/skills/`,
+# a URL's `/docs/`) or already prefixed is left alone.
+_TOOLKIT_DIRS = ("lib", "knowledge", "docs", "skills", "agent-packages", "distribution",
+                 "schemas", "scaffold", "bin", r"\.github")
+_TOOLKIT_PATH = re.compile(r"(?<![\w./~-])(" + "|".join(_TOOLKIT_DIRS) + r")/")
+
+
+def nested_paths(text: str, toolkit_subdir: str = "canvas-toolbox") -> str:
+    """Prefix toolkit paths with the subfolder, so every path and command in the
+    copy works from the course folder (#705, Q2)."""
+    return _TOOLKIT_PATH.sub(lambda m: f"{toolkit_subdir}/{m.group(1)}/", text)
+
+
+def has_own_project(course_root: Path) -> bool:
+    """A course folder with its own pyproject.toml: a bare `uv run` there uses the
+    course's environment, not the toolkit's (#719)."""
+    return (course_root / "pyproject.toml").is_file()
+
+
+def project_form(text: str, toolkit_subdir: str = "canvas-toolbox") -> str:
+    """Tool commands in the `uv run --project <subfolder>` form, for a course folder
+    with its own pyproject.toml (#719). Elsewhere the short form stays: it's the
+    one remembered allow rules match."""
+    return text.replace(f"uv run python {toolkit_subdir}/lib/tools/",
+                        f"uv run --project {toolkit_subdir} python {toolkit_subdir}/lib/tools/")
+
+
+def nested_copy(source_text: str, version: str, toolkit_subdir: str = "canvas-toolbox",
+                own_project: bool = False) -> str:
+    """The toolkit half of a nested course folder's AGENTS.md. Pure."""
+    body = nested_paths(course_constitution(source_text), toolkit_subdir)
+    body = (project_form(body, toolkit_subdir) if own_project else body).rstrip()
+    return f"{body}\n\n{COPY_STAMP.format(version=version)}\n"
+
+
+_LEGACY_FRONTMATTER = re.compile(r"\A---\nname: [^\n]*-context\ndescription: [^\n]*\n---\n+")
+# The old pointer section exactly as setup wrote it: an added bullet stops the match.
+_LEGACY_POINTER = re.compile(
+    r"## Toolkit Documentation\n\nSee \[canvas-toolbox/AGENTS\.md\]\(canvas-toolbox/AGENTS\.md\) for:\n"
+    r"- Available tools and CLI commands\n- Agent knowledge and workflows\n- Canvas API patterns\n"
+    r"\n(?:---\n\n)?")
+_DROPPED = "\x00dropped\x00"
+
+
+_GRADING_POINTER = re.compile(r"<!-- canvas-toolbox:grading-protocol-pointer -->.*?"
+                              r"<!-- /canvas-toolbox:grading-protocol-pointer -->", re.S)
+
+
+def legacy_course_half(text: str) -> str:
+    """An AGENTS.md without the course marker, as the course half. Dropped, since
+    the copy above it now carries them: the generated frontmatter, the old "see
+    canvas-toolbox/AGENTS.md" section, the toolkit-owned grading pointer (between
+    its markers), and any old starter block that still matches what setup wrote,
+    exactly. Everything else, edited blocks included, is kept as written."""
+    text = _LEGACY_FRONTMATTER.sub("", text, count=1)
+    text = _LEGACY_POINTER.sub("", text, count=1)
+    text = _GRADING_POINTER.sub(_DROPPED, text, count=1)
+    parts = text.split("\n---\n")
+    kept = [p for p in parts
+            if p.strip("\n") not in LEGACY_NESTED_BLOCKS and p.strip() != _DROPPED]
+    return "\n---\n".join(kept).replace(_DROPPED, "").strip("\n") + "\n"
+
+
+def _join(toolkit_half: str, course_half: str) -> str:
+    return f"{toolkit_half.rstrip()}\n\n{COURSE_MARKER}\n\n{course_half.strip(chr(10))}\n\n{COURSE_END}\n"
+
+
+def _split(text: str) -> tuple[str, str]:
+    """(toolkit half, course half) of a file with the course marker. The course
+    half is everything after the marker, minus the last end marker only: text an
+    agent appended after the end marker, or a quoted marker, is kept."""
+    i = text.index(COURSE_MARKER)
+    after = text[i + len(COURSE_MARKER):]
+    j = after.rfind(COURSE_END)
+    if j != -1:
+        after = after[:j] + after[j + len(COURSE_END):]
+    return text[:i], after
+
+
+def _copy_unedited(toolkit_half: str, toolkit_dir: Path) -> bool:
+    """True only when the part above the course marker is exactly the copy its
+    stamp's toolkit version wrote (read from that version's tag in the clone).
+    Anything else, including "can't tell", means it may hold someone's edits."""
+    m = _STAMP.search(toolkit_half)
+    if not m:
+        return False
+    r = subprocess.run(["git", "-C", str(toolkit_dir), "show", f"v{m.group(1)}:AGENTS.md"],
+                       capture_output=True)
+    if r.returncode:
+        return False
+    try:  # either command form: the course may have added or dropped its own project (#719)
+        olds = [nested_copy(r.stdout.decode("utf-8"), m.group(1), toolkit_dir.name, own)
+                for own in (False, True)]
+    except (UnicodeDecodeError, ValueError):
+        return False
+    return toolkit_half.rstrip() in (old.rstrip() for old in olds)
+
+
+def _free_name(course_root: Path, name: str) -> Path:
+    """A backup path that never overwrites an earlier backup."""
+    path, n = course_root / name, 1
+    while path.exists():
+        path = course_root / name.replace(".md", f".{n}.md")
+        n += 1
+    return path
+
+
+def ensure_nested_agents_md(course_root: Path, toolkit_dir: Path, version: str,
+                            apply: bool) -> str:
+    """Write or refresh the course folder's AGENTS.md. Returns one of
+    fresh / refreshed / upgraded / up-to-date (with a would- prefix in a dry run),
+    or skip-no-toolkit-agents-md.
+    `upgraded` backs the old file up to AGENTS.before-nested-copy.md first."""
+    if not (toolkit_dir / "AGENTS.md").is_file():
+        return "skip-no-toolkit-agents-md"
+    source = (toolkit_dir / "AGENTS.md").read_text(encoding="utf-8")
+    try:
+        own_project = has_own_project(course_root)
+        copy = nested_copy(source, version, toolkit_dir.name, own_project)
+    except ValueError:  # an unmatched toolkit-only marker: leave the course's file alone
+        return "skip-bad-markers"
+    target = course_root / "AGENTS.md"
+    backup = None
+    if not target.is_file():
+        status, new = "fresh", _join(copy, default_course_content(flat=False,
+                                                                  own_project=own_project))
+    else:
+        old = target.read_text(encoding="utf-8")
+        if COURSE_MARKER in old:
+            toolkit_half, course_half = _split(old)
+            if toolkit_half.rstrip() == copy.rstrip():
+                return "up-to-date"
+            status, new = "refreshed", _join(copy, course_half)
+            if not _copy_unedited(toolkit_half, toolkit_dir):
+                backup = REFRESH_BACKUP_NAME
+        else:
+            status, new, backup = "upgraded", _join(copy, legacy_course_half(old)), BACKUP_NAME
+    if not apply:
+        return f"would-{status}"
+    if backup:
+        # Backup first: a crash between the two writes must never lose the course's text.
+        _free_name(course_root, backup).write_text(target.read_text(encoding="utf-8"),
+                                                    encoding="utf-8")
+        status += "-backed-up"
+    target.write_text(new, encoding="utf-8")
+    return status
+
+
+def size_warning(course_root: Path) -> str | None:
+    """A plain warning when the course folder's AGENTS.md is past Codex's 32 KiB
+    (Codex cuts the end, which is the course's own section)."""
+    path = course_root / "AGENTS.md"
+    n = len(path.read_bytes()) if path.is_file() else 0
+    if n <= CODEX_BUDGET_BYTES:
+        return None
+    return (f"  ⚠ AGENTS.md is {n:,} bytes; Codex reads only the first {CODEX_BUDGET_BYTES:,}, "
+            "so it would miss the end of the course's own section. Shorten that section.")
+
+
+def ensure_venv_link(course_root: Path, toolkit_dir: Path, apply: bool) -> str:
+    """Point `<course>/.venv` at the toolkit's environment. Returns one of
+    linked / present / skip-course-project / skip-exists / skip-no-toolkit-venv /
+    failed (would-link in a dry run). Never replaces anything already there."""
+    link, target = course_root / ".venv", toolkit_dir / ".venv"
+    if has_own_project(course_root):
+        return "skip-course-project"  # uv uses the course's own project there
+    if link.is_symlink() or link.exists():
+        try:
+            same = link.resolve() == target.resolve()
+        except OSError:
+            same = False
+        return "present" if same else "skip-exists"
+    if not target.is_dir():
+        return "skip-no-toolkit-venv"
+    if not apply:
+        return "would-link"
+    try:
+        if os.name == "nt":
+            # A junction needs no admin rights or Developer Mode, unlike a symlink.
+            # Output left as bytes: cmd writes in the console code page, and a
+            # non-ASCII user name must not crash setup here.
+            r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                               capture_output=True)
+            if r.returncode:
+                return "failed"
+        else:
+            link.symlink_to(os.path.relpath(target, course_root), target_is_directory=True)
+    except OSError:
+        return "failed"
+    _ignore_line(course_root, ".venv")
+    return "linked"
+
+
+def _ignore_line(course_root: Path, line: str) -> None:
+    gi = course_root / ".gitignore"
+    text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
+    if line not in text.split():
+        gi.write_text(text + ("" if not text or text.endswith("\n") else "\n") + line + "\n",
+                      encoding="utf-8")
+
+
+STATUS_WORDS = {
+    "fresh": "written: the toolkit's rules, then a starter for the course's own section",
+    "refreshed": "the toolkit's rules refreshed; the course's own section kept",
+    "refreshed-backed-up": ("the toolkit's rules refreshed; the course's own section kept. The part "
+                            f"above it had changed, so the old file is kept as {REFRESH_BACKUP_NAME}"),
+    "upgraded": "now holds the toolkit's rules above the course's own text",
+    "upgraded-backed-up": ("now holds the toolkit's rules above the course's own text "
+                           f"(old file kept as {BACKUP_NAME})"),
+    "up-to-date": "up to date",
+    "skip-no-toolkit-agents-md": "left alone: the toolkit folder has no AGENTS.md to copy",
+    "skip-bad-markers": ("left alone: the toolkit's AGENTS.md has an unmatched toolkit-only "
+                         "marker. AGENT: report this as a toolkit bug"),
+}
+
+VENV_WORDS = {
+    "linked": "linked, so the toolkit's tools run from this folder",
+    "present": "already linked",
+    "skip-course-project": ("this folder has its own pyproject.toml, so a bare `uv run` uses the "
+                            "course's environment and the toolkit's tools fail there. Run them "
+                            "with `uv run --project canvas-toolbox python "
+                            "canvas-toolbox/lib/tools/<tool>.py`; the rules in AGENTS.md say so"),
+    "skip-exists": "this folder already has its own .venv, left alone",
+    "skip-no-toolkit-venv": "the toolkit's environment isn't installed yet (step 4 makes it)",
+    "failed": "couldn't make the link; tools may not run from this folder until it's made",
+    "would-link": "would link it to the toolkit's environment",
+}
+
+
+def describe(status: str) -> str:
+    if status.startswith("would-"):
+        base = status.removeprefix("would-")
+        return "up to date" if base == "up-to-date" else f"would be {STATUS_WORDS.get(base, base)}"
+    return STATUS_WORDS.get(status, status)
+
+
+def describe_venv(status: str) -> str:
+    return VENV_WORDS.get(status, status)

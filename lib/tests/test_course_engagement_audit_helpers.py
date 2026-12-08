@@ -21,12 +21,72 @@ if str(_TOOLS_DIR) not in sys.path:
 
 from course_engagement_audit import (  # noqa: E402
     parse_uf_date,
+    resolve_uf_cutoff,
     parse_iso_utc,
     compute_last_engagement,
     classify_student,
+    title_iv_class,
+    slugify_course,
     downloads_dir,
     render_report_md,
 )
+
+
+# ---------------------------------------------------------------------------
+# slugify_course — course name in the report filename (identify across sections)
+# ---------------------------------------------------------------------------
+
+def test_slugify_course_basic():
+    assert slugify_course("Big Data Programming") == "big-data-programming"
+
+
+def test_slugify_course_strips_punctuation_and_edges():
+    assert slugify_course("ITM 327: Web Apps (S2)!") == "itm-327-web-apps-s2"
+
+
+def test_slugify_course_empty_falls_back():
+    assert slugify_course("") == "course"
+    assert slugify_course(None) == "course"
+
+
+def test_slugify_course_truncates_long_names():
+    assert len(slugify_course("word " * 40)) <= 40
+from datetime import datetime as _dt, timezone as _tz  # noqa: E402
+
+
+def _eng(day):
+    """A UTC engagement datetime on 2026-04-<day> (for title_iv_class tests)."""
+    return _dt(2026, 4, day, tzinfo=_tz.utc)
+
+
+_CUTOFF = _dt(2026, 4, 15, tzinfo=_tz.utc)
+
+
+# ---------------------------------------------------------------------------
+# title_iv_class — the focused report classifier (failing/never; passing excluded)
+# ---------------------------------------------------------------------------
+
+def test_title_iv_never_participated():
+    assert title_iv_class(None, _CUTOFF, None, 60.0) == "UW-never"
+    assert title_iv_class(None, _CUTOFF, 95.0, 60.0) == "UW-never"  # never engaged wins
+
+
+def test_title_iv_passing_engaged_is_excluded():
+    assert title_iv_class(_eng(20), _CUTOFF, 85.0, 60.0) is None
+
+
+def test_title_iv_uw_before_when_failing_and_stopped_early():
+    assert title_iv_class(_eng(10), _CUTOFF, 40.0, 60.0) == "UW-before"
+
+
+def test_title_iv_f_after_when_failing_and_engaged_after_cutoff():
+    assert title_iv_class(_eng(20), _CUTOFF, 40.0, 60.0) == "F-After"
+
+
+def test_title_iv_no_grade_counts_as_failing():
+    # engaged, no recorded score → not passing → flagged by timing
+    assert title_iv_class(_eng(10), _CUTOFF, None, 60.0) == "UW-before"
+    assert title_iv_class(_eng(20), _CUTOFF, None, 60.0) == "F-After"
 
 
 # ---------------------------------------------------------------------------
@@ -52,6 +112,57 @@ def test_parse_uf_date_invalid_returns_none():
     """Garbage → None (caller refuses)."""
     for bad in ("", None, "garbage", "2026", "2026/04/15", "04-15-2026"):
         assert parse_uf_date(bad) is None
+
+
+# ---------------------------------------------------------------------------
+# resolve_uf_cutoff — derive the cutoff from Canvas course/term settings so the
+# operator doesn't hand-look-up a date ("check the end date in Canvas settings")
+# ---------------------------------------------------------------------------
+
+def test_resolve_uf_cutoff_defaults_to_course_end_date():
+    """No arg -> the course's Canvas end_at (date part), labeled as such."""
+    course = {"end_at": "2026-07-25T05:59:59Z", "term": {"end_at": "2026-08-01T00:00:00Z"}}
+    d, src = resolve_uf_cutoff(None, course)
+    assert d is not None and d.strftime("%Y-%m-%d") == "2026-07-25"
+    assert src == "Canvas course end date"
+
+
+def test_resolve_uf_cutoff_end_keyword_matches_default():
+    course = {"end_at": "2026-07-25T05:59:59Z"}
+    assert resolve_uf_cutoff("end", course)[0].day == 25
+
+
+def test_resolve_uf_cutoff_falls_back_to_term_end_when_no_course_end():
+    """A course with no end_at (the common case — dates come from the term)."""
+    course = {"end_at": None, "term": {"end_at": "2026-08-01T12:00:00Z"}}
+    d, src = resolve_uf_cutoff(None, course)
+    assert d is not None and d.strftime("%Y-%m-%d") == "2026-08-01"
+    assert src == "Canvas term end date"
+
+
+def test_resolve_uf_cutoff_term_end_keyword_forces_term():
+    course = {"end_at": "2026-07-25T00:00:00Z", "term": {"end_at": "2026-08-01T00:00:00Z"}}
+    d, src = resolve_uf_cutoff("term-end", course)
+    assert d.strftime("%Y-%m-%d") == "2026-08-01" and src == "Canvas term end date"
+
+
+def test_resolve_uf_cutoff_explicit_date_wins():
+    course = {"end_at": "2026-07-25T00:00:00Z"}
+    d, src = resolve_uf_cutoff("2026-06-01", course)
+    assert d.strftime("%Y-%m-%d") == "2026-06-01" and src == "explicit --uf-date"
+
+
+def test_resolve_uf_cutoff_none_when_no_dates_available():
+    """No arg + Canvas has neither course nor term end -> caller must ask for one."""
+    d, src = resolve_uf_cutoff(None, {"end_at": None, "term": {}})
+    assert d is None and src == "Canvas term end date"
+
+
+def test_resolve_uf_cutoff_invalid_explicit_reports_explicit_source():
+    """A bad explicit date returns None but labels the source so the caller can
+    print the right 'invalid --uf-date' message rather than 'no end date'."""
+    d, src = resolve_uf_cutoff("not-a-date", {"end_at": "2026-07-25T00:00:00Z"})
+    assert d is None and src == "explicit --uf-date"
 
 
 def test_parse_uf_date_invalid_day_returns_none():
@@ -234,16 +345,15 @@ def test_downloads_dir_xdg_override(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _named_rows():
-    """Test fixture: a small set of named rows post-reidentification."""
+    """Named, FLAGGED rows post-reidentification (only what the focused report shows —
+    passing-and-engaged students are excluded upstream)."""
     return [
         {"user_id": 1, "name": "Smith, A", "last_engagement_str": "2026-03-15",
-         "current_score": 50.0, "classification": "UF"},
-        {"user_id": 2, "name": "Jones, B", "last_engagement_str": "2026-03-20",
-         "current_score": 70.0, "classification": "UW"},
+         "current_score": 50.0, "title_iv_class": "UW-before", "enrollment_state": "active"},
         {"user_id": 3, "name": "Lee, C", "last_engagement_str": "(never)",
-         "current_score": None, "classification": "NEVER_PARTICIPATED"},
-        {"user_id": 4, "name": "Park, D", "last_engagement_str": "2026-05-01",
-         "current_score": 85.0, "classification": "ACTIVE"},
+         "current_score": None, "title_iv_class": "UW-never", "enrollment_state": "active"},
+        {"user_id": 5, "name": "Kim, E", "last_engagement_str": "2026-05-01",
+         "current_score": 40.0, "title_iv_class": "F-After", "enrollment_state": "inactive"},
     ]
 
 
@@ -255,26 +365,32 @@ def test_render_report_md_includes_title_iv_verification_date():
     assert "2026-06-26" in md  # the verification date stamp
 
 
-def test_render_report_md_has_all_four_sections():
-    """Every classification bucket gets its own section in the report,
-    even when empty (so faculty can see the audit completed)."""
+def test_render_report_md_has_the_three_class_sections():
+    """The focused report has a section per flag class (UW-never/UW-before/F-After)."""
     md = render_report_md(_named_rows(), "Test Course", "12345",
                           "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
-    assert "## UF" in md
-    assert "## UW" in md
-    assert "## NEVER PARTICIPATED" in md
-    assert "## ACTIVE" in md
+    assert "## UW-never" in md
+    assert "## UW-before" in md
+    assert "## F-After" in md
 
 
 def test_render_report_md_counts_match_input():
-    """The summary counts at the top must match the named rows."""
+    """The summary counts must match the flagged rows (1 each, 3 total)."""
     md = render_report_md(_named_rows(), "Test Course", "12345",
                           "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
-    assert "**4** total enrolled students" in md
-    assert "**1** classified as **UF**" in md
-    assert "**1** classified as **UW**" in md
-    assert "**1** **NEVER PARTICIPATED**" in md
-    assert "**1** **ACTIVE**" in md
+    assert "**1** UW-never" in md
+    assert "**1** UW-before" in md
+    assert "**1** F-After" in md
+    assert "**3** flagged total" in md
+
+
+def test_render_report_md_excludes_passing_students():
+    """A passing-engaged row would never be in `rows` (filtered upstream) — the
+    report shows only flagged students. Sanity: 'passing' never appears as a class."""
+    md = render_report_md(_named_rows(), "Test Course", "12345",
+                          "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
+    assert "Park, D" not in md  # the old passing student isn't in the fixture anymore
+    assert "enrollment" in md.lower()  # the Enrollment column is present
 
 
 def test_render_report_md_warning_about_PII():
@@ -296,28 +412,100 @@ def test_render_report_md_cites_title_iv_regulation():
 
 
 def test_render_report_md_empty_rows_renders_cleanly():
-    """No enrolled students → still produces a valid report (with all
-    sections showing _(none)_). The audit completes; counts are zero."""
+    """No flagged students → still a valid report: each class section shows _(none)_,
+    0 flagged total. (Every student passing-and-engaged is the good case.)"""
     md = render_report_md([], "Empty Course", "99999",
                           "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
-    assert "## UF" in md
+    assert "## UW-never" in md
     assert "_(none)_" in md
-    assert "**0** total enrolled students" in md
+    assert "**0** flagged total" in md
 
 
-def test_render_report_md_sorts_within_bucket():
-    """Within each classification bucket, students are sorted by name
-    so the report is deterministic + scan-friendly."""
+def test_render_report_md_sorts_within_section():
+    """Within a class section, students are sorted by name (deterministic report)."""
     rows = [
         {"user_id": 1, "name": "Zoo, Z", "last_engagement_str": "2026-03-15",
-         "current_score": 50.0, "classification": "UF"},
+         "current_score": 50.0, "title_iv_class": "UW-before", "enrollment_state": "active"},
         {"user_id": 2, "name": "Aaa, A", "last_engagement_str": "2026-03-16",
-         "current_score": 40.0, "classification": "UF"},
+         "current_score": 40.0, "title_iv_class": "UW-before", "enrollment_state": "active"},
     ]
     md = render_report_md(rows, "Test", "1", "2026-04-15",
                           "2026-06-26 12:00 UTC", 60.0)
-    # Aaa, A should appear before Zoo, Z
-    aaa_pos = md.find("Aaa, A")
-    zoo_pos = md.find("Zoo, Z")
-    assert aaa_pos > 0 and zoo_pos > 0
-    assert aaa_pos < zoo_pos
+    assert 0 < md.find("Aaa, A") < md.find("Zoo, Z")
+
+
+# ---------------------------------------------------------------------------
+# fetch_enrollments — Link-header pagination (crash fix) + inactive inclusion
+# ---------------------------------------------------------------------------
+
+import course_engagement_audit as _CEA  # noqa: E402
+
+
+class _EnrollResp:
+    def __init__(self, payload, link=""):
+        self._payload = payload
+        self.headers = {"Link": link}
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._payload
+
+
+def test_fetch_enrollments_single_page_does_not_crash(monkeypatch):
+    """The bug: blind page+=1 hit page 2, which /enrollments answers with HTTP 400,
+    crashing the audit for any course <=100 students. Link-header pagination stops
+    after one page when there's no rel=next — no second request."""
+    calls = []
+
+    def fake_get(url, **kw):
+        calls.append(url)
+        return _EnrollResp([{"user_id": 1, "enrollment_state": "active"}])  # no Link
+    monkeypatch.setattr(_CEA.requests, "get", fake_get)
+    out = _CEA.fetch_enrollments("https://x", "1", {})
+    assert len(out) == 1
+    assert len(calls) == 1  # exactly one page — never asked for the crashing page 2
+
+
+def test_fetch_enrollments_follows_link_next(monkeypatch):
+    pages = [
+        _EnrollResp([{"user_id": 1, "enrollment_state": "active"}],
+                    link='<https://x/enrollments?page=2>; rel="next"'),
+        _EnrollResp([{"user_id": 2, "enrollment_state": "inactive"}]),  # no next
+    ]
+    seq = iter(pages)
+    monkeypatch.setattr(_CEA.requests, "get", lambda url, **kw: next(seq))
+    out = _CEA.fetch_enrollments("https://x", "1", {})
+    assert [e["user_id"] for e in out] == [1, 2]
+
+
+def test_fetch_enrollments_include_inactive_requests_inactive_states(monkeypatch):
+    captured = {}
+
+    def fake_get(url, **kw):
+        captured["params"] = kw.get("params")
+        return _EnrollResp([])
+    monkeypatch.setattr(_CEA.requests, "get", fake_get)
+
+    _CEA.fetch_enrollments("https://x", "1", {}, include_inactive=True)
+    states = [v for (k, v) in captured["params"] if k == "state[]"]
+    assert "inactive" in states and "active" in states
+
+    _CEA.fetch_enrollments("https://x", "1", {}, include_inactive=False)
+    states = [v for (k, v) in captured["params"] if k == "state[]"]
+    assert "inactive" not in states and "active" in states
+
+
+def test_render_report_shows_inactive_students_with_their_enrollment_state():
+    """Inactive/completed enrollments ARE included (potential unofficial withdrawals),
+    classified like anyone else, with their enrollment state shown in the Enrollment
+    column so the reviewer knows they're not currently active."""
+    rows = [
+        {"user_id": 9, "name": "Gone, G", "last_engagement_str": "2026-02-01",
+         "current_score": 30.0, "title_iv_class": "UW-before", "enrollment_state": "inactive"},
+    ]
+    md = render_report_md(rows, "Test", "1", "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
+    assert "Gone, G" in md
+    assert "inactive" in md          # enrollment state surfaced in the row
+    assert "## UW-before" in md      # classified, not shunted to a separate bucket

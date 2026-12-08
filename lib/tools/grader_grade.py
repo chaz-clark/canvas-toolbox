@@ -142,6 +142,12 @@ except ImportError:
 # Provider abstraction (adjustment 1 — provider-agnostic interface)
 # ---------------------------------------------------------------------------
 
+_KEYLESS_NOTE = ("Faculty grading does not need this tool: the agent in your session "
+                 "(desktop app or IDE extension, on your own AI subscription) runs the "
+                 "grading passes itself and writes feedback/_grader<n>.csv. See the "
+                 "`grading` skill.")
+
+
 class GraderLLM:
     """Thin interface for an LLM that grades a single submission per call.
 
@@ -167,7 +173,7 @@ class AnthropicGraderLLM(GraderLLM):
             sys.exit(1)
         if not os.environ.get("ANTHROPIC_API_KEY"):
             print("ANTHROPIC_API_KEY not set in .env. The orchestrator needs it to make "
-                  "grading calls.", file=sys.stderr)
+                  f"grading calls. {_KEYLESS_NOTE}", file=sys.stderr)
             sys.exit(1)
         self.client = Anthropic()
         self.model = model
@@ -393,13 +399,31 @@ def _parse_response(text: str) -> dict | None:
 # Per-pass + cross-pass orchestration
 # ---------------------------------------------------------------------------
 
-def _format_priors(priors: dict | None) -> str:
+def _format_priors(priors: dict | None, rich: bool = False) -> str:
+    """Render one submission's signals as CONTEXT (evidence to verify, never a score).
+
+    Flat scalar signals always render compactly. With `rich=True` (--with-signals,
+    #192 enrichment), the prose evidence (#192 1a) and per-criterion evidence
+    (#192 1b) render as framed bullets so each pass reads them as evidence — not
+    verdicts (HG-3). The nested structures are excluded from the scalar line so they
+    never dump as raw dicts.
+    """
     if not priors:
         return ""
     lines = []
     for key in sorted(priors):
-        s = priors[key]
-        lines.append(f"- {key}: " + ", ".join(f"{k}={v}" for k, v in s.items()))
+        s = priors[key] or {}
+        scalars = {k: v for k, v in s.items() if k not in ("prose_evidence", "criteria")}
+        if scalars:
+            lines.append("- signals: " + ", ".join(f"{k}={v}" for k, v in scalars.items()))
+        if not rich:
+            continue
+        for e in s.get("prose_evidence", []):
+            lines.append(f"- [{e['tag']}] {e['signal']}={e['value']} — {e['framing']}")
+        for c in s.get("criteria", []):
+            lines.append(f'- criterion "{c["criterion"]}" ({c["checkability"]}):')
+            for e in c.get("evidence", []):
+                lines.append(f"    · {e['signal']}={e['value']} — {e['framing']}")
     return "\n".join(lines)
 
 
@@ -471,6 +495,12 @@ def main() -> int:
                     help="Optional scrubbed answer key (treated as reference, never as gate).")
     ap.add_argument("--signals", default=None,
                     help="Optional priors JSON (default: <challenge-dir>/feedback/_signals.json).")
+    ap.add_argument("--with-signals", action="store_true",
+                    help="#192 enrichment: inject the RICH evidence block (prose_evidence + "
+                         "per-criterion term-banks/coverage/citations, each framed as evidence "
+                         "to verify, NOT a score) into every pass. Grounds the passes + reduces "
+                         "variance; spends tokens. Without it, only the compact scalar signals "
+                         "are injected. Run grader_signals.py --rubric first to populate them.")
     # MODE flags (adjustment 3: calibration-gated)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--single", action="store_true",
@@ -601,6 +631,8 @@ def main() -> int:
     print(f"Mode: {'single (calibration)' if single else f'bulk N={n_passes}'} · "
           f"{len(submissions)} submissions · provider={args.provider} model={args.model}"
           f"{label_info}{bts_info}")
+    print(f"NOTE: this tool sends submission text to the {args.provider} API, a separate "
+          f"vendor from your session's AI subscription. {_KEYLESS_NOTE}")
     print(f"Writing artifacts under: {feedback_dir}")
 
     # Wellbeing aggregation across ALL passes (union by (key, category)) — if pass 1
@@ -642,7 +674,8 @@ def main() -> int:
                     continue
                 deid_text = sub.read_text(encoding="utf-8")
                 priors_block = _format_priors(
-                    {key: priors.get(key)} if priors.get(key) else None)
+                    {key: priors.get(key)} if priors.get(key) else None,
+                    rich=args.with_signals)
                 user_prompt = _build_user_prompt(
                     pass_number=n,
                     total_passes=n_passes,
@@ -656,7 +689,7 @@ def main() -> int:
                 )
                 try:
                     resp = llm.grade(SYSTEM_PROMPT, user_prompt, temperature=temp)
-                except Exception as e:
+                except Exception as e:  # noqa: BLE001 — provider SDKs raise many types; P-003 stops the pass (logged, rc=2)
                     # P-003 STOP on first persistent failure — surface key + abort the pass.
                     # All rows written so far are already on disk (append mode).
                     print(f"  {key}: LLM call failed ({type(e).__name__}: {e}). "

@@ -16,7 +16,10 @@ WHAT IT DOES
   fall back to the median.
 
   OWNS THE FULL AGGREGATION (single-sourced as of 2026-06-10):
-    - _consensus.csv     per-grader scores + consensus + spread + needs_review (existing)
+    - _consensus.csv     per-grader scores + consensus + spread + needs_review, plus
+                         conflict_needs_review + conflict_reason (#192: tier audited
+                         against the NLP evidence priors from _signals.json; never
+                         auto-moves a score)
     - _summary.csv       key,score,one_line_reason (new — what reidentify reads)
     - <KEY>.md           copy of the consensus-pass's per-student file (new —
                          what push reads). Source: _pass<winner>/<KEY>.md.
@@ -29,6 +32,15 @@ WHAT IT DOES
 
   Previously the orchestrator (grader_grade.py) had a parallel `_aggregate_summary`
   implementation. As of 2026-06-10 that's removed and consensus owns the aggregation.
+
+  RUBRIC MARKS (#666): on an assignment that grades from its rubric in Canvas, each
+  pass also writes feedback/_pass<N>/_marks.csv (key,criterion,rating,points). This
+  combines them per criterion into feedback/_marks.csv (the rating most passes chose,
+  else the middle one by points; flagged when more than one rating apart), makes
+  each total the sum of the marks, and puts one line per criterion under each
+  heading of _all_comments.md. A mark changed in review is never overwritten: a
+  later run stops unless --rebuild-marks. After changing a mark, --refresh-marks
+  updates _all_comments.md (and nothing else) from feedback/_marks.csv.
 
   DEFAULT EXPECTS 3 GRADERS. The bulk-mode design is N=3 (the cheapest configuration
   that gives majority rule). The tool REFUSES to run if fewer than --expected
@@ -67,12 +79,16 @@ except ImportError:
     def force_utf8_console() -> None:
         pass  # No-op if _env_loader not available
 import csv
+import json
 import shutil
 import statistics
 import sys
 from collections import Counter
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
+import _rubric_marks as rmarks  # rubric marks per criterion (#666)
+from _comment_block import comment_block, heading_in_code_note, headings_in_code, unclosed_fence, unclosed_note  # one reader for review and update (#681)
+from _rubric_match import rubric_ratings  # noqa: E402
 
 try:
     from __toolbox_version__ import __version__
@@ -182,6 +198,61 @@ def write_summary(out_path: Path, rows: list[dict]) -> None:
         w.writerows(rows)
 
 
+# --- Deterministic audit: consensus tier vs evidence priors (issue #192 Sprint 3) ---
+# The consensus is LLM judgment; this audits it against the NLP evidence and routes
+# CONFLICTS to a human (HG-4). It NEVER moves a score. Two directions:
+#   - top-band tier but the evidence is thin (too generous)
+#   - bottom-band tier but every criterion has supporting evidence (possible undergrade;
+#     the HG-6 direction — a wrong/narrow NLP scope must never silently cost points)
+
+def _criterion_is_weak(crit: dict) -> bool:
+    """A checkable (non-judgment) criterion whose every numeric evidence signal is 0
+    (term-bank 0 hits, 0 citations, `0/N` coverage). Judgment rows never count."""
+    if crit.get("checkability") == "judgment":
+        return False
+    has_signal = False
+    all_zero = True
+    for e in crit.get("evidence", []):
+        v = e.get("value")
+        if isinstance(v, bool):
+            continue  # has_references_section etc. — presence, not a strength count
+        if isinstance(v, (int, float)):
+            has_signal = True
+            if v != 0:
+                all_zero = False
+        elif isinstance(v, str) and "/" in v:  # coverage "k/N"
+            has_signal = True
+            if v.split("/")[0].strip() not in ("0", ""):
+                all_zero = False
+    return has_signal and all_zero
+
+
+def conflict_check(consensus: float, lo: float, hi: float,
+                   submission_evidence: dict, weak_floor: int = 2) -> tuple:
+    """Return (conflict_needs_review, reason) for one submission. Never moves a score.
+
+    `lo`/`hi` are the cohort's consensus score range (band anchors). Fires only when
+    the tier and the evidence disagree at the extremes.
+    """
+    if not submission_evidence or hi <= lo:
+        return False, ""
+    crits = submission_evidence.get("criteria", [])
+    checkable = [c for c in crits if c.get("checkability") != "judgment"]
+    if not checkable:
+        return False, ""
+    weak = sum(1 for c in checkable if _criterion_is_weak(c))
+    band = hi - lo
+    top = consensus >= hi - 0.25 * band
+    bottom = consensus <= lo + 0.25 * band
+    if top and weak >= weak_floor:
+        return True, (f"top-band tier ({consensus}) but {weak}/{len(checkable)} checkable "
+                      "criteria show NO supporting evidence — verify against the text")
+    if bottom and weak == 0:
+        return True, (f"bottom-band tier ({consensus}) yet every checkable criterion shows "
+                      "supporting evidence — possible undergrade (HG-6); verify against the text")
+    return False, ""
+
+
 def copy_winner_per_student(
     fb: Path, key: str, winner_pass: int,
 ) -> bool:
@@ -196,24 +267,9 @@ def copy_winner_per_student(
 
 def _extract_comment(per_student_md: str) -> str:
     """Extract the '## Comment to student' section body from a per-student file.
-    Returns the body (without the heading), trimmed; '' if not found.
-    The section runs from '## Comment to student' to the next top-level
-    heading or end-of-file."""
-    lines = per_student_md.splitlines()
-    in_section = False
-    body: list[str] = []
-    for ln in lines:
-        if not in_section:
-            if ln.strip().lower().startswith("## comment to student"):
-                in_section = True
-            continue
-        # End at the next heading (## or #), but allow ### subheadings
-        stripped = ln.lstrip()
-        if stripped.startswith("# ") or (stripped.startswith("## ")
-                                         and not stripped.lower().startswith("## comment to student")):
-            break
-        body.append(ln)
-    return "\n".join(body).strip()
+    Returns the body (without the heading), trimmed; '' if not found. The same
+    reader grader_push uses for what's sent (#681): see _comment_block."""
+    return comment_block(per_student_md)
 
 
 def compile_all_comments(
@@ -221,6 +277,7 @@ def compile_all_comments(
     score_by_key: dict[str, object],
     score_max: str | None,
     prefix: str | None,
+    marks_rows: list[dict] | None = None,
 ) -> tuple[int, int]:
     """Compile feedback/_all_comments.md from each winner file's
     '## Comment to student' block. Returns (compiled_count, missing_count).
@@ -255,10 +312,21 @@ def compile_all_comments(
         if not body:
             # Per-student file exists but has no Comment-to-student section
             # (e.g., grade-only output). Skip rather than emit an empty block.
+            # #727: or its code block is never closed; say so, by key.
+            swallowed = unclosed_fence(ws.read_text(encoding="utf-8", errors="replace"))
+            if swallowed:
+                print(f"  {key}: left out of the review: {unclosed_note(swallowed)}")
             missing += 1
             continue
+        in_code = headings_in_code(ws.read_text(encoding="utf-8", errors="replace"))
+        if in_code:   # #745: sent as written; the reviewer should look
+            print(f"  {key}: {heading_in_code_note(in_code)}")
         sc = score_by_key[key]
         label = f"{sc}/{score_max}" if score_max else str(sc)
+        # #666: the rubric marks, one line per criterion, under the heading.
+        lines = rmarks.review_lines([r for r in marks_rows or [] if r["key"] == key])
+        if lines:
+            body = "\n".join(lines) + "\n\n" + body
         items.append((key, label, body))
 
     if not items:
@@ -269,7 +337,7 @@ def compile_all_comments(
         title + "\n\n"
         "`Overall:` uses the rubric's named tiers. Coaching Tips: one idea "
         "per paragraph. Edit phrasing here; the sync-back step propagates "
-        "edits to per-student files before push.\n"
+        "edits to per-student files before grades are sent to Canvas.\n"
     )
     body_blocks = "\n\n".join(
         f"## {k}  ·  {label}\n\n{body}" for k, label, body in items
@@ -277,6 +345,120 @@ def compile_all_comments(
     out_path = fb / "_all_comments.md"
     out_path.write_text(header + "\n" + body_blocks + "\n", encoding="utf-8")
     return len(items), missing
+
+
+def combine_pass_marks(fb: Path, challenge: Path, pass_numbers: list[int],
+                       keys: list[str]) -> tuple[list[dict] | None, list[str]]:
+    """#666: combine each grading pass's rubric marks (feedback/_pass<N>/_marks.csv).
+    Returns (combined rows, problems); (None, []) when no pass has marks. Every pass
+    must have marks for every student it graded, checked against RUBRIC.md."""
+    files = {pn: fb / f"_pass{pn}" / rmarks.MARKS_FILE for pn in pass_numbers}
+    have = [pn for pn, f in files.items() if f.is_file()]
+    if not have:
+        return None, []
+    if len(have) < len(files):
+        lacking = [f"_pass{pn}" for pn in pass_numbers if pn not in have]
+        return None, [f"{', '.join(lacking)} has no {rmarks.MARKS_FILE}, but other passes do"]
+    rubric = rubric_ratings(challenge / "RUBRIC.md")
+    if not rubric:
+        return None, [f"the passes have rubric marks, but {challenge / 'RUBRIC.md'} has no "
+                      "criteria with ratings to check them against"]
+    per_pass, problems = {}, []
+    for pn in pass_numbers:
+        marks, found = rmarks.read_marks(files[pn], rubric)
+        problems += found
+        problems += [f"_pass{pn}/{rmarks.MARKS_FILE}: no marks for {k}" for k in keys if k not in marks]
+        per_pass[pn] = marks
+    if problems:
+        return None, problems
+    rows = rmarks.combine(per_pass, rubric)
+    return [r for r in rows if r["key"] in set(keys)], []
+
+
+def apply_marks(fb: Path, challenge: Path, pass_numbers: list[int], keys: list[str],
+                score_by_key: dict[str, float], rebuild: bool = False
+                ) -> tuple[list[dict] | None, int]:
+    """Combine marks, write feedback/_marks.csv and replace each total with the sum
+    of the student's marks (in score_by_key). Returns (rows or None, exit code)."""
+    rows, problems = combine_pass_marks(fb, challenge, pass_numbers, keys)
+    existing = fb / rmarks.MARKS_FILE
+    newest_pass = max((f.stat().st_mtime for f in fb.glob(f"_pass*/{rmarks.MARKS_FILE}")),
+                      default=0.0)
+    # Passes run again since the last consensus: their marks replace the old ones.
+    if (rows is not None and not problems and existing.is_file() and not rebuild
+            and existing.stat().st_mtime >= newest_pass):
+        with existing.open(encoding="utf-8", newline="") as f:
+            before = [{k: r.get(k, "") for k in rmarks.COMBINED_COLUMNS} for r in csv.DictReader(f)]
+        if before != rows:
+            print(f"\n⛔ {existing} was changed after consensus (a mark changed in review), "
+                  "so nothing was written: running consensus again would replace those "
+                  "changes with the passes' marks. To show the changed marks in "
+                  "_all_comments.md, run with --refresh-marks. To discard the changes and "
+                  "start again from the passes, run with --rebuild-marks.", file=sys.stderr)
+            return None, 1
+    if problems:
+        print("\n⛔ The rubric marks can't be combined, so nothing was written:", file=sys.stderr)
+        for p in problems:
+            print(f"   - {p}", file=sys.stderr)
+        print("   Fix the grading pass's marks (one row per student per criterion of RUBRIC.md, "
+              "with a rating RUBRIC.md lists and its points), then run this again.",
+              file=sys.stderr)
+        return None, 1
+    if rows is None:
+        meta = challenge / ".assignment_meta.json"
+        try:
+            m = json.loads(meta.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            m = {}
+        # Only when RUBRIC.md is the assignment's Canvas rubric (another output's isn't).
+        assignment = {"use_rubric_for_grading": m.get("use_rubric_for_grading"),
+                      "rubric": [{"description": d} for d in m.get("rubric_criteria") or []]}
+        if rmarks.marks_required(challenge / "RUBRIC.md", assignment):
+            print("\n⚠ This assignment grades from its rubric in Canvas, and no grading pass "
+                  f"wrote rubric marks (_pass<N>/{rmarks.MARKS_FILE}). Grades can't go into "
+                  "Canvas without them: run the passes again, picking a rating per criterion.")
+        return None, 0
+    sums = rmarks.totals(rows)
+    changed = [k for k in sums if float(score_by_key.get(k, sums[k])) != sums[k]]
+    for k, total in sums.items():
+        score_by_key[k] = total
+    rmarks.write_marks(fb / rmarks.MARKS_FILE, rows)
+    flagged = [r for r in rows if r["flagged"]]
+    print(f"-> {fb / rmarks.MARKS_FILE}  (rubric marks: {len(sums)} student(s) × "
+          f"{len(rows) // max(len(sums), 1)} criteria; each total is the sum of the marks"
+          + (f"; {len(changed)} differ from the totals the passes gave)" if changed else ")"))
+    if flagged:
+        print(f"   ⚑ {len(flagged)} criterion mark(s) where the passes were more than one "
+              "rating apart — review these first:")
+        for r in flagged:
+            print(f"     {r['key']}: {r['criterion']} -> {r['rating']} ({r['passes']})")
+    return rows, 0
+
+
+def refresh_marks(fb: Path, challenge: Path, score_max: str | None, prefix: str | None) -> int:
+    """--refresh-marks (#666): after a mark changed in feedback/_marks.csv, rebuild
+    _all_comments.md from it (each total the marks' sum, one line per criterion) and
+    the feedback files' comments. Changes nothing else."""
+    marks_path = fb / rmarks.MARKS_FILE
+    rubric = rubric_ratings(challenge / "RUBRIC.md")
+    if not marks_path.is_file() or not rubric:
+        print(f"Nothing to refresh: {marks_path} or RUBRIC.md's ratings aren't there.",
+              file=sys.stderr)
+        return 1
+    marks, problems = rmarks.read_marks(marks_path, rubric)
+    if problems:
+        print("\n⛔ feedback/_marks.csv doesn't fit RUBRIC.md, so nothing was changed:",
+              file=sys.stderr)
+        for p in problems:
+            print(f"   - {p}", file=sys.stderr)
+        return 1
+    with marks_path.open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    score_by_key = rmarks.totals(rows)
+    compiled, _ = compile_all_comments(fb, score_by_key, score_max, prefix, rows)
+    print(f"-> {fb}/_all_comments.md  ({compiled} student(s) with their marks and totals from "
+          f"{marks_path.name}; nothing else changed)")
+    return 0
 
 
 def main() -> int:
@@ -309,6 +491,12 @@ def main() -> int:
                          "a softer one-line acknowledgment. Pass when you know the cohort "
                          "is uncalibrated by design (e.g. a fresh assignment with no prior "
                          "TA grades to anchor against).")
+    ap.add_argument("--rebuild-marks", action="store_true",
+                    help="#666: rebuild feedback/_marks.csv from the passes even though a mark "
+                         "was changed in it since the last run (discards those changes).")
+    ap.add_argument("--refresh-marks", action="store_true",
+                    help="#666: after a mark changed in feedback/_marks.csv, update "
+                         "_all_comments.md from it; changes nothing else.")
     args = ap.parse_args()
 
     if args.challenge_dir:
@@ -320,6 +508,10 @@ def main() -> int:
         return 1
 
     fb = Path(args.feedback_dir)
+    if args.refresh_marks:
+        return refresh_marks(fb, Path(args.challenge_dir) if args.challenge_dir else fb.parent,
+                             args.score_max,
+                             Path(args.challenge_dir).name if args.challenge_dir else None)
     gfiles = sorted(fb.glob("_grader*.csv"))
     if args.expected < 1:
         print(f"--expected must be >= 1; got {args.expected}.", file=sys.stderr)
@@ -362,7 +554,13 @@ def main() -> int:
         # <KEY>.md so downstream reidentify + push have the artifacts they expect.
         pn = next(iter(per_pass))  # the only one
         only = per_pass[pn]
-        summary_rows = [{"key": k, "score": only[k]["score"],
+        challenge_dir = Path(args.challenge_dir) if args.challenge_dir else fb.parent
+        score_by_key = {k: only[k]["score"] for k in sorted(only)}
+        marks_rows, rc = apply_marks(fb, challenge_dir, [pn], sorted(only), score_by_key,
+                                     args.rebuild_marks)
+        if rc:
+            return rc
+        summary_rows = [{"key": k, "score": score_by_key[k],
                          "one_line_reason": only[k]["one_line_reason"]}
                         for k in sorted(only)]
         summary_path = fb / "_summary.csv"
@@ -371,8 +569,8 @@ def main() -> int:
         missing = len(only) - copied
         # Compile _all_comments.md from winner per-student files (grade-only outputs
         # without per-student .md skip cleanly because compile_all_comments returns 0)
-        score_by_key = {k: only[k]["score"] for k in sorted(only)}
-        compiled, ac_missing = compile_all_comments(fb, score_by_key, args.score_max, cd_prefix)
+        compiled, ac_missing = compile_all_comments(fb, score_by_key, args.score_max, cd_prefix,
+                                                    marks_rows)
         print(f"Single-grader calibration mode (--expected 1): no consensus to compute.")
         print(f"  -> {summary_path}  ({len(summary_rows)} rows, copy of _grader{pn}.csv)")
         if missing == len(only) and copied == 0:
@@ -402,7 +600,7 @@ def main() -> int:
         print(f"\n⚠️  --uncalibrated: acknowledged. {anchor_evidence}.")
         print("   Unanimity below does NOT confirm rubric correctness. Re-validate")
         print("   the rubric's REQUIRED vs OPTIONAL against the student-facing task")
-        print("   page (issue #102) before approving the push.\n")
+        print("   page (issue #102) before approving the grades for Canvas.\n")
         uncalibrated_run = True
     else:
         print()
@@ -485,6 +683,32 @@ def main() -> int:
         print(f"{k:14} " + " ".join(f"{x:>5}" for x in sc) +
               f" {consensus:>9} {spread:>7} {'YES' if flag else '':>5}")
 
+    # #666: on rubric marks, each total is the sum of the combined marks.
+    score_by_key = {r["key"]: r["consensus"] for r in rows}
+    marks_rows, rc = apply_marks(fb, Path(args.challenge_dir) if args.challenge_dir else fb.parent,
+                                 pass_numbers, keys, score_by_key, args.rebuild_marks)
+    if rc:
+        return rc
+    for r, srow in zip(rows, summary_rows):
+        r["consensus"] = srow["score"] = score_by_key[r["key"]]
+    flagged = [(k, sc, score_by_key[k], sp) for k, sc, _, sp in flagged]
+
+    # #192 Sprint 3: audit each consensus tier against the NLP evidence priors.
+    # Loads feedback/_signals.json (written by grader_signals.py --rubric); if absent,
+    # the conflict columns stay False and nothing else changes.
+    signals_path = fb / "_signals.json"
+    signals = (json.loads(signals_path.read_text(encoding="utf-8"))
+               if signals_path.exists() else {})
+    consensus_scores = [r["consensus"] for r in rows]
+    lo, hi = (min(consensus_scores), max(consensus_scores)) if consensus_scores else (0.0, 0.0)
+    conflicts: list[tuple[str, str]] = []
+    for r in rows:
+        cflag, creason = conflict_check(r["consensus"], lo, hi, signals.get(r["key"], {}))
+        r["conflict_needs_review"] = cflag
+        r["conflict_reason"] = creason
+        if cflag:
+            conflicts.append((r["key"], creason))
+
     n = len(keys)
     print(f"\nConsistency over {n} submissions ({len(graders)} graders): "
           f"exact {exact}/{n}, within 0.25 {within25}/{n}, within 0.5 {within50}/{n}; "
@@ -496,17 +720,27 @@ def main() -> int:
     if uncalibrated_run:
         print("  (uncalibrated cohort — these stats measure rubric CONSISTENCY across")
         print("   passes, NOT rubric CORRECTNESS. Re-validate rubric premise against")
-        print("   the task page before approving the push.)")
+        print("   the task page before approving the grades for Canvas.)")
     if flagged:
         print(f"\nNEEDS-REVIEW queue (spread >= {args.flag}) — review these first:")
         for k, sc, con, sp in flagged:
             print(f"  {k}: graders {sc} -> consensus {con} (spread {sp})")
 
-    # 1. _consensus.csv — per-grader columns + consensus + spread + needs_review
+    if conflicts:
+        print(f"\nCONFLICT queue (#192 — tier vs evidence priors; never auto-moved): "
+              f"{len(conflicts)} case(s) routed to a human:")
+        for k, reason in conflicts:
+            print(f"  {k}: {reason}")
+    elif signals:
+        print("\nNo tier/evidence conflicts (#192): every consensus tier is consistent "
+              "with the NLP evidence priors.")
+
+    # 1. _consensus.csv — per-grader columns + consensus + spread + needs_review + conflict
     out = Path(args.outfile) if args.outfile else fb / "_consensus.csv"
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["key", *names, "consensus", "spread", "needs_review"])
+        w = csv.DictWriter(f, fieldnames=["key", *names, "consensus", "spread", "needs_review",
+                                          "conflict_needs_review", "conflict_reason"])
         w.writeheader()
         w.writerows(rows)
     print(f"\n-> {out}  (consensus = majority score ≥2 graders agree on, else median)")
@@ -538,7 +772,8 @@ def main() -> int:
     # with `## <KEY>  ·  <score>[/<max>]` headers. Grade-only outputs (no per-
     # student .md) cleanly produce 0 compiled blocks; tool stays quiet then.
     score_by_key = {r["key"]: r["consensus"] for r in rows}
-    compiled, ac_missing = compile_all_comments(fb, score_by_key, args.score_max, cd_prefix)
+    compiled, ac_missing = compile_all_comments(fb, score_by_key, args.score_max, cd_prefix,
+                                                marks_rows)
     if compiled:
         print(f"-> {fb}/_all_comments.md  ({compiled} comment block(s) compiled "
               f"for instructor review/edit"

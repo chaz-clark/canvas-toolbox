@@ -30,14 +30,14 @@ runtime_data:
 
 **Who uses it**: BYU-Idaho instructors and instructional designers who want to improve an existing Canvas course or validate a new one before it goes live.
 
-**Example**: "I uploaded my STAT 310 export. The agent found that Sprint 3 had no overview page (extraneous load, Surface phase gap) and no transfer-level assessment (Deep→Transfer gap). Using Toyota gap analysis, it traced both to a missing module template. It proposed a consolidation plan, I approved it, and it applied all 11 changes via the API in one pass."
+**Example**: "I ran the audit on my STAT 310 course. The agent found that Sprint 3 had no overview page (extraneous load, Surface phase gap) and no transfer-level assessment (Deep→Transfer gap). Using Toyota gap analysis, it traced both to a missing module template. It proposed a consolidation plan, I approved it, and it applied all 11 changes via the API in one pass."
 
 ---
 
 ## Agent Quickstart
 
-1. **Load**: Provide the Canvas course export ZIP path and your Canvas API token + course ID via environment variables.
-2. **Parse**: Agent calls `parse_course_export(zip_path)` — extracts the IMSCC manifest and builds a structured map of all modules, pages, assignments, quizzes, and discussions.
+1. **Load**: Provide your Canvas API token + course ID via environment variables.
+2. **Parse**: Agent runs `canvas_sync.py` to mirror the live course into `course/`, then builds a structured map of all modules, pages, assignments, quizzes, and discussions from that mirror. `.imscc` export parsing is deprecated (see Agent Instructions above) — the course mirror is the only supported way to read course content.
 3. **Audit**: Agent calls `analyze_cognitive_load(course_data)` — scores the course and returns a prioritized list of issues tagged by cognitive load type, Hattie phase gap, and severity.
 4. **Gap Analysis**: For each issue, agent frames the finding as a Toyota A3 gap: current state → target state → gap → root cause → countermeasure. This is the change plan format.
 5. **Research**: For each flagged issue, agent optionally calls `fetch_byui_resources(topic)` to pull relevant guidance from teach.byui.edu.
@@ -250,14 +250,14 @@ The agent checks for all of the above and flags deviations with a suggested fix.
 
 ### Prerequisites
 - Python 3.10+, uv
-- `.env` with `CANVAS_API_TOKEN`, `CANVAS_BASE_URL`, `CANVAS_COURSE_ID`
+- `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --popup`, never in chat)
 - `course/` folder populated via `canvas_sync.py --init` (see below)
 
 ### Setup
 ```bash
 uv sync
 cp .env.example .env
-# Add CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID
+# Add CANVAS_COURSE_ID; then cb_enter_token.py --popup for the token
 ```
 
 ### Using canvas_sync.py
@@ -272,10 +272,10 @@ uv run python lib/tools/canvas_sync.py --init
 uv run python lib/tools/canvas_sync.py --status
 
 # Push local edits to Canvas
-uv run python lib/tools/canvas_sync.py --push
+uv run python lib/tools/canvas_sync.py --update
 
 # Push one module only
-uv run python lib/tools/canvas_sync.py --push "sprint-2-api-dag"
+uv run python lib/tools/canvas_sync.py --update "sprint-2-api-dag"
 
 # Accept a direct Canvas edit (Canvas → local)
 uv run python lib/tools/canvas_sync.py --pull course/sprint-1-setup-dag-demo/sprint-1-overview.html
@@ -300,7 +300,7 @@ course/
 **What is NOT pulled**: gradebook, submissions, enrollments, student data — Canvas-generated, not instructor-authored.
 
 ### Prerequisites
-- `.env` with `CANVAS_API_TOKEN`, `CANVAS_BASE_URL`, `CANVAS_COURSE_ID`
+- `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --popup`, never in chat)
 - `course/` folder populated via `canvas_sync.py --init`
 
 ---
@@ -421,7 +421,7 @@ Modified (2 files):
   M  course/sprint-3-sftp-dag/w06-dw-lab-2-conformed-date-time-dimensions.json  [Assignment]
   M  course/sprint-4-mongo-dag/w08-dw-lab-3-support-case-analytics.json  [Assignment]
 
-Run --push to sync changes to Canvas.
+Run --update to sync changes to Canvas.
 ```
 
 ---

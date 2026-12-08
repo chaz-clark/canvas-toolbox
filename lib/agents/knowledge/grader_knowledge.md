@@ -103,7 +103,7 @@ The default invocation is `grader_fetch.py` — one command lands at a fully-de-
 
 ```
 grader_fetch.py --challenge-dir grading/<asg> --assignment-id <aid>
-  ├─ STEP A: Roster pre-fetch (DEFAULT ON; --no-roster opts out)
+  ├─ STEP A: The course's students (ALWAYS; a failure stops the fetch)
   │     GET /courses/:cid/users?enrollment_type[]=student
   │     → .known_names.txt populated with ALL enrolled students
   │     (not just submitters — catches peer mentions of non-submitters)
@@ -123,21 +123,22 @@ grader_fetch.py --challenge-dir grading/<asg> --assignment-id <aid>
   │     Bot-walled URLs (Google) fail loud with an OPERATOR RESCUE
   │     runbook in the stub itself — retry-first (intermittent block,
   │     ~60% first-try success; ~94% by third retry), manual paste
-  │     as fallback. Setup once per machine:
-  │       uv run playwright install chromium  (~92 MB)
+  │     as fallback. First use per computer downloads
+  │       its browser itself (~92 MB, once)
   │
   ├─ STEP C: De-identify (auto-chain; --no-chain opts out)
   │     detect_adapter() picks docx / databricks / text / pdf / xlsx /
   │     jupyter from file extensions in submissions_raw/
   │     → writes submissions_deid/<KEY>.md + .keymap.json (gitignored)
   │
-  │     QUARANTINE PATH (issue #50, v0.34.4 — grader_deidentify_docx):
+  │     SET-ASIDE PATH (issues #50, #538 — Word and PDF format adapters):
   │     If a letter has no Name: header, no From: letterhead, and no
-  │     recognized sign-off-then-name pattern, the file is written to
-  │     submissions_deid/_REVIEW/ instead of submissions_deid/. The
-  │     agent chain stops (non-zero exit) until the operator hand-clears.
-  │     Roster-completeness warning also fires when .known_names.txt
-  │     is empty or short (<80% of submission count).
+  │     recognized sign-off-then-name pattern, AND .known_names.txt is
+  │     missing or empty, the file is written to the
+  │     set-aside folder submissions_deid/_REVIEW/ instead. The agent
+  │     chain stops (non-zero exit) until the instructor clears it. With
+  │     a full known-names list it goes through, scrubbed with the list
+  │     (a nickname the student signs with isn't on it).
   │
   └─ STEP D: Name-leak check (auto-chain; same opt-out as Step C)
         grader_name_leak_check.py against submissions_deid/
@@ -177,7 +178,7 @@ The grader evaluates the **soundness of the approach**, not whether the numbers 
 
 ### The five rules
 
-1. **Holistic, not additive.** No per-criterion point arithmetic that students can game by gluing together rubric-keyword fragments. Score against the named band (Meets / Developing / Does Not Yet Meet, or named tiers — see §11) as a single judgment.
+1. **Holistic, not additive.** No per-criterion point arithmetic that students can game by gluing together rubric-keyword fragments. Score against the named band (Meets / Developing / Does Not Yet Meet, or named tiers — see §11) as a single judgment. **The one exception (#583, #666):** an assignment that grades from its rubric in Canvas. Canvas itself makes that grade the sum of the rubric's ratings, so each grading pass picks one rating per criterion (its **rubric marks**) and the grade is their sum — see §4, "Rubric marks".
 2. **No-single-right-answer work.** Big-data, design, writing, and reflective assignments have multiple correct paths. A student who preps/slices/argues differently and **explains it** is correct. Penalize unjustified deviation, not deviation itself.
 3. **The answer key is a reference, not a gate.** When provided, the answer key sets a known-good baseline. Submissions that diverge but defend the choice score the same band; submissions that match by coincidence without reasoning do not score higher.
 4. **Honor course-specific equivalences.** Configurable, not universal. ds460's example: `Spark SQL == DataFrame API`. The setup interview captures these as the `policies.language_equivalence` field; the grader prompt loads them.
@@ -239,6 +240,17 @@ A single LLM judgment is not stable enough for grading. Three independent grader
 3. **Spread** = max(scores) − min(scores). Auto-flag `spread ≥ 0.5` (in a 0–4 scale; tune per scale) to the NEEDS-REVIEW queue.
 4. The instructor reviews the flagged set; the unflagged set ships.
 
+### Rubric marks — an assignment that grades from its rubric in Canvas (#583, #666)
+
+`grader_fetch` says so when it downloads (and records `use_rubric_for_grading` in `.assignment_meta.json`); `RUBRIC.md` must match the Canvas rubric first (#665). Then:
+
+- **Each pass** also writes `feedback/_pass<N>/_marks.csv`, columns `key,criterion,rating,points`: one row per student per criterion of `RUBRIC.md`, with a rating `RUBRIC.md` lists and its points (on a criterion whose points are a range, any points within that rating's range). Its `_grader<N>.csv` keeps its shape, `key,score,one_line_reason`, with the score the marks' sum.
+- **`grader_consensus.py`** combines them per criterion into `feedback/_marks.csv`, columns `key,criterion,rating,points,passes,flagged`: the rating most passes chose (same rating and points), else the middle one by points (the lower middle one for an even count). A criterion where the passes were more than one rating apart is flagged (`flagged=yes`). Each student's total in `_consensus.csv` and `_summary.csv` becomes the sum of the combined marks; both files keep their shape. A pass without marks when others have them, or marks that don't fit `RUBRIC.md`, stop consensus.
+- **All comments** (`_all_comments.md`) shows one line per criterion under each `## KEY · score` heading, with flags marked.
+- **Changing a grade** means changing a mark in `feedback/_marks.csv` (keyed by de-identification code, no names, AI-readable). The grade update sends each student's marks' sum. A grade typed in the review sheet that isn't the sum stops it (`[rubric_marks_differ]`), as does a student with no marks (`[rubric_marks_missing]`) or marks that don't fit `RUBRIC.md` (`[rubric_marks_invalid]`). A change to `_marks.csv` after the review was confirmed needs a new review. Consensus never overwrites a changed mark (it stops unless `--rebuild-marks`); `grader_consensus.py --refresh-marks` updates All comments from `_marks.csv` and changes nothing else.
+- **Corrections carry the marks (#668).** `grader_correct` takes the new marks in CSV columns named after the Canvas rubric's criteria (a rating name, or points: any points up to the criterion's on a range criterion, elsewhere a rating's points). A blank cell keeps the mark Canvas holds now; every criterion is sent, so the rubric in Canvas is whole after a correction. A blank grade becomes the marks' sum; a grade that isn't their sum stops, and so does a new grade with no marks (the stop shows the sum the marks in Canvas give). Marks moved with the same total are a change (`[MARKS]`, `--allow-change`). The marks are sent with the grade, logged before and after in the corrections ledger, and checked in the read-back that follows the update (the submissions list carries `rubric_assessment`). Verified on a local Canvas 2026-12-05: marks and grade landed and read back.
+- **The grade update sends the marks to Canvas (#667)** with each grade: for each criterion, its points and the rating's id (points only on a range criterion, where Canvas picks the rating from the points), no per-criterion comments. They are matched to the Canvas rubric by criterion and rating name, and a rating's points must be its points in Canvas (`[rubric_marks_unmatched]` stops the run before anything is sent). The preview lists them; after the update they are read back (`include[]=rubric_assessment`, since Canvas's answer to the update doesn't carry them), with the grade, because Canvas sets the grade from the rubric and marks that landed partly would change it: marks or a grade that aren't the ones sent are Not done, marks that couldn't be read are Unsure, and either ends the run with exit 2. A held grade sends no marks. A rubric already filled in Canvas counts as an existing grade; one filled in with no grade is `rubric_filled`, which `--regrade` replaces. On a shared group grade Canvas fills every member's rubric from whichever member is graded, as it does the grade, so the marks go with the representative (a member's own grade typed in the review sheet is refused, #677); graded individually, each member's marks go with their own grade.
+
 ### Why three (not two, not five)
 
 - Two can't break a tie without a third pass anyway.
@@ -255,7 +267,7 @@ The 3-pass consensus protocol is the design's inter-rater-reliability + bias gua
 
 **OFFER, don't assume.** Before finalizing or pushing any LLM-graded batch, **explicitly offer the 3-pass consensus** and get the operator's explicit decline before proceeding single-pass. Do not silently collapse to 1 pass under "just grade them in parallel" pressure. The cost of the extra 2 passes is small; the cost of shipping wrong grades is large.
 
-**Enforced at the push seam:** [grader_push.py](../../tools/grader_push.py) `--mark-reviewed` refuses to mark an LLM-graded run reviewed (and therefore `--push`-eligible) unless:
+**Enforced at the push seam:** [grader_push.py](../../tools/grader_push.py) `--mark-reviewed` refuses to mark an LLM-graded run reviewed (and therefore `--update`-eligible) unless:
 
 1. `feedback/_consensus.csv` exists, AND
 2. it is at least as fresh as the newest `feedback/_grader*.csv` (so the consensus reflects the current passes, not a stale prior run).
@@ -451,13 +463,13 @@ Pushing instructor → Canvas is the **authorized owner writing to the system of
 
 1. **Resolve user_id** by matching the submissions API to the keyed download filename. The push never needs a name — the keymap maps `key → user_id`.
 2. **PUT** `posted_grade` and (optionally) the student `comment`.
-3. **Dry-run by default.** Real push requires `--push`.
-4. **Required review gate:** `--mark-reviewed` is a marker (e.g. timestamp file) the instructor sets after eyeballing the per-student sheets. `--push` refuses to run without it. The marker is **auto-invalidated if any comment changed** after it was set (mtime comparison) — you can't "approve" a state and then mutate the state.
+3. **Dry-run by default.** A real update to Canvas requires `--update`.
+4. **Required review gate:** `--mark-reviewed` is a marker (e.g. timestamp file) the instructor sets after eyeballing the per-student sheets. `--update` refuses to run without it. The marker is **auto-invalidated if any comment changed** after it was set (mtime comparison) — you can't "approve" a state and then mutate the state.
 5. **Validate on the Test Student first.** Push to the Test Student (the role Canvas provides), inspect in the gradebook, clear it. Then push the real batch.
 6. **Idempotent.** Keys already in the audit log are skipped — late-add re-runs never duplicate. `--force` overrides.
 7. **Default-exclude Test Student + inactive (issue #61, v0.40+).** The push surface filters by active `StudentEnrollment`. Test Student and withdrawn/completed/rejected enrollments don't reach the plan; their user_ids print in an excluded-list block before the plan. `--include-inactive` reverts.
 8. **Pre-push comment-collision guard (issue #62, v0.41+).** For every pushable comment row, `grader_push` peeks at the existing `submission_comments` thread through the FERPA-safe deid layer (issue #65). Comments from non-self authors within `--collision-window-days` (default 14) surface as warnings before the push gate. **The grade is safe; qualitative comments cause harm** — a stale TA exchange or a student who already replied means a new LLM comment risks duplicating or contradicting human grading. Operator must type `collisions` to acknowledge OR pass `--allow-collisions` to bypass the interactive step. `--skip-if-student-replied` drops rows where the latest comment is from the student (`author_role=self`). `--grade-only` pushes skip the check entirely (grade is objective). `--no-collision-check` opts out.
-9. **Availability awareness + first-class retract (issue #63, v0.42+).** `grader_push` fetches the target assignment's `lock_at`/`unlock_at`; if the assignment is locked AND a pushable comment contains resubmit-style language (resubmit / redo / new template / wrong file / try again / use the right version), the tool surfaces a warning. **Students can't act on instructions they can't reach** — fix the underlying course-state issue (extend the window, or remove the resubmit ask) before pushing. Operator types `locked` to ack OR passes `--allow-locked-resubmit`/`--no-lock-check`. **Retract:** every comment push records a `- KEY: comment ID pushed to assignment AID` line in `.push_log.md`. `--retract` (optionally `--retract-keys K1,K2`) DELETEs those comments via Canvas's `/submissions/:uid/comments/:cid` and appends a matching `retracted` ledger line. The hand-rolled "DELETE the wrong comments" Python becomes a one-flag fix.
+9. **Availability awareness + first-class retract (issue #63, v0.42+).** `grader_push` fetches the target assignment's `lock_at`/`unlock_at`; if the assignment is locked AND a pushable comment contains resubmit-style language (resubmit / redo / new template / wrong file / try again / use the right version), the tool surfaces a warning. **Students can't act on instructions they can't reach** — fix the underlying course-state issue (extend the window, or remove the resubmit ask) before pushing. Operator types `locked` to ack OR passes `--allow-locked-resubmit`/`--no-lock-check`. **Retract:** every comment sent records a `- KEY: comment ID updated on assignment AID` line in `.push_log.md` (`pushed to assignment` before 2.12.4; both are read). `--retract` (optionally `--retract-keys K1,K2`) DELETEs those comments via Canvas's `/submissions/:uid/comments/:cid` and appends a matching `retracted` ledger line. The hand-rolled "DELETE the wrong comments" Python becomes a one-flag fix.
 10. **Regression direction gate (issue #96, v0.60.0+).** `grader_push` fetches each submission's current Canvas grade and **refuses to LOWER an existing non-empty grade** without `--allow-lower`. Three grade families are direction-checked: numeric (incl. `92%`), letter grades (`F` < `D-` < `D` < `D+` < `C-` < `C` < `C+` < `B-` < `B` < `B+` < `A-` < `A` < `A+`), and pass/fail (`incomplete` < `complete`). Class mismatches (numeric vs letter, letter vs pass/fail) and unrecognized grade strings refuse the push and ask for manual review — a grade we can't classify is a grade we can't direction-check. Every row prints `pushed KEY: before → after`; every push-log line records `grade <before> → <after>`. Raising or filling an empty/excused grade proceeds normally. See "Out-of-band drops and re-submissions" below for the lived failure mode that motivated this.
 
 ### Per-assignment-scoped idempotency
@@ -524,6 +536,15 @@ Before assigning a score to a key:
 
 **What this is NOT.** This is NOT a "trust the existing grade unconditionally" rule. The instructor's manual regrade or a genuine error correction is a legitimate downward move — the bypass at push is `--allow-lower`. But the DEFAULT is anchor-to-existing; deviation requires explicit reason; lowering is the highest-stakes deviation and gets the loudest surface.
 
+### Post-push workflow-state repair (issue #226, v1.7.25+)
+
+A student who **resubmits after being graded** resets `workflow_state` to `"submitted"`. Re-applying the grade doesn't always transition it back to `"graded"`, so the grade IS posted but the instructor's To-Do still reads "needs grading" (2026-07-22: 31 submissions stuck across 6 assignments). Two surfaces:
+
+- **`grader_push.py`** verifies the just-pushed rows after the push and warns; `--auto-fix-workflow` idempotently re-posts the SAME grade to force the transition.
+- **`grader_audit_workflow.py --check / --fix`** scans an assignment (or `--all-assignments`) for the same stuck state across existing grades and repairs it.
+
+**The guardrail:** the re-post ONLY re-sends the grade Canvas already carries — a state repair, never a new or changed grade. So it stays *outside* the HG-5 review gate (there is nothing new or AI-drafted to review) without being a backdoor around it, and — as a sanctioned `lib/tools/` tool — it is the path the `grade_guardian` hook (#213) expects, instead of the manual API re-post that the incident used. Live-course writes still pass `canvas_course_guard` (`--allow-enrolled`); `pending_review` (moderated) and ungraded submissions are left untouched.
+
 ### Standard Work — the task page is the source of truth, NOT the answer key (issue #102, v0.63.0+)
 
 The DS 250 U4T3 incident (2026-06-25) surfaced a high-stakes failure mode that's distinct from the regression / consensus / review-gate threads. The rubric was built from the **solution code** (which plotted feature importances) and required a chart. The student-facing task page said *"it doesn't say you have to graph the permutation importances, but I would like to"* — the chart was OPTIONAL. The rubric inherited a REQUIREMENT from the answer key that the task page explicitly called OPTIONAL. Result: confident, unanimous (3/3) consensus on the wrong rubric → 4 students wrongly marked incomplete.
@@ -579,7 +600,7 @@ Canvas group assignments (those with a non-zero `group_category_id`) deliberatel
    - Reidentify does NOT mirror (each member's row stands alone)
    - Push pushes every row as today
 
-**Operator override on shared-grade.** Sometimes one member of a shared-grade group needs an individual grade (didn't contribute, extension granted, etc.). The operator sets `final_grade` on that member's mirrored row. The push gate keeps the row (instead of dropping it) and pushes it individually WITHOUT `comment[group_comment]=true` — Canvas grades just that one member; the rep's row still distributes the shared grade to the others.
+**A member's own grade on a shared grade is refused (#677).** Sometimes one member of a shared-grade group needs an individual grade (didn't contribute, extension granted, etc.). According to Canvas's code there is no way to give it: on such an assignment `AbstractAssignment#grade_student` grades every member of the group unless the assignment grades students individually (only excusing a student is per student), so a grade sent for one member regrades the whole group, and whichever row went last set everyone's grade. The grade update therefore refuses a mirrored row with its own `final_grade`, before anything is sent, naming the member and the way out: clear the grade (they get the group's), or switch the assignment to grading students individually and bring the submissions in again from Canvas (point 4 below). Before 2.26.1 the row was sent "individually", which regraded the group.
 
 **Standard Work — the agent's grading flow on a group assignment:**
 
@@ -596,8 +617,8 @@ The review gate is the **core human-in-the-middle promise** — non-negotiable i
 
 **The keyless agent grading-protocol default:**
 
-1. **"grade X" produces the review artifact and STOPS.** When the operator says "grade KC1," the agent's terminal state for that command is: `_grader<n>.csv` per pass + `feedback/_all_comments.md` + per-student `feedback/<KEY>.md` files exist; `--mark-reviewed` has NOT been run; `--push` has NOT been run. Period.
-2. **Pushing is a SEPARATE step.** After producing the review artifact, the agent offers the review summary ("ready for your review of `_all_comments.md`") and waits. The operator then reviews the comments, types `reviewed` at the `grader_push --mark-reviewed` prompt themselves, and explicitly approves the `--push`.
+1. **"grade X" produces the review artifact and STOPS.** When the operator says "grade KC1," the agent's terminal state for that command is: `_grader<n>.csv` per pass + `feedback/_all_comments.md` + per-student `feedback/<KEY>.md` files exist; `--mark-reviewed` has NOT been run; `--update` has NOT been run. Period.
+2. **Pushing is a SEPARATE step.** After producing the review artifact, the agent offers the review summary ("ready for your review of `_all_comments.md`") and waits. The operator then reviews the comments, types `reviewed` at the `grader_push --mark-reviewed` prompt themselves, and explicitly approves the `--update`.
 3. **The agent NEVER chains grade-then-push** under "do it now" / "now grade those late ones" / "batch them through" pressure. "Now" is fine for the grading phase; it does NOT extend to the push phase. If the operator says "now push them," ask which keys are being pushed and confirm `_all_comments.md` was reviewed — never auto-push from grading momentum.
 4. **The agent NEVER passes `--yes` to `grader_push --mark-reviewed` on the LLM-comment path.** As of v0.62.0, the tool refuses this combination ([grader_push.py:888-905](../../tools/grader_push.py#L888-L905)) — but the agent's protocol-level rule predates the seam check: the attestation is the human's act, not the agent's, regardless of what flag would technically allow bypass.
 
@@ -644,7 +665,7 @@ Quarter-points (e.g. 3.25, 3.5, 3.75) place a submission **within a band**, not 
 
 ### Enumerated rubric items with bound feedback (OPEN, from PrairieLearn / Gradescope)
 
-Have the grader **select from named tiers + canned feedback fragments per tier**, not emit a free-form band. Each tier ships a structured `{points, canned_feedback_template}` payload; the grader fills the template variables. This is the strongest known lever for cross-grader consistency. **Not in the round-1 or round-2 beta.** Designed; opens an "enumerated rubric" v2 of this skill.
+Have the grader **select from named tiers + canned feedback fragments per tier**, not emit a free-form band. Each tier ships a structured `{points, canned_feedback_template}` payload; the grader fills the template variables. This is the strongest known lever for cross-grader consistency. **Not in the round-1 or round-2 beta.** Designed; opens an "enumerated rubric" v2 of this skill. The first step shipped for assignments that grade from their rubric in Canvas: picking a rating per criterion (§4, "Rubric marks", #666); feedback fragments per rating are not built.
 
 ---
 

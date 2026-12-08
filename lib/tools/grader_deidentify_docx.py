@@ -66,11 +66,13 @@ sys.path.insert(0, str(Path(__file__).parent))
 from grader_deidentify_databricks import (  # noqa: E402
     EMAIL_RE,
     USERPATH_RE,
+    redact_handle_urls,
     SECRET_PREFIX_RE,
     SECRET_ASSIGN_RE,
     key_for,
     check_stale_prefix_files,
     expand_name_terms,  # issue #47 — decompose roster names into parts
+    roster_weakness,    # issue #538 — one free-form rule for every adapter
 )
 
 NAME_RE = re.compile(r"^\s*name\s*[:\-]\s*(.+?)\s*$", re.I | re.M)
@@ -176,9 +178,9 @@ def extract_sign_off_names(lines: list[str]) -> list[str]:
 
 def collect_structural_names(lines: list[str]) -> list[str]:
     """Union of all structural name-detection paths. Used by main() to (a) feed
-    the scrub-term list AND (b) decide whether to quarantine the file: if NO
-    structural path catches a name, confidence is too low to ship without
-    operator review (issue #50 quarantine trigger)."""
+    the scrub-term list AND (b) decide where the file goes: with NO structural
+    name and an incomplete known-names list, it goes to the set-aside folder for
+    review (issues #50, #538)."""
     out: list[str] = []
     header = extract_name(lines)
     if header:
@@ -212,6 +214,7 @@ def scrub(text: str, structural_names: list[str], extra_names: list[str]) -> tup
     # the name-token pass leaves the domain behind.
     text, k1 = EMAIL_RE.subn("[REDACTED]", text)
     text, k2 = USERPATH_RE.subn("[REDACTED]", text)
+    text, kU = redact_handle_urls(text)
     text, k3 = SECRET_PREFIX_RE.subn("[REDACTED-SECRET]", text)
     text, k4 = SECRET_ASSIGN_RE.subn(r"\1=[REDACTED-SECRET]", text)
     n_count = 0
@@ -220,7 +223,7 @@ def scrub(text: str, structural_names: list[str], extra_names: list[str]) -> tup
         # ordinary words ("same"/"evidence").
         text, k = re.compile(rf"(?<![A-Za-z]){re.escape(t)}(?![A-Za-z])", re.I).subn("[REDACTED]", text)
         n_count += k
-    return text, n_count + k1 + k2 + k3 + k4
+    return text, n_count + k1 + k2 + k3 + k4 + kU
 
 
 def main() -> int:
@@ -265,10 +268,11 @@ def main() -> int:
 
     # Issue #54 sub-D: refuse to write a second prefix family into this dir.
     check_stale_prefix_files(outdir, args.prefix, cleanup=args.cleanup_legacy)
-    # issue #50 — quarantine directory for files with no structural name detected.
-    # The agent's pipeline reads submissions_deid/<KEY>.md; quarantined files land
-    # in submissions_deid/_REVIEW/<KEY>.md so they're isolated from the agent's
-    # read path until the operator hand-clears them.
+    # issues #50, #538 — the set-aside folder, for a file with no structural name
+    # when the known-names list is incomplete. The agent's pipeline reads
+    # submissions_deid/<KEY>.md; set-aside files land in
+    # submissions_deid/_REVIEW/<KEY>.md, off that read path, until the instructor
+    # clears them.
     review_dir = outdir / "_REVIEW"
 
     files = sorted(indir.glob("*.docx"))
@@ -282,21 +286,15 @@ def main() -> int:
         extra = [ln.strip() for ln in nf.read_text(encoding="utf-8").splitlines()
                  if ln.strip() and not ln.lstrip().startswith("#")]
 
-    # issue #50 — roster-completeness warning. The .known_names.txt roster is the
-    # safety net for the no-structural-name case; if it's missing or short
-    # relative to submission count, names will leak through for unlisted students.
-    if not extra:
-        print(f"  ⚠  WARNING: .known_names.txt is empty or missing. The "
-              f"roster-based peer-mention scrub is OFF. If any submission lacks "
-              f"a structural name (Name:/From:/sign-off), names of unlisted "
-              f"students WILL leak. Run grader_fetch.py with roster pre-fetch "
-              f"(default ON) or populate {nf} manually.", file=sys.stderr)
-    elif len(extra) < len(files) * 0.8:
-        print(f"  ⚠  WARNING: .known_names.txt has {len(extra)} name(s) but "
-              f"{len(files)} submission(s) — roster may be incomplete. Names of "
-              f"unlisted students will leak through if their submissions lack a "
-              f"structural name header. Consider re-running grader_fetch.py with "
-              f"--no-roster removed (default ON).", file=sys.stderr)
+    # issue #50 / #538 — the .known_names.txt roster is the safety net for the
+    # no-structural-name case. When it is missing or empty, a file with no
+    # structural name waits in _REVIEW; otherwise the file goes through.
+    weak = roster_weakness(extra, len(files))
+    if weak:
+        print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "
+              f"goes to the set-aside folder (_REVIEW/) for you to check. Run "
+              f"grader_fetch.py with the class list pre-fetch (default ON) or fill {nf} "
+              f"to let them through.", file=sys.stderr)
 
     keymap = json.loads(mapfile.read_text(encoding="utf-8")).get("map", {}) if mapfile.exists() else {}
     ok = fail = quarantined = 0
@@ -323,11 +321,12 @@ def main() -> int:
         body = SIG_RE.sub(r"\1[REDACTED]", body)  # blank any signature value
         scrubbed, redactions = scrub(body, structural_names, extra)
 
-        # Decide output path: normal vs. quarantine
-        if structural_names:
+        # Decide output path: normal vs. quarantine (#538: only when the roster is weak)
+        if structural_names or not weak:
             out = outdir / f"{key}.md"
             ok += 1
-            status = f"name found ({len(structural_names)} structural)"
+            status = (f"name found ({len(structural_names)} structural)" if structural_names
+                      else "no name line, scrubbed with the known-names list")
         else:
             review_dir.mkdir(parents=True, exist_ok=True)
             out = review_dir / f"{key}.md"
@@ -351,10 +350,9 @@ def main() -> int:
         print(f"\n⛔ {quarantined} file(s) lack any structural name pattern "
               f"(Name:/From:/sign-off). They have been written to:", file=sys.stderr)
         print(f"     {review_dir}", file=sys.stderr)
-        print(f"   These files HAVE been scrubbed against the roster but might "
-              f"still contain inline name mentions the roster missed. The "
-              f"operator MUST manually review each before moving it to "
-              f"{outdir} for grading. The agent pipeline (grader_fetch.py "
+        print(f"   The known-names list is incomplete ({weak}), so these may still "
+              f"carry the author's name. You (the instructor or TA) must check each "
+              f"before moving it to {outdir} for grading. The agent pipeline (grader_fetch.py "
               f"chain) will STOP here because this exit is non-zero.",
               file=sys.stderr)
         return 2

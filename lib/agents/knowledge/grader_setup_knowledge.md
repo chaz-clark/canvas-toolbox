@@ -65,9 +65,9 @@ interview's remaining steps + flagging edge cases.
 | Canvas `submission_type` + file ext | Adapter (`grader_fetch.py` auto-chains) | Notes |
 |---|---|---|
 | `online_text_entry` (Canvas wraps to .html bare body) | `text` | Most common low-effort case — student types into the box |
-| `online_text_entry` containing a ChatGPT/Gemini share URL (AI Log) | `text` (after `grader_follow_share_url.py` renders the share — auto-chained) | Issue #51, v0.35.x. Detects `chatgpt.com/share/`, `gemini.google.com/share/`, `share.google/aimode/`. Renders via headless Chromium (Playwright). Bot-walled fetches (#53) emit a retry-first OPERATOR RESCUE runbook in the stub. **Setup once per machine:** `uv run playwright install chromium` (~92 MB). |
-| `online_upload` `.docx` | `docx` | Form-field-aware (`Name:` / `Signature:` patterns stripped). **v0.34.4 (#50):** also detects sign-offs (`Sincerely,\n<name>`), letterheads (`From: <name>`); quarantines letters with no structural name into `submissions_deid/_REVIEW/` + non-zero exit. Roster-completeness warning when `.known_names.txt` is empty or short. |
-| `online_upload` `.pdf` | `pdf` | Warns + writes placeholder for image-only PDFs (operator OCRs or skips) |
+| `online_text_entry` containing a ChatGPT/Gemini share URL (AI Log) | `text` (after `grader_follow_share_url.py` renders the share — auto-chained) | Issue #51, v0.35.x. Detects `chatgpt.com/share/`, `gemini.google.com/share/`, `share.google/aimode/`. Renders via headless Chromium (Playwright). Bot-walled fetches (#53) emit a retry-first OPERATOR RESCUE runbook in the stub. **First use per computer:** downloads its browser itself (~92 MB, once). |
+| `online_upload` `.docx` | `docx` | Form-field-aware (`Name:` / `Signature:` patterns stripped). **v0.34.4 (#50):** also detects sign-offs (`Sincerely,\n<name>`), letterheads (`From: <name>`). A letter with no structural name goes to the set-aside folder `submissions_deid/_REVIEW/` + non-zero exit only when `.known_names.txt` is missing or empty (#538). |
+| `online_upload` `.pdf` | `pdf` | Warns + writes placeholder for image-only PDFs (operator OCRs or skips). Same name-line and set-aside rule as Word (#538). |
 | `online_upload` `.xlsx` | `xlsx` | Workbook audit pattern (structure / formulas / formatting / charts; file properties scrubbed) |
 | `online_upload` `.html` w/ `__DATABRICKS_NOTEBOOK_MODEL` marker | `databricks` | Cell-aware extraction from the encoded notebook model |
 | `online_upload` `.html` bare (no Databricks marker) | `text` | Bare HTML body — flat tag-strip via BeautifulSoup |
@@ -117,7 +117,7 @@ If `assignment_spec.md` is missing (because the operator hasn't run `grader_fetc
 
 **Ask:** "Where does it live?"
 
-- In Canvas attached to the assignment → `--rubric-from-canvas <assignment_id>` — the grader pulls it via `GET /assignments/:aid?include[]=rubric`.
+- In Canvas attached to the assignment → `uv run python lib/tools/grader_rubric_fetch.py --assignment-id <id> --challenge-dir grading/<assignment>` (preview), then `--apply` writes `RUBRIC.md` from Canvas: criteria, points and ratings, with each Checkability left as `?` for Step 2.5. It never replaces an existing `RUBRIC.md`.
 - In the course repo as `RUBRIC.md` → `--rubric ./grading/<assignment>/RUBRIC.md`.
 - In a Google Doc / Word file → "Please paste the rubric text into `./grading/<assignment>/RUBRIC.md` — the grader reads from there." (Don't paste into the interview.)
 
@@ -153,6 +153,20 @@ This is an open-ended conversation. The job is to extract from the instructor's 
 6. **Save as `RUBRIC.md`** in the course repo. Future cohorts of the same assignment skip Path C.
 
 Don't promise this is fast. A new rubric for an assignment that's been graded by feel for years is **the work**. Plan 30–60 minutes for Path C. The output is permanent.
+
+#### Step 2.5 — Tag each criterion's checkability, then freeze (all three paths)
+
+Before leaving Step 2 — whichever path produced the rubric — tag **every criterion** in `RUBRIC.md` with a `Checkability` value, so the hybrid grader routes it to the layer that's authoritative for it (issue #192, HG-1). Add a `Checkability` column to the criteria table:
+
+| Tag | The criterion is… | Who's authoritative |
+|---|---|---|
+| `mechanical` | binary / countable — "includes a thesis", "≥3 citations", "code runs" | **NLP** (evidence); LLM confirms |
+| `coverage` | all-of-a-set present — "addresses all 5 prompts", "each regulation discussed" | **shared** — NLP flags, LLM verifies |
+| `judgment` | quality / insight — "critical insight", "synthesis", "clarity" | **LLM** only; NLP gives weak hints |
+
+**Ask, per criterion:** "Could a careful non-expert verify this by looking/counting, or does it take judgment?" Look/count → `mechanical` or `coverage`; takes judgment → `judgment`. When unsure, tag `judgment` (never force regex onto insight — HG-1). A single-dimension holistic rubric (one axis, e.g. an engagement tier) is one `judgment` row.
+
+**Then freeze:** run `grader_rubric.py --rubric RUBRIC.md` — it validates the tags and prints a `checkability fingerprint`. Record that fingerprint (the Stage-0 freeze marker); the extractors derive from the *frozen* rubric. A later fingerprint change means the rubric was edited and the checks need re-freezing (surface it; don't silently grade against a drifted rubric). **The rubric is the source of truth — a rubric edit updates the checks, so the tags live inline in `RUBRIC.md`, never in a companion file.**
 
 ### Step 3 — Critical thinking: scored or formative?
 
@@ -350,7 +364,7 @@ Once the per-assignment config is set, the grader pipeline runs in order:
 3. **Grade** — run N grading passes (N from step 4 outputs[].grader_count); each pass reads de-id'd work + rubric/outcomes + course context + per-instructor voice file.
 4. **Consensus** — majority + spread; auto-flag high-spread to NEEDS-REVIEW.
 5. **Re-identify locally** — instructor reviews per-student files.
-6. **Push gate** — `--mark-reviewed` after eyeball; validates on Test Student; pushes to Canvas via `push_grades.py` (idempotent, per-assignment-scoped).
+6. **Review gate** — `--mark-reviewed` after eyeball; validates on Test Student; pushes to Canvas via `push_grades.py` (idempotent, per-assignment-scoped).
 7. **Wellbeing flags** — keyed `_checkin_flags.md` reaches the instructor before the final push.
 
 Each step's success criteria are checklists from `grader_knowledge.md` §12.

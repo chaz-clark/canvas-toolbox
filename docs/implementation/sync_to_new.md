@@ -145,7 +145,14 @@ uv run python lib/tools/sync_to_new.py --apply --pages-only
 - sync_to_new.py restore logic: ~200 lines
 - Total: ~350 + tests
 
-**Note:** NewQuizzes cannot be restored (Canvas API limitation — questions not exposed)
+**NewQuizzes (#367):** created in the new course by default (the same gate as `canvas_sync.py --push`);
+skipped with a warning only if `CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false`. Each quiz is
+created unpublished with its settings and question items (`canvas_sync`'s payload helpers),
+its assignment group is set with a follow-up PATCH (create ignores it — L32), and it is
+linked into its module. Stimulus/Bank/BankEntry items are read-only to the API and are
+reported, not created. Sandbox-verified on a clone of course 427808 into 427952; the one
+New Quiz there had no question items, so item creation is covered by unit tests, not yet
+by a live quiz with questions.
 
 ---
 
@@ -498,7 +505,7 @@ def create_quiz_question(course_id: str, quiz_id: int, question_data: dict, toke
 
 **Existing pattern location:** `canvas_quiz_questions.py` has quiz question reading patterns
 
-**NewQuizzes limitation:** Cannot create NewQuizzes via API (LTI tool). Skip with warning message.
+**NewQuizzes:** see the Phase 3 note above — built (#367), on by default (opt out: `CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false`).
 
 ---
 
@@ -930,7 +937,8 @@ def rollback_created_items(created_items: dict, course_id: str, token: str):
 ## Known Limitations
 
 ### Cannot Restore (Technical)
-1. **NewQuizzes** — LTI tool, no REST API support
+1. **NewQuiz Stimulus / Bank / BankEntry items** — NewQuizzes themselves are created
+   (#367), but the API documents no write endpoints for these item types
 2. **External Tools** — LTI links are institution-specific
 3. **Course navigation customizations** — Complex Canvas UI state
 4. **Gradebook history** — Not course content

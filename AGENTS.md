@@ -1,7 +1,7 @@
 ---
 name: canvas-toolbox-agents
-description: AGENTS.md for the `canvas-toolbox` repo — a Canvas LMS course-management & audit toolkit. Working style, handoff recognition, learning loop, audit-tool catalog, and external-system lessons.
-version: "0.1"
+description: Constitution for the `canvas-toolbox` repo — a Canvas LMS course-management & audit toolkit. The always-on rules that govern EVERY session (FERPA discipline, the Canvas-write safety doctrine, behavioral principles, git/handoff conventions) plus the index of operating-mode skills. Mode-specific procedure lives in the skills, not here.
+version: "0.2"
 author: chaz-clark
 license: MIT
 metadata:
@@ -11,471 +11,596 @@ metadata:
 
 # Canvas Toolbox
 
-A Canvas LMS course management toolkit — mirrors live Canvas courses to local files, audits structure against an 8-framework instructional-design stack, and applies instructor-approved changes via the Canvas REST API.
+A Canvas LMS course-management toolkit — mirrors live Canvas courses to local files,
+audits structure against an 8-framework instructional-design stack, and applies
+instructor-approved changes via the Canvas REST API.
 
-## Project Purpose
+**This is**: a toolkit for managing Canvas courses as code (mirror, edit, audit,
+update Canvas), an 8-framework audit engine, and a multi-course orchestration system.
+Tool-agnostic (any LLM tool that reads AGENTS.md); built for BYU-Idaho but
+institution-agnostic.
 
-**This is**:
-- A toolkit for managing Canvas courses as code (mirror, edit, audit, push)
-- An 8-framework instructional-design audit engine (Cognitive Load, Hattie 3-Phase, Three Domains, BYUI Taxonomy Explorer, Experiential Learning, Designer Thinking, Course Design Language, Toyota A3)
-- A multi-course orchestration system (master + blueprint + per-section live courses)
-- Tool-agnostic — works with any LLM coding tool that reads AGENTS.md
-- Originally built for BYU-Idaho; designed to be institution-agnostic
+**This is NOT**: a Canvas replacement, a student-facing tool, a VCS for Canvas
+content, or a full New Quizzes / external-tool editor (API limits).
 
-**This is NOT**:
-- A Canvas replacement or LMS
-- A student-facing tool
-- A version-control system for Canvas content (no commit history, no branching, no conflict detection)
-- A NewQuiz or ExternalTool editor (Canvas REST API limitation)
-
-**Audience**: Instructors and instructional designers who edit Canvas courses, want auditable structure, and use LLM coding tools for course design work.
+**Audience**: instructors, and the TAs they authorize, who build and grade Canvas
+courses with an LLM coding tool. They are the **users** every story is written for.
 
 ---
 
-## ⚠️ AI Agent FERPA Discipline
+## How this file works — constitution + skills
 
-**If you are an AI agent working in this repo or a course repo using this toolkit**, the following files are **FERPA Zone 2** and you **MUST NEVER READ THEM**:
+**This file is the constitution: the always-on rules that bind you in EVERY session,
+whatever the task.** The step-by-step procedure for each kind of work lives in a
+**skill** that loads on demand. Read the constitution always; load the skill for the
+mode you're in.
 
-- `grading/.deid_master.csv` — **user_id to name map** (most common violation)
-- `grading/.known_names.txt` — full course roster (names)
-- `grading/*/.keymap.json` — de-id key to filename+user_id map
+### Skills — the operating modes
+
+Load the matching skill *before* doing that kind of work — it carries the full
+playbook (tools, gates, order of operations) so you don't operate from half-memory.
+
+| Skill | Load it for | Examples |
+|---|---|---|
+| **`grading`** | Any grade that could reach a student | fetch → consensus → review → update grades in Canvas; `grader_standing`; disclosure menu |
+| **`course-build`** | Making Canvas match local content | `canvas_sync`, `blueprint_sync`, module settings, offline/`.imscc` |
+| **`audit`** | Read-mostly course-design analysis | `course_audit`, quality check, 8 frameworks, rubric coverage/quality |
+| **`accommodations`** | Per-student interventions | time extensions, late grace, SAS letters, overrides, exemptions, submit-on-behalf |
+| **`ferpa-deid`** | De-id/re-id machinery | `build_deid_master`, de-identify artifacts, re-identify by key, name-leak check |
+| **`title-iv`** | Federal engagement / withdrawal compliance | `course_engagement_audit` (UW/UF/R2T4), Title IV snapshot |
+| **`voicing`** | Writing student-facing text in the instructor's voice | load the course's voicing profile for grading comments / notes — never invent a voice |
+| **`printing`** | Printing student work for manual review | `grader_print` — Word → PDF → printer; the tool prints, you never read the files |
+| **`improve`** | Logging & tracking course improvements | the `IMPROVEMENTS.md` kanban — audit findings + user notes as cards, Backlog → Ready → In Progress → In Review → Done |
+
+Meta/lifecycle tools (`cb_init` setup, `cb_report_bug`, `vote_feature`) are governed
+here in the constitution, not a skill.
+
+---
+
+## ⚠️ FERPA discipline (constitutional — never overridden)
+
+**These files are local only (FERPA; the tools call them Zone 2). NEVER READ OR DISPLAY THEM** — not with Read, `cat`,
+`head`, `tail`, or bare `grep`. They must never enter LLM context, logs, or any cloud
+surface:
+
+- `grading/.deid_master.csv` — user_id ↔ name map (most common violation)
+- `grading/.known_names.txt` — full roster (names)
+- `grading/*/.keymap.json` — de-id key ↔ filename+user_id
 - `grading/**/.fetch_log.json` — fetch keymap with names
-- `grading/*/.review.csv` — re-identified grading results
+- `grading/*/.review.csv` — re-identified results
 - `grading/*/feedback/_grader*.csv` — grading sheets with names
-- `grading/**/submissions_raw/**` — raw submissions with potential name leaks
+- `grading/**/submissions_raw/**` — raw submissions (potential name leaks)
 
-**Tool discipline — never read or display these files:**
+**A course adds its own local-only files in `.claude/local_only.txt`** (one regex per
+line; formerly `.claude/ferpa_zone2.txt`, still read; `cb_update` copies it and keeps
+the old file for older toolkits). The list above is Canvas filenames; a course on
+another LMS has different name-bearing files, and `grade_guardian` enforces only what
+it knows about — an installed hook covering none of your files is worse than no hook.
+`cb_update` prints the active pattern count so "present" can't be read as "covered". A
+line starting with `!` lets instructor-authored FILES through a directory pattern
+(`RUBRIC.md` and `assignment_spec.md` are let through by default); it can never
+lift the built-in list above.
 
-Trust the tool's summary output. Never use Read, cat, head, tail, grep, or any other file-reading command on these files. They must NEVER enter LLM context, logs, or any cloud surface. For file verification, use only `wc -l` or `ls -la`.
+**The git layer is guarded too.** `grade_guardian` stops *you* reading these; it
+cannot see `git push`, and a git push can't be undone. `cb_update` installs the
+git push check (a `pre-push` hook) reading that same pattern file, which checks the commit RANGE —
+history is what gets published, and a later commit deleting a file doesn't unpublish
+it. Path checks run by default; content scans (uid→name maps, roster surnames) are
+opt-in via `.claude/ferpa_scan_content`, because surname matching false-positives on
+ordinary prose. `cb_update` also reports name-bearing directories git isn't ignoring.
 
-**Bash command discipline for .deid_master.csv:**
+**Verify with `wc -l` or `ls` only.** To confirm a code exists, filter columns:
+`grep "S-68BC40" grading/.deid_master.csv | cut -d',' -f1,2` (shows deid_code +
+user_id, never the `sortable_name` column). Redirect to `/dev/null` or `cut` to
+columns 1,2 — never display raw rows.
 
-```bash
-# ✅ SAFE: Check file exists (no output displayed)
-ls grading/.deid_master.csv >/dev/null 2>&1 && echo "✓ Found"
+**NAMED WORKING FILES — names may be present, but NEVER beside an evaluation.** This
+tier covers both files you legitimately READ that carry names, and student-facing
+text you WRITE:
 
-# ✅ SAFE: Count entries (no PII displayed)
-wc -l grading/.deid_master.csv
+- *Reading:* `grading/*/_computed_grades.csv`, `grading/*/_gradebook_canvas.csv`,
+  `grading/*/_actual_grades.csv`, `grading/*/FINAL_REVIEW_COMMENTS_*.md`
+- *Writing:* student-facing text you draft for the user to deliver to one
+  identified student (a discussion reply, a message asking which data set they used)
 
-# ✅ SAFE: Verify specific deid code exists (only show deid_code + user_id columns)
-grep "DS-95DBB6" grading/.deid_master.csv | cut -d',' -f1,2
-# Output: DS-95DBB6,173819 (no name)
+**Use codes, not names — no matter which file the name came from.** Tools accept
+`--deid-code`/`--user-id`; the *human* looks up the identifier locally and hands you
+the opaque code. You never re-identify, and **being allowed to read a name never
+makes you allowed to print one** — refer to students only by `user_id` or
+`deid_code` in every response, summary, table, and commit message. (Text you draft
+*for a student to read* is the one place a name belongs — see the convention below.
+Everything you write *about* a student uses codes.)
+✅ "Reopened for user_id 900003" · ❌ "Reopened for Cid Cole (900003)"
+✅ "FR-B75C87 earned a B+ elevated to A" · ❌ "Student 900003 (Cid Cole) …"
+If asked "who is user_id 900003?" → "I don't have the name mapping (it's local only);
+check `grading/.deid_master.csv` locally."
 
-# ❌ VIOLATION: These commands display the sortable_name column (FERPA Zone 2)
-head grading/.deid_master.csv
-cat grading/.deid_master.csv
-tail grading/.deid_master.csv
-grep "pattern" grading/.deid_master.csv  # without cut to filter columns
-```
+**In student-facing text, the convention governs the TEXT, not the file.** Refer to
+a student by given name plus last initial — never a full surname, not in headers,
+not in parentheticals, not in peer mentions. This is **exposure minimization, not
+de-identification**: in a small section a first name plus an initial usually resolves
+to one person, and the student's full name is already visible on the thread the draft
+is destined for. What it limits is what accumulates in the repo and in transcripts.
 
-**The sortable_name column is FERPA Zone 2.** All bash commands on `.deid_master.csv` must either:
-- Redirect output to /dev/null (no display), OR
-- Use `cut -d',' -f1,2` to show ONLY deid_code + user_id columns
+**Delivery details** — the material required to LOCATE and CONFIRM the
+right artifact before delivering into it — is not student-facing text and may carry
+full names. Typically the platform's printed name, the thread title and the
+timestamp; where those don't uniquely identify a thread it may include a short
+excerpt of the post, or another participant's name where that is what disambiguates.
+**The test is necessity for navigation, not convenience:** if removing it wouldn't
+make the artifact harder to find, it isn't a delivery detail. Never a licence for
+name-bearing prose.
 
-When testing or verifying, use `wc -l` or existence checks. Never display file contents.
+A *peer's* name is the sharpest case — the naming convention above bans peer mentions
+in student-facing text, so admitting one here needs the strictest reading of that
+test: last resort, when name-plus-timestamp-plus-excerpt still doesn't disambiguate.
 
-**Why you don't need Zone 2 files:**
+Delivery details must live under an **already-gitignored path** — a per-directory
+`.gitignore` containing `*`, written when the directory is created, as
+`build_deid_master.py` already does for `grading/`. Protection that ships with the
+directory survives edits to the root ignore file; a root rule is only as durable as
+the next person restructuring it. (A consumer restructuring theirs found a blanket
+grading-directory deny had been the only thing covering three other name-bearing
+paths, and a replacement line matched nothing because a trailing comment became part
+of the pattern. Both caught by checking, not by design.)
 
-Accommodation tools (`student_late_accommodation.py`, `student_quiz_time_extension.py`, `apply_sas_accommodations.py`) accept `--user-id` and `--deid-code` directly. The **human instructor** looks up the identifier locally in `.deid_master.csv` and hands you ONLY the opaque code or numeric user_id. You use it as-is; **no re-identification needed**.
+**User-supplied names.** This rule governs what you produce on your own
+initiative. A name the user supplies in the same turn may be used
+conversationally *within that turn* — repeating it discloses nothing they did not
+just write, and refusing teaches them the rule is unusable. It must not otherwise be
+persisted: not to a file, not to a commit message, not to any artifact outlasting
+the exchange.
 
-**Output discipline:**
+**Unchanged and unconditional: a name never appears beside a score, a rubric
+criterion, a grade band, or a standing.** No exception, no tier, no turn scope.
 
-- ✅ CORRECT: "Reopened for user_id 280379"
-- ✅ CORRECT: "Applied 1.5x time extension for deid_code S-95DBB6"
-- ❌ VIOLATION: "Reopened for Sam Bradshaw (280379)"
-- ❌ VIOLATION: Reading `.deid_master.csv` to "look up" the user
+*The judgment call has not been eliminated, only moved* — from "is this a
+facilitation draft?" to "is there an evaluation next to this name?" The second is a
+condition you can check; the first is an inference about intent. Keep checking.
 
-**If the instructor asks "who is user_id 280379?"** — respond: "I don't have access to the name mapping file (FERPA Zone 2). Please check `grading/.deid_master.csv` locally."
-
-**Incident history:**
-
-- 2026-07-01: AI agent read `.deid_master.csv` during accommodation workflow, surfaced student name in response. Initial FERPA section added.
-- 2026-07-02: AI agent ran `build_deid_master.py` successfully (FERPA-clean output), then displayed `head -5 grading/.deid_master.csv` showing real student names. Enhanced with explicit file patterns and tool discipline (issue #131).
-
----
-
-## Common Tasks Quick Reference
-
-**When the instructor asks you to:**
-
-| Request | Command |
-|---------|---------|
-| "Sync students" / "Pull student list" / "Update enrollment" / "Sync all students" / "Update the deid master" / "Rebuild the student list" | `uv run python lib/tools/build_deid_master.py --force` |
-| "Pull the course from Canvas" / "Sync course content" | `uv run python lib/tools/canvas_sync.py --pull` |
-| "Audit the course" / "Check course quality" / "Run a health check" | `uv run python lib/tools/course_audit.py --course-id <id>` |
-| "Grade this assignment" / "Grade KC1" / "Start grading" / "Fetch submissions for grading" | `uv run python lib/tools/grader_fetch.py --challenge-dir grading/<name>` then 3-pass consensus grading |
-| "Push grades to Canvas" / "Upload grades" / "Post the grades" | `uv run python lib/tools/grader_push.py --challenge-dir grading/<name> --mark-reviewed` |
-| "Run a UW check" / "Last participation report" / "Check who's still active" / "Find students who stopped participating" / "Title IV report" | `uv run python lib/tools/course_engagement_audit.py --uf-date YYYY-MM-DD` |
-| "Give student X extra time on quizzes" / "Apply 1.5x time for student X" / "Give double time on all quizzes" / "Apply quiz time extension" | `uv run python lib/tools/student_quiz_time_extension.py --deid-code <code> --multiplier 1.5 --all-timed --apply` |
-| "Let student X submit late" / "Give late-work grace" / "Reopen assignments for student X" / "Drop the deadline for student X" | `uv run python lib/tools/student_late_accommodation.py --deid-code <code> --from-days-ago 14 --apply` |
-| "Apply SAS accommodations" / "Run the accommodation dispatcher" / "Process accommodation letters" | `uv run python lib/tools/apply_sas_accommodations.py --apply` |
-| "Student still can't submit" / "Override isn't working" / "Fix assignment access for student X" / "Force Canvas to recalculate" | `uv run python lib/tools/fix_group_override_recalc.py --course-id <id> --student-id <id>` |
-| "Push changes to Canvas" | `uv run python lib/tools/canvas_sync.py --push` |
-
-**Note:** `build_deid_master.py` creates `grading/.deid_master.csv` from current Canvas enrollment. It's the source of truth for student de-identification codes used by accommodation tools.
-
----
-
-## Structure
-
-```
-canvas_toolbox/
-├── lib/                   ← pull-safe toolkit code — always updated by git pull, never edit in place
-│   ├── agents/            ← agent specs, knowledge references, templates
-│   │   ├── canvas_*.md/.json
-│   │   ├── knowledge/     ← instructional-design references (see knowledge/README.md)
-│   │   ├── templates/     ← reusable HTML/JSON artifacts (see templates/README.md)
-│   │   └── AGENT_LAYERS.md ← runtime / capability / specification taxonomy
-│   ├── tools/             ← Python CLI scripts (uv run python canvas_toolbox/lib/tools/<script>)
-│   │   ├── canvas_sync.py
-│   │   ├── sync_context.sh ← multi-course wrapper
-│   │   ├── blueprint_sync.py
-│   │   ├── course_mirror.py
-│   │   ├── course_quality_check.py
-│   │   ├── canvas_quiz_questions.py
-│   │   └── canvas_api_tool.py
-│   └── tests/             ← regression tests (pytest)
-├── scaffold/              ← copy-once starters for your course repo (copy to your repo root, then own them)
-│   ├── gitignore          ← rename to .gitignore in your course repo
-│   └── .env.example       ← copy to .env and fill in credentials + course IDs
-├── examples/              ← reference material (read-only — never auto-synced)
-│   └── setup_notes/       ← example instructor setup notes
-├── course_src/            ← markdown authoring workspace (gitignored, --build compiles to course/)
-├── Make-AI-Agents/        ← local clone of upstream tool (gitignored, separate dev tool)
-├── gh-issues-agent/       ← local clone of upstream tool (gitignored, separate dev tool)
-├── handoff/               ← local clone of upstream tool (gitignored, separate dev tool)
-├── master/                ← master course working dir (gitignored, multi-course mode)
-├── s1/, s2/, s3/          ← per-section working dirs (gitignored)
-├── course/                ← legacy single-course mirror (gitignored)
-├── .canvas/               ← runtime indexes and logs (gitignored)
-├── AGENTS.md              ← this file
-└── README.md              ← user-facing documentation and command reference
-```
-
-> **Cloudflare Workers moved out (2026-07-12).** The bug-intake + voting workers (formerly `infra/`) now live in the **`edge-infra`** sister repo (`chaz-clark/edge-infra`, private), alongside the new `heartbeat-worker`. It's a *peer* repo, not cloned here. The deployed `canvas-toolbox-bugs` worker is unaffected; redeploy from `edge-infra/workers/bug-intake-worker/`.
-
-**Consumer usage (v1.6+)**: clone `canvas_toolbox` into your course folder (`git clone https://github.com/chaz-clark/canvas_toolbox.git canvas_toolbox`), then run `uv run python canvas_toolbox/lib/tools/cb_init.py` which auto-creates course files (.env, .gitignore, AGENTS.md) at course root. Tools run from course root: `uv run python canvas_toolbox/lib/tools/<script>`. Update safely: `cd canvas_toolbox && git pull origin main` — only toolkit code updates; your course files are untouched.
-
-v1.6 architecture moves all course files to course root (DS460/), not inside canvas_toolbox/. The toolkit is gitignored; course context lives in course-root AGENTS.md. Migration from v1.5: cb-init detects old .env location and offers to migrate.
-
-For full setup and command reference, see [`README.md`](README.md). For agent-engineering taxonomy (Runtime / Capability / Specification / Tool layers), see [`lib/agents/AGENT_LAYERS.md`](lib/agents/AGENT_LAYERS.md).
-
-## Working Style
-
-This project follows the behavioral discipline defined in `Make-AI-Agents/knowledge/behavioral_discipline.md` (when the upstream `Make-AI-Agents` clone is populated locally — see Existing Tooling) or the equivalent discipline loaded via the host tool's skill system.
-
-In short, every contributor — human or LLM — operates under these principles: read before claiming, plan before acting on changes, stop on the first defect rather than papering over, find root causes for bugs, document non-trivial changes in a structured form, generate exactly what was asked (no speculative additions), produce mistake-proof outputs, reflect and tell the user about non-obvious learnings, and respect the user's intent without substitution or drift.
-
-For the full principles and override rules, see `knowledge/behavioral_discipline.md` → "The Ten Principles". The four no-override principles (P-001 Read Before Claiming, P-003 Stop on Defect, P-007 Pull Don't Push, P-010 Respect Intent) apply unconditionally.
-
-**Project-specific rules** (summaries — see [`lib/agents/knowledge/working_style_canvas_toolbox.md`](lib/agents/knowledge/working_style_canvas_toolbox.md) for detailed explanations + motivating cases):
-
-- Local files are source of truth (Canvas is sync target)
-- Ground pedagogical work in knowledge base (cite frameworks used)
-- Validate audit baseline before redesign (check `.canvas/audit/<course_id>.json`)
-- Canvas IDs are course-specific (match by title, not ID)
-- Adding content requires course + module steps
-- Confirm scope before any write (master vs blueprint vs sections)
-- `request_confirmation()` required before Canvas writes
-- Run `course_quality_check.py` after every push
-- Completion requirements enable prerequisite chain
-- Keep institutional facts out of committed files (institution-agnostic)
-- Sandbox-first testing before handoffs
-- Surface-before-apply on every state change (including GitHub issues)
-- `git push` after every commit (no local-only commits)
-- Placeholder names must be visibly fake (`"Sarah" (fake name)`)
-- Deterministic-first grader design (Python over LLM when deterministic)
-
-## Quality Discipline (Toyota Production System)
-
-AI agents working in this repo must follow three core quality principles:
-
-### 1. Genchi Gembutsu (現地現物) - Go and See
-
-**Don't assume, verify with real data:**
-- Test with REAL user data, not synthetic fixtures
-- When uncertain about format, examine actual files
-- Verify in real environment, don't trust docs alone
-- Read actual code before claiming understanding
-
-**Behavioral trigger**: When you catch yourself saying "probably" or "should" → STOP and verify
-
-### 2. Jidoka (自働化) - Built-in Quality / Stop on Defect
-
-**Build quality in, stop when defect detected:**
-- Write tests WITH code, not after
-- Red tests block progress - fix immediately, don't defer
-- Validation runs automatically (not manual step)
-- Can't merge/export with errors (blocked by design)
-
-**Behavioral trigger**: When you want to say "we'll fix this later" → STOP and fix now
-
-**Aligns with**: P-003 Stop on Defect
-
-### 3. Poka-yoke (ポカヨケ) - Mistake-Proofing
-
-**Design so mistakes can't happen:**
-- Automate validation (no manual steps)
-- Use pre-commit hooks to catch errors
-- Type hints catch errors at write-time
-- Block operations that would create defects
-- **Always run via `uv run`** (`uv run pytest lib/tests -q`, `uv run python lib/tools/...`) — dependencies (`markdownify`, etc.) live in the uv venv; system `python3`/`pytest` will report false failures from missing modules.
-
-**Behavioral trigger**: When manual verification required → Design it out
+*Three real incidents. 2026-07-01 and 2026-07-02: an agent read/`head`-ed
+`.deid_master.csv` and surfaced a name — the READ failure, now also blocked by
+`grade_guardian`. 2026-07-28: an agent read names out of a legitimately-readable
+working file and printed them next to grades — the OUTPUT failure, which no read
+rule can catch. Both directions are covered above.*
 
 ---
 
-## Quality Loop
+## ⚠️ Canvas writes go through the toolkit (constitutional — never overridden)
 
-These three work together:
+**Grades and comments reach Canvas ONLY through a sanctioned `lib/tools/` writer:**
+`grader_push.py` (submission feedback, HG-5-gated), `grader_standing.py` (the standing
+column), `grader_push_comments.py` (transports grader-staged, reviewed comments),
+`grader_letter_comments.py` (instructor-authored comment-only, never AI-drafted),
+`grader_audit_workflow.py --fix` (idempotent grade re-post, never a new value), and
+`grader_quiz_clear_pending.py` (clears a quiz stuck on a 0-point question). Every one of these is
+declared `canvas_grade_comment_write` in `agent-packages/grading/manifest.yaml` and
+approval-gated by `package_validate.py`'s `CONSTITUTIONAL_WRITERS` list — read a tool's
+own docstring before use; none of them accept unreviewed, AI-drafted content.
+**Never** hand-write a Canvas grade/comment write — no custom `requests`/`curl`, no
+inline `python -c`, no `/tmp/*.py`. A direct write skips *every* safeguard at once
+(review gate, duplicate-comment Andon, Test-Student exclusion, grade validation,
+`canvas_course_guard`, disclosure). Duplicate comments, grades on Test Student, and
+wrong grade scales in the field were **all** hand-written scripts bypassing the tool.
+
+Before implementing *any* Canvas operation: **search `lib/tools/` first**; if a tool
+exists, use it; if none does, propose one and ask — don't improvise a write.
+
+**Every run that changes Canvas asks the instructor** (since 2.20.0, #413): in Claude
+Code, `grade_guardian` turns each run of a Canvas-writing tool with its write flag
+(`--apply`, `--update`, …) into a permission prompt only they can click. Tell them
+what the run will change before you start it.
+**In any other AI tool** (no permission prompt), ask in chat instead: say in plain
+words what will change, then wait for a plain yes ("yes", "go", "approve", or any
+clear yes) before you run it with the write flag yourself. Never ask the instructor
+to type a flag, a command or a confirmation word, and never treat silence or a
+vague reply as a yes. A yes covers the change you described, not later ones.
+
+**The `grade_guardian` PreToolUse hook enforces this deterministically** — it blocks
+*creating* a bypass script (Write), *editing* one (Edit), and *running* one
+(`python x.py` whose body writes to Canvas). If it blocks you: use the tool, or
+surface the blocker to the instructor. **Do not route around it, and do not stack
+`--yes`/`--regrade`/`--allow-enrolled` to force a gate** — a blocked gate means "get
+the human," not "add a flag." (Deep grading protocol: the `grading` skill.)
+
+The one carve-out: an **explicit, specific instruction from the instructor** to use
+that flag for *this* operation on *this* course ("update 423164 with the approved date
+changes, with `--allow-enrolled`") *is* getting the human. Confirm the scope back to
+them, then run it with the flag. What's barred is the agent reaching for the flag on
+its own judgment, or treating a vague "sounds good" as authorization.
+
+Confirm scope before every write — master vs blueprint vs section. `request_confirmation()`
+is required before Canvas writes.
+
+---
+
+## Working style
+
+Every contributor — human or LLM — operates under the behavioral discipline in
+`Make-AI-Agents/knowledge/behavioral_discipline.md` (when the upstream clone is
+populated) or the equivalent loaded via the host tool's skill system: read before
+claiming, plan before acting, stop on the first defect, find root causes, generate
+exactly what was asked (no speculative additions), mistake-proof outputs, and respect
+intent without drift. Five **no-override** principles apply unconditionally: **P-001
+Read Before Claiming, P-003 Stop on Defect, P-007 Pull Don't Push, P-010 Respect
+Intent, P-011 Toyota Quality Loop** (below).
+
+**Ground claims in the source — letters are read, not parsed.** Any statement you repeat
+to a student (their requested grade, their evidence, what their letter "says") must come
+from **reading that student's prose in full** — never a regex/NLP extraction. A parser on
+prose fabricates (a field script emitted *"you requested an A"* to students who asked for
+a C). Structured data (code, notebooks, CSVs, the gradebook) may be parsed; a letter,
+self-assessment, or reflection is comprehension data — read it, or abstain from the claim.
+
+**Always run via `uv run`** (`uv run pytest lib/tests -q`, `uv run python lib/tools/…`;
+in a new clone or worktree, `uv sync --group dev` first for pytest and ruff).
+Dependencies (`markdownify`, etc.) live in the uv venv; system `python3`/`pytest`
+reports false failures from missing modules.
+
+**Audience = non-technical instructors and TAs.** Complete actions *for* them; never hand an
+instructor a terminal command to copy-paste, `cd` into, or type a confirmation at.
+If a tool refuses non-interactive input, that's a signal to find the sanctioned
+non-interactive path (e.g. grader_standing's `--yes` for a grades-only update) or to
+surface a plain-language choice — not to send a non-technical user to a terminal.
+The exception is a genuine human-review gate on **AI-drafted** grades (grader_push
+HG-5), where the instructor's terminal confirmation is the point; there, do the
+review together in chat and hand off only that final confirmation.
+
+**Talk about the course, not the tools (#460).** Every message the instructor sees,
+including the short updates while you work, says what is happening and why in terms
+of their course: assignments, students, due dates, grades. Leave out tool names,
+flags, file paths, API calls and error codes unless they ask, or put them after the
+plain sentence. Name students only by code (FERPA rules above still apply).
+❌ "Running student_late_accommodation.py --shift-by-days 2 --apply; PUT /overrides returned 201."
+✅ "Moving the due date two days later for that student on Lab 3. Done; they can see it now."
+❌ "grader_fetch exited 2: roster HTTPError."
+✅ "Canvas didn't give me the course's students, so I stopped before downloading anything. I'll try again in a minute."
+
+**Work starts from a user story.** The user is the instructor or a TA they authorized.
+Frame every issue, spec, and PR as a story: *As an instructor (or TA), I want
+⟨outcome⟩, so that ⟨reason⟩*, with acceptance criteria the user could check themselves,
+in Canvas or their course folder. If you can't name the user and the outcome, ask before
+building (P-010). Ship each story as one small slice: one short branch, one PR, `main`
+still working. A slice is done when the user can see it work on real course data
+(Genchi Gembutsu), and what they say back becomes the next story: an `enhancement:`
+via `cb_report_bug.py` for the toolkit, an improvement card for a course.
+
+**Stay inside the glossary.** [`knowledge/glossary.md`](knowledge/glossary.md) is the
+vocabulary for everything we write and build: chat, docs, tool output, and the names in
+code (tools, flags, files, functions, columns). Use its terms, never a word on an
+*Avoid* list: "update Canvas" and "update grades in Canvas", not "push"; "course folder",
+not "course repo"; "local only", not "Zone 2". **A new project concept gets its glossary entry in the
+same PR that first names it** — settle the word, then build. A course's own words go in
+its own glossary, never mixed into the toolkit's: `GLOSSARY.md` at the course root,
+never `knowledge/glossary.md` (the toolkit's file, replaced on every update). The
+toolkit's update (`cb_flatten`, or `cb_update` in the nested layout) writes a starter
+`GLOSSARY-MAP.md` once, linking the toolkit's glossary; add the course's line to it
+when its `GLOSSARY.md` is created. Code and older docs still carry old words until each is
+renamed (some tool messages still say Zone 2 for local only);
+translate for the user, never make them learn ours.
+
+Project-specific rules (detail: [`lib/agents/knowledge/working_style_canvas_toolbox.md`](lib/agents/knowledge/working_style_canvas_toolbox.md)):
+local files are the source of truth (Canvas is the sync target); ground pedagogical
+work in the knowledge base; match Canvas objects by title, not ID; keep institutional
+facts out of committed files; placeholder names must be visibly fake (`"Sarah" (fake
+name)`); deterministic-first grader design (Python over LLM when deterministic).
+
+---
+
+## ⚠️ One course per session, one source of truth (constitutional)
+
+**One course = one folder = one `.env` = one IDE window.** Detail and recovery steps:
+the `course-build` skill.
+
+- **If the opened folder holds several course folders** (no `AGENTS.md`/`.env` of its own), this file and its safeguards did not load for that folder. Tell the instructor: "Please open one course folder per VS Code Window (or your IDE of Choice), this tool cannot be used if opened from a higher level folder with multiple courses." The toolkit also refuses writes from there.
+- **State your scope at session start**: the course ID(s) from this folder's `.env`.
+  Act only on those. If a request names or implies a different course, or the folder
+  or `.env` doesn't match, **stop and ask** — never switch courses silently or "also"
+  update another. The toolkit enforces this: `canvas_course_guard.enforce()` refuses a
+  write to any course id not declared in the folder's `.env`. `CB_COURSE_SWITCH=<id>`
+  on one command overrides it for that id; set it only on the instructor's explicit,
+  specific say-so, like `--allow-enrolled`. If the folder seems to hold more than one course, say so; one
+  course per folder is the supported setup.
+  *Reading* another Course Section of the same course (current or concluded) is
+  allowed for a read-only tool that names each course id, reads only after the
+  instructor chooses them, and itself refuses a course with another course code, as
+  `grader_voice_samples.py` does (#591). Its result stays
+  in this folder, local only; nothing is written to the other course or its folder.
+- **The token lives in the token file, `~/.canvas/config`** (since 2.18.0, #462), in
+  the instructor's user profile, holding only `CANVAS_API_TOKEN` and `CANVAS_BASE_URL`
+  (owner-only), so each course's `.env` needs just its own `CANVAS_COURSE_ID`. Never
+  put a course ID in the token file (the loader ignores it by design). Two sanctioned
+  tools touch it, and you never read it yourself: `cb_enter_token.py --popup` asks for
+  the token in a password window on the instructor's screen, checks it with Canvas and
+  saves it (`--open` is the fallback where no popup exists); `cb_secure_token.py` (a
+  preview first, then `--apply`) moves a token already in a `.env` into it.
+- **A Canvas token is never asked for in chat** (#462). First tell the instructor a
+  token popup is about to open and to paste their Canvas token (Account → Settings →
+  New Access Token) into it. Then run
+  `uv run python lib/tools/cb_enter_token.py --popup --base-url <their Canvas address>`
+  in the background or with an 11-minute timeout (the popup waits up to 10 minutes).
+  The script checks the token with Canvas and saves it to the token file. You never see it.
+  No popup on that computer: `--open` opens the token file for them to paste into,
+  then `--check`. A course's `.env` holds only that course's settings, and you can
+  read it. If a token is pasted in chat anyway, tell them to revoke it and make a new one.
+- **Changes go through the toolbox**: edit local files, then update Canvas. If the
+  instructor says they edited in Canvas directly, refresh from Canvas (`--pull`) first.
+  An update leaves alone items changed in Canvas since the last refresh (#646);
+  `--overwrite <file>` replaces Canvas's version only on the instructor's say-so for
+  that file. When a course is finished, recommend updating the Master course from it
+  so Canvas holds a preserved second copy.
+- **After a connection drop, never blindly re-run a write.** Read back state (match
+  by title) to learn what already landed, resume only what didn't, retry a bounded
+  number of times, then stop and report done / not done / unsure.
+
+---
+
+## Toyota Quality Loop (P-011 — no-override)
+
+Every task completes the loop: **Prevent (Poka-yoke) → Detect (Jidoka) → Verify
+(Genchi Gembutsu).** Violating it creates technical debt — Genchi Gembutsu without
+Jidoka verifies after the damage is done; Jidoka without Poka-yoke catches the same
+mistake repeatedly; Poka-yoke without Genchi Gembutsu prevents the wrong things.
+
+**Genchi Gembutsu (現地現物) — go and see.** Don't assume, verify with real data: test
+against real course data, not synthetic fixtures; when uncertain about a format,
+examine the actual file; verify in a real Canvas sandbox, don't trust docs alone; read
+the actual code before claiming to understand it.
+*Trigger: when you catch yourself saying "probably" or "should" → STOP and verify.*
+
+**Jidoka (自働化) — built-in quality, stop on defect.** Write tests with the code, not
+after; a red test blocks progress — fix it, don't defer; validation runs
+automatically, not as a manual step; an update to Canvas with errors is blocked by design, not by
+discipline. *Trigger: when you want to say "we'll fix this later" → STOP and fix now
+(aligns with P-003).*
+
+**Poka-yoke (ポカヨケ) — mistake-proofing.** Design so the mistake can't happen:
+automate validation instead of a manual step; use hooks (`grade_guardian`,
+pre-commit) to catch errors at the harness, not at review; block the operation that
+would create the defect. *Trigger: when manual verification is required → design it
+out instead.*
+
+When you find a defect: fix it (Jidoka), verify the fix with real data (Genchi
+Gembutsu), then add an automated guard so it can't recur (Poka-yoke).
+
+---
+
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
+## Git & versioning
+
+Trunk-based: branch off `main`, PR, squash-merge, delete branch, sync local `main`.
+`main` always works.
+
+**GitHub enforces this** (since 2026-11-29, admins included):
+- **A PR for every change**, even a one-line fix. No one can push straight to `main`.
+- **Merging needs the branch up to date with `main` and these checks green:** `smoke-and-unit`, `credentials-cross-platform (macos-latest)`, `credentials-cross-platform (windows-latest)` and `rust-recalc`.
+- **Squash merge only.** History stays linear, and force-pushes and deleting `main` are blocked.
+- **Several PRs merged in a row:** update each later one from `main` (`gh pr update-branch <n>`), and the checks run again.
+- **A new CI job** doesn't block merging until it's added to the required checks.
+- **Renaming a required job** blocks every PR until the repo settings list the new name, so change both together.
+- **Version tags** are pushed by the workflow and aren't covered by these rules.
+- **Secret scanning with push protection** and Dependabot alerts are on.
+
+**Bump `pyproject.toml` version IN THE PR** — patch by default,
+minor for a medium shift, major for a breaking change; docs-only may leave it. A
+change to the toolkit's **shape** — a new architecture (like the operating-mode
+skills split), a new subsystem, a consumer-facing reorganization — is a **minor**
+even if it's "just docs / just files": bump the 2nd digit when the toolkit
+*reorganizes*, not only when behavior changes. (The skills split shipped as a patch
+by oversight; 1.8.0 is its milestone.) On merge,
+`.github/workflows/version-bump.yml` auto-tags `vX.Y.Z`. Consumers track `main` via
+`git pull`, so the version is a milestone + drift marker, not a per-merge gate.
+
+**The toolkit stays on 2.x.** 3.0 is reserved for the new desktop version (decided
+2026-11-24). A change that would break courses is reshaped to stay compatible instead:
+keep the old flag or name working as an alias, as `--push` is for `--update`. Never
+bump the major version here.
+
+---
+
+## Repo structure & consumer model
 
 ```
-Prevent (Poka-yoke) → Detect (Jidoka) → Verify (Genchi Gembutsu)
-         ↑______________________________________________|
+canvas-toolbox/
+├── lib/
+│   ├── agents/            ← agent specs, knowledge/, templates/, AGENT_LAYERS.md
+│   ├── tools/             ← Python CLIs (uv run python lib/tools/<script>)
+│   └── tests/             ← pytest (dev-only — not distributed to course repos)
+├── skills/                ← operating-mode skills, CANONICAL source (grading,
+│                             course-build, audit, …)
+├── .claude/skills/, .agents/skills/  ← GENERATED runtime adapters — never edit
+│                             directly; regenerate via generate_adapters.py
+├── agent-packages/        ← schema-validated capability manifests (course-design,
+│                             grading, student-support) + registry.yaml
+├── schemas/                ← package-manifest / distribution-manifest JSON schemas
+├── distribution/manifest.yaml  ← the course-facing payload allowlist — narrower
+│                             than `git ls-files`; see the file's own header
+├── bin/                    ← cb-init, cb-report-bug, cb-share entry points
+├── scaffold/                ← copy-once starters (.gitignore, .env.example)
+├── knowledge/                ← cross-cutting knowledge (behavioral discipline,
+│                             naming conventions, trunk-based development,
+│                             the AI coding loop)
+├── docs/, examples/, README.md, CHANGELOG.md
 ```
 
-When you find a defect:
-1. **Fix it** (Jidoka - stop and correct)
-2. **Verify the fix** (Genchi Gembutsu - test with real data)
-3. **Prevent recurrence** (Poka-yoke - add automated check)
+**Nested layout (the default for a new course folder since 2.27, #690):** the course
+folder clones `canvas-toolbox` into its own root (gitignored) as a visible subfolder and
+runs `cb_init.py` from there (README Step 3). The course folder's AGENTS.md holds a copy
+of this constitution (toolkit-only sections left out), then the course's own section, so
+any AI tool opened there loads the rules (`course_agents_md.py`). Skills are linked into
+`.claude/skills/` and `.agents/skills/`. Run tools via
+`uv run python canvas-toolbox/lib/tools/<script>`. Update:
+`uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply`. A course folder
+with its own `pyproject.toml` needs `uv run --project canvas-toolbox python
+canvas-toolbox/lib/tools/<script>` (a bare `uv run` uses the course's environment);
+the course copy of the rules says so in such a folder (#719).
 
-## Handoff document recognition
+**Flat layout (documented as the default from 2.0 to 2.26, still supported):** the toolkit's files live
+directly in the course root, copied by `cb_flatten.py` from a hidden pristine clone
+(`.canvas-toolbox/`, gitignored) using the distribution manifest's allowlist. AGENTS.md is
+merged (constitution + the course's own section, joined by sentinel markers — see
+`merge_cleanup.py`). Run tools from the course root: `uv run python lib/tools/<script>`.
+Update: `uv run python lib/tools/cb_update.py --pull --apply` (it hands off to
+`cb_flatten.py`). README Step 3 never set it up; it came from `cb_flatten.py` or
+`migrate_nested_to_flat.py`.
 
-This repo participates in the cross-repo `handoff` convention (canonical spec: [`handoff/CONVENTION.md`](https://github.com/chaz-clark/handoff/blob/main/CONVENTION.md)). When operating in this repo, treat the following file patterns as **handoff documents** — structured artifacts with a lifecycle, NOT prose conversation:
+**Layout moves** are optional and preview first: `migrate_flat_to_nested.py` moves a flat
+course folder to nested (#707); `migrate_nested_to_flat.py` goes the other way.
+[`docs/UPGRADING.md`](docs/UPGRADING.md) covers updating in both layouts.
 
-| Path pattern | What it is |
-|---|---|
-| `handoffs/HANDOFF_<topic>.md` | Outgoing `request`-direction handoff (canonical copy; dropped into producer's root after authoring) |
-| `handoffs/<YYYY-MM-DD>_<topic>.md` | Incoming `deliver`-direction handoff (canonical consumer record) |
-| `<CONSUMER>_HANDOFF_<topic>.md` at repo root | Incoming `request`-direction handoff dropped by another consumer for us to apply |
-| `<PRODUCER>_DELIVERS_<topic>.md` at repo root | Visibility copy of an incoming `deliver` handoff (canonical is in `handoffs/`) |
-| `handoffs/parkinglot.md` | `internal` handoff — near-term parked ideas ("good idea, busy now"); deferred by design |
-| `handoffs/long-term-parking.md` | `internal` handoff — far/someday parked ideas (evidence-gated, pie-in-the-sky); deferred by design |
+Full setup/command reference: [`README.md`](README.md). Agent-layer taxonomy:
+[`lib/agents/AGENT_LAYERS.md`](lib/agents/AGENT_LAYERS.md).
 
-### Seven rules for handling a handoff document
+---
 
-1. **Read the metadata header first.** Every handoff opens with bold-labeled fields: `Date`, `Author`, `Direction`, `Status`, `Origin`, `Origin-Commit`, `Topic`. Optional: `Sensitivity`, `Companions`. If any required field is missing, STOP and ask the human user.
+<!-- /canvas-toolbox:toolkit-only -->
+## Handoff recognition
 
-2. **Act only on `Status: delivered`.** Skip `draft` (not ready), `applying` (someone else is on it), and `applied` / `archived` / `superseded` (done or moot). If `Sensitivity: restricted` or `internal-only`, escalate to the human before any cross-repo action.
+This repo participates in the cross-repo `handoff` convention (canonical:
+[`handoff/CONVENTION.md`](https://github.com/chaz-clark/handoff/blob/main/CONVENTION.md)).
+Treat `handoffs/<YYYY-MM-DD>_<topic>.md` (deliver), `handoffs/HANDOFF_<topic>.md`
+(request), and root `<X>_HANDOFF_<topic>.md` as structured artifacts with a lifecycle,
+not prose. Essentials:
 
-3. **Surface before applying.** Summarize the handoff's request or delivery to the human user — what's being asked, what files/repos are affected, what the apply step would change. Get per-decision approval. The convention is per-proposal-approval, not bulk auto-apply.
+- **Read the metadata header first** (Date/Author/Direction/Status/Origin/Topic); a
+  missing required field → STOP and ask.
+- **Act only on `Status: delivered`.** Skip `draft`/`applying`/`applied`/`archived`/
+  `superseded`. `parkinglot.md` / `long-term-parking.md` (`internal`) are deferred by
+  design — act only on human direction or a met `Trigger:`.
+- **Surface before applying** — summarize what changes, get per-decision approval
+  (never bulk auto-apply). **On apply, set `Status: applied`** + a Lifecycle marker.
+- **STOP on missing referenced artifacts** — don't infer or fabricate.
 
-4. **Update Status on apply.** After committing the change the handoff requests, edit the handoff doc: set `Status: applied`. Add a `## Lifecycle marker` entry with the apply date (and optionally the commit hash). The handoff doc is mutable in place — there's no side channel for state.
+---
 
-5. **STOP on missing referenced artifacts.** If the handoff names files, commits, agents, or paths that don't exist locally, halt and ask the human. Do not infer; do not fabricate. The handoff's `Origin-Commit` field is your traceability anchor — clone the authoring repo at that SHA if you need to verify referenced state.
+## Continuous improvement
 
-6. **Before authoring an outbound handoff**, read the target producer's `REPO_CARD.md` if it exists at the producer's root. Confirm:
-   - `Status: accepting` (not `freeze` or `archived`).
-   - Your intended handoff type is in `Accepts-handoff-types`.
-   - Drop at the path named in `Drop-location` (default `./` = repo root).
+**Updates:** tools check the toolkit's remote once a day. If stderr says an update is
+available, tell the instructor in plain language and ask whether to update now; only on
+a yes, run the command it names. Never update silently, and never mid-task. If an update
+lists a new tool that changes Canvas ("NEW — <package>"), tell the instructor in plain words.
+**Allow rules are learned one tool at a time** (#559): a tool that never changes Canvas
+asks the first times; after a few allows you're told to ask the instructor once whether
+this course should remember it. Ask in plain words about what it does for their course;
+run the `--remember` or `--decline` command you're given with their answer. No answer
+means no. Don't offer the whole set (`--allow-rules`) unless they ask for it, and never
+add or widen a rule on your own judgment.
+If it says the **grading area** keeps out only the files it lists, ask the same way; on a
+yes, run it again with `--tighten-grading` (#659).
+If it says **update pings: not asked yet**, ask once per session in the words it gives; on a yes
+or a no run `cb_update_pings.py` with their answer. No answer means no, and never
+answer for them.
 
-   If no `REPO_CARD.md` exists at the target, default to dropping at the producer's repo root for `request` direction; for `deliver` direction, drop into the consumer's `handoffs/` folder.
+Two capture channels. **`cb_report_bug.py`** files a scrubbed, maintainer-routed
+issue (no GitHub account needed) — title prefix `bug:` or `enhancement:`. **`lib/agents/knowledge/learned/`**
+holds durable session lessons; a lesson referenced a second time is the signal to
+file it as an enhancement. Bias toward surfacing (one skippable line at the end of a
+response) when a tool exits non-zero unexpectedly, output feels off, or the user
+wants unimplemented behavior. Don't surface when a FERPA gate or the review gate fires correctly or
+the user supplied wrong inputs.
 
-7. **Do not auto-act on `parked` items.** `parkinglot.md` and `long-term-parking.md` (`Direction: internal`) are this repo's own deferred-idea backlog — deferred *by design*. Act on a parked item only when the human directs it, or when its `Trigger:` condition is genuinely met. When you do, pull it into active work or graduate it (into a GitHub issue, or a cross-repo `request`/`deliver` handoff), then set that item's `Status: superseded` with a `Companions:` pointer to where it went. Never silently work a parked item just because you saw it.
+**Security issues are NOT bugs** — a PII leak, an exposed token, or a bypassed FERPA
+gate goes to [`SECURITY.md`](.github/SECURITY.md) (private email), never the public
+`cb_report_bug.py`.
 
-### Quick lookup — Status enum
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
+**Maintainer-only:** AGENTS.md is public. Secrets/runbooks → `docs/dev/` (gitignored).
+Dev tools (gitignored) → add to `.gitignore` on creation.
 
-| Status | Meaning | Should I act? |
-|---|---|---|
-| `draft` | Author still composing | No — wait for `delivered` |
-| `delivered` | Awaiting recipient review | **Yes** — apply path |
-| `applying` | Someone is already on it | No — don't double-apply |
-| `applied` | Work landed in receiving repo | No — past terminal |
-| `archived` | Settled, transient copies deleted | No — past terminal |
-| `superseded` | Replaced by a newer handoff | No — follow `Companions: superseded-by` |
-| `parked` | Internal deferred idea, awaiting its `Trigger:` | No — act only on Trigger or human direction |
+---
 
-### Quick lookup — Direction enum
+**Changing the toolkit itself** (maintainers, in the toolkit repo): follow the AI coding
+loop, [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md); the skills' setup is in
+`.github/CONTRIBUTING.md` → Agent skills.
 
-| Direction | Who authored | Where the canonical lives |
-|---|---|---|
-| `request` | Consumer (this repo, requesting from a producer) | `<consumer>/handoffs/HANDOFF_<topic>.md` |
-| `deliver` | Producer (another repo, delivering to consumer) | `<consumer>/handoffs/<YYYY-MM-DD>_<topic>.md` |
-| `internal` | This repo (handoff to a future session of itself) | `handoffs/parkinglot.md`, `handoffs/long-term-parking.md` |
-
-## Learning loop
-
-Session insight → durable knowledge.
-
-- **Capture trigger.** When an interaction surfaces a non-obvious fact, a recurring trap, or a validated approach that future sessions should not have to rediscover, the operator (or agent, on confirmation) writes a small Markdown file to `lib/agents/knowledge/learned/`.
-- **File shape.** Each file carries agentskills.io frontmatter (`name`, `description`, `version`, `author`, `license`, `metadata`). Body is the lesson itself — what was learned, why, how to apply it.
-- **Promotion rule.** When a file in `lib/agents/knowledge/learned/` has been referenced twice, promote it to a first-class file under `lib/agents/knowledge/`. Promotion is a deliberate act, not automatic — confirm with the operator.
-- **Boundary.** `lib/agents/knowledge/learned/` is for *this repo's* lessons. Cross-repo lessons go through the handoff convention above, not this lane.
-
-> Path note: this repo's canonical knowledge directory is `lib/agents/knowledge/` (not `knowledge/` at root, which the make_AGENTS template assumes). The learned lane sits alongside the other knowledge files at `lib/agents/knowledge/learned/`.
-
-## Continuous improvement — bugs + enhancements
-
-The toolkit ships with TWO complementary capture mechanisms; the agent's job is to recognize the moment and route appropriately.
-
-### Channel 1 — `cb_report_bug.py` (immediate, external)
-
-A one-command CLI that files a scrubbed report on `chaz-clark/canvas-toolbox` via the Cloudflare-fronted intake worker (now in the `edge-infra` sister repo — private — at `workers/bug-intake-worker/`). **No GitHub account needed on the operator's side.** Use for:
-
-- **Bugs** — something broke, something surprised you, something diverged from documented behavior. Title prefix: `bug:`.
-- **Enhancements** — operator articulated something the tool doesn't yet do, OR a recurring friction has been captured in `learned/` at least once already (the Hermes promotion threshold). Title prefix: `enhancement:`.
-
-The maintainer triages bug-vs-enhancement at the issue level. The CLI doesn't need a flag — the title's prefix is the signal. A GitHub Action auto-labels every filed issue `agent-submitted` for filtering.
-
-### Channel 2 — `lib/agents/knowledge/learned/` (patient, internal)
-
-The Hermes Learning loop (Sprint B, see above). When the friction is interesting but you're not sure it rises to "file it now" — capture it here as a durable lesson. The promotion rule applies: a learned entry that gets **referenced a second time** is the agent's signal to surface filing as an enhancement via Channel 1.
-
-### Surfacing guidelines
-
-**Bias toward surfacing.** A low-quality report costs ~10s to close; a real bug never filed costs much more. When in doubt, offer filing.
-
-**DO surface when:** Tool exits non-zero (not config error), output "feels off", documented behavior diverges, Canvas API fails unexpectedly, operator wants unimplemented behavior, `learned/` entry referenced twice (Hermes promotion threshold).
-
-**DON'T surface when:** FERPA/push gates fire correctly, operator config gaps (missing env var/keymap), agent supplied wrong inputs (retry with correction first).
-
-### How to surface
-
-ONE line at the end of the agent's response, clear and skippable.
-
-For bugs:
-> _If this looks like a toolkit bug rather than a config issue, `uv run python lib/tools/cb_report_bug.py --from <log path> --title "bug: <short title>"` files it scrubbed + maintainer-routed. No GitHub account needed._
-
-For enhancements:
-> _This looks like an enhancement candidate. If the toolkit should grow this behavior, `uv run python lib/tools/cb_report_bug.py --title "enhancement: <short title>"` files it for the maintainer to triage._
-
-For repeated friction crossing the Hermes promotion threshold:
-> _This is the second time this friction has shown up (first capture at `lib/agents/knowledge/learned/<earlier>.md`). That's the Hermes promotion threshold — worth filing as an enhancement via `cb_report_bug.py` so the toolkit can grow to handle it natively._
-
-### Bundling discipline
-
-Propose a specific title — that's the maintainer's primary triage signal. "test bug" is useless; "bug: grader_push 4xx on KC1 assignment 16958677" is actionable. Suggest `--from <log path>` when a log exists. The CLI auto-bundles toolkit version, Python version, platform, sanitized cwd, and the last 150 log lines; it opens `$EDITOR` for the operator's "what I expected vs what happened" detail before posting.
-
-### Roadmap voting — community prioritization
-
-When the operator wants a feature on the [roadmap](docs/ROADMAP.md), offer to vote via `lib/tools/vote_feature.py`. This signals demand without requiring GitHub accounts.
-
-**Offer when:** Operator wants/needs a roadmap feature (e.g., "what do I need to pass?" → grade-forecast).
-
-**How:** `uv run python lib/tools/vote_feature.py --feature-id <id>` after confirmation. Use `--list` to show all features with current vote counts and IDs. Feature IDs are kept in sync with `lib/tools/vote_feature.py` (source of truth).
-
-### Adopter upgrade discoverability
-
-When you're working in a CONSUMER repo (m119-master, ds460-master,
-ds250-onln-master, itm327-master, aol-student, etc.) and you notice
-`canvas-toolbox/` is at an older version than the latest, surface
-[`UPGRADING.md`](docs/UPGRADING.md) in the canvas-toolbox repo. It carries
-the scenario-driven migration guide (vs. [`CHANGELOG.md`](CHANGELOG.md)
-which is the per-version mechanical record). One-line check:
-
-```bash
-uv run python canvas-toolbox/lib/tools/grader_fetch.py --version
-```
-
-If the printed version is behind the latest (currently **v1.7.0**),
-the upgrade is usually a clean `cd canvas-toolbox && git pull && uv sync`.
-UPGRADING.md flags behavior changes the operator might notice (the
-v0.40+ Test Student exclusion, the v0.41-0.42 push guards, the
-v0.50 bug-intake CLI). The toolkit does not auto-upgrade; that's by
-design (operator control). But agents can and should notice the gap.
-
-### Security issues are NOT bugs
-
-If you find (or the operator surfaces) a path that LEAKS student PII,
-exposes the bug-intake worker's PAT, or otherwise bypasses a FERPA
-gate — **don't file via `cb_report_bug.py`** (it files publicly).
-Follow [`SECURITY.md`](.github/SECURITY.md) instead: email the maintainer
-directly. The public intake channel is for bugs + enhancements; the
-private channel is for security.
-
-### Dev tools & docs — maintainer-only
-
-**IMPORTANT:** AGENTS.md is public. Secrets/credentials → `docs/dev/` (gitignored). Workflow instructions → AGENTS.md.
-
-**Dev tools** (lib/tools/, gitignored): `add_roadmap_feature.py` (voting system updater). When creating: add to `.gitignore` immediately, update this list, include docstring.
-
-**Dev docs** (docs/dev/, gitignored): Deployment runbooks with real tokens, API key procedures, private architecture. Public architecture/workflow stays in AGENTS.md.
+---
 
 ## Active Context
 
-_Last updated: 2026-07-12_
+_Last updated: 2026-12-06._ Latest few releases only; full history in
+[`CHANGELOG.md`](CHANGELOG.md).
 
-Latest 3 releases only — full detail for every version is in [`CHANGELOG.md`](CHANGELOG.md). On each release, add the new entry on top and rotate the oldest out. Kept to ≤3 entries / ≤100 lines / ≤10k tokens for active development phase (faster HERMES cycle during beta/sprint cadence).
+- **v2.27.x — nested is the default layout (2026-12-05/06, #690, #704–#708):**
+  a nested course folder's AGENTS.md holds the course copy of the constitution, so any
+  AI tool opened there loads the rules; skills are linked for every AI tool; nested
+  folders hear about updates; `migrate_flat_to_nested.py` moves a flat folder to nested.
+  Flat folders keep working. See Repo structure & consumer model above.
+- **v2.20.0 — updates tell, don't gate (2026-11-29, #413):** an update that adds a
+  Canvas-writing tool lists it ("NEW — <package>") for you to tell the instructor in
+  plain words; it no longer waits for approval (`--approve` still runs, unneeded).
+  Instead, in Claude Code, `grade_guardian` asks the instructor to allow every run
+  that changes Canvas (`CANVAS_WRITERS`); tell them what it will change first.
+- **v2.15–2.19 (2026-11-27/29):** dropped-connection retries for Canvas calls and
+  uploads; the token file (`~/.canvas/config`, entered via `cb_enter_token.py`, never
+  in chat) and a tighter `grade_guardian` around it; credentials scrubbed from bug
+  reports; the course guard refuses a write it can't check; grading always gets the
+  course's students (with preferred names); grades checked against Canvas points;
+  `grader_rubric_fetch`, `rubric_clone_without_criterion`, `course_audit --skip`.
+- **v2.13.x — `--update` is the write flag (2026-11-24, #493, #498, #499):** nine tools
+  take `--update`; `--push` is the same option (`args.update`, via `_update_flag.py`)
+  and keeps working with a one-line note. `grade_guardian`'s review and correction
+  gates match both spellings, and `grader_push`, `grader_correct` and
+  `grader_post_policy` refuse shortened flags (`--upd`, `--mark` had slipped past the
+  guardian). The toolkit stays on 2.x (see Git & versioning), so #494 (remove
+  `--push`, rename `grader_push`) is not planned. The stale `.claude-plugin/`
+  listing is gone; root `plugin.json` is the one manifest.
+- **v2.12.x — tools speak the glossary (2026-11-23, #479–#483):** messages say
+  "local only" (not Zone 2), "course folder" (not course repo), "update Canvas" /
+  "update grades in Canvas" (not push), and "git push" only for git. The typed
+  confirmation is now `update canvas`; typing `push` cancels. New grading-log lines
+  say `updated on assignment`, and older `pushed to assignment` lines are still read.
+  The course's pattern file is `.claude/local_only.txt`; `cb_update` copies the old
+  `.claude/ferpa_zone2.txt` and keeps it, and both are read. Deleting the old copy is
+  #486, not before 2027-01-15. `test_retired_glossary_words.py` keeps retired words
+  out of tool strings.
+- **v2.11.0 — the project glossary (`knowledge/glossary.md`)** and the rule to stay
+  inside it. v2.1–v2.10 (grader_correct, TA reviewers, post-policy holds and more):
+  see `CHANGELOG.md`.
+- **v2.0.0 — runtime-neutral agent packaging (2026-09-22, #317):** the flat layout
+  above, the default consumer model until 2.27. Distribution manifest, schema-validated agent packages, and a
+  capability notice (since 2.20.0, #413: an update that adds a Canvas-writing tool
+  lists what's new for you to tell the instructor in plain words; it no longer waits
+  for approval; in Claude Code every run that changes Canvas asks the instructor
+  instead — see `capability_consent.py` and `grade_guardian.CANVAS_WRITERS`). Validated by real pilots against four live course repos
+  before merge.
+- **v1.22.x — peer review + intake follow-ups (2026-09-21/22):** `peer_review_setup.py`
+  / `peer_review_assign.py` / `peer_review_summary.py` (#331); `cb_report_bug.py --issue
+  N` to comment on an existing filed issue instead of always opening a new one (#275);
+  `grade_guardian`'s Zone-2 shell-read matching moved to per-segment, quote- and
+  heredoc-aware (#334, #338), closing several false-positive denials.
+- **v1.8–v1.21 (2026-08):** the skills split (operating-mode skills as loadable units
+  instead of one monolithic constitution — 1.8.0 is its milestone); see `CHANGELOG.md`
+  for the full run.
+- **v1.6 course-centric architecture (v1.6.0, 2026-07-07):** course files live at
+  course root, not inside canvas-toolbox/; `cb_init` auto-detects context.
 
-**Versioning policy (2026-07-13):** SemVer with a continuous-patch cadence — bump `pyproject.toml` **in the PR itself**: **patch** (3rd) by default, **minor** (2nd) for a medium shift (like the v1.7 offline suite), **major** (1st) for a breaking change; a docs-only PR may leave it unchanged. On merge, [`.github/workflows/version-bump.yml`](.github/workflows/version-bump.yml) auto-tags the commit `vX.Y.Z` from `pyproject` (skips if the tag already exists). The bump rides the protected-PR flow — the bot can't commit to `main`, but tags aren't branch-protected. Consumers track `main` via `git pull`, so the version is a milestone + drift-detection marker, not a per-merge gate.
+<!-- /canvas-toolbox:toolkit-only -->
+---
 
-### Recent: v1.7 offline mode (v1.7.0, 2026-07-12)
+## Domain terms
 
-Offline mode: tools read a local `course/` (from `canvas_sync --pull` or `offline_import` of a `.imscc`), running identically online/offline. 7 audits gained `--local` with exact parity (workload / syllabus / accessibility / content_representation / grading_structure / rubric_coverage / rubric_quality); offline foundation (`CANVAS_MODE`; gradebook de-id / re-id / apply; `.imscc` date-shift; the `course/` loader; `offline_import`). Also: `clo_catalog_import` (Kuali catalog → Canvas Outcomes), institution-agnostic `syllabus_audit`, and the Cloudflare Workers migrated out to the `edge-infra` sister repo. Proven both ways that a `.imscc` carries course-owned outcomes (export + import round-trip).
+The project's words, one meaning each: [`knowledge/glossary.md`](knowledge/glossary.md).
+How the course terms map to settings and folders:
 
-**Offline write (v1.7.7):** `course/` is the working folder (iterate freely); the `.imscc` is the source of truth. `offline_import` saves the original as the sidecar `course/.source.imscc`. When done, `imscc_record` patches your `course/` edits into that sidecar in place — faithful (quiz questions / files / LTI preserved byte-for-byte; it patches, never rebuilds) — for re-import via the Canvas UI.
-
-### Recent: v1.6 course-centric architecture (v1.6.0, 2026-07-07)
-
-Major architecture refactor: course files (.env, AGENTS.md, course/, grading/, handoffs/) now live at course root (DS460/), not inside canvas-toolbox/. cb-init auto-detects subdirectory context and creates files in the right location. Includes v1.5 → v1.6 migration detection for .env relocation. 13-step cb-init (was 9): adds .gitignore creation, canvas-sync --pull, course-level AGENTS.md stub generation, and opt-in handoffs/ directory (--with-handoffs flag). Eliminates multi-course "which canvas-toolbox is this?" confusion. Tools continue to run from course root unchanged. Full backward compatibility for standalone mode.
-
-### Earlier: AGENTS.md trimmed to rotating latest-5 + CI guard (v0.72.3, 2026-06-29)
-
-Active Context had grown into a 182 KB append-only release log (past host-tool read limits). Trimmed to latest 5 entries; full history moved to CHANGELOG. CI guard enforces rotation/size thresholds. Also repaired 25 stale relative links (doc moves + `lib/agents/`).
-
-_Earlier releases (v0.72.0 and back) live in the [CHANGELOG](CHANGELOG.md)._
-
-
-## Domain Terms
-
-| Term | Definition |
-|---|---|
-| **Master** | The template course where authoring happens. One per course. Identified by `MASTER_COURSE_ID` in `.env`. Folder: `master/` (or `course/` in legacy single-course mode). |
-| **Blueprint** | A Canvas Blueprint course that semester sections clone from. Optional — only used by online programs. Identified by `BLUEPRINT_COURSE_ID`. Folder: `blueprint/`. |
-| **Section** | A live student-facing course for a specific semester (S1, S2, S3...). Cloned from blueprint or master. Identified by `S1_COURSE_ID`, `S2_COURSE_ID`, etc. Folders: `s1/`, `s2/`, `s3/`. |
-| **Sprint module** | A weekly or bi-weekly module containing related content. Sequential by default; can have prerequisites that lock later sprints until prior items are completed. |
-| **Module item** | An entry inside a module — Page, Assignment, Quiz, Discussion, ExternalTool, ExternalUrl, or SubHeader. Has its own `module_item_id` distinct from the underlying content's `canvas_id`. |
-| **NewQuiz** | Canvas's newer quiz engine (LTI-based). Cannot be content-pushed via REST API — must be edited in Canvas UI. Distinct from Classic Quiz. |
-| **Classic Quiz** | Canvas's original quiz engine. Has both a `quiz_id` (in `/quizzes`) and an underlying `assignment_id` (in `/assignments` with `submission_types: ["online_quiz"]`). REST API works fully. |
-| **Source of truth** | The local working folder (`master/course/` in multi-course mode, `course/` in single-course). Canvas is the sync *target*. |
-
-## External System Lessons
-
-Canvas API has multiple non-obvious behaviors the toolkit discovered through production use. The full catalog of 17 lessons (each with behavior, why-it-matters, defense, and provenance) has been migrated to the dedicated knowledge file [`lib/agents/knowledge/canvas_api_lessons_learned.md`](lib/agents/knowledge/canvas_api_lessons_learned.md) (2026-05-21). It pairs with [`lib/agents/knowledge/canvas_api_knowledge.md`](lib/agents/knowledge/canvas_api_knowledge.md), which holds the Canvas-documented surface (strict source discipline: only Instructure-authored docs in that file; only empirical findings in the lessons file).
-
-Always read both knowledge files when planning a Canvas write or audit. The 17 lessons are abbreviated here as a navigation index — full content + defense citations live in the knowledge file:
-
-| # | Lesson (one-liner) | Defending tool |
+| Term | Setting | Folder |
 |---|---|---|
-| L1 | Module prerequisites silently fail with JSON payload (use form-encoded) | `module_settings_sync.py` |
-| L2 | Module published state is form-encoded too | `module_settings_sync.py`, `blueprint_sync.py` |
-| L3 | Date writes need the `due_at`/`lock_at`/`unlock_at` trio | `canvas_semester_setup.md` agent |
-| L4 | `late_policy` PATCH returns 403 for teacher tokens (admin-only) | `canvas_new_course_setup.md` agent |
-| L5 | Classic quiz `points_possible` shows 0 after question push | `canvas_quiz_questions.py` |
-| L6 | Classic quizzes have two IDs (`quiz_id` + `assignment_id`) | `course_quality_check.py` |
-| L7 | Discussions use `todo_date`, not `due_at` | `canvas_sync.py` |
-| L8 | NewQuiz / ExternalTool items can't be content-pushed via REST | sync tools (warn-and-skip) |
-| L9 | Workaround: `GET /assignments?include[]=rubric` for student tokens | `course_quality_check.py` |
-| L10 | Empty modules are a sync artifact (cascade of L8) | `course_quality_check.py` |
-| L11 | Blueprint migration reports `state: completed` with silent per-section skips | `blueprint_exception_report.py` (#28) |
-| L12 | A stale `.env` can silently target the wrong course (ITM-327 amplification) | `canvas_course_guard.py` (#27) |
-| L13 | Canvas creates `-N` slug orphan Pages on Blueprint resync | `blueprint_orphan_pages.py` Detector A (#29 Phase 1) |
-| L14 | Canvas's lock-state-only sync can silently revert section page bodies | `blueprint_orphan_pages.py` Detector B (#29 Phase 1) + operator warning |
-| L15 | Page title collision → auto-suffix (`-2`/`-4`/`-5`) | `canvas_pages.upsert_page()` (#26) |
-| L16 | Clearing a module-item completion requirement needs the whole object blanked | `module_settings_sync.py` (#25) |
-| L17 | Blueprint `asset_type` vocab differs by endpoint (snake_case `unsynced_changes` vs CamelCase migration-details) | `blueprint_presync_check.py` (#36/#37) + `blueprint_exception_report.py` (#28) |
+| **Master** | `MASTER_COURSE_ID` | `master/` |
+| **Blueprint** | `BLUEPRINT_COURSE_ID` | `blueprint/` |
+| **Course Section** (S1, S2…) | `S1_COURSE_ID`… | `s1/`, `s2/` |
 
-## Existing Tooling
+---
 
-**Full catalog:** [lib/tools/README.md](lib/tools/README.md)
+## References
 
-**Most commonly used:**
-- `canvas_sync.py` — Single-course mirror (pull/push/build)
-- `course_audit.py` — One-command pre-semester health check (rubrics/CLOs/syllabus/workload)
-- `course_quality_check.py` — Post-push structural audit (duplicates, floating items, date windows)
-- `blueprint_sync.py` — Master → Blueprint sync (content + settings)
-- `validate_blueprint_sync.py` + `blueprint_exception_report.py` — Post-Blueprint-sync validation
-- `module_settings_sync.py` — Module prerequisite/completion reconciliation
-
-**Related agents:** `canvas_course_expert`, `canvas_schedule_auditor`, `canvas_blueprint_sync`, `canvas_semester_setup`, `canvas_new_course_setup` (see [lib/agents/](lib/agents/))
-
-**Knowledge base:** [lib/agents/knowledge/README.md](lib/agents/knowledge/README.md) (frameworks), [AGENT_LAYERS.md](lib/agents/AGENT_LAYERS.md) (taxonomy)
-
-**Populating upstream clones** (gitignored, local only):
-```bash
-git clone https://github.com/chaz-clark/Make-AI-Agents.git make-ai-agents
-git clone https://github.com/chaz-clark/gh_issues_agent.git gh-issues-agent
-git clone https://github.com/chaz-clark/handoff.git
-```
-
-Each is a real git clone with its own `.git/` directory. Edits flow upstream (edit at the source repo's local clone, not here). Future updates: `cd <dir> && git pull origin main`.
+- **Canvas API knowledge:** [`lib/agents/knowledge/canvas_api_knowledge.md`](lib/agents/knowledge/canvas_api_knowledge.md)
+  (documented surface) + [`canvas_api_lessons_learned.md`](lib/agents/knowledge/canvas_api_lessons_learned.md)
+  (empirical lessons — form-encoding, date trios, quiz dual-IDs, blueprint orphans, override dates).
+  Read both before a Canvas write or audit; the relevant ones are surfaced in the
+  `course-build` and `audit` skills.
+- **Instructional-design frameworks:** [`lib/agents/knowledge/README.md`](lib/agents/knowledge/README.md).
+- **Tool catalog:** [`lib/tools/README.md`](lib/tools/README.md).
+- **Toolkit reuse doctrine:** [`lib/agents/knowledge/toolkit_reuse_knowledge.md`](lib/agents/knowledge/toolkit_reuse_knowledge.md).
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
+- **Changing the toolkit with an AI agent:** [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md)
+  (grill → spec → tickets → test-first → review by merge danger → retro).
+<!-- /canvas-toolbox:toolkit-only -->

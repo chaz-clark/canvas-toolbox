@@ -1,0 +1,207 @@
+---
+name: course-build
+description: Use for building and syncing Canvas course CONTENT — mirroring a course to/from local files (canvas_sync --pull / --update / --build), updating the Blueprint from the Master and Course Sections from the Blueprint (blueprint_sync), module prerequisites/completion settings (module_settings_sync), multi-course orchestration, and offline (.imscc) editing. Load this when the task is "make Canvas match the course folder" or "update the Blueprint and Course Sections" — NOT grading and NOT read-only auditing.
+---
+
+# Course Build (CI / sync)
+
+Manage Canvas course content as code: mirror to local files, edit locally, and update
+Canvas with the approved changes through the Canvas REST API.
+
+> The **constitution** (AGENTS.md) binds you: confirm scope before any write, and
+> Canvas writes go through the toolkit (never a hand-rolled API call). This skill is
+> the content-sync *how*.
+
+## Core principle: the course folder is the source of truth
+
+The course folder is authoritative; **Canvas is the target.** Refresh from Canvas to
+mirror it, edit locally, update Canvas to apply. Canvas has no version history — the local
+files + git are your history.
+
+**This holds only if changes are made through the toolbox.** Faculty who also edit
+in Canvas by hand break the chain. The rule for the instructor, in plain language:
+
+1. **Preferred:** make changes locally (or ask the agent to) and update Canvas. Canvas stays
+   in step with the local files.
+2. **If they edited in Canvas anyway:** refresh from Canvas (`canvas_sync.py --pull`)
+   *before* any local edit or update. An update leaves alone any item changed in
+   Canvas since the last refresh and says so (Not tried), rather than erasing the Canvas
+   edit (#646). It replaces Canvas's version only with `--overwrite <file>`, and only
+   when the instructor says so for that file.
+   A full refresh moves a page's Markdown in `course_src/` to `.canvas/removed/` when
+   its item is gone from Canvas (#672), and lists Markdown it didn't write that has no
+   item in Canvas (as `--status` does) without touching it. Tell the instructor which
+   pages moved, and ask about the listed ones; never delete them yourself.
+3. **Preserve it:** once the course is in its final state, update the **Master** course
+   from it (and the Blueprint from the Master, via `blueprint_sync`). The Master is a
+   preserved second copy in Canvas; the course folder stays the source of truth. A course
+   lives in two places, and neither is the live Course Section students are using.
+
+## One course per session
+
+**One course = one folder = one `.env` = one IDE window.** At session start, read
+`.env`, state which course ID(s) are in scope, and act on nothing else.
+
+- A request that names or implies another course, or a working folder or `.env`
+  that doesn't match: **stop and ask.** Do not switch, and do not "also" update the
+  other course.
+- A folder that appears to hold several courses' config: tell the instructor it is
+  unsupported and that each course needs its own folder and window.
+- The Canvas token lives in the **token file**, `~/.canvas/config`, in the user
+  profile with `CANVAS_API_TOKEN` and `CANVAS_BASE_URL` only (owner-only; `_env_loader`
+  reads it as a fallback). Each course keeps its own `CANVAS_COURSE_ID` in that
+  folder's `.env`. A course ID in the token file is ignored on purpose, so a repo with
+  a missing `.env` can't inherit the last-configured course. To enter a token, tell the instructor
+  the token popup is opening, then run `cb_enter_token.py --popup --base-url <address>`
+  in the background or with an 11-minute timeout (they paste it into the popup; it's
+  checked and saved); where no popup exists, `--open`, then
+  `--check`. To move one already in a `.env`, `cb_secure_token.py` (preview, then
+  `--apply`). Never read the token file, and never ask for a token in chat.
+- Opened from a folder that contains several courses: stop and tell the instructor to open one course folder per window. `enforce()` refuses writes from there.
+- Enforced: a write to a course id not declared in this folder's `.env` exits 2
+  (reads only warn). `CB_COURSE_SWITCH=<id>` overrides it for one command; use it only
+  when the instructor explicitly names that course.
+- This is the soft layer on top of `canvas_course_guard`; restate course + target
+  (Master / Blueprint / Course Section) before every write.
+- What the course check refuses (v2.0.x): a course with students is refused without the
+  instructor's explicit say-so, but one that is still **unpublished** goes ahead with a
+  note (students can't see it yet). A **Blueprint child** course is refused even when
+  unpublished: a change there can be overwritten when it's updated from the Blueprint.
+  A per-student change (an accommodation) gets a note instead of a refusal.
+- `module_settings_sync`'s `--yes` skips only its typed confirmation; the course check
+  still runs (2.7.2).
+
+## Dropped connections
+
+Canvas calls sometimes drop, especially in long tasks. A request that dropped may
+have already succeeded.
+
+1. **Never blindly re-run a write** (creating an announcement, assignment, page).
+   First read back state, matching by title, to see whether it landed.
+2. Resume only the steps verified as not done. Never replay a whole batch.
+3. Retry transient failures a bounded number of times with a pause, then **stop and
+   report** instead of looping.
+4. Prefer the local-first flow (refresh from Canvas, edit, update Canvas) so most work never touches the
+   live API.
+5. End an interrupted task with a plain done / not done / unsure summary.
+
+**One stop rule for every tool that changes Canvas (#606):** a run stops after 3 calls
+in a row get no answer, or are still busy after their retries. A refusal is an answer:
+it never counts toward the stop, and a change Canvas answers (done or refused) starts
+the count again. A read that answers doesn't, since Canvas can take reads and still not
+take changes. The run then reports **Done**, **Not done**, **Unsure** and **Not tried**
+(glossary: Changing Canvas). The tools below count calls, or items for the ones that
+send several calls per item; the rule is the same.
+
+`canvas_sync` does steps 1–3 itself since 2.15.0 (#445). It retries a read or an
+update through a dropped connection, printing one "trying again" line per pause. It
+never re-sends a create that may have reached Canvas. Its closing lines tell you what to say:
+- **"Not done: N file(s)"**: those updates didn't go through. They stay marked as changed, and
+  an update is safe to repeat, so running the update again sends only those.
+- **"Unsure: N create(s)"**: Canvas may have made them before the connection dropped.
+  Check Canvas (match by title) before running them again, or they may be duplicated.
+
+Since 2.15.4, a file upload (`canvas_sync --upload`, and `sync_to_new` when it uploads
+from local files) also sends the file again after a dropped connection. Canvas replaces
+the earlier copy (same name, same folder), so a file never appears twice.
+
+Since 2.21.1, `blueprint_sync --update` (master → blueprint) also retries through a
+dropped connection and ends with **"Not done"** and **"Unsure"** lists, but its Unsure
+advice differs from `canvas_sync`'s: **both lists are safe to run again** as they are.
+Its only creates are a new page and its link into a module. When a reply to one is
+cut, it looks for it (the page by title, the link in its module) after 5 and 20 seconds
+instead of sending it again, and the next run looks first too, so nothing is made
+twice. It follows the stop rule above, and lists what it didn't try.
+
+Since 2.21.2, the peer review tools do the same. `peer_review_setup` looks for a
+create whose reply was cut (the assignment by title, the rubric on the assignment)
+instead of sending it again; on **Unsure** the same command is safe to run again.
+`peer_review_assign` doesn't send a pairing again after a lost reply; its closing line
+counts what's in Canvas from a read-back. It stops after 3 pairings in a row get no
+answer, and says so if it couldn't read the pairings back. Running it again is always
+safe: existing pairs are skipped, and Canvas gives back the same pairing (L45).
+
+Since 2.21.3, `grading_scheme_setup` does the same. Canvas can't edit a scheme, so a
+create whose reply was cut is looked for by title, never sent again; on **Unsure**
+the same command is safe to run again. If it can't check for an existing scheme, or
+can't count the scored work on an assignment it was asked to attach, it stops before
+changing anything that depends on that check.
+
+## The multi-course model
+
+| Term | What | `.env` id | Folder |
+|---|---|---|---|
+| **Master** | Template course where authoring happens | `MASTER_COURSE_ID` | `master/` (or `course/` legacy) |
+| **Blueprint** | The Canvas Blueprint the Course Sections are updated from (online programs) | `BLUEPRINT_COURSE_ID` | `blueprint/` |
+| **Course Section** | Live per-semester course (S1, S2…) | `S1_COURSE_ID`, … | `s1/`, `s2/` |
+
+**Confirm scope before every write**: Master vs Blueprint vs Course Section. A stale
+`.env` can silently target the wrong course (Canvas API lesson L12); `canvas_course_guard`
+defends against it, but naming the target explicitly is on you.
+
+## Tools
+
+> **`--update` is the write flag** (since 2.13.0, #493). `--push` is its old spelling:
+> it still works and prints a one-line note. Write `--update`.
+
+| Task | Tool |
+|---|---|
+| Mirror one course (pull/update/build) | `canvas_sync.py --pull` / `--update` / `--build` |
+| Master → Blueprint propagation | `blueprint_sync.py` |
+| Validate a blueprint sync | `validate_blueprint_sync.py` + `blueprint_exception_report.py` |
+| Module prerequisites / completion | `module_settings_sync.py` |
+| Create a custom grading scheme, optionally attach it to assignments | `grading_scheme_setup.py --preset performance-tiers [--assignment-ids 1,2] --apply` (or `--title ... --tiers ...`) |
+| Create a peer-review assignment + peer rubric (unpublished) | `peer_review_setup.py --title ... --criteria "Prepared?:yesno;Effort:1-5" --apply` — enrolled course needs `--allow-enrolled`, only on the instructor's explicit say-so |
+| Pair group members as peer reviewers of each other (counts-only output) | `peer_review_assign.py --title ... --group-set-id N --apply` — same `--allow-enrolled` rule; re-run after late submissions or group changes |
+| Remove a criterion from a shared rubric for some assignments only | `rubric_clone_without_criterion.py --rubric-id N --drop "<criterion>" --move <aid>,<aid>` (preview) → `--apply`; same `--allow-enrolled` rule as above. Refuses an assignment that already has rubric scores. |
+| Report per-student peer rating averages (read-only, user_id-keyed, no names) | `peer_review_summary.py --title ... [--csv out.csv]` |
+| Multi-course wrapper | `sync_context.sh` |
+| Structural audit after updating Canvas | `course_quality_check.py` *(then hand off to the `audit` skill)* |
+
+**Always run `course_quality_check.py` after updating Canvas** to catch duplicates, floating
+items, and date-window problems the write may have introduced.
+
+## Canvas API write lessons that bite content sync
+
+The full catalog is [`lib/agents/knowledge/canvas_api_lessons_learned.md`](../../lib/agents/knowledge/canvas_api_lessons_learned.md).
+The ones that matter here:
+
+- **Module prerequisites & published state are FORM-ENCODED, not JSON** (L1, L2) —
+  a JSON payload silently no-ops.
+- **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); discussions use
+  `todo_date`, not `due_at` (L7).
+- **`late_policy` PATCH is admin-only** — 403 for teacher tokens (L4).
+- **Classic quizzes have two IDs** (`quiz_id` + `assignment_id`); `points_possible`
+  reads 0 until questions are sent (L5, L6).
+- **NewQuiz / ExternalTool items use a separate REST surface** (L8) — the toolkit
+  pulls `.newquiz.json` sidecars and `--update` writes their settings and question
+  items back (on by default; `CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false` opts out,
+  deletions need `CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE=true`). Stimulus/Bank/BankEntry
+  items are read-only.
+- **Updating Course Sections from the Blueprint again can spawn `-N` slug orphan Pages
+  and silently revert a Course Section's page bodies** (L13, L14) — `blueprint_orphan_pages.py` detects both.
+- **Page title collisions auto-suffix** `-2`/`-4` (L15).
+
+Adding content is a **two-step** operation (course item + module item) — a page/
+assignment isn't visible to students until it's also a module item.
+
+New items are created **unpublished** and matched by **title**, never by id (#349):
+`canvas_shell_create` makes one, `--place` puts it in modules, and `--publish` publishes
+it once the instructor has checked it (2.21.15).
+
+## Offline mode (v1.7)
+
+Tools read a local `course/` (from `canvas_sync --pull` or `offline_import` of a
+`.imscc`) and run identically online/offline. Offline, the `.imscc` is what goes back
+to Canvas; `course/` is the working folder. `imscc_record` patches your `course/` edits back
+into the sidecar `.imscc` faithfully (quiz questions / files / LTI preserved
+byte-for-byte) for re-import via the Canvas UI.
+
+## Quick command map
+
+| Ask | Command |
+|---|---|
+| "Refresh the course from Canvas" | `canvas_sync.py --pull` |
+| "Update Canvas with my changes" | `canvas_sync.py --update` |
+| "Update the Blueprint from the Master" | `blueprint_sync.py` |
+| "Fix module prerequisites" | `module_settings_sync.py` |

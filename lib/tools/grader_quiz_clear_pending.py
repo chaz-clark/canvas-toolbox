@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+"""grader_quiz_clear_pending.py — clear the "needs grading" flag on auto-scored
+quizzes (Classic or New) stuck on a ZERO-POINT manual-review question.
+
+THE PROBLEM
+  A classic quiz with an essay / file-upload question auto-scores on submission
+  (workflow_state 'graded', graded_at set), but Canvas still lists it in the
+  instructor's To-Do because the manual question is 'pending_review'. When that
+  question is worth 0 points there is nothing to actually grade — the instructor
+  just needs the flag cleared. grader_push can't help (regrade_gate correctly
+  refuses an already-graded submission; this isn't a grade push), and
+  grader_audit_workflow deliberately won't touch a moderation queue.
+
+WHAT IT DOES
+  Finds classic-quiz submissions in 'pending_review' and posts a score of 0 to the
+  ZERO-POINT manual questions holding them there — which marks them graded and clears
+  the To-Do. Dry-run by default; --apply to write; --allow-enrolled for your own
+  live course.
+
+SAFETY — Classic Quizzes: it can NEVER change a grade
+  It only ever touches a question whose points_possible == 0. Posting 0 to a 0-point
+  question cannot alter a student's score; it only clears the needs-grading flag.
+  Any question worth > 0 points is real grading and belongs in the review -> push
+  flow, not here — this tool refuses to touch it.
+
+NEW QUIZZES (#427) — it holds any grade that would change
+  Canvas has no API that scores one New Quiz question. So for a New Quiz it sends
+  each waiting submission's own score to the assignment again, which marks it
+  graded and clears the To-Do. It does this only when EVERY hand-graded question
+  (essay, file upload) in the quiz is worth 0 points, so that score is already
+  final. It sends entered_score (the score before any late deduction): Canvas
+  applies the late policy again to whatever grade it is sent, so sending the final
+  score would take the deduction twice (lesson L43). Canvas applies the CURRENT late
+  policy, and it doesn't apply a changed policy to a submission that is waiting,
+  so this write CAN change a grade. Before writing, the tool works out the grade
+  Canvas would give and leaves a student unchanged when it differs from their grade
+  now. It checks the grade Canvas returns for each write and reports any change.
+  A quiz that draws from a question bank is refused (the tool can't see whether a
+  bank's essay is worth points), and so is a quiz whose grade displays as anything
+  but points or percentage. The New Quiz's own grading view still shows the
+  0-point essay as not graded; only the Canvas To-Do and gradebook are cleared.
+"""
+from __future__ import annotations
+
+import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
+import re
+from decimal import ROUND_HALF_UP, Decimal
+import sys
+
+try:
+    from _env_loader import force_utf8_console, load_env
+    load_env()
+except ImportError:
+    def force_utf8_console() -> None:
+        pass
+
+import requests
+
+try:
+    from __toolbox_version__ import __version__
+except ImportError:
+    __version__ = "0.0.0+unknown"
+
+try:
+    from canvas_course_guard import enforce as guard_enforce
+except ImportError:
+    guard_enforce = None
+
+from grader_push import _env_canvas
+from _quiz_kind import classify_assignment_shape
+
+_TIMEOUT = 30
+# Classic-quiz question types that require MANUAL grading (auto-gradable types never
+# cause pending_review). A 0-point one of these is the target.
+_MANUAL_TYPES = {"essay_question", "file_upload_question"}
+
+
+def zero_point_manual_qids(questions: list[dict]) -> list[int]:
+    """Question ids that are manual-review AND worth 0 points — the ONLY questions
+    this tool may post a score to. A manual question worth > 0 is real grading and is
+    intentionally excluded (the safety invariant lives here)."""
+    out = []
+    for q in questions:
+        try:
+            pts = float(q.get("points_possible") or 0)
+        except (TypeError, ValueError):
+            pts = 0.0
+        if q.get("question_type") in _MANUAL_TYPES and pts == 0.0 and q.get("id") is not None:
+            out.append(int(q["id"]))
+    return out
+
+
+# New Quiz item types a person grades by hand; only these leave a submission
+# waiting.
+_NQ_MANUAL_SLUGS = {"essay", "file-upload"}
+_NQ_PLAIN_ENTRIES = {"Item", "Stimulus"}
+_NQ_GRADING_TYPES = {"points", "percent"}
+
+
+def _pts(value) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def new_quiz_blocker(items: list[dict]) -> str | None:
+    """Why a New Quiz's waiting submissions can't be cleared safely, or None when every
+    hand-graded question is worth 0 points (so each submission's score is final).
+    The safety invariant for New Quizzes lives here."""
+    manual = []
+    for i in items:
+        entry_type = i.get("entry_type")
+        if entry_type not in _NQ_PLAIN_ENTRIES:
+            return (f"it draws questions from a question bank ({entry_type}), so the "
+                    "tool can't tell whether a hand-graded one is worth points")
+        if entry_type == "Item" and (i.get("entry") or {}).get("interaction_type_slug") in _NQ_MANUAL_SLUGS:
+            manual.append(i)
+    if not manual:
+        return ("it has no hand-graded (essay or file upload) question, so what's "
+                "waiting here isn't from a 0-point one")
+    worth_points = [i for i in manual if _pts(i.get("points_possible")) != 0]
+    if worth_points:
+        return (f"{len(worth_points)} hand-graded question(s) are worth points; that's "
+                "real grading, in SpeedGrader")
+    return None
+
+
+def resend_value(submission: dict):
+    """The score to send again: entered_score, the score before any late deduction.
+    Canvas applies the late policy to whatever grade it is sent, so sending `score`
+    would deduct twice (lesson L43). None when there's no score to send."""
+    entered = submission.get("entered_score")
+    return None if entered is None else entered
+
+
+_DEDUCTIBLE_TYPES = {"points", "percent", "letter_grade", "gpa_scale"}
+_INTERVAL_SECONDS = {"hour": 3600.0, "day": 86400.0}
+
+
+def regraded_score(submission: dict, policy: dict | None, possible, grading_type):
+    """The score Canvas gives a submission when its entered_score is sent again,
+    under the course's CURRENT late policy (Canvas's LatePolicy#points_deducted and
+    Submission#score_late_or_none). Canvas doesn't re-apply a changed late policy
+    to a submission that is waiting, so this can differ from the score it has now;
+    when it does, sending it again would change the grade. None when it can't be worked
+    out (no score, or the late policy couldn't be read for a late submission)."""
+    entered = submission.get("entered_score")
+    if entered is None:
+        return None
+    entered = float(entered)
+    late_for = _pts(submission.get("seconds_late"))
+    if not submission.get("late") or late_for <= 0:
+        return entered
+    if policy is None:
+        return None
+    possible = _pts(possible)
+    interval = _INTERVAL_SECONDS.get(policy.get("late_submission_interval"))
+    if (not policy.get("late_submission_deduction_enabled") or possible <= 0
+            or grading_type not in _DEDUCTIBLE_TYPES):
+        return entered
+    if not interval:
+        return None
+    intervals = -(-late_for // interval)  # ceiling
+    minimum = (_pts(policy.get("late_submission_minimum_percent"))
+               if policy.get("late_submission_minimum_percent_enabled") else 0.0)
+    max_deduct = max(entered * 100.0 / possible - minimum, 0.0)
+    pct = min(_pts(policy.get("late_submission_deduction")) * intervals, max_deduct)
+    deducted = _cents(possible * pct / 100)
+    return min(0.0, entered) if deducted > entered else _cents(entered - deducted)
+
+
+def _cents(value) -> float:
+    """Round to 2 places, halves away from zero, as Canvas (Ruby) does."""
+    return float(Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def _same_grade(a, b) -> bool:
+    return _cents(_pts(a)) == _cents(_pts(b))
+
+
+def pending_submissions(submissions: list[dict]) -> list[dict]:
+    """Quiz submissions awaiting manual review (the ones cluttering the To-Do)."""
+    return [s for s in submissions
+            if (s.get("workflow_state") or "").lower() == "pending_review"]
+
+
+def _get(base, cid, headers, path, key=None):
+    r = requests.get(f"{base}/api/v1/courses/{cid}{path}", headers=headers,
+                     params={"per_page": 100}, timeout=_TIMEOUT)
+    r.raise_for_status()
+    data = r.json()
+    return (data or {}).get(key, []) if key else (data or [])
+
+
+def _get_all(url, headers, params=None):
+    """Every page of a list, following Canvas's Link header."""
+    out, params = [], dict(params or {}, per_page=100)
+    while url:
+        r = requests.get(url, headers=headers, params=params, timeout=_TIMEOUT)
+        r.raise_for_status()
+        out.extend(r.json() or [])
+        m = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link", ""))
+        url, params = (m.group(1) if m else None), None
+    return out
+
+
+def resolve_quiz_id(base, cid, headers, assignment_id, quiz_id):
+    """(kind, id): ("classic", quiz id), ("new", assignment dict) or (None, None)."""
+    if quiz_id:
+        return "classic", int(quiz_id)
+    a = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{assignment_id}",
+                     headers=headers, params={"override_assignment_dates": "false"},
+                     timeout=_TIMEOUT)
+    a.raise_for_status()
+    assignment = a.json() or {}
+    if assignment.get("quiz_id"):
+        return "classic", int(assignment["quiz_id"])
+    kind, _ = classify_assignment_shape(assignment)
+    if kind == "new_quiz":
+        return "new", assignment
+    print(f"⛔ assignment {assignment_id} isn't a quiz (Classic or New). Nothing was changed.",
+          file=sys.stderr)
+    return None, None
+
+
+def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int:
+    """New Quiz path (#427): send each waiting submission's own score again."""
+    aid = assignment["id"]
+    items = requests.get(f"{base}/api/quiz/v1/courses/{cid}/quizzes/{aid}/items",
+                         headers=headers, timeout=_TIMEOUT)
+    items.raise_for_status()
+    why = new_quiz_blocker(items.json() or [])
+    if not why and assignment.get("grading_type") not in _NQ_GRADING_TYPES:
+        why = (f"its grade displays as {assignment.get('grading_type')!r}; the tool only "
+               "clears quizzes whose grade displays as points or percentage")
+    if why:
+        print(f"New Quiz {aid}: not cleared, because {why}. Nothing was changed.")
+        return 0
+
+    subs = _get_all(f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions", headers)
+    pending = pending_submissions(subs)
+    policy = None
+    if any(sub.get("late") for sub in pending):
+        try:
+            lp = requests.get(f"{base}/api/v1/courses/{cid}/late_policy", headers=headers,
+                              timeout=_TIMEOUT)
+            # 404: the course never had a late policy, so Canvas takes nothing off.
+            policy = ((lp.json() or {}).get("late_policy") if lp.status_code == 200
+                      else {} if lp.status_code == 404 else None)
+        except requests.RequestException:
+            policy = None
+    print(f"New Quiz {aid}: every hand-graded question is worth 0 points; "
+          f"{len(pending)} submission(s) waiting.")
+    if not pending:
+        print("Nothing waiting — To-Do is clear.")
+        return 0
+    ready, held = [], []
+    for s in pending:
+        after = regraded_score(s, policy, assignment.get("points_possible"),
+                               assignment.get("grading_type"))
+        if after is None or not _same_grade(after, s.get("score")):
+            held.append(s)
+            why = ("there's no score to send again" if s.get("entered_score") is None else
+                   "the course's late policy couldn't be read" if after is None else
+                   f"the course's late policy would now make the grade {after:g}, not "
+                   f"{_pts(s.get('score')):g} (the policy may have changed after this "
+                   f"quiz was scored). Clear it in SpeedGrader instead")
+            print(f"  [hold ] Canvas user ID {s.get('user_id')}: not changed, because {why}.")
+        else:
+            ready.append(s)
+            print(f"  [{'apply' if apply else 'dry '}] Canvas user ID {s.get('user_id')}: send its "
+                  f"own score {resend_value(s)} again (grade after any late deduction stays "
+                  f"{s.get('score')})")
+    if not ready:
+        print("\nNothing to clear. Nothing was changed.")
+        return 0
+    if not apply:
+        print("\nDry run — nothing written. Add --apply to clear the flag.")
+        return 0
+
+    if guard_enforce:
+        guard_enforce(base, headers, cid, mode="write", allow_override=allow_enrolled)
+
+    cleared, failed = 0, 0
+    for s in ready:
+        uid, value = s.get("user_id"), resend_value(s)
+        r = requests.put(f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
+                         headers=headers, json={"submission": {"posted_grade": value}},
+                         timeout=_TIMEOUT)
+        if r.status_code >= 400:
+            print(f"  ⛔ Canvas user ID {uid}: HTTP {r.status_code} {r.text[:120]}", file=sys.stderr)
+            failed += 1
+            continue
+        after = r.json() or {}
+        if not _same_grade(after.get("score"), s.get("score")):
+            print(f"  ⛔ Canvas user ID {uid}: the grade changed from {s.get('score')} to "
+                  f"{after.get('score')}. Check SpeedGrader.", file=sys.stderr)
+            failed += 1
+        elif (after.get("workflow_state") or "") == "pending_review":
+            print(f"  ⛔ Canvas user ID {uid}: still waiting after its score was sent again.",
+                  file=sys.stderr)
+            failed += 1
+        else:
+            print(f"  cleared Canvas user ID {uid} (grade unchanged at {after.get('score')})")
+            cleared += 1
+    print(f"\nCleared {cleared}, failed {failed}, not changed {len(held)}. Re-check your Canvas To-Do.")
+    return 1 if failed else 0
+
+
+def main() -> int:
+    force_utf8_console()
+    ap = argparse.ArgumentParser(
+        description="Clear the needs-grading flag on a quiz stuck on a 0-point "
+                    "hand-graded question (cannot change a grade). Classic Quizzes: "
+                    "posts 0 to that question. New Quizzes: sends the student's "
+                    "own score again.")
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--assignment-id", help="the quiz's assignment id (Classic or New Quiz)")
+    g.add_argument("--quiz-id", help="the classic quiz id directly")
+    ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
+    add_write_flag(ap, "--apply", action="store_true", help="actually post the 0s (else dry-run)")
+    ap.add_argument("--allow-enrolled", action="store_true",
+                    help="bypass canvas_course_guard for your own enrolled course")
+    ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
+    args = ap.parse_args()
+
+    tok, env_cid, base = _env_canvas()
+    cid = args.course_id or env_cid
+    if not (tok and base and cid):
+        print("⛔ set CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID (or --course-id).",
+              file=sys.stderr)
+        return 1
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    kind, qid = resolve_quiz_id(base, cid, headers, args.assignment_id, args.quiz_id)
+    if kind is None:
+        return 1
+    if kind == "new":
+        return clear_new_quiz(base, cid, headers, qid, args.apply, args.allow_enrolled)
+
+    questions = _get(base, cid, headers, f"/quizzes/{qid}/questions")
+    zero_qids = zero_point_manual_qids(questions)
+    if not zero_qids:
+        print(f"No 0-point manual questions on quiz {qid}. Any pending review here is "
+              "REAL grading — not this tool's job. Nothing to do.")
+        return 0
+
+    subs = _get(base, cid, headers, f"/quizzes/{qid}/submissions", key="quiz_submissions")
+    pending = pending_submissions(subs)
+    print(f"Quiz {qid}: {len(zero_qids)} zero-point manual question(s) "
+          f"{zero_qids}; {len(pending)} submission(s) pending review.")
+    for s in pending:
+        print(f"  [{'apply' if args.apply else 'dry '}] user {s.get('user_id')}: "
+              f"post 0 to question(s) {zero_qids} (attempt {s.get('attempt')})")
+
+    if not pending:
+        print("Nothing pending — To-Do is clear.")
+        return 0
+    if not args.apply:
+        print("\nDry run — nothing written. Add --apply to clear the flag.")
+        return 0
+
+    if guard_enforce:
+        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+
+    cleared, failed = 0, 0
+    for s in pending:
+        body = {"quiz_submissions": [{"attempt": s.get("attempt"),
+                                      "questions": {str(q): {"score": 0} for q in zero_qids}}]}
+        r = requests.put(f"{base}/api/v1/courses/{cid}/quizzes/{qid}/submissions/{s.get('id')}",
+                         headers=headers, json=body, timeout=_TIMEOUT)
+        if r.status_code < 400:
+            print(f"  cleared user {s.get('user_id')}")
+            cleared += 1
+        else:
+            print(f"  ⛔ user {s.get('user_id')}: HTTP {r.status_code} {r.text[:120]}",
+                  file=sys.stderr)
+            failed += 1
+    print(f"\nCleared {cleared}, failed {failed}. Re-check your Canvas To-Do.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

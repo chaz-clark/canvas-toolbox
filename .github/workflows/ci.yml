@@ -84,6 +84,19 @@ jobs:
       - name: Pytest (pure-logic helpers only)
         run: uv run pytest lib/tests/ -v -k "not sprint"
 
+      # ── Tier 1b: agent-package manifest validation (v2, #317 Phase 2) ──
+      # --allow-empty until Phase 3 creates real agent-packages/*/manifest.yaml
+      # files; the check still catches a malformed/forbidden-path manifest or a
+      # drifted vendored plugin.json schema the moment either is added.
+      - name: Validate agent-package manifests
+        run: uv run python lib/tools/package_validate.py --allow-empty
+
+      - name: Check agent-package registry/catalog is current
+        run: uv run python lib/tools/package_catalog.py --check
+
+      - name: Check generated skill adapters are current
+        run: uv run python lib/tools/generate_adapters.py --check
+
       # ── Tier 2: ruff lint — bug-catching rules only, see [tool.ruff] in
       # pyproject.toml. v0.53.0 caught a real F821 in course_mirror.py
       # (referenced master_slug never defined). Stylistic rules (F541,
@@ -91,8 +104,58 @@ jobs:
       - name: Ruff (lint)
         run: uv run ruff check .
 
+      # ── Tier 2a: mypy ratchet (BYU-58) — no NEW type errors in lib/tools.
+      # Baseline: lib/mypy-baseline.txt. After fixing errors, tighten it with
+      # `uv run python scripts/mypy_ratchet.py --update`.
+      - name: mypy ratchet
+        run: uv run python scripts/mypy_ratchet.py
+
       # ── Tier 2b: actionlint — catch workflow drift early. The hook also
       # runs in pre-commit, but a CI mirror catches PRs from contributors
       # who didn't install the hook locally.
       - name: actionlint (.github/workflows)
         uses: raven-actions/actionlint@v2
+
+  # Credential tooling touches OS-specific behavior (file permissions, ACLs, CRLF),
+  # so it is also tested on the platforms faculty actually use.
+  credentials-cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # #687: setup starts on each computer, installing uv first if
+      # it's missing. Runs before setup-uv so a runner without uv takes that path.
+      - name: setup starts (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: bin\cb-init.cmd --check
+      # The same script from the shells an agent uses on Windows.
+      - name: setup starts (Windows, PowerShell and Git Bash)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./bin/cb-init.cmd --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & bash -c "./bin/cb-init.cmd --check"
+          exit $LASTEXITCODE
+      - name: setup starts (macOS)
+        if: runner.os != 'Windows'
+        run: bin/cb-init --check
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --group dev
+      - run: uv run pytest lib/tests/test_cb_secure_token.py lib/tests/test_env_loader.py lib/tests/test_force_utf8_console.py lib/tests/test_grader_print.py -v
+
+  # The Rust group recalc (fix_override_recalc_rs): its unit tests cover the
+  # Link-header parsing and the touch form (#518). Built here so a change that
+  # breaks them, or breaks compiling, can't stay green.
+  rust-recalc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: cargo test (fix_override_recalc_rs)
+        run: cargo test --release --manifest-path lib/tools/fix_override_recalc_rs/Cargo.toml

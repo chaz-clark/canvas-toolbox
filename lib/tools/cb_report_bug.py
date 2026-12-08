@@ -35,6 +35,15 @@ FERPA
     rendered body. Stack-trace paths under `/Users/<name>/` or
     `/home/<name>/` are auto-redacted.
 
+CREDENTIALS (#462)
+  - Canvas tokens, Authorization / Bearer values, API keys, private keys and
+    `…TOKEN=`-style values are replaced with [REDACTED-CREDENTIAL] in the
+    title, the body and any --from log (_secret_scan.py). A separate, looser
+    check then runs; anything it still finds means nothing is sent.
+  - The cleaned report is printed before it is sent; in a terminal it asks
+    y/N first. A removed credential is named by kind only, with advice to
+    revoke it, and a pointer to .github/SECURITY.md if the report is about one.
+
 USAGE
   # Interactive — opens $EDITOR for the description, prompts for title
   uv run python lib/tools/cb_report_bug.py
@@ -50,6 +59,18 @@ USAGE
 
   # Show what would be sent without posting
   uv run python lib/tools/cb_report_bug.py --dry-run
+
+  # Add a follow-up to an issue THIS TOOL already filed (#275) — no --title
+  uv run python lib/tools/cb_report_bug.py --issue 271 \\
+      --body "Sharper reproduction: ..."
+
+COMMENTING ON AN EXISTING ISSUE (--issue N)
+  Posts to POST /comment instead of POST /bug. The worker only accepts a
+  number it filed itself (recorded when the original POST /bug succeeded)
+  — an issue number you file a bug for on the web UI, or one on another
+  repo, is refused with a clear error. This keeps the maintainer's PAT
+  scoped to "issues this pipe created," never "any issue on the repo."
+  --issue and --title are mutually exclusive (a comment has no title).
 
 TITLE-PREFIX CONVENTION
   - `bug: ...`         — toolkit deviated from documented behavior, exit
@@ -86,14 +107,17 @@ except ImportError:
     def force_utf8_console() -> None:
         pass  # No-op if _env_loader not available
 import getpass
+import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 import requests
@@ -102,6 +126,9 @@ try:
     from __toolbox_version__ import __version__
 except ImportError:
     __version__ = "0.0.0+unknown"
+
+from _secret_scan import REVOKE_KINDS, find_secrets, redact_secrets  # credentials never leave (#462)
+from _secret_scan import _MARK as CREDENTIAL_MARK  # noqa: E402
 
 # Reuse the canonical scrub helpers — single source of truth.
 try:
@@ -125,6 +152,9 @@ except ImportError:
 # Override via --endpoint for
 # testing against a preview deployment.
 _ENDPOINT: str | None = "https://canvas-toolbox-bugs.tylerchaz5.workers.dev/bug"
+# --issue N (#275) posts here instead. Same host, sibling route — the worker
+# scopes it to issues IT filed via /bug; see cmd_body / _post_comment_to_worker.
+_COMMENT_ENDPOINT: str | None = "https://canvas-toolbox-bugs.tylerchaz5.workers.dev/comment"
 
 _USER_AGENT = f"canvas-toolbox-bug-reporter/{__version__}"
 _TIMEOUT = 30
@@ -141,10 +171,38 @@ def _local_user() -> str:
         return ""
 
 
+_REPORTER_ID_FILE = Path.home() / ".canvas" / "reporter_id"
+
+
+def _reporter_id() -> str:
+    """Anonymous per-install ID so a maintainer can tell reports from the same
+    install apart from others. A random UUID is generated once and stored
+    locally; only a truncated salted hash of it is sent, so it can't be traced
+    to a person or machine. Delete the file to reset it."""
+    try:
+        if _REPORTER_ID_FILE.is_file():
+            raw = _REPORTER_ID_FILE.read_text(encoding="utf-8").strip()
+        else:
+            raw = ""
+        if not raw:
+            raw = str(uuid.uuid4())
+            _REPORTER_ID_FILE.parent.mkdir(parents=True, exist_ok=True)
+            _REPORTER_ID_FILE.write_text(raw + "\n", encoding="utf-8")
+        return hashlib.sha256(f"canvas-toolbox-reporter:{raw}".encode()).hexdigest()[:8]
+    except OSError:
+        return "unavailable"
+
+
+_WIN_HOME_RE = re.compile(r"^[A-Za-z]:[\\/]+Users[\\/]+[^\\/]+", re.IGNORECASE)
+
+
 def _sanitize_path(p: str, local_user: str) -> str:
-    """Replace `/Users/<u>` or `/home/<u>` with `~/...` shorthand."""
+    """Replace `/Users/<u>`, `/home/<u>` or `C:\\Users\\<u>` with `~` shorthand."""
     if not p:
         return p
+    # Windows: match any profile dir, not just getpass's user — under a sandbox
+    # (e.g. Codex's CodexSandboxOffline) getuser() isn't the profile owner (#429).
+    p = _WIN_HOME_RE.sub("~", p, count=1)
     if local_user:
         for prefix in (f"/Users/{local_user}", f"/home/{local_user}"):
             if p.startswith(prefix):
@@ -152,9 +210,20 @@ def _sanitize_path(p: str, local_user: str) -> str:
     return p
 
 
+def _summarize_cwd(p: str) -> str:
+    """Folder names under the home dir can name a course or an institution
+    (#429 follow-up), so the report keeps only where cwd sits, not what it's
+    called."""
+    if p == "~":
+        return "~"
+    if p.startswith("~"):
+        return "~/\u2026"
+    return "(outside home directory)"
+
+
 def _bundle_context(args, local_user: str) -> dict[str, str]:
     """Toolkit version + machine summary + cwd shorthand + optional log."""
-    cwd = _sanitize_path(str(Path.cwd().resolve()), local_user)
+    cwd = _summarize_cwd(_sanitize_path(str(Path.cwd().resolve()), local_user))
     py = sys.version.split()[0]
     plat = f"{platform.system()} {platform.release()}"
 
@@ -173,6 +242,7 @@ def _bundle_context(args, local_user: str) -> dict[str, str]:
         "python": py,
         "platform": plat,
         "cwd": cwd,
+        "reporter": _reporter_id(),
         "log_excerpt": log_excerpt,
     }
 
@@ -191,6 +261,7 @@ def _render_body(description: str, ctx: dict[str, str]) -> str:
     parts.append(f"- python: `{ctx['python']}`")
     parts.append(f"- platform: `{ctx['platform']}`")
     parts.append(f"- cwd: `{ctx['cwd']}`")
+    parts.append(f"- reporter: `{ctx['reporter']}` (anonymous per-install ID)")
     parts.append("")
     parts.append("</details>")
     if ctx.get("log_excerpt"):
@@ -277,8 +348,8 @@ that's fine. Save and close this editor to submit.)
 
 (Optional — feature ask, related issue, the assignment id you were
 working on, etc. Nothing student-identifying. The toolkit scrubs
-emails / paths / known names locally before sending; redact anything
-else manually before saving.)
+emails / paths / known names / credentials (tokens, keys) locally before
+sending; redact anything else manually before saving.)
 """
 
 
@@ -306,13 +377,7 @@ def _open_in_editor() -> str:
 # Network
 # ----------------------------------------------------------------------------
 
-def _post_to_worker(endpoint: str, title: str, body: str) -> tuple[int, dict]:
-    payload = {
-        "title": title,
-        "body": body,
-        "toolkit_version": __version__,
-        "user_agent": _USER_AGENT,
-    }
+def _post_to_worker(endpoint: str, payload: dict) -> tuple[int, dict]:
     r = requests.post(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
@@ -328,6 +393,16 @@ def _post_to_worker(endpoint: str, title: str, body: str) -> tuple[int, dict]:
         return r.status_code, {"raw": r.text}
 
 
+def _bug_payload(title: str, body: str) -> dict:
+    return {"title": title, "body": body, "toolkit_version": __version__,
+            "user_agent": _USER_AGENT}
+
+
+def _comment_payload(issue: int, body: str) -> dict:
+    return {"issue": issue, "body": body, "toolkit_version": __version__,
+            "user_agent": _USER_AGENT}
+
+
 # ----------------------------------------------------------------------------
 # Main
 # ----------------------------------------------------------------------------
@@ -341,30 +416,48 @@ def main() -> int:
                     "files the GitHub issue.")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     ap.add_argument("--title", default=None,
-                    help="One-line issue title. Prompted if omitted.")
+                    help="One-line issue title. Prompted if omitted. Mutually "
+                         "exclusive with --issue.")
+    ap.add_argument("--issue", type=int, default=None, metavar="N",
+                    help="Comment on issue N instead of filing a new one (#275). "
+                         "N must be an issue THIS TOOL filed — the worker refuses "
+                         "any other number. Mutually exclusive with --title.")
     ap.add_argument("--body", default=None,
-                    help="Issue body (markdown). Opens $EDITOR if omitted (and --from is unused).")
+                    help="Issue/comment body (markdown). Opens $EDITOR if omitted "
+                         "(and --from is unused).")
     ap.add_argument("--from", dest="from_log", default=None,
                     help="Path to a log / stack trace to attach. Last 150 lines included.")
     ap.add_argument("--dry-run", action="store_true",
                     help="Show what WOULD be sent (title + scrubbed body). Don't POST.")
     ap.add_argument("--endpoint", default=None,
                     help="Override the worker endpoint URL (advanced; default reads "
-                         "the constant in this file).")
+                         "the constant in this file — /bug or /comment depending on "
+                         "--issue).")
     args = ap.parse_args()
 
-    endpoint = args.endpoint or _ENDPOINT
+    if args.issue is not None and args.title:
+        print("ERROR: --issue and --title are mutually exclusive — a comment has "
+              "no title.", file=sys.stderr)
+        return 1
+    if args.issue is not None and args.issue <= 0:
+        print("ERROR: --issue must be a positive issue number.", file=sys.stderr)
+        return 1
 
-    # Title
-    title = (args.title or "").strip()
-    if not title and not args.dry_run:
-        try:
-            title = input("Bug title (one line): ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print("\nAborted.", file=sys.stderr)
-            return 1
-    if not title:
-        title = "(no title)"
+    commenting = args.issue is not None
+    endpoint = args.endpoint or (_COMMENT_ENDPOINT if commenting else _ENDPOINT)
+
+    # Title (bug mode only — a comment has none)
+    title = ""
+    if not commenting:
+        title = (args.title or "").strip()
+        if not title and not args.dry_run:
+            try:
+                title = input("Bug title (one line): ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\nAborted.", file=sys.stderr)
+                return 1
+        if not title:
+            title = "(no title)"
 
     # Body
     body_src = args.body
@@ -383,10 +476,33 @@ def main() -> int:
     roster = _load_local_roster()
     scrubbed, n_scrubs = _scrub_body(rendered, roster)
     scrubbed_title, _ = _scrub_body(title, roster)
+    # Credentials (#462): removed from the title, the body and any attached log,
+    # then checked again by a separate, looser test before anything is sent.
+    scrubbed, kinds = redact_secrets(scrubbed)
+    scrubbed_title, kinds_t = redact_secrets(scrubbed_title)
+    kinds = list(dict.fromkeys(kinds + kinds_t))
+    n_scrubs += scrubbed.count(CREDENTIAL_MARK) + scrubbed_title.count(CREDENTIAL_MARK)
+    left = find_secrets(scrubbed) + find_secrets(scrubbed_title)
+    if left:
+        print(f"⛔ Something in the report still looks like a credential "
+              f"({', '.join(dict.fromkeys(left))}), so nothing was sent. Take it out of "
+              "the text or the attached log and try again.", file=sys.stderr)
+        return 2
+    if kinds:
+        print(f"  Removed from the report: {', '.join(kinds)}. The report doesn't "
+              "include it.", file=sys.stderr)
+        if any(k in REVOKE_KINDS for k in kinds):
+            print("  If that was a real credential, revoke it and make a new one (a "
+                  "Canvas token: Account → Settings → Approved Integrations). If this "
+                  "report is about a credential being exposed, don't send it here: "
+                  "see .github/SECURITY.md for the private route.", file=sys.stderr)
 
     if args.dry_run:
         print("=== DRY RUN — not posting ===")
-        print(f"title: {scrubbed_title}")
+        if commenting:
+            print(f"issue: #{args.issue}")
+        else:
+            print(f"title: {scrubbed_title}")
         print(f"endpoint: {endpoint or '(unset — see edge-infra/workers/bug-intake-worker/README.md)'}")
         print(f"body length: {len(scrubbed)} chars  (after {n_scrubs} redaction(s))")
         print()
@@ -394,41 +510,75 @@ def main() -> int:
         return 0
 
     if not endpoint:
-        print("⛔ _ENDPOINT not set. The bug-intake worker hasn't been deployed yet, "
+        print("⛔ endpoint not set. The bug-intake worker hasn't been deployed yet, "
               "or the URL hasn't been wired into this file. See "
               "edge-infra/workers/bug-intake-worker/README.md for the one-time setup. "
               "Until then, file the bug at "
               "https://github.com/chaz-clark/canvas-toolbox/issues/new", file=sys.stderr)
         return 2
 
-    print(f"  scrubbed {n_scrubs} sensitive token(s) from the body. Posting...")
+    verb = "comment" if commenting else "bug"
+    # The local preview (#462): what is about to leave, after every scrub.
+    print("=== What will be sent ===")
+    if not commenting:
+        print(f"title: {scrubbed_title}")
+    print(scrubbed)
+    print("=== end ===")
+    if sys.stdin.isatty():
+        try:
+            go = input(f"Send this {verb}? [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            go = ""
+        if go not in ("y", "yes"):
+            print("Not sent.", file=sys.stderr)
+            return 1
+    print(f"  scrubbed {n_scrubs} item(s) (names, emails, paths, credentials) from the "
+          f"{verb} body. Posting...")
     t0 = time.monotonic()
+    payload = (_comment_payload(args.issue, scrubbed) if commenting
+               else _bug_payload(scrubbed_title, scrubbed))
     try:
-        status, payload = _post_to_worker(endpoint, scrubbed_title, scrubbed)
+        status, resp = _post_to_worker(endpoint, payload)
     except requests.RequestException as e:
         print(f"⛔ network error: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
     dt = time.monotonic() - t0
 
     if 200 <= status < 300:
-        url = (payload or {}).get("url")
-        num = (payload or {}).get("number")
+        url = (resp or {}).get("url")
         if url:
-            print(f"✓ filed: {url}  ({dt:.1f}s)")
-            if num:
-                print(f"  (issue #{num} on chaz-clark/canvas-toolbox)")
+            if commenting:
+                print(f"✓ comment posted: {url}  ({dt:.1f}s)")
+            else:
+                num = (resp or {}).get("number")
+                print(f"✓ filed: {url}  ({dt:.1f}s)")
+                if num:
+                    print(f"  (issue #{num} on chaz-clark/canvas-toolbox)")
             print("  Thank you. The maintainer will triage shortly.")
             return 0
-        print(f"✓ worker accepted (status {status}, no URL returned): {payload}")
+        print(f"✓ worker accepted (status {status}, no URL returned): {resp}")
         return 0
 
     if status == 429:
-        print(f"⛔ rate-limited (status 429): {payload}", file=sys.stderr)
+        print(f"⛔ rate-limited (status 429): {resp}", file=sys.stderr)
         print("   Wait a bit and try again. Or use the GitHub web UI: "
               "https://github.com/chaz-clark/canvas-toolbox/issues/new", file=sys.stderr)
         return 2
 
-    print(f"⛔ worker rejected (status {status}): {payload}", file=sys.stderr)
+    if status == 403 and commenting:
+        print(f"⛔ refused (status 403): {resp}", file=sys.stderr)
+        print(f"   Issue #{args.issue} was not filed through this tool — the worker "
+              "only comments on issues it itself created. File a new issue instead, "
+              "or comment manually at "
+              f"https://github.com/chaz-clark/canvas-toolbox/issues/{args.issue}",
+              file=sys.stderr)
+        return 2
+
+    if status == 503 and commenting:
+        print(f"⛔ worker not ready to accept comments (status 503): {resp}", file=sys.stderr)
+        return 2
+
+    print(f"⛔ worker rejected (status {status}): {resp}", file=sys.stderr)
     return 2
 
 

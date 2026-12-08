@@ -89,6 +89,7 @@ except ImportError:
     def force_utf8_console() -> None:
         pass  # No-op if _env_loader not available
 import os
+import re
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -132,6 +133,31 @@ def parse_uf_date(s: str | None) -> datetime | None:
         return d.replace(tzinfo=timezone.utc)
     except (TypeError, ValueError):
         return None
+
+
+def resolve_uf_cutoff(arg: str | None, course: dict) -> tuple:
+    """Resolve the UF cutoff from an operator arg OR the Canvas course settings.
+
+    So the operator doesn't have to hand-look-up a date: with no --uf-date (or
+    'end'/'auto'), use the course's Canvas end date (`end_at`), falling back to the
+    enclosing term's end date. 'term-end' forces the term end date. An explicit
+    YYYY-MM-DD is used as-is. Canvas end dates are full ISO timestamps; we take the
+    date part so the cutoff matches parse_uf_date's start-of-day-UTC semantics
+    ("last engagement ON the cutoff day is still ACTIVE").
+
+    Returns (datetime_or_None, source_label). None means nothing resolved — the
+    caller should ask for an explicit date.
+    """
+    key = (arg or "end").strip().lower()
+    term_end = ((course.get("term") or {}).get("end_at") or "")
+    if key in ("end", "auto"):
+        course_end = course.get("end_at") or ""
+        if course_end:
+            return parse_uf_date(course_end[:10]), "Canvas course end date"
+        return parse_uf_date(term_end[:10]), "Canvas term end date"
+    if key in ("term-end", "term"):
+        return parse_uf_date(term_end[:10]), "Canvas term end date"
+    return parse_uf_date(arg), "explicit --uf-date"
 
 
 def parse_iso_utc(s: str | None) -> datetime | None:
@@ -243,6 +269,45 @@ def downloads_dir() -> Path:
     return home
 
 
+def slugify_course(name: str, maxlen: int = 40) -> str:
+    """A filename-safe slug of a COURSE name (a title, not student PII) so a report
+    is identifiable across sections: 'Big Data Programming' -> 'big-data-programming'.
+    Empty/odd input -> 'course'."""
+    s = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")
+    return s[:maxlen].strip("-") or "course"
+
+
+_CLASS_ORDER = ["UW-never", "UW-before", "F-After"]
+_CLASS_MEANING = {
+    "UW-never": "never participated — no engagement on record (Title IV: return 100%; there is no last date of academically related activity)",
+    "UW-before": "stopped engaging BEFORE the cutoff — an unofficial withdrawal (document the last-engagement date and run R2T4)",
+    "F-After": "engaged ON/AFTER the cutoff but FAILING — attended through, a completer-F, not a withdrawal (no R2T4)",
+}
+
+
+def title_iv_class(last_engagement, uf_date, current_score: float | None,
+                   passing_score: float) -> str | None:
+    """The Title IV flag for a student, or None if they need no flag. The report is
+    failing-students-only: a **passing** student (current_score >= passing_score) is
+    excluded regardless of engagement. Flagged students are grouped by engagement:
+
+      'UW-never'  — no engagement on record (never participated)
+      'UW-before' — failing AND last engagement BEFORE the cutoff (stopped early)
+      'F-After'   — failing AND engaged ON/AFTER the cutoff (attended through, failing)
+      None        — passing-and-engaged → excluded
+
+    A 'no grade' student counts as failing (they have no earned score); a
+    never-participated student is UW-never regardless of grade.
+    """
+    if last_engagement is None:
+        return "UW-never"
+    if current_score is not None and current_score >= passing_score:
+        return None                                # passing + engaged → excluded
+    if uf_date is not None and last_engagement < uf_date:
+        return "UW-before"                         # failing, stopped before cutoff
+    return "F-After"                               # failing, engaged on/after cutoff
+
+
 def render_report_md(
     rows: list[dict],
     course_title: str,
@@ -251,28 +316,25 @@ def render_report_md(
     generated_at: str,
     passing_score: float,
 ) -> str:
-    """Issue #(course-engagement-audit): render the named, FERPA-out-of-
-    scope report as Markdown. Input rows must already be re-identified
-    (contain 'name' field). Caller writes the output to ~/Downloads/
-    — NEVER to a file inside the repo.
-
-    Pure function for testability: takes pre-built row data + course
-    metadata, returns the full Markdown string.
+    """Render the FOCUSED Title IV report — ONLY flagged students (UW-never /
+    UW-before / F-After). Passing-and-engaged students, and anyone formally dropped
+    (deleted/rejected enrollment), are excluded upstream. Input rows are re-identified
+    (contain 'name' + 'title_iv_class'). Caller writes to ~/Downloads/ — NEVER the repo.
     """
-    by_class: dict[str, list[dict]] = {
-        "UF": [], "UW": [], "NEVER_PARTICIPATED": [], "ACTIVE": [],
-    }
+    by_class: dict[str, list[dict]] = {k: [] for k in _CLASS_ORDER}
     for r in rows:
-        by_class.setdefault(r["classification"], []).append(r)
+        by_class.setdefault(r.get("title_iv_class"), []).append(r)
+    counts = {k: len(by_class.get(k, [])) for k in _CLASS_ORDER}
+    total = sum(counts.values())
 
-    n = len(rows)
-    n_uf = len(by_class["UF"])
-    n_uw = len(by_class["UW"])
-    n_never = len(by_class["NEVER_PARTICIPATED"])
-    n_active = len(by_class["ACTIVE"])
+    _SECTION_NAME = {
+        "UW-never": "Never Participated",
+        "UW-before": f"Failing, Last Engagement Before {uf_date_str}",
+        "F-After": f"Failing, Last Engagement After {uf_date_str}",
+    }
 
     out: list[str] = [
-        f"# Course Engagement Audit — {course_title}",
+        f"# Title IV Engagement Report — {course_title}",
         "",
         f"**Course ID:** {course_id}  ",
         f"**UF cutoff date:** {uf_date_str}  ",
@@ -280,52 +342,34 @@ def render_report_md(
         f"**Report generated:** {generated_at}  ",
         f"**Title IV definitions verified against:** {_TITLE_IV_VERIFIED_DATE}",
         "",
-        "> ⚠️ **This report contains student names. It was generated outside the canvas-toolbox repo for FERPA reasons (see below). Do NOT copy it into a repo folder, share it via cloud sync, or email it unencrypted.**",
+        "> ⚠️ **Contains student names — generated OUTSIDE the repo for FERPA. Do NOT copy it into a repo folder, cloud-sync it, or email it unencrypted.**",
+        "",
+        "> Only **flagged** students appear (failing or never-participated), and only **actively-enrolled** ones. **Passing** students are excluded, and so are **withdrawn** students — anyone dropped/deactivated/concluded (inactive, completed, deleted, rejected) is a formally-handled withdrawal, not an *unofficial* one. Pass `--include-inactive` to review borderline cases (e.g. a withdrawal you suspect wasn't processed).",
         "",
         "## Summary",
         "",
-        f"- **{n}** total enrolled students",
-        f"- **{n_uf}** classified as **UF** (Unofficial Fail — last engagement < UF date AND failing grade; R2T4 candidate)",
-        f"- **{n_uw}** classified as **UW** (Unofficial Withdrawal — last engagement < UF date)",
-        f"- **{n_never}** **NEVER PARTICIPATED** (no engagement on record)",
-        f"- **{n_active}** **ACTIVE** (engagement on or after UF date)",
+        f"- **{counts['UW-never']}** UW-never · **{counts['UW-before']}** UW-before · "
+        f"**{counts['F-After']}** F-After · **{total}** flagged total",
         "",
-        "Federal Title IV reference: 34 CFR 668.22 + 2025-2026 FSA Handbook, Vol 5 Ch 1. Distance-education R2T4 final rules went into effect 2026-07-01. Re-verify this tool's classification rules against the then-current FSA Handbook if reading after ~2027.",
-        "",
-        "---",
+        "Federal reference: 34 CFR 668.22 + 2025-2026 FSA Handbook, Vol 5 Ch 1. Re-verify against the then-current FSA Handbook if reading after ~2027.",
         "",
     ]
-
-    section_titles = [
-        ("UF", "## UF — Unofficial Fail (R2T4 candidates)",
-         "These students stopped engaging before the UF date AND have a failing current grade. The institution's financial aid office must run R2T4 if they received Title IV aid. The professor of record documents the **last date of academically related activity** (the `last_engagement` column below)."),
-        ("UW", "## UW — Unofficial Withdrawal",
-         "These students stopped engaging before the UF date but have a passing-or-unknown grade. Per 34 CFR 668.22, if they do not earn a passing grade by term end, the institution must treat them as unofficial withdrawals — re-classify and R2T4 then."),
-        ("NEVER_PARTICIPATED", "## NEVER PARTICIPATED",
-         "These students are enrolled but have no submissions, quiz attempts, or discussion entries on record. Per Title IV, logging in is not sufficient to demonstrate engagement; these students never had a date of academically related activity. If they received Title IV aid, the institution must return 100% per the no-show / no-attendance rules."),
-        ("ACTIVE", "## ACTIVE",
-         "These students have engagement on or after the UF date. No Title IV concern."),
-    ]
-
-    for key, header, blurb in section_titles:
-        bucket = by_class.get(key, [])
-        out.append(header)
-        out.append("")
-        out.append(blurb)
-        out.append("")
+    for cls in _CLASS_ORDER:
+        bucket = by_class[cls]
+        out += [f"## {cls} — {_SECTION_NAME[cls]} ({len(bucket)})", "",
+                _CLASS_MEANING[cls], ""]
         if not bucket:
-            out.append("_(none)_")
-            out.append("")
+            out += ["_(none)_", ""]
             continue
-        out.append("| Student | User ID | Last engagement | Current score |")
-        out.append("|---|---|---|---|")
+        out += ["| Student | User ID | Last engagement | Current score | Enrollment |",
+                "|---|---|---|---|---|"]
         for r in sorted(bucket, key=lambda x: x.get("name", "")):
-            name = r.get("name", "(unknown)")
-            uid = r.get("user_id", "")
-            last = r.get("last_engagement_str", "(none)")
             score = r.get("current_score")
-            score_s = f"{score}" if score is not None else "(no grade)"
-            out.append(f"| {name} | {uid} | {last} | {score_s} |")
+            out.append(
+                f"| {r.get('name', '(unknown)')} | {r.get('user_id', '')} | "
+                f"{r.get('last_engagement_str', '(none)')} | "
+                f"{score if score is not None else '(no grade)'} | "
+                f"{r.get('enrollment_state', '')} |")
         out.append("")
 
     out.extend([
@@ -351,35 +395,45 @@ def _env_canvas(course_id_override: str | None = None) -> tuple[str, str, str]:
     return tok, base, cid
 
 
-def fetch_active_enrollments(
-    base: str, cid: str, headers: dict
+def fetch_enrollments(
+    base: str, cid: str, headers: dict, include_inactive: bool = True,
 ) -> list[dict]:
-    """Issue #(course-engagement-audit): all active StudentEnrollment records
-    for the course. Returns a list of {user_id, current_score, current_grade,
-    sortable_name, name, ...}. Excludes Test Student + inactive/withdrawn
-    states by default. Reuses the per-page-100 pagination pattern from
-    grader_push.fetch_active_filter."""
+    """All StudentEnrollment records for the course. Each carries
+    `enrollment_state` so the caller can tell active from inactive.
+
+    Follows the `Link: rel="next"` header instead of blindly incrementing `page`.
+    The /enrollments endpoint returns HTTP 400 (not an empty page) when asked for a
+    page past the last — so a single-page course (<=100 students) hit page 2, got a
+    400, and `raise_for_status()` crashed the whole audit. Same fix already in
+    grader_push (issue #67).
+
+    With include_inactive (default), inactive/completed students are returned too:
+    for Title IV these are exactly the population to review — a Canvas-inactive
+    student may be an unofficial withdrawal (or an already-processed official one),
+    and either way the last-date-of-engagement must be documented. The caller
+    surfaces them separately rather than auto-classifying them as UW/UF.
+    """
+    states = ["active", "invited"]
+    if include_inactive:
+        states += ["inactive", "completed"]
+    params: list | None = [
+        ("type[]", "StudentEnrollment"),
+        ("include[]", "user"),
+        ("per_page", 100),
+    ] + [("state[]", s) for s in states]
     out: list[dict] = []
-    page = 1
-    while True:
+    url: str | None = f"{base}/api/v1/courses/{cid}/enrollments"
+    while url:
         r = requests.get(
-            f"{base}/api/v1/courses/{cid}/enrollments",
-            headers=headers,
-            params={
-                "type[]": "StudentEnrollment",
-                "state[]": "active",
-                "include[]": "user",
-                "per_page": 100,
-                "page": page,
-            },
+            url, headers=headers,
+            params=params if "?" not in url else None,
             timeout=_TIMEOUT,
         )
         r.raise_for_status()
-        batch = r.json() or []
-        if not batch:
-            break
-        out += batch
-        page += 1
+        out += r.json() or []
+        m = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link", ""))
+        url = m.group(1) if m else None
+        params = None  # subsequent pages are pre-parameterized in the next URL
     return out
 
 
@@ -388,27 +442,21 @@ def fetch_student_submissions(
 ) -> list[dict]:
     """All assignment + quiz submissions for one student. Submissions
     include `submitted_at` (None for not-yet-submitted) which is the
-    Title IV engagement timestamp.
+    Title IV engagement timestamp. Follows `Link: rel="next"` — blind `page += 1`
+    hit page 2 on a single-page result, which `/students/submissions?student_ids[]`
+    answers with HTTP 400, so every student looked 'never participated' (issue #67).
     """
     out: list[dict] = []
-    page = 1
-    while True:
-        r = requests.get(
-            f"{base}/api/v1/courses/{cid}/students/submissions",
-            headers=headers,
-            params={
-                "student_ids[]": str(user_id),
-                "per_page": 100,
-                "page": page,
-            },
-            timeout=_TIMEOUT,
-        )
+    url: str | None = f"{base}/api/v1/courses/{cid}/students/submissions"
+    params: list | None = [("student_ids[]", str(user_id)), ("per_page", 100)]
+    while url:
+        r = requests.get(url, headers=headers,
+                         params=params if "?" not in url else None, timeout=_TIMEOUT)
         r.raise_for_status()
-        batch = r.json() or []
-        if not batch:
-            break
-        out += batch
-        page += 1
+        out += r.json() or []
+        m = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link", ""))
+        url = m.group(1) if m else None
+        params = None
     return out
 
 
@@ -490,11 +538,13 @@ def main() -> int:
                     "for the course's enrolled students. Outputs PDF + MD "
                     "to ~/Downloads/ (NEVER the repo) for FERPA reasons.")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
-    ap.add_argument("--uf-date", required=True,
-                    help="UF cutoff date (YYYY-MM-DD). Students whose last "
-                         "engagement is BEFORE this date get classified as "
-                         "UW or UF (depending on passing-score); students "
-                         "with engagement >= this date are ACTIVE.")
+    ap.add_argument("--uf-date", default=None,
+                    help="UF cutoff. YYYY-MM-DD for an explicit date; or 'end' "
+                         "(the default) to use the course's Canvas end date, "
+                         "falling back to the term end date; or 'term-end' to "
+                         "force the term end date. Students whose last engagement "
+                         "is BEFORE the cutoff get UW/UF (depending on "
+                         "passing-score); engagement >= the cutoff is ACTIVE.")
     ap.add_argument("--course-id", default=None,
                     help="Override CANVAS_COURSE_ID from .env.")
     ap.add_argument("--passing-score", type=float, default=60.0,
@@ -503,16 +553,21 @@ def main() -> int:
                          "60%% passing bar).")
     ap.add_argument("--out", default=None,
                     help="Override output path. Default: "
-                         "~/Downloads/engagement-audit-<course-id>-<YYYY-MM-DD>.md")
+                         "~/Downloads/engagement-<course-name>-<course-id>-<YYYY-MM-DD>.md")
+    ap.add_argument("--include-inactive", action="store_true",
+                    help="Also include withdrawn students — inactive/completed/deleted/"
+                         "rejected enrollments. By DEFAULT they're EXCLUDED: an inactive "
+                         "enrollment is a formally-dropped/withdrawn student (already "
+                         "handled), not the unofficial withdrawal this report targets. "
+                         "Include them only to review borderline cases.")
     ap.add_argument("--dry-run", action="store_true",
                     help="Print classification counts only; no file written.")
+    ap.add_argument("--rust", action="store_true",
+                    help="Use the fast concurrent Rust engine instead of the trusted "
+                         "Python default. ONLY after rebuilding the Rust binary from "
+                         "current source — an older binary mis-reports engagement "
+                         "(every student 'never participated').")
     args = ap.parse_args()
-
-    uf_date = parse_uf_date(args.uf_date)
-    if uf_date is None:
-        print(f"ERROR: invalid --uf-date {args.uf_date!r}. Use YYYY-MM-DD.",
-              file=sys.stderr)
-        return 1
 
     tok, base, cid = _env_canvas(args.course_id)
     missing = [k for k, v in (("CANVAS_API_TOKEN", tok),
@@ -525,21 +580,36 @@ def main() -> int:
 
     headers = {"Authorization": f"Bearer {tok}"}
 
-    # Course metadata for the report title
+    # Course metadata — title, and the end date we may derive the UF cutoff from.
     try:
         r = requests.get(f"{base}/api/v1/courses/{cid}",
-                         headers=headers, timeout=_TIMEOUT)
+                         headers=headers, params={"include[]": "term"}, timeout=_TIMEOUT)
         r.raise_for_status()
-        course_title = (r.json() or {}).get("name", f"Course {cid}")
+        course = r.json() or {}
+        course_title = course.get("name", f"Course {cid}")
     except (requests.HTTPError, requests.RequestException) as e:
         print(f"ERROR: course metadata fetch failed ({type(e).__name__}: {e}).",
               file=sys.stderr)
         return 1
 
+    # Resolve the UF cutoff — from Canvas course/term settings by default, or an
+    # explicit --uf-date. Prints the source so the classification date is auditable.
+    uf_date, uf_source = resolve_uf_cutoff(args.uf_date, course)
+    if uf_date is None:
+        if uf_source == "explicit --uf-date":
+            print(f"ERROR: invalid --uf-date {args.uf_date!r}. Use YYYY-MM-DD, "
+                  "'end', or 'term-end'.", file=sys.stderr)
+        else:
+            print("ERROR: Canvas has no course or term end date set for this course, "
+                  "so the UF cutoff can't be derived. Pass --uf-date YYYY-MM-DD.",
+                  file=sys.stderr)
+        return 1
+    uf_date_str = uf_date.strftime("%Y-%m-%d")
+
     print(f"Course Engagement Audit (Title IV verified {_TITLE_IV_VERIFIED_DATE})")
     print(f"  Course: {course_title}")
     print(f"  Course ID: {cid}")
-    print(f"  UF cutoff: {args.uf_date}")
+    print(f"  UF cutoff: {uf_date_str}  (source: {uf_source})")
     print(f"  Passing score: {args.passing_score}")
     print()
 
@@ -547,14 +617,15 @@ def main() -> int:
     # IMMEDIATELY split them — names go into a local keymap dict that
     # we'll use ONLY at the re-id step before writing the named report.
     try:
-        enrollments = fetch_active_enrollments(base, cid, headers)
+        enrollments = fetch_enrollments(base, cid, headers,
+                                        include_inactive=args.include_inactive)
     except (requests.HTTPError, requests.RequestException) as e:
         print(f"ERROR: enrollment fetch failed ({type(e).__name__}: {e}).",
               file=sys.stderr)
         return 1
 
     if not enrollments:
-        print("No active enrollments. Nothing to audit.")
+        print("No enrollments. Nothing to audit.")
         return 0
 
     # Build the keymap (user_id → name) IN MEMORY; never written to disk
@@ -583,21 +654,34 @@ def main() -> int:
             score_f = float(score) if score is not None else None
         except (TypeError, ValueError):
             score_f = None
-        keyed_rows.append({"user_id": uid, "current_score": score_f})
+        keyed_rows.append({"user_id": uid, "current_score": score_f,
+                           "enrollment_state": (e.get("enrollment_state") or "").lower()})
 
-    print(f"  {len(keyed_rows)} active enrollment(s) found. Fetching engagement events...")
+    n_inactive = sum(1 for r in keyed_rows
+                     if r["enrollment_state"] not in ("active", "invited"))
+    print(f"  {len(keyed_rows)} enrollment(s) found "
+          f"({len(keyed_rows) - n_inactive} active, {n_inactive} inactive). "
+          "Fetching engagement events...")
 
-    # Step 2: Per-student engagement events (KEYED — operates on user_id)
-    # Dispatcher: Use Rust binary if available, otherwise Python fallback
+    # Step 2: Per-student engagement events (KEYED — operates on user_id).
+    # Engine: the PYTHON implementation is the trusted default. The Rust binary is
+    # opt-in (--rust) and, until rebuilt from current source, carries the SAME
+    # blind-pagination bug the Python path fixed in 1.8.6 — a compiled Rust binary in
+    # the field zeroed out engagement and reported every student as "never
+    # participated". A wrong Title IV report is worse than a slow one, so Rust is no
+    # longer used unless explicitly requested AND freshly rebuilt.
     script_dir = Path(__file__).parent
     rust_bin = script_dir / "engagement_audit_rs" / "target" / "release" / "engagement-audit"
+    if not args.rust:
+        rust_bin = None  # trusted Python default
 
     user_ids = [row["user_id"] for row in keyed_rows]
     engagement_data = {}  # user_id -> {submission_timestamps, discussion_timestamps}
 
-    if rust_bin.exists():
-        # Rust path - concurrent fetching
-        print("  Using Rust implementation (concurrent, fast)...", file=sys.stderr)
+    if rust_bin and rust_bin.exists():
+        # Rust path - concurrent fetching (opt-in; must be rebuilt from current source)
+        print("  Using Rust implementation (--rust). Ensure it was rebuilt from "
+              "current source (older binaries mis-report engagement).", file=sys.stderr)
         try:
             user_ids_csv = ",".join(str(uid) for uid in user_ids)
             result = subprocess.run(
@@ -629,17 +713,12 @@ def main() -> int:
             rust_bin = None  # Force Python fallback
 
     if not rust_bin or not rust_bin.exists():
-        # Python fallback - sequential fetching
-        print("  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", file=sys.stderr)
-        print("  ⚠ Rust binary not found — using Python fallback (SLOW)", file=sys.stderr)
-        print("  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", file=sys.stderr)
-        print(file=sys.stderr)
-        print("  Python fallback is slow for large courses (5-10 min for 100+ students).", file=sys.stderr)
-        print("  For 10-20x speedup, install Rust:", file=sys.stderr)
-        print("    cb-init --with-rust", file=sys.stderr)
-        print(file=sys.stderr)
-        print("  Proceeding with Python fallback...", file=sys.stderr)
-        print(file=sys.stderr)
+        # Python — the trusted default engine (correct pagination; #67).
+        print("  Fetching engagement (Python engine — the trusted default).",
+              file=sys.stderr)
+        print("  Sequential, so slow for large courses (~5-10 min for 100+ students). "
+              "For speed, rebuild the Rust binary from current source and pass --rust.",
+              file=sys.stderr)
 
         try:
             from _course_engagement_audit_python import run_python_fallback
@@ -665,39 +744,41 @@ def main() -> int:
         last = compute_last_engagement(sub_timestamps, disc_timestamps, [])
         row["last_engagement"] = last
         row["last_engagement_str"] = last.strftime("%Y-%m-%d") if last else "(never)"
-        row["classification"] = classify_student(
-            last, uf_date, row["current_score"], args.passing_score,
-        )
+        # Flag failing/never-participated students, grouped by engagement timing.
+        # Passing-and-engaged → None (excluded). Inactive/completed enrollments ARE
+        # classified (they may be unofficial withdrawals); the fetch already excludes
+        # formally-dropped (deleted/rejected).
+        row["title_iv_class"] = title_iv_class(
+            last, uf_date, row["current_score"], args.passing_score)
     print()
 
-    # Step 3: classification summary (KEYED — no names in console)
+    # Report only FLAGGED students — passing-and-engaged are excluded.
+    flagged = [r for r in keyed_rows if r.get("title_iv_class")]
     counts: dict[str, int] = {}
-    for r in keyed_rows:
-        counts[r["classification"]] = counts.get(r["classification"], 0) + 1
-    print("Classification:")
-    for k in ("UF", "UW", "NEVER_PARTICIPATED", "ACTIVE"):
-        print(f"  {k:20} {counts.get(k, 0):3d}")
+    for r in flagged:
+        counts[r["title_iv_class"]] = counts.get(r["title_iv_class"], 0) + 1
+    print(f"Flagged {len(flagged)} of {len(keyed_rows)} students "
+          "(passing-and-engaged excluded):")
+    for k in ("UW-never", "UW-before", "F-After"):
+        print(f"  {k:12} {counts.get(k, 0):3d}")
     print()
 
     if args.dry_run:
         print("Dry run — no file written.")
         return 0
 
-    # Step 4: RE-IDENTIFICATION — swap user_id → name for the named report
-    # This is the FIRST place names enter the named-output flow. Before
-    # this point, console output was keyed-only. The re-id'd report lives
-    # ONLY in ~/Downloads/, never in the repo.
-    named_rows: list[dict] = []
-    for r in keyed_rows:
-        named_rows.append({
-            **r,
-            "name": keymap.get(r["user_id"], f"(user_id={r['user_id']})"),
-        })
+    # Step 4: RE-IDENTIFICATION — swap user_id → name for the named report, for the
+    # FLAGGED rows only. This is the FIRST place names enter the named-output flow;
+    # the re-id'd report lives ONLY in ~/Downloads/, never in the repo.
+    named_rows: list[dict] = [
+        {**r, "name": keymap.get(r["user_id"], f"(user_id={r['user_id']})")}
+        for r in flagged
+    ]
 
     # Step 5: Render report
     generated_at = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     md_content = render_report_md(
-        named_rows, course_title, cid, args.uf_date, generated_at, args.passing_score,
+        named_rows, course_title, cid, uf_date_str, generated_at, args.passing_score,
     )
 
     # Step 6: Write to ~/Downloads/ — NEVER the repo
@@ -706,7 +787,7 @@ def main() -> int:
     else:
         dl = downloads_dir()
         today = datetime.now().strftime("%Y-%m-%d")
-        out_path = dl / f"engagement-audit-{cid}-{today}.md"
+        out_path = dl / f"engagement-{slugify_course(course_title)}-{cid}-{today}.md"
 
     # Defense in depth: refuse to write inside the canvas-toolbox repo dir.
     # The repo lives at whatever the cwd is when this runs; we check by

@@ -32,7 +32,9 @@ The twelve files cover overlapping but distinct ground. Quick routing:
 | Coaching a new faculty on feedback style — research-grounded WHAT/HOW split + first-time voice articulation | [`voice_coaching_knowledge.md`](voice_coaching_knowledge.md) |
 | Onboarding a new instructor / assignment to the grader (6-step interview) | [`grader_setup_knowledge.md`](grader_setup_knowledge.md) |
 | The layer-routed NLP + LLM hybrid grading architecture (which layer owns which rubric row; priors never score) | [`grader_hybrid_architecture.md`](grader_hybrid_architecture.md) |
+| Whether a course repo should reuse a vendored tool vs. hand-roll one — the custom→vendored migration map + tool-discovery rule | [`toolkit_reuse_knowledge.md`](toolkit_reuse_knowledge.md) |
 | Title IV course-engagement audit — classifying students into UW/UF/Never-Participated/Active by last engagement date for R2T4 reporting (NEW FERPA tier 3 — Downloads-folder named report) | [`course_engagement_audit_knowledge.md`](course_engagement_audit_knowledge.md) |
+| Which tool reads which project instruction file — **Claude Code does NOT read `AGENTS.md`**; the symlink fix, the support matrix, and the disproved "nesting/flattening" hypotheses | [`agent_instruction_files_knowledge.md`](agent_instruction_files_knowledge.md) |
 
 ---
 
@@ -273,6 +275,17 @@ The twelve files cover overlapping but distinct ground. Quick routing:
 **Audit tag:** none.
 **Status:** ✅ **v1.0** (the 6-step interview was run informally for ds460 round 1 KC1 + round 2 Mid Review, producing runnable configs both times; the structured form here is the formalization). BAR-2 Path C (no-rubric case) deferred to a real example but not a v1.0 gate.
 **Consumed by:** `canvas_grader.md`. **Pairs with:** [`grader_knowledge.md`](grader_knowledge.md), [`grader_voice_knowledge.md`](grader_voice_knowledge.md).
+
+---
+
+### [`print_manual_review_knowledge.md`](print_manual_review_knowledge.md)
+
+**Source:** PR #452 (Mac and Windows 11 conversion runs; no physical print), rebuilt as #755.
+**Core idea:** How student work gets printed for manual review without the AI reading it: Word and Office files converted to PDF (LibreOffice, Word via PowerShell on Windows, `textutil` + Chrome on a Mac), printing per OS (`lp`, SumatraPDF, PrintTo), and what to install when a step fails.
+**When to use:** The instructor wants submissions on paper.
+**Audit tag:** none.
+**Status:** v1.0, never tested on a real printer.
+**Consumed by:** `skills/printing`.
 
 ---
 

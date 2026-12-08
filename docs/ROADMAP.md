@@ -6,239 +6,198 @@
 
 ## Current Coverage
 
-### ✅ Heavily Used APIs
-- **Assignments API** - assignment creation, updates, fetching
-- **Assignment Overrides API** - student accommodations, late submissions, group overrides
-- **Submissions API** - reading submission data, grading workflows
-- **Quizzes API** - quiz time extensions, quiz-to-assignment mapping
-- **Users API** - user lookups, enrollments
-- **Courses API** - course metadata, roster management
-- **Files API** - file uploads (submit_on_behalf)
+Refreshed 2026-09-23 by grepping actual `api/v1` endpoint usage across `lib/tools/`
+(method: same approach as the create-vs-update sweep below — this section was last
+accurate pre-#349 and had drifted well behind what's actually built).
 
-### 🔶 Partially Used APIs
-- **Grading API** - basic grading in mass regrading tools
-- **Sections API** - used in enrollment/roster tools
-- **Modules API** - minimal use (course structure awareness)
+### ✅ Heavily used (many tools, read + write)
+Assignments · Assignment Overrides · Submissions · Quizzes (Classic) + Quiz Questions ·
+Modules + Module Items · Pages · Discussion Topics/Announcements · Assignment Groups ·
+Rubrics · Enrollments · Files/Folders (upload, #7) · Courses (metadata, settings, guard)
 
----
+(Create support for Quiz/Assignment/Page/Discussion/Module/Assignment-Group shells
+landed in #349–#351 via `canvas_shell_create.py`; this section previously listed
+several of these as unexplored, which was stale as of that work and is now corrected.)
 
-## Unexplored Canvas API Categories
+### 🔶 Partially used (one or two tools each — real but narrow)
+Grading Standards (`grading_scheme_setup.py` only) · Late Policy (read + blueprint
+propagation, no standalone editor) · Group Categories/Groups (read-only — `peer_review_assign.py`,
+`grader_fetch.py`) · Outcomes/Outcome Groups (read + CLO import, no outcome-mastery
+tracking) · Content Migrations/Exports (`.imscc` + course clone) · Calendar Events
+(read-only, one tool) · Custom Gradebook Columns (read-only, one tool) · Sections
+(roster/enrollment tools) · Feature Flags (read-only — one gate check) · New Quizzes
+(assignment-shell dates, `/api/quiz/v1` sidecars, and settings/QuestionItem content
+writes — on by default since 2.9.0, opt out via `CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false`;
+sandbox-verified across all 12 documented writable item types; see `canvas_sync.py`)
 
-### 📊 Analytics & Reporting
-
-#### **Analytics API** ([docs](https://canvas.instructure.com/doc/api/analytics.html))
-**Capabilities:**
-- Student participation summaries (page views, assignments submitted, on-time rate)
-- Course-level activity analytics
-- Department/account-level analytics
-- Per-assignment analytics (min/max/median scores, submission counts)
-
-**Potential Tools:**
-1. **Student engagement early warning system**
-   - Flag students with low participation before they fall behind
-   - Compare page views vs. assignment submissions
-   - Identify students who view content but don't submit
-   - Export: `docs/engagement_alerts.csv` (deid-safe)
-
-2. **Assignment performance analyzer**
-   - Show which assignments have lowest completion rates
-   - Identify assignments with unusual score distributions
-   - Compare assignment difficulty across sections
-   - Suggest which assignments need better instructions
-
-3. **Course health dashboard**
-   - Weekly participation trends
-   - Assignment submission velocity
-   - Section performance comparison
-   - Export: `docs/course_health_report.md`
-
-**Priority:** HIGH - fills gap in current engagement audit tool
+### ⛔ Never touched (zero tools, zero read-only usage)
+Conversations · Analytics · Grade Change Log · Gradebook History · Usage Rights ·
+Media Objects · Planner · Appointment Groups · Collaborations · External Tools (LTI) ·
+Moderated Grading · Content Shares · Bookmarks · Polls · SIS Import · Developer Keys ·
+Account Reports · Accounts · Roles · Terms of Service
 
 ---
 
-### 💬 Communication & Engagement
+## ✅ Shipped: create vs. update parity (#349–#351)
 
-#### **Conversations API** ([docs](https://canvas.instructure.com/doc/api/conversations.html))
-**Capabilities:**
-- Send messages to individual students or groups
-- Bulk messaging with recipient filters
-- Message templates
-- Conversation history
+`canvas_sync.py --push` used to only ever `PUT`: every `_push_*` function required a
+`canvas_id`/`page_url` already in `.canvas/index.json` and refused otherwise. #349/#350
+closed this for quiz/assignment shells; a follow-up sweep (2026-09-23) found the
+identical gap in 4 more object types and #351 closed those too. `canvas_shell_create.py`
+now covers all six: `quiz`, `assignment`, `page`, `discussion`, `module`,
+`assignment_group` — unpublished create, read-back verification, idempotent by exact
+title, `canvas_course_guard`-gated.
 
-**Potential Tools:**
-1. **Bulk assignment reminder sender**
-   - Message all students missing specific assignment
-   - Personalized reminder with assignment details
-   - FERPA-safe: uses Canvas messaging (not email)
-   - Example: `uv run python lib/tools/message_missing_assignment.py --assignment-id 12345 --template late_reminder`
+New Quiz creation stays excluded for now, but no longer as a presumed platform ceiling.
+Current Canvas documentation exposes quiz list/create/retrieve/update/delete and
+QuestionItem create/update/retrieve/delete operations under `/api/quiz/v1`; the repo
+has only read-sidecar support today. File upload (#7) already closed the same shape of
+gap for Canvas Files.
 
-2. **Accommodation notification tool**
-   - Auto-message students when accommodations are applied
-   - Explain what changed (due dates, time limits)
-   - Include Canvas links to affected assignments
-   - Integrates with student_late_accommodation.py
-
-3. **Grade release announcer**
-   - Notify students when batch grading is complete
-   - Personalized feedback summaries
-   - Link to SpeedGrader for detailed comments
-
-**Priority:** MEDIUM - useful but requires careful FERPA handling
+Sweep write-up and sandbox verification notes: `handoffs/parkinglot.md` ("Create-vs-update
+gap sweep") and `CHANGELOG.md` [Unreleased]. Caught along the way: Canvas's Assignment
+Groups API rejects the wrapped-payload convention every other object type here
+accepts — documented as **L27** in `canvas_api_lessons_learned.md`, and fixed in
+`sync_to_new.py`'s pre-existing, previously-untested `create_assignment_group()`.
 
 ---
 
-#### **Discussion Topics API** ([docs](https://canvas.instructure.com/doc/api/discussion_topics.html))
-**Capabilities:**
-- Create announcements programmatically
-- Post discussion topics
-- Read discussion participation
-- Grade discussion posts
+## API capability audit — ranked (2026-09-23)
 
-**Potential Tools:**
-1. **Weekly announcement publisher**
-   - Generate weekly course announcements from template
-   - Include upcoming assignments, due dates, office hours
-   - Auto-post on schedule (via cron)
-   - Example: `uv run python lib/tools/post_weekly_announcement.py --week 3`
+Spun off from the create-vs-update sweep above (parked as its own idea in
+`handoffs/parkinglot.md`, "Full Canvas API capability audit"). That sweep was narrow
+by design — one pattern (create missing, update exists) across 6 object types. This
+is the broader question: across the *entire* Canvas API, what has canvas-toolbox
+never built tooling for at all, and is it worth building?
 
-2. **Discussion participation audit**
-   - Track which students haven't posted in required discussions
-   - Export missing participation report (deid-safe)
-   - Integrates with engagement early warning
+**Method:** grepped every `api/v1` endpoint path actually constructed in `lib/tools/`,
+normalized and de-duplicated (see the Current Coverage section above for the result),
+then checked the remaining API categories against this toolkit's real usage patterns
+— FERPA-safe grading, student accommodations, instructional-design audits, course
+building — rather than generic "what could an LMS API do" brainstorming. That's the
+main defect in the section this replaces: most of its "potential tools" were plausible
+in the abstract but not grounded in what this toolkit's actual operators ask for.
 
-**Priority:** LOW - announcements are easy to post manually, discussion grading is complex
+### Tier 1 — worth scoping next
 
----
+**Conversations API** ([docs](https://canvas.instructure.com/doc/api/conversations.html)).
+Zero tooling today. The clearest gap: every accommodation tool in `skills/accommodations/`
+(late grace, time extensions, exemptions) silently changes what a student sees in
+Canvas with no notification path — the instructor tells the student by hand, outside
+the toolkit, or not at all. A `--notify` flag on the existing accommodation tools
+(or a small shared `canvas_conversations.py` helper) that sends a Canvas message when
+an accommodation is applied closes a real loop this toolkit already opened. FERPA
+discipline applies exactly as it does to grading comments — draft in the student's
+voice, never bulk-blast, log what was sent.
 
-### 📚 Content Management
+**Grade Change Log API** ([docs](https://canvas.instructure.com/doc/api/grade_change_log.html))
+and **Gradebook History API** ([docs](https://canvas.instructure.com/doc/api/gradebook_history.html)).
+Zero tooling today. Directly serves an already-real workflow: `grader_audit_workflow.py`
+and the HG-5 review gate exist because grade disputes and TA-oversight questions
+("who changed this and when") are a recurring category of instructor ask in a
+TA-managed course. Right now that question has no toolkit answer at all — the
+instructor goes into Canvas's UI grade-history view by hand. A read-only export
+(deid-safe, same convention as every other audit) is a small, contained build.
 
-#### **Modules API** ([docs](https://canvas.instructure.com/doc/api/modules.html))
-**Capabilities:**
-- List course modules and module items
-- Update module requirements
-- Publish/unpublish modules
-- Reorder module items
+### Tier 2 — real, but scope before building
 
-**Potential Tools:**
-1. **Module release scheduler**
-   - Bulk publish modules on specific dates
-   - Example: Publish week 2 module every Monday
-   - JSON config: `course_schedule.json`
+**New Quiz API sync** ([quiz docs](https://canvas.instructure.com/doc/api/new_quizzes.html),
+[item docs](https://canvas.instructure.com/doc/api/new_quiz_items.html)).
+Updated 2026-09-23 — items 1–2 below shipped in #365/#366; this was stale since it
+described them as not-yet-built candidate work. The sandbox CRUD probe confirmed
+the API supports quiz and QuestionItem create/read/update/delete; `canvas_sync.py`'s
+`--push` now reconciles settings and QuestionItems for an existing New Quiz, (on by default since 2.9.0; opt out via
+`CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false`). Items
+4–5 remain genuinely unbuilt. **Status: items 1–2 shipped, item 3 partial (reporting
+API has an open Canvas-side bug, filed upstream as instructure/canvas-lms#2663),
+items 4–5 candidate, Tier 2, M–L.**
 
-2. **Module structure validator**
-   - Check that all modules follow same structure
-   - Verify required items are present (syllabus, assignment, quiz)
-   - Export: `docs/module_audit.md`
+**New Quiz capability workstream:**
 
-**Priority:** LOW - mostly one-time setup, manual is fine
+1. ~~**Content adapter and local round-trip (M).**~~ **Shipped (#365).** Sidecar
+   model extended into `canvas_sync.py`'s New Quiz push path: quiz settings,
+   QuestionItem create/update/delete, idempotent matching (Canvas ID first, exact
+   title second), read-back verification via `course_quality_check.py`. Stimulus,
+   Bank, and BankEntry items are preserved locally and reported read-only, not
+   silently flattened.
+2. ~~**Question-type coverage (M).**~~ **Shipped (#366).** All 12 documented
+   writable `interaction_type_slug` values have fixture coverage in
+   `sandbox_new_quiz_fixtures.py`, each sandbox-verified to create and round-trip
+   correctly (previously only 4: true-false/choice/essay/numeric). Stimulus, Bank,
+   and BankEntry items remain read-only — Canvas still doesn't document write
+   endpoints for them; this is a platform limit, not a gap in the toolkit.
+3. **Reports and response workflows (S–M).** `grader_fetch_nq_responses.py`
+   already wraps the asynchronous `student_analysis` report (progress polling,
+   download, caching, FERPA-safe de-identification). What's open: the report
+   generation job itself has a confirmed Canvas-side bug — it reports
+   `workflow_state: completed` at 100% but the resulting file was never written
+   (filed upstream as instructure/canvas-lms#2663). Blocked on Canvas, not
+   further toolkit work.
+4. **Accommodations (M).** Partly built. Guarded course-level and quiz-level
+   tools for extra time, extra attempts, reduced answer choices, and optional
+   application to in-progress sessions on New Quizzes specifically — today,
+   `student_quiz_time_extension.py` covers Classic Quizzes (time extensions, and
+   per-quiz extra attempts / manual unlock since #421) and, since 2.14.0 (#513),
+   New Quizzes (time extensions and extra attempts, per quiz). Still not built:
+   course-level New Quizzes accommodations, reduced answer choices, and applying
+   to in-progress sessions (see README's "Note on New Quizzes"). Per-student Canvas writing — must use the
+   accommodations workflow and explicit scope confirmation.
+5. **Cross-course propagation (L).** Clone-into-a-new-course is built (#367):
+   `sync_to_new.py` creates New Quizzes on by default (opt out with
+   `CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false`; `docs/implementation/sync_to_new.md`).
+   Master → blueprint/section propagation is still unbuilt. After that adapter proves stable in the
+   field (see item 1's real-course validation gate), integrate master →
+   blueprint/section propagation with two-course verification and rollback
+   behavior. Do not replace Canvas course-copy or Blueprint behavior until this
+   path proves equivalent for unsupported item types.
 
----
+**Explicit API boundaries:** the current documented surface does not make every
+New Quiz UI feature automatable. Stimulus/Bank/BankEntry writes are not available,
+and `quiz_settings.filters.ips` (IP-address filtering) accepts writes but silently
+drops them server-side regardless of encoding (see `canvas_api_lessons_learned.md`
+L28) — a platform bug, not a toolkit gap. “All abilities” therefore means complete
+coverage of the supported API, plus honest read-only preservation and UI/server-side
+fallbacks for the rest.
 
-#### **Pages API** ([docs](https://canvas.instructure.com/doc/api/pages.html))
-**Capabilities:**
-- Create/update course pages
-- List all pages
-- Publish/unpublish pages
+**Analytics API** ([docs](https://canvas.instructure.com/doc/api/analytics.html)).
+Zero tooling today, but overlaps meaningfully with what `course_engagement_audit.py`
+already does by fetching submissions/discussions directly for Title IV engagement
+classification. Worth a scoping pass on what Analytics adds (page-view data, per-
+assignment score distributions) that the existing tool can't get more cheaply before
+building anything new — building this without that check risks a second tool doing
+half of what the first one does.
 
-**Potential Tools:**
-1. **Page content updater**
-   - Bulk update semester dates across all pages
-   - Find/replace across course content
-   - Example: Update "Spring 2026" → "Fall 2026"
+**External Tools (LTI) API** ([docs](https://canvas.instructure.com/doc/api/external_tools.html)).
+Zero tooling today. `course_audit.py`/`course_quality_check.py` already flag New-Quiz
+LTI assignments as a walled-off write case (documented in
+`canvas_api_lessons_learned.md`); a read-only "what LTI tools are installed and does
+this course lean on any with known write-support gaps" audit generalizes that one
+documented lesson into a proactive check instead of a per-incident discovery.
 
-**Priority:** LOW - content updates are infrequent
+**Usage Rights API** ([docs](https://canvas.instructure.com/doc/api/files.html#method.usage_rights.set_usage_rights)).
+Zero tooling today. Copyright/accessibility compliance for uploaded course files is
+adjacent to what `accessibility_audit.py` already checks — worth folding into that
+audit's scope (flag files with no usage-rights license set) rather than a standalone
+tool.
 
----
+### Tier 3 — real capability, low fit for this toolkit's operators
 
-### 📝 Grading & Assessment
+Groups API (group creation/assignment — `peer_review_assign.py`/`grader_fetch.py`
+already read group membership for the workflows that need it; bulk group *creation*
+is a one-time per-semester task most instructors do fine in the UI). Calendar Events
+(infrequent, low pain). Planner API, Appointment Groups, Collaborations, Media
+Objects, Moderated Grading, Content Shares, Bookmarks, Polls — each real, none matches
+a recurring ask from this toolkit's actual operators (instructors/instructional
+designers doing course-design and FERPA-safe grading work, not office-hours
+scheduling or collaborative-doc management).
 
-#### **Rubrics API** ([docs](https://canvas.instructure.com/doc/api/rubrics.html))
-**Capabilities:**
-- Create rubrics programmatically
-- Associate rubrics with assignments
-- Grade using rubric criteria
+### Out of scope — admin/account-level, not instructor-facing
 
-**Potential Tools:**
-1. **Rubric template library**
-   - Store rubric definitions as JSON
-   - Apply standard rubrics to new assignments
-   - Share rubrics across courses
-   - Example: `uv run python lib/tools/apply_rubric.py --assignment-id 12345 --rubric discussion_post`
-
-**Priority:** LOW - rubrics are typically reused, not recreated
-
----
-
-#### **Outcomes API** ([docs](https://canvas.instructure.com/doc/api/outcomes.html))
-**Capabilities:**
-- Manage learning outcomes
-- Align assignments to outcomes
-- Track outcome achievement
-
-**Potential Tools:**
-1. **Outcome achievement tracker**
-   - Export which students have mastered which outcomes
-   - Identify struggling students by outcome gaps
-   - Generate outcome reports for accreditation
-
-**Priority:** VERY LOW - most courses don't use outcomes
-
----
-
-#### **Grade Change Log API** ([docs](https://canvas.instructure.com/doc/api/grade_change_log.html))
-**Capabilities:**
-- Query grade change history
-- Track who changed grades and when
-- Audit trail for grading disputes
-
-**Potential Tools:**
-1. **Grading audit trail exporter**
-   - Export all grade changes for a course
-   - Filter by assignment, student, or date range
-   - Useful for: grade disputes, TA oversight, accreditation
-
-**Priority:** LOW - needed only for disputes
-
----
-
-### 👥 Groups & Collaboration
-
-#### **Groups API** ([docs](https://canvas.instructure.com/doc/api/groups.html))
-**Capabilities:**
-- Create group sets
-- Assign students to groups
-- Manage group memberships
-
-**Potential Tools:**
-1. **Random group generator**
-   - Create balanced groups based on criteria
-   - Avoid putting certain students together (from config)
-   - Example: `uv run python lib/tools/create_groups.py --size 4 --count 10 --avoid-pairs avoid_list.csv`
-
-2. **Group override manager**
-   - Apply accommodations to entire group (extend due date)
-   - Better UX than current fix_group_override_recalc.py
-   - Example: `uv run python lib/tools/group_late_accommodation.py --group-id 123 --days 2`
-
-**Priority:** MEDIUM - group management is tedious
-
----
-
-### 📅 Calendar & Scheduling
-
-#### **Calendar Events API** ([docs](https://canvas.instructure.com/doc/api/calendar_events.html))
-**Capabilities:**
-- Create calendar events
-- Bulk schedule office hours, review sessions
-- Delete outdated events
-
-**Potential Tools:**
-1. **Office hours scheduler**
-   - Bulk create recurring office hours events
-   - Example: Every Tuesday/Thursday 2-4pm for semester
-   - JSON config: `office_hours_schedule.json`
-
-**Priority:** LOW - calendar events are infrequent
+SIS Import, Developer Keys, Account Reports, Accounts API, Roles, Terms of Service.
+These require account-admin permissions most instructors using this toolkit don't
+have, and sit outside "things an instructor does to their own course" — the same
+reasoning that excludes full LTI tool management (an account-admin surface, distinct from the
+read-only per-course audit in Tier 2 above).
 
 ---
 
@@ -310,13 +269,13 @@ Tools that directly support individual students with special circumstances (late
    **Usage:**
    ```bash
    # Default: what's needed to reach C- (70%)
-   uv run python lib/tools/student_grade_forecast.py --deid-code S-95DBB6
+   uv run python lib/tools/student_grade_forecast.py --deid-code S-68BC40
 
    # Custom target: "I'm at a C, how do I get a B?"
-   uv run python lib/tools/student_grade_forecast.py --deid-code S-95DBB6 --target-grade B
+   uv run python lib/tools/student_grade_forecast.py --deid-code S-68BC40 --target-grade B
 
    # Include closed assignments (if willing to reopen via accommodations)
-   uv run python lib/tools/student_grade_forecast.py --deid-code S-95DBB6 --waive-late
+   uv run python lib/tools/student_grade_forecast.py --deid-code S-68BC40 --waive-late
    ```
 
    **Features:**
@@ -351,7 +310,7 @@ Tools that directly support individual students with special circumstances (late
    uv run python lib/tools/exempt_by_date.py --user-id 123456 --before-week 5 --apply
 
    # Use deid-code instead of user-id (FERPA-safe)
-   uv run python lib/tools/exempt_by_date.py --deid-code S-95DBB6 --before-week 5 --apply
+   uv run python lib/tools/exempt_by_date.py --deid-code S-68BC40 --before-week 5 --apply
 
    # Undo: remove excused status from all previously excused assignments
    uv run python lib/tools/exempt_by_date.py --user-id 123456 --undo --apply
@@ -587,6 +546,11 @@ Tools for messaging students and automating repetitive communications.
 2. **No batch submission creation** - submit_on_behalf blocked at institutional level
 3. **Include parameters are inconsistent** - Some endpoints support include[], others don't
 4. **No schema validation** - Canvas accepts invalid dates, silently fails
+5. **Payload wrapping is per-endpoint, not a platform convention** - most object-creation
+   endpoints want a wrapped body (`{"assignment": {...}}`), but Assignment Groups and
+   Discussion Topics want it flat, and a wrapped POST to those two returns `200` while
+   silently ignoring every field. Verify per endpoint on a sandbox; don't assume the
+   convention generalizes (L27, `canvas_api_lessons_learned.md`).
 
 ---
 
@@ -787,6 +751,21 @@ If you build a tool for one of these API categories:
   - **Payoff:** removes the CLI/token barrier for faculty on the accommodations that can't go
     offline; complements offline mode (which covers the read/report + content tools).
   - **Filed:** 2026-07-13 (parking lot).
+
+### Operator UX / agent ergonomics
+
+- **Context-pressure and topic-shift notification.** Notify the user when a single
+  chat is consuming a large context window or token budget, and gently recommend
+  starting a new chat when the conversation changes topics. The signal should be
+  advisory rather than blocking: show an approximate reason (context pressure,
+  topic shift, or both), preserve a concise handoff summary, and let the user
+  continue if they choose. Avoid noisy warnings by adding a cooldown and only
+  notifying after a meaningful threshold or a clear topic transition.
+  - **Status:** roadmap idea; likely host/runtime capability rather than a
+    `canvas-toolbox` feature.
+  - **Acceptance shape:** warning appears before quality degrades, does not expose
+    hidden system limits, and offers a one-click/new-chat handoff with the current
+    task summary.
 
 ---
 

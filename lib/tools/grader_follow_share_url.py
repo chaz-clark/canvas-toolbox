@@ -50,10 +50,9 @@ WHY PLAYWRIGHT
   (both services refactor quarterly). Headless Chromium is robust — it
   runs the real JS, so the same code keeps working across format changes.
 
-FIRST-TIME SETUP (per machine, one-time)
-  After `uv sync`, install Chromium for Playwright:
-      uv run playwright install chromium
-  ~92 MB download. Tool prints a clear error if Chromium is missing.
+FIRST USE (per computer)
+  The first run downloads Chromium for Playwright itself (~92 MB, once per
+  computer) and says so in plain words; setup doesn't download it (#692).
 
 FERPA / SAFETY DISCIPLINE
   * Console output: <userid>: chatgpt.com/share/<hash-8>… → N chars extracted
@@ -113,8 +112,8 @@ _GEMINI_RE = re.compile(
 )
 # Gemini AI Mode shares (issue #52) — different surface from gemini.google.com/share.
 # AI Mode is the "Gemini-with-search-and-tools" experience; share URL lives on
-# share.google/aimode/<base62-hash>. Real-world m119 SP26 P1T2 cohort surfaced one
-# (uid 415951). Hash is short (15-20 chars) and uses base62 alphabet.
+# share.google/aimode/<base62-hash>. A real cohort surfaced one
+# (uid 900007). Hash is short (15-20 chars) and uses base62 alphabet.
 _AIMODE_RE = re.compile(
     r"https?://share\.google/aimode/[A-Za-z0-9_-]{8,}/?",
 )
@@ -205,6 +204,35 @@ class FetchResult:
     title: str = ""
 
 
+NO_CHROMIUM = ("Playwright is installed but Chromium isn't. Run:\n"
+               "  uv run playwright install chromium\n"
+               "to download it (~92 MB, one-time per machine).")
+CHROMIUM_DOWNLOAD_FAILED = (
+    "The browser for reading shared AI chat links didn't finish downloading, so the "
+    "share links in these submissions weren't read.\n"
+    "AGENT: it needs an internet connection. Run this step again yourself later; "
+    "never hand the instructor a command.")
+
+
+def _ensure_chromium() -> tuple[bool, str]:
+    """#692: setup no longer downloads the browser for every instructor, so the
+    first share-link task downloads it here, saying so in plain words."""
+    ok, msg = _playwright_available()
+    if ok or msg != NO_CHROMIUM:
+        return ok, msg
+    print("Reading shared AI chat links needs a browser that isn't on this computer yet. "
+          "Downloading it now (about 92 MB, once per computer)...", file=sys.stderr)
+    import subprocess
+    try:
+        failed = subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"],
+                                timeout=300).returncode
+    except subprocess.TimeoutExpired:
+        failed = True
+    if failed:
+        return False, CHROMIUM_DOWNLOAD_FAILED
+    return _playwright_available()
+
+
 def _playwright_available() -> tuple[bool, str]:
     """Check whether Playwright + Chromium are installed. Returns
     (ok, message). Run once at startup so the operator gets a clear error
@@ -226,11 +254,7 @@ def _playwright_available() -> tuple[bool, str]:
             exe = p.chromium.executable_path
             if exe and Path(exe).exists():
                 return True, ""
-            return False, (
-                "Playwright is installed but Chromium isn't. Run:\n"
-                "  uv run playwright install chromium\n"
-                "to download it (~92 MB, one-time per machine)."
-            )
+            return False, NO_CHROMIUM
     except Exception as e:
         return False, (
             f"Playwright preflight failed: {type(e).__name__}: {e}\n"
@@ -442,7 +466,7 @@ def main() -> int:
         return 1
 
     # Preflight: Playwright + Chromium available?
-    ok, msg = _playwright_available()
+    ok, msg = _ensure_chromium()
     if not ok:
         print(f"\n⛔ Playwright preflight failed:\n{msg}", file=sys.stderr)
         return 3

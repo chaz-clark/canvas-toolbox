@@ -14,6 +14,11 @@ WHAT IT DOES
   identity), runs the standard secret/email/name scrub, and writes a keyed
   markdown file with one page per section.
 
+  A name on a Name: / From: / sign-off line is scrubbed as in the Word format
+  adapter. A file with no such line goes to the set-aside folder
+  (submissions_deid/_REVIEW/, exit 2) when the known-names list is missing or
+  empty (#538), the same rule as Word.
+
   Image-only PDFs (scanned-then-not-OCR'd) have no text layer; this tool
   loudly warns and writes a placeholder. Operator decides whether to OCR
   manually or skip the submission.
@@ -71,13 +76,16 @@ except ImportError:
 from grader_deidentify_databricks import (  # noqa: E402
     EMAIL_RE,
     USERPATH_RE,
+    redact_handle_urls,
     SECRET_PREFIX_RE,
     SECRET_ASSIGN_RE,
     key_for,
     check_stale_prefix_files,
     expand_name_terms,  # issue #47 — decompose roster names into parts
     name_aware_subn,    # issue #47 — word-boundary scrub
+    roster_weakness,    # issue #538 — one free-form rule for every adapter
 )
+from grader_deidentify_docx import collect_structural_names  # noqa: E402  (#538)
 
 _MAX_PAGES = 200  # safety cap — a 200pp student submission is already extreme
 _TRUNCATE_PAGE_AT = 50_000  # per-page character cap (huge pages → giant prompts)
@@ -147,9 +155,15 @@ def scrub(text: str, terms: list[str]) -> tuple[str, int]:
         n += k
     text, k1 = EMAIL_RE.subn("[REDACTED]", text)
     text, k2 = USERPATH_RE.subn("[REDACTED]", text)
+    text, kU = redact_handle_urls(text)
     text, k3 = SECRET_PREFIX_RE.subn("[REDACTED-SECRET]", text)
     text, k4 = SECRET_ASSIGN_RE.subn(r"\1=[REDACTED-SECRET]", text)
-    return text, n + k1 + k2 + k3 + k4
+    return text, n + k1 + k2 + k3 + k4 + kU
+
+
+def page_count(n: int) -> str:
+    """'1 page' or 'N pages' (#664)."""
+    return f"{n} page" if n == 1 else f"{n} pages"
 
 
 def main() -> int:
@@ -210,6 +224,17 @@ def main() -> int:
         print(f"No .pdf files in {indir}/ — nothing to do.", file=sys.stderr)
         return 1
 
+    # issue #538 — the same rule as the Word adapter: a submission with no
+    # Name:/From:/sign-off line goes through when the class roster is complete,
+    # and waits in _REVIEW for a person when it isn't.
+    weak = roster_weakness(extra_names, len(files))
+    review_dir = outdir / "_REVIEW"
+    if weak:
+        print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "
+              f"goes to the set-aside folder (_REVIEW/) for you to check. Run "
+              f"grader_fetch.py with the class list pre-fetch (default ON) or fill {nf} "
+              f"to let them through.", file=sys.stderr)
+
     keymap: dict[str, str] = {}
     if mapfile.exists():
         try:
@@ -217,7 +242,7 @@ def main() -> int:
         except Exception:
             pass
 
-    ok = fail = image_only = 0
+    ok = fail = image_only = quarantined = 0
     for f in files:
         key = key_for(f.name, args.prefix)
         try:
@@ -232,7 +257,7 @@ def main() -> int:
                                f"`ocrmypdf`), re-place into submissions_raw/, and re-run "
                                f"this adapter.\n"
                                f"2. Skip this submission and grade manually.\n\n"
-                               f"_(File had {len(pages)} pages, no extractable text.)_\n")
+                               f"_(File had {page_count(len(pages))}, no extractable text.)_\n")
                 out = outdir / f"{key}.md"
                 out.write_text(placeholder, encoding="utf-8")
                 keymap[key] = f.name
@@ -243,7 +268,12 @@ def main() -> int:
 
             # Combine pages into one body for scrub-term harvesting
             body = "\n\n".join(pages)
+            structural = collect_structural_names([ln for ln in body.splitlines() if ln.strip()])
             terms = build_scrub_terms(f.stem, body, metadata, extra_names)
+            # A Name:/From:/sign-off name is scrubbed here as in Word, with its parts (#538).
+            for n in structural:
+                terms += [n, *(p for p in re.split(r"[^A-Za-z]+", n) if len(p) >= 3)]
+            terms = sorted(set(terms), key=len, reverse=True)
 
             # Scrub per-page and write with page markers preserved
             page_blocks = []
@@ -255,13 +285,19 @@ def main() -> int:
                 total_redactions += n
                 page_blocks.append(f"## Page {i}\n\n{scrubbed}")
 
-            out = outdir / f"{key}.md"
-            header = f"# Submission {key}\n\n_Source: PDF ({len(pages)} pages, metadata scrubbed)_\n\n"
+            if structural or not weak:
+                out = outdir / f"{key}.md"
+                ok += 1
+            else:
+                review_dir.mkdir(parents=True, exist_ok=True)
+                out = review_dir / f"{key}.md"
+                quarantined += 1
+            header = f"# Submission {key}\n\n_Source: PDF ({page_count(len(pages))}, metadata scrubbed)_\n\n"
             out.write_text(header + "\n\n".join(page_blocks) + "\n", encoding="utf-8")
             keymap[key] = f.name
-            ok += 1
             # FERPA: print KEY + counts only
-            print(f"  {key}: {len(pages)} pages, {total_redactions} redactions -> {out.name}")
+            where = "_REVIEW/" if out.parent == review_dir else ""
+            print(f"  {key}: {page_count(len(pages))}, {total_redactions} redactions -> {where}{out.name}")
         except Exception as e:
             print(f"  {key}: SKIP — error ({type(e).__name__})")
             fail += 1
@@ -276,6 +312,14 @@ def main() -> int:
     if image_only:
         print(f"\n⚠ {image_only} PDF(s) had no text layer. Investigate the "
               f"placeholder files in {outdir}/ before grading.", file=sys.stderr)
+    if quarantined:
+        print(f"\n⛔ {quarantined} file(s) have no Name:/From:/sign-off line and the "
+              f"known-names list is incomplete ({weak}), so they may still carry the "
+              f"author's name. They were written to the set-aside folder:\n     "
+              f"{review_dir}\n   You (the instructor or TA) must check each before "
+              f"moving it to {outdir} for grading.",
+              file=sys.stderr)
+        return 2
     return 0 if fail == 0 else 2
 
 

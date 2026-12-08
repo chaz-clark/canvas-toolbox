@@ -29,6 +29,8 @@ This file contains the **detailed explanations and motivating cases** for projec
 
 **Application**: Always work from local files (`course/`, `grading/`, etc.). Only query Canvas when explicitly pulling fresh state.
 
+**Caveat**: this only holds if changes are made through the toolbox. If an instructor edits in Canvas directly, `--pull` before any further local edit or push (an update leaves alone items changed in Canvas since the last refresh, and `--overwrite <file>` replaces them only on the instructor's say-so). Push the finished course to the Master course as a second, preserved source of truth. See the `course-build` skill.
+
 ---
 
 ## 2. Ground pedagogical work in the knowledge base — don't free-style it
@@ -117,7 +119,7 @@ This file contains the **detailed explanations and motivating cases** for projec
 
 **Why**: Canvas sync can create orphans (content exists but not in modules), duplicates (title collisions), or invalid dates (assignment due before course starts).
 
-**Application**: After `canvas_sync.py --push`, run `course_quality_check.py --course-id <id>`.
+**Application**: After `canvas_sync.py --update`, run `course_quality_check.py --course-id <id>`.
 
 **Motivating case**: 2026-05-08, blueprint sync created duplicate "Week 1 Overview" pages (Canvas auto-suffixed `-2`). Students saw both; unclear which to read. Quality check now catches duplicates.
 

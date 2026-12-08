@@ -1,48 +1,192 @@
-# Upgrading canvas-toolbox
+# Updating the toolkit
 
-For early adopters running an older version (v0.35.x and earlier). This
-is the migration guide; for the mechanical per-version diff, see
-[`CHANGELOG.md`](../CHANGELOG.md).
-
-Usage is still small enough (a handful of consumer repos as of
-2026-06-15) that we can be specific about what changed and how to
-handle it. This file gets shorter over time as adopters catch up.
+What a toolkit update changes about your *workflow*, in either layout. For
+the per-version detail, see [`CHANGELOG.md`](../CHANGELOG.md).
 
 ---
 
-## What version am I on?
+## Which layout is my course folder?
 
-Any grader tool's `--version` reports the toolkit version:
+- **Nested** (the default for a new course folder): a visible
+  `canvas-toolbox/` folder sits inside the course folder, and the course
+  folder's `AGENTS.md` holds a copy of the toolkit's rules, then the
+  course's own section. README Step 3 sets this up.
+- **Flat** (documented as the default from 2.0 to 2.26): there is no visible
+  `canvas-toolbox/` folder. The toolkit's files (`lib/`, `skills/`, …) sit
+  directly in the course folder, copied from the pristine clone in the hidden
+  `.canvas-toolbox/` folder. Flat folders keep working.
+
+Either way, any tool's `--version` reports the toolkit version:
 
 ```bash
-uv run python canvas-toolbox/lib/tools/grader_fetch.py --version
-# → canvas-toolbox 0.35.4
+uv run python canvas-toolbox/lib/tools/grader_fetch.py --version   # nested
+uv run python lib/tools/grader_fetch.py --version                  # flat
 ```
 
-The current latest is **v0.50.1**.
-
----
-
-## Quick upgrade (most common case)
-
-If you cloned canvas-toolbox as a sibling directory inside your course
-repo (the recommended layout for m119 / ds460 / ds250 / itm327 /
-aol-student style adopters):
+A nested course folder with its own `pyproject.toml` needs `--project
+canvas-toolbox` on every toolkit command, because a bare `uv run` there uses
+the course's environment and the tool fails at import:
 
 ```bash
-cd canvas-toolbox
-git pull
-uv sync                              # picks up any new deps
-uv run python lib/tools/grader_fetch.py --version
-# → canvas-toolbox 0.50.1
+uv run --project canvas-toolbox python canvas-toolbox/lib/tools/grader_fetch.py --version
 ```
 
-That's it for the upgrade itself. Read the "Behavior changes worth
-knowing" section below before your next run.
+The latest version is the top of [`CHANGELOG.md`](../CHANGELOG.md).
 
 ---
 
-## Behavior changes worth knowing (v0.35 → v0.50)
+## Toolkit updates
+
+One command, run from the course folder. It brings the toolkit up to date
+first, then re-applies the toolkit's setup to the course folder:
+
+```bash
+uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply   # nested
+uv run python lib/tools/cb_update.py --pull --apply                  # flat
+```
+
+To preview first, run `cb_update.py` with neither flag: it shows what
+the toolkit as it stands would change in the course folder, and changes
+nothing. (Don't preview with `--pull` alone: in a nested folder that still
+brings the toolkit up to date, and in a flat one it skips that step, so
+the preview shows the old toolkit.) In a nested
+folder it refreshes the course folder's copy of the rules in `AGENTS.md`
+(the course's own section is never rewritten; an edited copy is backed up
+first), the skill links, the safety hook and the git push check. In a flat
+folder it hands off to `cb_flatten.py`, which copies the new files in;
+when the toolkit's rules changed it leaves `AGENTS.merge.md` for the agent
+to finish the merge.
+
+Tools check for a newer toolkit once a day and say so; the agent then asks
+the instructor whether to update now.
+
+---
+
+## Moving between layouts
+
+Optional; both layouts keep working. Each tool previews first and changes
+nothing without `--apply`, which the agent runs only after the instructor
+says yes.
+
+- **Flat to nested:** `uv run python lib/tools/migrate_flat_to_nested.py`.
+  The pristine clone becomes the visible `canvas-toolbox/` folder, the safety
+  hook and allow rules are re-pointed, the copied-in toolkit files are
+  removed (an edited or committed one is named and kept), and the nested
+  update runs.
+
+  If the course has committed some of those toolkit files, the move names
+  them and leaves them. To have them removed too, stop tracking them first,
+  on a branch: `git rm --cached <those files>`, commit, open a PR and merge it.
+  Then return to main with `git fetch` and `git checkout -B main origin/main`.
+  **Not** `git checkout main` and `git pull`: that pull deletes the files from
+  the folder, with any edits not yet committed (it happened in a rollout).
+  Then run the move again.
+- **Nested to flat:** `uv run python canvas-toolbox/lib/tools/migrate_nested_to_flat.py --course-root .`.
+
+**Very old setups** that committed canvas-toolbox into the course's own
+history (a git subtree) move to their own clone first with
+`python3 canvas-toolbox/scaffold/migrate_to_clone_layout.py` (a preview
+unless given `--apply`).
+
+---
+
+## Behavior changes worth knowing (v1.13 → v1.20)
+
+Three of these change what happens when you run something you already
+run. None require code changes, but two can stop you mid-workflow if
+they surprise you.
+
+### `cb_update --apply` now installs a hook that can BLOCK a push (1.19.0)
+
+The biggest change. `grade_guardian` protects the *agent* layer and
+cannot see `git push` — and unlike a bad read, a push can't be undone.
+`cb_update` now installs `.git/hooks/pre-push`, which checks the commit
+**range** (history is what gets published; deleting a file later doesn't
+unpublish it) and refuses a push carrying FERPA Zone-2 files or a
+credential.
+
+If it fires, the message tells you what to do in order, and **leads with
+the fix that doesn't rewrite history** — branch fresh from a clean tree
+and push that. The one thing not to do is `--no-verify`; that publishes
+the data.
+
+It installs to `.git/hooks/pre-push`, **not** via `core.hooksPath` —
+that setting is consulted *instead of* `.git/hooks/`, so it would
+silently disable an existing `pre-commit` hook (and `pre-commit install`
+then refuses to run). If you already have your own `pre-push`, yours is
+left alone and `cb_update` reports `skip-foreign`.
+
+Path checks run by default. Content scanning (uid→name maps, roster
+surnames) is opt-in via `touch .claude/ferpa_scan_content`, because
+surname matching trips on ordinary prose.
+
+### `cb_update --apply` may move your Canvas token (1.20.0)
+
+Canvas now expires API tokens every 29 days. If you run **more than one
+course repo**, `cb_update` consolidates the token into
+`~/.canvas/config` (chmod 600) and **comments out** — not deletes — the
+`CANVAS_API_TOKEN` line in that repo's `.env`. Rotation becomes one edit
+instead of one per repo.
+
+- **Single-course operators are untouched.** Detection is by sibling
+  repos and fails safe toward "single"; `--multi-course` forces it.
+- **Course ids never move.** `~/.canvas/config` accepts only
+  `CANVAS_API_TOKEN` and `CANVAS_BASE_URL`. A `CANVAS_COURSE_ID` there
+  is ignored and reported — a global course id would silently send
+  writes to whichever course was configured last.
+- Precedence is unchanged: environment variable → repo `.env` → global.
+  A real per-repo token still wins; an empty one doesn't count.
+- `cb_update` now verifies the token with one read-only call and reports
+  `valid` / `REJECTED` / `unreachable`. `--no-token-check` skips it.
+
+**If it says `REJECTED`, check first whether the token needs *accepting*
+in Canvas → Account → Settings.** A user-generated token is listed as
+active the entire time it doesn't work, so this looks exactly like an
+expired token. It cost the maintainer twenty minutes.
+
+### Agents can no longer `cat` your `.env` (1.20.0)
+
+`grade_guardian` now denies raw display of credential files — including
+the `python -c "...read_text()"` form, which is how it actually happens.
+`Read .env` still works (blocking it would also block `Edit`), as do
+`.env.example`, `.envrc`, and `grep -o '^[A-Z_]*=' .env` for key names.
+`~/.canvas/config` is blocked outright; nothing legitimate reads it.
+
+### Your course-owned skills become visible to git (1.14.1, 1.15.1)
+
+`cb_update` used to write a blanket `.claude/skills/` ignore, which also
+hid skills *you* wrote there. It now ignores the toolkit's skills by
+name and migrates the old line. After upgrading, a course-owned skill
+that was silently untracked will start showing in `git status` — that's
+the fix, not a regression. If you added `.gitignore` negations as a
+workaround, they're now redundant and harmless.
+
+### `.deid_master.csv` gained an `org_id` column (1.17.0)
+
+The institution's id — Canvas `sis_user_id`, D2L `OrgDefinedId`. It is
+**stored, never a key**. Appended last, and readers use `csv.DictReader`,
+so a master written before 1.17.0 still parses; no rebuild needed.
+
+### Student names in agent output (1.15.0, 1.18.0)
+
+Agents now refer to students by `user_id` / `deid_code` in anything
+written *about* a student, and by given name + last initial in text
+written *for* one (a discussion reply). A name never appears beside a
+score, criterion, or standing. If an agent starts declining to use a
+name you just typed, that's over-application — the rule scopes to what
+the agent surfaces on its own, not what you supplied in the same turn.
+
+### Not on Canvas? (1.16.0, 1.17.0)
+
+Courses on another LMS can now use the toolkit's constitution, skills,
+FERPA discipline and consensus grading without the Canvas API:
+`.claude/local_only.txt` (named `.claude/ferpa_zone2.txt` before 2.12.0) teaches `grade_guardian` your own name-bearing
+files, and `build_deid_master.py --roster-json` builds the de-id master
+from a local roster with no credentials.
+
+---
+
+## Older behavior changes (v0.35 → v0.50)
 
 These are operator-visible changes that might surprise a workflow you
 already have. None require code changes on your side, but you may want
@@ -111,9 +255,10 @@ handles m119-style task-level feedback dirs too.
 
 ---
 
-## What's actually new (the new tools you might want)
+## Tools added in the v0.35 → v0.50 window
 
-These shipped between v0.35.4 and v0.50.0. The order below is roughly
+Still current and still worth knowing if you skipped that window — but
+these are no longer the newest additions. The order below is roughly
 "most likely to be useful first".
 
 | Tool | What it does | When to reach for it |
@@ -138,7 +283,8 @@ When something doesn't work right, or you wish the toolkit did something
 it doesn't:
 
 ```bash
-uv run python canvas-toolbox/lib/tools/cb_report_bug.py
+uv run python canvas-toolbox/lib/tools/cb_report_bug.py   # nested
+uv run python lib/tools/cb_report_bug.py                  # flat
 ```
 
 No GitHub account needed. Title prefix `bug:` or `enhancement:`. The CLI
@@ -151,15 +297,15 @@ this repo.
 
 ## For agents
 
-When you're working in a consumer repo and notice `canvas-toolbox`
-isn't at the latest version, surface this file:
+When a tool says a newer toolkit is available, tell the instructor in
+plain words and ask whether to update now. Only on a yes, run the update
+for the folder's layout (see **Toolkit updates** above), with a preview
+first if anything about it is new to them. Never update silently, and never
+mid-task.
 
-> _The toolkit at `canvas-toolbox/` is at v{X}.{Y}.{Z}; latest is
-> v0.50.x. The upgrade is a `cd canvas-toolbox && git pull && uv sync`.
-> Behavior changes worth knowing in `canvas-toolbox/UPGRADING.md`._
-
-The toolkit doesn't auto-upgrade — that's by design (operator control).
-But agents can and should notice the gap.
+From 1.19 an update installs a git push check that can block a push, and
+from 1.20 it can move the Canvas token out of `.env`. Both are wanted, but
+say so before they happen.
 
 ---
 

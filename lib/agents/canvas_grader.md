@@ -101,9 +101,10 @@ manual control of each step.
    - **`online_quiz`** — pulls quiz questions once + submissions w/
      `submission_history`, joins question_id to question text, renders
      each student's Q+A as Markdown per student.
-   - **Default ON** — pre-populates `.known_names.txt` from the FULL
-     enrolled roster (catches peer mentions of non-submitters too).
-     `--no-roster` opts out.
+   - **Always on** — fills `.known_names.txt` with every student in the
+     course, by full name and Canvas display name (catches peer mentions of
+     non-submitters too). A failure to get them stops the fetch;
+     `--no-roster` no longer skips it.
 0.5. **Follow share URLs** (`grader_follow_share_url.py`) — between fetch
    and deid, the chain detects ChatGPT/Gemini/Gemini-AI-Mode share URLs in
    `submissions_raw/` and renders them via headless Chromium (Playwright).
@@ -114,19 +115,22 @@ manual control of each step.
    #52). Google bot-detection occasionally blocks share.google URLs —
    the tool fails LOUD with an OPERATOR RESCUE runbook in the stub
    itself (retry-first; manual paste as fallback — issue #53).
-   **Setup per machine (one-time):** `uv run playwright install chromium`
-   (~92 MB).
+   **First use per computer:** it downloads its browser itself (~92 MB,
+   once).
 1. **De-identify** — `grader_fetch.py` auto-detects file types in
    `submissions_raw/` and chains to the right adapter (see Existing
    Tooling table below). All adapters: produce keyed `<KEY>.md` in
    `submissions_deid/` + update `.keymap.json`. Strips names/emails/
    userpaths + format-specific identity (PDF metadata, xlsx file
    properties, ipynb notebook metadata, Databricks identity keys).
-   **`grader_deidentify_docx` (v0.34.4) quarantines** any letter
-   with no structural name (no `Name:` header, no `From:` letterhead,
-   no recognized sign-off-then-name) into `submissions_deid/_REVIEW/`
-   + exits non-zero. The agent chain STOPS until the operator
-   hand-clears each quarantined file (issue #50).
+   **The Word and PDF format adapters** send a letter with no
+   structural name (no `Name:` header, no `From:` letterhead, no
+   recognized sign-off-then-name) to the set-aside folder
+   `submissions_deid/_REVIEW/` + exit non-zero **only when the
+   known-names list is missing or empty**
+   (#50, #538). Otherwise it is scrubbed with the list and goes
+   through; a nickname the student signs with isn't on the list. The
+   agent chain STOPS until the instructor clears each set-aside file.
    `--no-chain` skips this and the next step.
 2. **Name-leak check** — `grader_name_leak_check.py` runs against
    `submissions_deid/`. **FAILS NON-ZERO** if any name from
@@ -152,7 +156,7 @@ manual control of each step.
    overview. Wellbeing flags reach the instructor via
    `feedback/_checkin_flags.md` (categories: health / family / stuck /
    ask_for_help / safety / financial).
-7. **Push gate** (`grader_push.py`) — `--mark-reviewed` after instructor
+7. **Review gate** (`grader_push.py`) — `--mark-reviewed` after instructor
    eyeball; gate auto-invalidates if any comment changed since.
    `canvas_course_guard` refuses live-course writes without
    `--allow-enrolled`. Per-assignment idempotency via `.push_log.md`
@@ -224,7 +228,7 @@ For structured data — config schema, pipeline stage contracts, output formats,
 
 **Why**: Additive scoring invites gaming and produces brittle comparisons across submissions. Holistic + named tiers + observable behavior at each tier is the only stable basis for cross-grader consistency and student-facing transparency.
 
-**How**: The grader spec reads the rubric as a structured set of named tiers with observable behaviors; emits a band per output; quarter-point precision is allowed for within-band placement. Per-criterion math, if needed for any downstream report, is computed POST-band — it never drives the band.
+**How**: The grader spec reads the rubric as a structured set of named tiers with observable behaviors; emits a band per output; quarter-point precision is allowed for within-band placement. Per-criterion math, if needed for any downstream report, is computed POST-band — it never drives the band. **Exception:** on an assignment that grades from its rubric in Canvas, Canvas makes the grade the rubric's sum, so each pass picks a rating per criterion and the grade is their sum (`grader_knowledge.md` §4, "Rubric marks", #666).
 
 ### 3. Signals Are Priors, Never Scores (`grader_knowledge.md` signals_are_priors)
 
@@ -256,11 +260,11 @@ For structured data — config schema, pipeline stage contracts, output formats,
 
 **Why**: A grade change is immediately visible to the student. Mistakes are not just costly; they erode trust in the entire pipeline. The gate forces a human eyeball on every batch before any write reaches Canvas.
 
-**How**: `push_grades.py` defaults to dry-run. `--push` requires the marker. Marker mtime is checked against every per-student comment file's mtime. The canvas_course_guard live-course block requires `--allow-enrolled` to bypass on enrolled courses. The Test Student push is the proof-of-config step; clear and run the real batch.
+**How**: `push_grades.py` defaults to dry-run. `--update` requires the marker. Marker mtime is checked against every per-student comment file's mtime. The canvas_course_guard live-course block requires `--allow-enrolled` to bypass on enrolled courses. The Test Student push is the proof-of-config step; clear and run the real batch.
 
 ### 7a. Value-Only / Human-Graded Push (issue #46)
 
-**Description**: Not every push has an LLM-generated comment. When a TA already graded out-of-band (or the instructor is posting a value-only consequential grade in a dual-push setup), the pipeline runs `grader_reconcile → grader_reidentify --summary → review .review*.csv + _gradebook_actuals.csv → --mark-reviewed → grader_push --grade-only --push`. `grader_push --mark-reviewed` auto-detects this (no per-student `<KEY>.md` files exist) and switches the review surface to the CSV files + actuals; the mtime auto-invalidation gates on those instead.
+**Description**: Not every push has an LLM-generated comment. When a TA already graded out-of-band (or the instructor is posting a value-only consequential grade in a dual-push setup), the pipeline runs `grader_reconcile → grader_reidentify --summary → review .review*.csv + _gradebook_actuals.csv → --mark-reviewed → grader_push --grade-only --update`. `grader_push --mark-reviewed` auto-detects this (no per-student `<KEY>.md` files exist) and switches the review surface to the CSV files + actuals; the mtime auto-invalidation gates on those instead.
 
 **Why**: The pre-#46 review gate assumed an LLM comment artifact and printed *"reviewed all 0 comments / read _all_comments.md"* (a file that didn't exist) when run in value-only mode. The `.reviewed` marker still wrote, but the gate was effectively bypassed because the watched files didn't exist. That's not a real review surface. The fix gates on whatever review artifact actually exists in this run.
 
@@ -312,7 +316,7 @@ This grader pipeline has many guardrails, and the bias is correct: when a guardr
 See the [`Continuous improvement` section of AGENTS.md](../../AGENTS.md#continuous-improvement--bugs--enhancements) for the calibrated DO / DO-NOT list. The grader-scoped condensation:
 
 - **DO surface for:** wrong band call that survives re-reading the rubric; deid scrub that over-removed (Sam in "Samsung"); a 4xx that isn't auth / not `--allow-enrolled`; `_signals.json` flagged something obviously not in the submission; consensus picked a band you can't justify; an operator workflow that would benefit from a flag the tool doesn't have.
-- **DO NOT surface for:** `grader_name_leak_check.py` correctly catching a leak; deid quarantining a docx for missing structural name (issue #50 — the tool is doing its job); `grader_push` refusing without `--mark-reviewed` / `--allow-enrolled`; collision / lock / hold guards blocking a push (#62 / #63 / #72) — those are the design.
+- **DO NOT surface for:** `grader_name_leak_check.py` correctly catching a leak; deid setting aside a Word or PDF file with no name line while the known-names list is incomplete (#50, #538 — the tool is doing its job); `grader_push` refusing without `--mark-reviewed` / `--allow-enrolled`; collision / lock / hold guards blocking a push (#62 / #63 / #72) — those are the design.
 - **The Hermes promotion bridge:** if a friction shows up TWICE across sessions (captured first in `lib/agents/knowledge/learned/<date>_<topic>.md`), that's the agent's signal to surface filing it as an enhancement — even if neither single instance felt strong enough on its own.
 
 The CLI scrubs PII locally before posting; the maintainer triages by `agent-submitted` label. Operator never needs a GitHub account.
@@ -336,7 +340,7 @@ The CLI scrubs PII locally before posting; the maintainer triages by `agent-subm
 | `Classic mirror` | An UNPUBLISHED Classic Quiz that mirrors a New Quiz — same content, but exposes per-student responses via API where New Quizzes don't. Pattern §J. |
 | `wellbeing flag` | A per-key disclosure of struggle (health, family, stuck) written to `_checkin_flags.md` for the instructor. Does NOT move the score. |
 | `out-of-band drop` | A submission that arrives outside Canvas (Slack, email). Recipe: rename to `<prefix>_<userid>.<ext>` + add name to `.known_names.txt`. |
-| `--mark-reviewed` | Marker file the instructor sets after eyeballing the per-student sheets. Auto-invalidated if any comment changed since. Required for `--push`. |
+| `--mark-reviewed` | Marker file the instructor sets after eyeballing the per-student sheets. Auto-invalidated if any comment changed since. Required for `--update`. |
 | `Test Student` | The Canvas-provided test enrollment used to validate the push pipeline. Push there first, inspect, clear, then push the real batch. |
 
 ---
@@ -352,7 +356,7 @@ Pipeline-run-order steps above.
 | Tool | Purpose | Path | When to use |
 |---|---|---|---|
 | `grader_fetch.py` | Fetch submissions FROM CANVAS keyed by user_id (no name in any filename/console/AI surface) + roster pre-fetch into `.known_names.txt` + auto-chain to deidentify + leak-check. Branches by `submission_type`: attachment / discussion_topic / online_quiz. New flag (v0.35.x): `--follow-share-urls {auto, never, always}` auto-chains the share-URL follower below. | `lib/tools/grader_fetch.py` | **Step 0** — the default entry point. One command lands at a leak-verified `submissions_deid/`. |
-| `grader_follow_share_url.py` | Issue #51 / v0.35.x. Detects ChatGPT / Gemini / Gemini-AI-Mode share URLs in `submissions_raw/`, renders each in headless Chromium (Playwright), saves the rendered transcript as `<prefix>_<userid>_external.md`. Bot-wall aware (issue #53 — fails loud with retry-first runbook in the stub when Google blocks). Patterns: `chatgpt.com/share/`, `gemini.google.com/share/`, `share.google/aimode/`. | `lib/tools/grader_follow_share_url.py` | **Step 0.5** — auto-chained by `grader_fetch.py --follow-share-urls auto`. Setup once per machine: `uv run playwright install chromium`. |
+| `grader_follow_share_url.py` | Issue #51 / v0.35.x. Detects ChatGPT / Gemini / Gemini-AI-Mode share URLs in `submissions_raw/`, renders each in headless Chromium (Playwright), saves the rendered transcript as `<prefix>_<userid>_external.md`. Bot-wall aware (issue #53 — fails loud with retry-first runbook in the stub when Google blocks). Patterns: `chatgpt.com/share/`, `gemini.google.com/share/`, `share.google/aimode/`. | `lib/tools/grader_follow_share_url.py` | **Step 0.5** — auto-chained by `grader_fetch.py --follow-share-urls auto`. Downloads its browser on first use (~92 MB, once per computer). |
 | `grader_prep_answer_key.py` | Secret-scrub instructor `.ipynb` answer keys into `key_clean.md` for grading reference (tokens / PATs / API keys redacted; NOT student data, so only secrets are scrubbed, not names). | `lib/tools/grader_prep_answer_key.py` | Once per assignment — only for code/notebook assignments where the grader needs an instructor reference. |
 
 ### De-id adapters (Step 1) — one per format; `grader_fetch.py` auto-detects which to chain
@@ -360,7 +364,7 @@ Pipeline-run-order steps above.
 | Adapter | Handles | Path | When auto-detect picks it |
 |---|---|---|---|
 | `grader_deidentify_databricks.py` | Databricks HTML notebook exports (cell-aware extraction via base64-encoded notebook model) | `lib/tools/grader_deidentify_databricks.py` | All `.html` files have `__DATABRICKS_NOTEBOOK_MODEL` marker |
-| `grader_deidentify_docx.py` | Word documents (paragraphs + table cells in document order; `Name:` / `Signature:` form fields stripped). **v0.34.4 (#50):** also detects sign-offs (`Sincerely,\n<name>`), letterheads (`From: <name>`), and quarantines letters with no structural name into `submissions_deid/_REVIEW/` (non-zero exit so the agent chain stops). Also warns when `.known_names.txt` roster is empty or short relative to submission count. | `lib/tools/grader_deidentify_docx.py` | All files are `.docx` |
+| `grader_deidentify_docx.py` | Word documents (paragraphs + table cells in document order; `Name:` / `Signature:` form fields stripped). **v0.34.4 (#50):** also detects sign-offs (`Sincerely,\n<name>`), letterheads (`From: <name>`). A letter with no structural name goes to the set-aside folder `submissions_deid/_REVIEW/` (non-zero exit, so the agent chain stops) only when `.known_names.txt` is missing or empty; the PDF format adapter follows the same rule (#538). | `lib/tools/grader_deidentify_docx.py` | All files are `.docx` |
 | `grader_deidentify_text.py` | Plain text / Markdown / online_text_entry (HTML-wrapped) / generic bare HTML. UTF-8 → CP1252 → Latin-1 encoding fallback. | `lib/tools/grader_deidentify_text.py` | All files are `.txt` / `.md` (or mix) OR all `.html` WITHOUT Databricks marker |
 | `grader_deidentify_pdf.py` | PDF submissions via pdfplumber text-layer extraction. Image-only PDFs: warn + write placeholder explaining operator must OCR. PDF metadata (Author / Title / Creator / Producer) scrubbed. | `lib/tools/grader_deidentify_pdf.py` | All files are `.pdf` |
 | `grader_deidentify_xlsx.py` | Excel via the workbook-audit pattern: sheets / freeze-panes / column formatting / cell details (first 10 rows × 20 cols) / formulas grouped by column-run / charts / named tables. File properties NEVER in output. | `lib/tools/grader_deidentify_xlsx.py` | All files are `.xlsx` |
@@ -412,7 +416,7 @@ disables the chain even when `--no-chain` is not set.
 ## How to Use This Agent
 
 ### Prerequisites
-- `.env` configured with `CANVAS_API_TOKEN`, `CANVAS_BASE_URL`, `CANVAS_COURSE_ID`.
+- `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --popup`, never in chat).
 - Course pulled locally: `uv run python lib/tools/canvas_sync.py --pull`.
 - Submissions staged at `grading/<assignment>/submissions_raw/` (or wherever the config points).
 - Per-instructor voice file at `agents/knowledge/student_feedback_voice_<instructor>.md` (or a stub if first cohort).
@@ -445,7 +449,7 @@ uv run python lib/tools/grader_name_leak_check.py grading/<asg>/submissions_deid
 
 # ... signals, reconcile (if enabled), grading passes (3 parallel), consensus, reidentify ...
 
-# Push gate
+# Review gate
 uv run python lib/tools/grader_push.py \
   --config grading/<asg>/config.yml \
   --review grading/<asg>/feedback/per_student/ \
@@ -455,7 +459,7 @@ uv run python lib/tools/grader_push.py \
   --config grading/<asg>/config.yml \
   --review grading/<asg>/feedback/per_student/ \
   --mark-reviewed grading/<asg>/.mark_reviewed \
-  --push
+  --update
 ```
 
 ### Verify

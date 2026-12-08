@@ -1,14 +1,1761 @@
 # Changelog
 
 All notable changes to canvas-toolbox. Format follows [Keep a
-Changelog](https://keepachangelog.com/). Versioning follows [SemVer](https://semver.org/)
-on the `1.x` line — see the **Versioning policy** in [AGENTS.md → Active Context](AGENTS.md#active-context).
+Changelog](https://keepachangelog.com/). Versioning follows [SemVer](https://semver.org/) —
+see the **Versioning policy** in [AGENTS.md → Active Context](AGENTS.md#active-context).
+(Shipped `2.0.0` for the v2 agent-packaging architecture; the "shape changes stay on the
+1.x line" policy that held through v1.8-v1.22 was a deliberate choice for THAT scale of
+change, not a permanent ceiling.)
 
 For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ---
 
 ## [Unreleased]
+
+### Added
+- **Print student work for manual review (2.30.0, from #452).** A new `printing` skill and `grader_print.py`: name a printer, and it prints the chosen submissions, converting Word and other Office files to PDF first (LibreOffice, then Word on Windows, then the Mac's built-in converter with Chrome). It shows a preview of how many documents will print first, prints only after you say yes, and is never offered as a tool to remember, so Claude Code asks each time, since printing can't be undone. If a printer refuses a file, the message never quotes its path, and a file name with a curly apostrophe works on Windows too. The AI never opens the files: the tool reports only counts and file types. Two students' files with the same name never get mixed up (each converts on its own), and a file name with an apostrophe works on Windows. Nothing it does reaches Canvas or a student. Not yet tested on a real printer.
+- **The learning-outcome audit adds two advice-only notes (2.29.0, from #465, contributed by chapmjs).** An outcome whose leading verb names a step software or AI now does routinely (calculate, compute, list, define, summarize and the like) is noted, so you can ask whether the student's real job is setting up, checking or interpreting it; doing it by hand can still be the point. Only the leading verb counts ("Recommend … using calculated prices" isn't noted, and "translate" never is). The audit can also name kinds of outcome no outcome in the course addresses, from a list the course keeps in `outcome_kinds.json` in the course folder; without that file it says the check is off. A keyword matches the whole word, or the start of one when it ends in `*`. The knowledge file gains a "Beyond Bloom" section and a ready-to-copy example file. A list that can't be read stops the audit before it asks Canvas for anything. Neither note changes the audit's verdict. The glossary gains **Kind of outcome**.
+- **A course snapshot in one zip (2.28.0, from #459).** `cb_snapshot.py` saves one dated zip of the course in the course folder's `snapshots/` folder: Canvas's own export of the course (which Canvas can import again) plus the local `course/` mirror and a short `SNAPSHOT.json` saying which course, when, and how many files. Use it before a big update to Canvas, at the end of a term, or to keep a second copy outside Canvas. It changes nothing in the course; asking Canvas for the export creates an export there, as the export tool does, so in Claude Code each run asks you first. Local-only files (the built-in list plus the course's own `.claude/local_only.txt`, or the older `.claude/ferpa_zone2.txt`) are never included; the `snapshots/` folder ignores itself in git. `--output-dir` saves the zip somewhere else (the permission prompt names the folder). `--no-canvas` saves the course files only and works offline. The glossary gains **Course snapshot**.
+
+### Changed
+- **Quizzes the toolkit creates keep their answer settings, quiz feedback keeps its formatting, and Windows test runs stay readable (2.27.21, #749, #750, #751; contributed by chapmjs in #464).** Canvas turns on "show correct answers" when a Classic Quiz is created, and the quiz shell had no way to turn it off, so a quiz rebuilt from one that hides answers showed students the answers. A quiz draft can now set show-correct-answers, shuffle-answers and scoring policy (keep highest, latest or average); each is checked against what Canvas kept, and a setting that didn't take stops the run with a message saying what students would see. A scoring policy is refused on a quiz with only one attempt, before anything is created, since Canvas applies it only to quizzes with several attempts. Quiz feedback written with formatting (bullets, italics) now reaches Canvas in its formatted fields, per question and per answer, instead of showing students raw tags; plain feedback works as before. On Windows, the console fix for special characters re-encodes the output in place instead of replacing it (and leaves alone a stream it can't re-encode), so running several tools in one process (as the test suite does) no longer closes the output; macOS and Linux are unchanged.
+- **The safety hook knows the token file and a `.env` when code builds the name from pieces (2.27.20, #743).** In Claude Code, the hook refuses reading the token file (`~/.canvas/config`) or copying a `.env`. A few spellings still got past it: the name built from strings smaller than the folder and file name (`"/.can" + "vas/config"`), heredoc lines read one by one by a shell loop that reads, copies or filters each line (`while read f; do cat "$f"; done <<EOF`), and program code passing a `.env` by keyword (`copyfile(src=…)`, in any position) or building its path with `os.path.join` or `Path(…) / '.env'`, inline or through a variable. Each is refused now; a loop that only echoes lines mentioning the path stays allowed. A path computed at run time (from a variable's value, an environment setting or a decoder) is out of reach of a pattern; so is a heredoc that reaches a loop through a pipe or a `{ … }` group; the hook's comments say so. Ordinary string joins, loops over ordinary files, and making a `.env` from its template stay allowed.
+- **The preview warns when a code block in a comment holds a line that looks like a section heading (2.27.19, #745).** A `#` line inside a code block in a comment stays in the comment, because it's usually a code comment. But if a grader forgot to close a code block, wrote a `## Grader notes` section, and a closing fence came later, that section went to the student with no sign. A code comment and a heading look the same there, so the comment is still sent as written; now updating grades in Canvas, sending staged comments, and building the review document each print a check-before-sending line naming the `##` line (by user_id, or key where that's what the preview shows), so the instructor sees it at the review step. Single-`#` code comments raise no warning.
+- **The safety hook exempts only the part of a command that runs a toolkit tool, and follows a `.env` named through a variable (2.27.18, #738).** In Claude Code, two shortcuts let a command skip checks. A command ending in a path to a toolkit script was allowed before any check ran, so whatever came before that last part went unchecked. And the check on students' local-only files (the de-id map, the roster) skipped a whole command if any part of it ran a toolkit script. Now only the part that runs the tool is exempt, everywhere in the hook; A part counts as running a tool only when the tool is the script it runs (after `uv run`, its options and `python`), not when a tool's path is merely mentioned in it; since 2.27.13 the `.env` check had skipped any part mentioning one. Toolkit runs themselves are allowed as before, including ones that name a local-only file as an argument, take a heredoc as input, or skip `python` (`uv run lib/tools/<tool>.py`). The `.env` check also follows a shell variable holding a `.env` path (`f=.env`, `export`/`local`/`declare`, `for f in …`; forgotten when the variable is set to something else), and program code that copies, moves, links or renames a `.env` through a variable (a string or a `Path`), with `symlink_to` or with `link_to`. Making a `.env` from its template through a variable stays allowed.
+- **A code block in a comment ends where Markdown ends it (2.27.17, #740).** The comment reader (used for the review document and for what's sent to the student) ended a code block on any line starting with three backticks or tildes. Markdown ends one only on the same character, at least as long as the opening fence, with nothing after it. So a block opened with four backticks to show a three-backtick sample ended early, and a line like ```` ```python ```` inside a block ended it; a `# code comment` after that counted as a heading and cut the comment short. Now the reader follows Markdown's rule, so the review document and the student see the code block in the feedback file. A block that's never closed is still not sent when a section follows it (#727). A line that looks like the block's closing fence but has words after it (```` ```python ```` where ```` ``` ```` was meant) doesn't close the block, so if a `#`/`##` section follows inside it, the comment isn't sent either: the preview says the code block isn't closed and names the section, so a `## Grader notes` section can't ride along.
+- **The safety hook knows the token file however a command spells its path (2.27.16, #732).** In Claude Code, the hook refuses reading, copying or opening the token file (`~/.canvas/config`). Three spellings got past it: a path broken across lines with a backslash at the end of a line (the shell joins the lines), the folder and the file name written as separate strings joined in code (`"/.canvas/" + "config"`), and the path given as a line of a heredoc handed to `xargs` (or `parallel`), which turns those lines into file names. Each is refused now. The shared command splitter does the line-joining and the heredoc step, so the `.env` check and the local-only check (names of students' files) gain them too. The key-name check, displaying the voicing profile, toolkit runs, notes that mention the path, and commands on a course folder's own `.canvas/` folder stay allowed. Checked with the hook itself, fed the same input Claude Code sends: the backslash-newline and xargs spellings refused (both allowed on main), the key-name check and the voicing profile allowed.
+- **"Remember this tool" works in a course folder with its own `pyproject.toml` (2.27.15, #736).** Since #719, tools in such a nested folder run as `uv run --project canvas-toolbox python canvas-toolbox/lib/tools/<tool>.py`, because a bare `uv run` there uses the course's environment and fails. Remembered allow rules and the recommended ones were still written for the short form, so they never matched, and the offer to remember a tool gave a command that failed. Now, in those folders, remembering a tool writes a rule for the `--project` command for that tool only (and a matching Codex rule), the offer gives the `--project` command, and the update's recommended rules use it too. Runs in either form are counted, and remembering in either form is still a permission prompt only the instructor can click. Folders without their own `pyproject.toml`, and flat folders, keep exactly today's rules.
+- **A comment with an unclosed code block isn't sent, so what follows it can't reach the student (2.27.14, #727).** A code block in a comment (```` ``` ```` or `~~~`) keeps a `#` line inside it in the comment, so a code comment like `# drop the nulls first` reaches the student. When the closing fence was missing, everything to the end of the feedback file counted as code, including a `## Grader notes` section, and it went to the student. Now a comment whose code block is never closed, with a `#`/`##` section after it, isn't sent. Updating grades in Canvas marks that student's row SKIP in the preview, giving the unclosed code block as the reason, and sends neither the comment nor the grade (even with a default comment set or a HOLD on the row). Sending staged comments leaves that student out, and the review document leaves the comment out. Each names the student by code (user_id, or the de-id key where that's what the preview shows) and the sections the comment would have run into, so the instructor can close the code block and run again. A closed code block works as before. An unclosed block with nothing after it is still sent, since nothing else would reach the student.
+- **The safety hook refuses copying a `.env`, not only showing it (2.27.13, #729).** A course folder set up before the token file (#462) may still hold the Canvas token in `.env`. In Claude Code, the hook refused shell commands that show a `.env` but let through ones that copy, move, link, upload or archive it, and a copy under another name is a file the hook doesn't know. Now these are refused with the same message as showing it: a `.env` given as a source to a copy, move or link command (`cp`, `mv`, `ln`, `rsync`, `scp`, `install`, `xcopy`, `ditto`, `Copy-Item`, `Move-Item`, `Rename-Item`, including after `sudo`, `env`, `git mv` or `aws s3 cp`, and with `-t` or PowerShell's `-Path`), any operand of an archive or transfer command (`tar`, `zip`, `7z`, `gzip`, `Compress-Archive`, `robocopy`, `mklink`, `curl`, `wget`), `dd if=.env`, a link made to it with `New-Item -Target`, a `.env` fed on standard input (`< .env`) or named before `| xargs cp`, `base64 .env`, and program code that passes a `.env` to a copy, move, link or rename call. Only the part of a command that runs a toolkit script is exempt now; before, any mention of the toolkit's folder exempted the whole command. Making a `.env` from its template (`cp .env.example .env`, `mv .env.tmp .env`) is a write to it and stays allowed, as do leaving it out of an archive or copy (`--exclude .env`, `zip -x .env`), `ls`/`wc`/`stat`, the key-name check, `.env.example`, `.envrc`, a commit message that mentions `.env`, and toolkit runs. The file reader stays allowed on `.env` on purpose (an edit needs a read first). Checked with the hook itself, fed the same input Claude Code sends: a copy after `sudo`, and a show of `.env` beside a toolkit run, refused; `--exclude .env` and making one from the template allowed.
+- **Nested course folders with their own `pyproject.toml` are told the tool command that works there (2.27.12, #719).** In such a folder a bare `uv run` uses the course's environment, so `uv run python canvas-toolbox/lib/tools/<tool>.py` fails at import (`ModuleNotFoundError`), and the update only said the folder "needs the toolkit's dependencies". Decided: make the instructions consistent rather than have the update change the course's environment, since the course's `pyproject.toml` and `uv.lock` are the course's files. Now, in a folder with its own `pyproject.toml`, the rules copy in AGENTS.md, the starter for the course's own section on a fresh setup, the daily update notice and the "rules are out of date" notice all give `uv run --project canvas-toolbox python canvas-toolbox/lib/tools/<tool>.py`, and the update's message names that command. Folders without one keep the shorter command, which their remembered allow rules match; their rules copy is byte-for-byte what it was. A copy written in either form counts as unedited, so adding or dropping a `pyproject.toml` refreshes the rules without a backup. AGENTS.md (Repo structure) and `docs/UPGRADING.md` say the same. Checked in a scratch nested course folder with its own `pyproject.toml`: the update's message named the command, AGENTS.md gave the `--project` form 4 times and the bare form never, the bare command failed at import and the `--project` one ran, and the course's `pyproject.toml` was unchanged. Not changed: a course's own section already written keeps its commands (it's the course's text); remembered allow rules don't yet match the `--project` form (#736).
+- **Moving to nested says how to stop tracking committed toolkit files safely (2.27.11, #721).** A toolkit file the course has committed is the course's, so the move names it and leaves it. In the rollout those files were untracked by hand in a PR, and after merging, the usual switch to main and pull deleted them from the folder, uncommitted edits included, because the merged commit deletes files that main's working tree still tracked. Now, when there are such files, the move's preview tells the agent the safe steps: untrack them on a branch, merge, then return to main with `git fetch` and `git checkout -B main origin/main` rather than pulling, then run the move again. `docs/UPGRADING.md` gives the same steps. The move itself still never untracks anything (the commit stays the instructor's). Checked in a scratch repository: after the merge, pulling deleted an untracked file with an uncommitted edit; `checkout -B` kept both.
+- **Moving a flat course folder to nested names more leftover flat-layout lines (2.27.10, #720).** After the move, `migrate_flat_to_nested.py` names lines in the course's own section of AGENTS.md that still describe the flat layout. It looked only for flat-layout commands (`lib/tools/…` without the prefix, `.canvas-toolbox`, `cb_flatten`), and reviewers of the rollout found leftovers it missed in five course folders. Now it also names a line that mentions the flat layout by name, and one that gives a path the toolkit ships (under `lib/`, `skills/`, `knowledge/` or `docs/`) without the `canvas-toolbox/` prefix. A path is named only if it exists in `canvas-toolbox/` and names something inside the folder, so a bare `knowledge/` or `docs/` in a folder diagram, or a course's own `docs/course-notes.md`, isn't. The message says what kinds of line it found. The tool still never rewrites the course's text. Checked read-only on the course folders on the maintainer's machine: 4 lines named across 2 folders (2 before; the leftovers the reviewers found had since been fixed by hand), all flat-layout text but one, a table row about another repo that names a file the toolkit also ships; a first version that also counted bare folder names named 15, mostly folder diagrams, which is why that rule was dropped.
+- **The token-file check reads a command the way the shell does (2.27.9, #724, #731).** In Claude Code, the safety hook checks each part of a shell command for a read of the token file (`~/.canvas/config`). That check split commands with a plain pattern, so a `;` or `|` inside a quoted program (`python -c`, `node -e`, `perl -e`, `pwsh -c` and the like) cut the program in two and neither half looked like a read; and it removed shell comments without noticing quotes, so a `#` inside a quoted string could hide what came after it. Both found in the #684 follow-up. Now it uses the hook's quote-aware splitter, the one the local-only file check already used, and that splitter gained three things: it drops a comment (a `#` outside quotes, at the start or after a space or separator) to the end of its line, so an apostrophe in a comment no longer opens a quote that hides the rest of the command; it reads `$'…'` quoting; and in an unquoted heredoc (`<<EOF`, not `<<'EOF'`) each command the shell runs in the body (`$(…)`, backticks) is checked as a command of its own, which the local-only file check had missed since #338 (#731). If a command ends inside an open quote (which the shell would refuse, so the split misread it), the plain split's pieces are checked too: a misread only makes the check stricter. The `.env` check had the same plain split and now uses the same splitter. A bug report whose text mentions the home `.canvas` folder next to a `;` is no longer refused. A `git commit -m` or `gh … --body` text that names `~/.canvas/config` next to words like *copy* or *type* is now refused where the old split happened to let it through; a commit message sent through a quoted heredoc (`git commit -F - <<'EOF'`) passes as before. The two-question review found two ways around the first version (an apostrophe in a comment; a command run inside an unquoted heredoc); both are now tests. Checked with the hook itself, fed the same input Claude Code sends, and on every case from the review against main: no command main refused is allowed now except ones the shell wouldn't run (a `#` comment) and bug-report prose. Not covered here: copying a `.env` with `cp` (#729), and three spellings of the token file's path the check doesn't recognise, allowed on main too (#732).
+- **A tool a unit test starts can't read or write the real token file (tests only, 2.27.8, #723).** #696 pointed the token-file path elsewhere inside the test process only; a tool a test runs as a child process imports `_env_loader` afresh and its `load_env()` read the real `~/.canvas/config` again, and a few tests run the update with its write flag that way. Now `CB_TOKEN_FILE_OFF`, set to any value, turns the token file off for a process and every process it starts: the path then sits under `_env_loader.py`'s own file, so it never exists and can't be created, and nothing is read from it or written to it. The switch can only turn the file off, never point tools at another file. The tests' shared setup sets it for every test except the live sandbox ones. New tests: a child whose home holds a token file (a fake one) loads no token, and the path can't be created. Checked: the child test failed before the change; the full suite passes, the live sandbox tests included (they still find a token kept only in the token file, #293). Course folders get the switch in `_env_loader.py` but nothing sets it there.
+- **Comments sent with `grader_push_comments` end where the reviewed comment ends (2.27.7, #722).** Since #681 the review document and `grader_push` end a comment block at the next `#` or `##` heading, keep `###` subheadings, and never end it inside a fenced code block. `grader_push_comments` had its own rule: it stopped only at `##`, so a `# Grader notes` section after a `## Suggested Canvas Comment` block was sent to the student, and a `## ` line inside a code block cut the comment short. It now uses the same reader (`_comment_block.block_under`), keeping its own heading and its blockquote stripping. A repeated `## Suggested Canvas Comment` line is dropped and the comment carries on past it, as the shared reader has done since #681 (the old code sent only the text before it). The shared reader now also ends a block at a heading with a tab after the hashes (`##<tab>Grader notes`), which it missed before, so `grader_push` and the review document send less in that case too. Checked with tests that fail on the old code; not run on real feedback files or against Canvas. Not changed: an unclosed code fence still runs to the end of the file, in every tool.
+- **Instructors hear when a comment will make later grades visible, and who already sees them (2.27.6, #682).** On an assignment that shows grades to students automatically, a comment makes that student's submission visible, so a grade added later shows at once even when grades are held for review then. In the field, comment-only notes sent the day before grading meant 4 of 16 held grades were visible at once. `grader_letter_comments` now says so before sending on such an assignment (and suggests holding grades first); it says nothing on a manual one or when Canvas doesn't answer. `grader_post_policy --status` now lists the user ids of submissions already visible, not only how many. The update itself is unchanged: it already names those students before and after sending (#603), and still sends to them, the instructor's choice on #682. Checked with tests that fail on the old code; not run against Canvas.
+- **Grader notes after the student comment are no longer sent to the student (2.27.5, #681).** When updating grades in Canvas, `grader_push` sent everything from `## Comment to student` to the end of each feedback file, so a section after it (a `## Grader notes` with flags like `POSSIBLE-NOT-OWN-MODEL:`) reached the student, while the review document consensus builds showed the comment without it: the instructor reviewed one text and the student got another. Now both use one reader (`_comment_block.py`): the comment ends at the next `#` or `##` heading; `###` subheadings stay in it, and so does anything inside a fenced code block (a `# drop the nulls first` code comment no longer ends it, which the review document's reader got wrong before); a repeated `## Comment to student` line is dropped. The preview names any section left out ("not sent to the student (after the comment): ## Grader notes"), on the roster-comment route too, and when the comment comes out empty it says its text is under a later heading and to use `###` inside the comment; `docs/grading-readme.md` says the same. Checked on 803 real feedback files in four course folders (counts only, no contents shown): 739 send the same text as before; 64 now send less. 63 have a section after the comment: 49 instructor-only sections (48 grader notes, 1 internal coaching points), 3 where the next section was another student's part (the old code would have sent one student's code and score to another), plus 10 files from one course whose comment is written entirely under `##` headings ("Overall:", "What worked:"), where the comment is now empty and the row is skipped with that hint instead of sent, and 1 where a `## Moving Forward` section is now left out and named. In the 64th, "Comment to student" appears inside a line rather than as a heading, so no comment is found (the old code sent the rest of the file). The one file with a code block keeps it whole. Also checked with a whole update against a fake Canvas. The two-question review found the code-block cut and the silent roster route in the first version.
+- **The instructor's voicing profile can be read from the shell again (2.27.4, #684).** The voicing skill loads `~/.canvas/FEEDBACK_VOICE.md` before any comment is drafted, but in Claude Code the safety hook treated every path under the home `.canvas` folder as the token file, so `cat` of the profile was refused with the token-file message (the file reader was allowed, so the two disagreed). It even refused a bug report whose text only mentioned the folder. Now a command that only displays a file (`cat`, `head`, `tail`, `grep`, `wc`, `Get-Content`, `type` and the like) may name one plain file in that folder other than `config`, unless that file is the token file under another name (a link, or a second name for the same file, checked on disk). Everything else stays refused: the folder itself and anything after it other than such a name (a subfolder, `..`, braces, quote tricks such as `con""fig`), any other command naming a file there (`cp`, `ln`, `mv`, `sed`, `awk`, `rg`, `python`), `config`, wildcards, and changing into the folder or any folder under it. The file reader and search tool also now refuse a path that is the token file under another name. In a toolkit run, a shell word with a space in it and nothing that runs (no `$(` or backtick) counts as prose when looking for a mention of the folder, so a bug report can describe it; the command is split the way the shell splits it, so an apostrophe can't hide a real argument, and the token file named anywhere (including after quote removal, `"$HOME"/.canvas/con""fig`, which was allowed before) is still refused. It is a refuse-`config` rule, not an allow-only-the-profile rule: any other plain file in that folder (none exists today) is displayable, so a future credential file there would need adding. The two-question review found three ways around the first version (a link made beside the token file and then read, changing into a subfolder and reading `../config`, an apostrophe fooling the prose rule); each is now a test. Checked with the hook itself, fed the same input Claude Code sends: the profile and a bug report mentioning the folder passed; the token file and a link made beside it were refused. Not changed: a `;` inside a quoted `python -c` still splits the command there, so `python3 -c "import os; os.symlink('config', …/.canvas/y)"` passes, as it did before.
+- **Unit tests run without the real Canvas token in their environment (tests only, #696).** The tests' shared setup called `load_env()` when loaded, which wrote the token from `~/.canvas/config` into the environment of every test and every child process a test started; a printed variable after a test run showed the real token, which had to be replaced. Now the setup reads the token and Canvas address into its own values without writing the environment, with the same precedence (a real environment variable, then the repo `.env`, then the token file), and hands them only to the live sandbox tests. For every other test it removes `CANVAS_API_TOKEN` and `CANVAS_BASE_URL` from the environment and points the token-file path at one that doesn't exist, so `load_env()` inside a test can't read the real file. A new test checks all three without ever printing a value: it compares key names only, because a failing assert would otherwise show the environment. Checked: the new test failed on the old setup and passes now; the full suite passed with nothing skipped, so the live sandbox tests still find a token kept only in the token file (#293). Not covered: two tools copy the token-file path when they load (the token-entry tool and the update); their tests already point it elsewhere by hand. A tool a unit test runs as a child process still reads the real token file through its own `load_env()`. Nothing ships to course folders.
+- **The docs say nested is the default layout (docs only, #708, closes #690).** The README's box saying 2.0 was "under development" on a branch long since merged is gone; Step 3 already sets up the nested layout, so its prompt and video still match. The README's note for course folders already set up now says how to update, and how to move a flat folder to nested by asking the assistant, in place of a command for a very old subtree setup. AGENTS.md's consumer model leads with the nested layout (the default since 2.27) and says flat was documented as the default from 2.0 to 2.26 (README Step 3 always set up nested) and is still supported, with both layout moves named; Active Context gains a 2.27 entry. The glossary's **Nested layout** entry says it is the default and **Flat layout** no longer says "current". `docs/UPGRADING.md` covers both layouts: how to tell which one a folder uses, the update command for each, layout moves, and the very old subtree case; its agent section follows the ask-first update rule. `docs/V2_TESTING.md` says where it stands: flat is optional, so its Stage 6 (flat as the README default) is not planned.
+- **A flat course folder can move to the nested layout (2.27.3, #707).** An option, never forced: flat folders keep working. `migrate_flat_to_nested.py` previews first and changes nothing without `--apply`. On the instructor's yes it renames the toolkit's pristine clone (`.canvas-toolbox/`) to a visible `canvas-toolbox/` (same history) and re-points the safety hook, the allow-rule hooks and the remembered allow rules (Claude Code and Codex) at `canvas-toolbox/lib/tools/`, before anything is removed, so the guardian is never left pointing at a script that's gone (it fails open). Then it removes the toolkit files flat setup copied in (the list its `.gitignore` block records), replaces that block with `canvas-toolbox/`, and runs the ordinary nested update: skill links, the course folder's AGENTS.md with the course's own section kept (the old file backed up), the glossary map and the git push check. A copied-in file is removed only when it byte-matches a version the toolkit shipped; an edited one, or one the course has committed, is named and left. Files that match an older toolkit version but that setup never recorded (from an early setup that copied the whole toolkit) are named and removed only with `--remove-old-copies`; a committed file is never one of them. An older visible `canvas-toolbox/` left from a move to flat is kept as `canvas-toolbox.before-nested/`, not deleted. Lines in the course's own section that still give flat-layout commands are named, never rewritten. If a file can't be removed or the update doesn't finish, it stops and says so, and a second run carries on from there (a marker in `canvas-toolbox/.git` says a move is under way). It refuses a folder with an unfinished AGENTS.md merge, an edited pristine clone, an unreadable settings file, or no record of what setup copied in. New glossary entry: **Layout move**. Checked on scratch copies of two real flat course folders on macOS and of the disposable demo folder on Windows 11 (`docs/V2_TESTING.md`): every check passed, the guardian refused a read of a local-only file, a course tool ran from the course folder, and checksums showed nothing else changed. The rehearsal found the unrecorded old copies and the committed-file case; the two-question review found the order that could leave the guardian doing nothing after a partial run, now fixed.
+- **Nested course folders get the skills for every AI tool (2.27.2, #706).** Updates linked the toolkit's skills only into `.claude/skills/` (read by Claude Code, Copilot and Cline), and fresh setup linked none. Codex, Copilot and Antigravity read `.agents/skills/`, which nested course folders didn't have. Now setup and updates link both, the same way (a link, or a marked copy on Windows; a course's own skill of the same name is left alone), and gitignore each by name. `scheduled-peer-review`, added after the list was written, is now linked too: all 9 skills, and a test fails if the toolkit's skills and the list ever differ again. Checked with an update in a fresh nested course folder: 9 skills in each folder, and git shows none of them.
+- **Nested course folders hear about updates, and about rules that fell behind (2.27.1, #705).** The once-a-day "an update is available" notice only looked for a flat folder's hidden copy of the toolkit, so nested course folders never heard about updates. Now it checks the visible toolkit folder too, and names the nested update command (`uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply`). Its marker goes in the course folder's `.git`, or the toolkit's own `.git` when the course folder isn't a git repository, never in a working tree. And when the course folder's AGENTS.md holds rules from another toolkit version (for example after a `git pull` by hand in the toolkit folder), every tool run says so and tells the agent to ask the instructor before bringing them up to date with `cb_update.py --apply`. A tool run never rewrites AGENTS.md itself, following the rule "never update silently, and never mid-task" (the maintainer's Q4 asked for an automatic rewrite; changed for that reason, recorded on #705). Checked in a fresh nested course folder that isn't a git repository: silent while the rules matched; after changing their recorded version (as a hand pull would leave it), every tool start gave the notice, the marker went in the toolkit's `.git` and its working tree stayed clean; one update refreshed the rules (no backup needed, since the old copy matched its version's tag) and the notice stopped.
+- **A nested course folder's AGENTS.md holds the toolkit's rules (2.27.0, #705).** The nested layout decided in #690. Every AI tool checked loads the AGENTS.md in the folder it opens, and none follows a pointer, so the short "see canvas-toolbox/AGENTS.md" file nested setup used to write left the rules unloaded outside Claude Code. Now setup and every update write the course folder's AGENTS.md as the course copy of the constitution (#704), with toolkit paths written `canvas-toolbox/…` so they work from the course folder, then the course's own section, which updates never rewrite (text an agent appended after its end marker is kept in it). An update refreshes the copy when it no longer matches the toolkit; when the part above the course's own section isn't exactly the copy its version wrote (checked against that version's tag in the toolkit folder), the old file is kept first as `AGENTS.before-update.md`. An older AGENTS.md (the pointer file, or one the course wrote) becomes the course's own section after a backup (`AGENTS.before-nested-copy.md`; a backup never overwrites an earlier one). The upgrade drops only the generated frontmatter, the old pointer section exactly as setup wrote it, the toolkit's grading pointer (which updates already rewrote), and starter blocks still exactly as setup wrote them, since the copy repeats them; anything edited stays. Setup and updates warn when AGENTS.md is past Codex's 32 KiB. The starter for the course's own section is now short (where the tools are, how to update, the course notes). The tool command nested courses are told to use, `uv run python canvas-toolbox/lib/tools/…`, failed from the course folder with "No module named 'dotenv'" unless the course had its own `pyproject.toml`; setup and updates now link `.venv` in the course folder to the toolkit's environment (a junction on Windows; the maintainer chose this over rewriting every command), and leave a course's own project or `.venv` alone. A course that keeps its context only in CLAUDE.md is unchanged, and the grading-pointer sync leaves the new files alone. Minor version: a course-facing reorganization. Checked by running an update in a fresh nested course folder (AGENTS.md 28,994 bytes, under Codex's 32 KiB; the documented tool command ran from the course folder) and in a course folder set up by 2.26.11 with a course note added: upgraded with the note kept and a backup written (28,772 bytes), then a second update said up to date. Not yet checked: opening the folder in other AI tools, and Windows (the junction). Still to come: the daily update notice for nested course folders, which today only flat ones get.
+- **A course folder's copy of the constitution leaves out the toolkit-only sections (2.26.11, #704).** First slice of the nested layout decided in #690. Codex loads at most 32 KiB of project instructions, and AGENTS.md is 37 KB, so a course folder's copy would lose its end (the course's own section first). The sections only for changing the toolkit (Git & versioning, Repo structure, the release history in Active Context, and the maintainer notes) are now marked in AGENTS.md; the toolkit's own agents still read everything. `merge_cleanup.course_constitution()` gives the copy without them: 27,839 bytes, leaving about 4.8 KiB of Codex's budget for the course's own section. It refuses an AGENTS.md with an unmatched marker. A test fails if the copy grows past 28 KiB; a second test, adding the starter nested course section, is marked as expected to fail until #705 trims that section (6.7 KB today). The one rule that lived only in the release history (when an update lists a new Canvas-writing tool, tell the instructor in plain words) moved into the kept Updates paragraph. Nothing writes the copy into a course folder yet (#705), and flat course folders still get the whole file. New glossary entry: **Toolkit-only section**.
+- **Instructor setup leaves out the toolkit's developer tools (2.26.10, #692).** pytest, ruff and pre-commit (about 38 MB) are for changing the toolkit, and nothing an instructor runs uses them, but uv installed them on every run. `pyproject.toml` now sets `default-groups = []`, so a course folder's setup and its tools leave them out; the toolkit's own copy still gets them, since maintainer setup runs `uv sync --group dev`. A fresh flat course's `pyproject.toml` no longer lists them. Not changed: a flat course set up before this keeps installing them, because its own `pyproject.toml` still lists them and the toolkit never edits a course's existing `pyproject.toml`; the coming setup layout (#690) is where that gets addressed. For maintainers: in a new clone or worktree, run `uv sync --group dev` once before `uv run pytest` (CONTRIBUTING and AGENTS.md say so); the regression workflow now does too, and the commit check that runs a test asks for them itself, so it works in a fresh worktree. A bare `uv sync` in the toolkit's own copy now removes them; the README's fork steps say `uv sync --group dev`. Checked by running setup in a fresh course folder: no pytest, ruff or pre-commit installed, and a course tool still ran; the full test suite passed in the toolkit's own copy after `uv sync --group dev`.
+- **Instructor setup skips the toolkit developers' steps (2.26.9, #692).** Setting up a course folder used to offer the commit checks (pre-commit: ruff and actionlint, for changing the toolkit) and to download a browser (Chromium, about 92 MB) used only to read shared ChatGPT or Gemini links in submissions. Now setup skips both for an instructor's course folder and says why; the toolkit's own copy is offered both as before. The share-link reader downloads the browser the first time a task needs it, saying so in plain words (about 92 MB, once per computer). If that download fails or takes over five minutes, it says the share links weren't read and tells the agent to try again later; the grading guides no longer list the download as a setup step. The Rust step, its `--with-rust` help and the README's Rust note no longer say "optional in v1.5.x, required in v2.x": it's optional, for very large courses. The README's time estimate now says what takes the time (about 300 MB of downloads, plus Git if it has to be installed first). Not changed: the toolkit's test tools (pytest, ruff, pre-commit) still install with every setup, because uv installs that group on every run; leaving them out would change how the toolkit's own tests are run. Checked by running setup in a fresh course folder with an empty download cache and no saved Python: steps 6 and 7 skipped with their notes, every download done in about 10 seconds on a fast connection, and setup stopped where it should, asking which course the folder is for. The browser download on first use is checked by tests only (no network).
+- **Small setup and README fixes (2.26.8, #693).** Setting up a second course when the token is already in the token file used to skip the course's `.env` ("no .env needed"), then ask for the course id to go in a `.env` that didn't exist. Now setup writes the course's `.env` from the usual template (its token line stays blank; the token stays in the token file) and carries on; the toolkit's own copy still needs none. Writing the `.env` first creates a `.gitignore` holding only `.env` (so git never publishes it), and step 10 then skipped the course's full `.gitignore` (the toolkit clone, `course/`, `handoffs/`, …); first courses had hit this since 2.18.0 too. Step 10 now fills in a `.gitignore` that holds only that line, and still leaves any other `.gitignore` alone. Moving an old-location `.env` no longer asks for a token the token file already holds. Setup's "setup complete" notes (step 9) now suggest what the instructor can ask in plain words, says the agent files bug reports and feature ideas for them, and points to the right grading guide (`docs/grading-readme.md`; the old name didn't exist). The README's Git note says the Mac install opens a window to click and then downloads for a while, and that VS Code on Windows needs reopening before it finds Git; Step 4 gains three starter prompts; the Antigravity links go to Google's own site (`antigravity.google`; the old link didn't load), and the dated "no usage limits announced" line is gone (the extension id `Google.google-antigravity` checked: Google's verified publisher). Checked by running setup for a second course in a fresh folder with the token already saved: the `.env` was written, step 3 carried on, and step 8 used the saved token.
+- **Setup always sets up a course folder fully, however it was started (2.26.7, #689).** Setup chose maintainer mode (for the toolkit's own copy, which skips the course's `.gitignore`, the refresh from Canvas and the course AGENTS.md) from the git origin of the folder it was started in. Started from inside the toolkit clone in a course folder, that origin is the toolkit's repo, so the course steps were skipped. Now setup reads the toolkit's own origin wherever it's started, and never chooses maintainer mode when a course folder surrounds the toolkit clone: one with course files in it (`.env`, `course/`, `course_src/`, `grading/`, `AGENTS.md`), or one holding nothing but the clone, as a fresh install does. Otherwise the toolkit's origin decides, as before. When it chooses maintainer mode, it tells the agent to run setup again with `--mode adopter` if that folder is the instructor's course. The README's setup prompt says exactly where the toolkit goes: a `canvas-toolbox` folder inside the course folder. Checked by starting setup from inside the toolkit in a fresh course folder: before, maintainer mode and steps 10-12 skipped; after, all three planned. The maintainer's own copy still gets maintainer mode. Not changed: a course folder that already holds other files before the first setup still gets maintainer mode (the agent is told to rerun with `--mode adopter`), and a toolkit cloned straight into the course folder, or into a course folder named like a projects folder (`Documents`, `src`, …), still puts the course settings inside the toolkit.
+- **Setup's questions no longer stall an agent (2.26.6, #688).** Setup asks yes/no before some of its steps. In an agent's terminal no one can answer, so each question read nothing, the step said "Skipped", and setup stopped with nothing saying what to do. Now, when no one can answer (no keyboard on the terminal), setup stops at the first question and tells the agent to see what it would set up on this computer (setup with `--check`, which changes nothing), tell the instructor in plain words, and on their yes run setup again with `--yes`. The token pause now says to keep `--yes` on the re-run once the instructor has said yes, so they aren't asked again. Someone at a keyboard is still asked as before (not yet checked in Git Bash's own window on Windows, where a person may get the agent's message instead). The README's setup prompt says the same. Checked by running setup in a fresh course folder with no one to answer: before, "⚠ Skipped." and a stop; after, the question, the message for the agent, and a stop; with `--yes`, setup went on to the token pause.
+- **Setup starts on a new computer, Mac or Windows (2.26.5, #687).** Setup runs through uv, but `bin/cb-init` called uv before the step that installs it, so on a computer without uv setup failed straight away, and as a bash script it didn't run on Windows. On Windows, step 1 also printed an install command for the instructor to type. Now `bin/cb-init` installs uv first with Astral's official installer when it's missing (into the home folder, no admin), and puts uv's folder on the path so a just-installed uv is found, by setup's own steps too. A new `bin/cb-init.cmd` does the same on Windows (a .cmd file, so PowerShell's script policy can't block it; it runs from PowerShell, Command Prompt and Git Bash). Step 1 runs the official installer on Windows too. When an install fails, both scripts and step 1 tell the agent what to do (step 1 with the installer line, quoting kept), never the instructor. The README's setup prompt names the script for each computer, and the glossary gains **Setup**. Checked on a Mac in a fresh home folder with no uv: uv installed, then setup found it at steps 1 and 2. CI now runs setup on Windows (Command Prompt, PowerShell, Git Bash) and macOS: on runners with no uv, it installed uv, then setup found it.
+- **Setup carries on after the token popup, and asks which course the folder is for (2.26.4, #685, #686).** Setup's first run writes the course's `.env` with blank fields and pauses for the Canvas token. The token popup saves it to the token file, but every re-run still said the fields were blank and asked for the popup again: step 3 looked only in `.env`. Now step 3 passes once the token resolves from the token file, and step 8 checks the token from wherever it's saved. Nothing asked for the course ID, so setup failed at the end with "check .env has CANVAS_COURSE_ID". Now the pause message tells the assistant to ask which course the folder is for (from the course's Canvas link) and write `CANVAS_COURSE_ID`, and step 11 says the same instead of failing. Checked by running setup in a fresh folder against a local Canvas (fake data): first run, token saved, re-run passed step 3 and asked for the course, then refreshed the course from Canvas.
+- **A run Canvas asks to slow down with a 403 pauses and tries again (2.26.3, #574).** Canvas's request throttle answers `403 Forbidden (Rate Limit Exceeded)` by default, and 429 only where a school turns that on (`app/middleware/request_throttle.rb`). The shared retry helper retried only 429, so a run Canvas asked to slow down stopped on the first such answer. It now treats that 403 like a 429: the same pauses, and a create is sent again (the throttle refuses before Canvas handles it). Still that after the last try, it reaches the tool as a 429, so every tool's "still busy" check (the course guard's included: whether a course is a Blueprint child is then unknown, and a write is refused) reads it as busy, not refused. The accommodation tools' own retry (`_override_recalc_helper`) retries it too. A token Canvas has blocked gets the same answer, so it now waits through the retries before failing. Any other 403 is still a permission refusal, returned as before. Checked on a real school Canvas: a full read-only refresh of a 12-module course met no slow-down answers and no dropped connections, so the field drops reported in #445 weren't reproduced on that run. The 403 retry itself is checked by tests and by reading Canvas's code; not seen on a real course yet.
+- **A full refresh from Canvas cleans `course_src/` too (2.26.2, #672).** `canvas_sync.py --pull` already removed the HTML of items gone from Canvas but left their Markdown in `course_src/`, and `--status` said "Everything up to date". Now a full refresh moves each Markdown page an earlier refresh wrote, whose item is no longer in Canvas, to `.canvas/removed/` (same path; moved, not deleted, as the instructor may have edited it), and names them. Markdown in `course_src/` with no item in Canvas that a refresh didn't write (made by hand, or left by an older refresh) is listed and left alone, by the refresh and by `--status`. Checked on a local Canvas course (fake data): a removed page moved aside with its edit kept, a hand-made note listed, `--status` listed it. Not run on a real course yet.
+- **A group member's own grade on a shared group grade is refused (2.26.1, #677).** On a group assignment graded as one group, Canvas gives a grade sent for any member to the whole group (in Canvas's code, `grade_student` grades every member unless the assignment grades students individually). `grader_push` used to send a member's own grade from the review sheet as if it went to that student alone, so whichever row went last set the whole group's grade. Now the update stops before anything is sent, names each such member with their group, and says what to do: clear the grade so they get the group's, or switch the assignment to grading students individually and bring the submissions in again from Canvas. The grading knowledge, which said Canvas grades just that one member, is corrected. The update also checks the assignment's group setting in Canvas against the one recorded when the submissions were brought in, and stops if it changed (switched to one grade per group since, every member's row would be sent and the last would set the group's grade). A comments-only run isn't refused, since no grade is sent. Not run on a Canvas course; the behaviour comes from reading Canvas's code. A patch, not a minor: the update that now stops was a bug that quietly regraded the whole group.
+- **A grade correction changes the rubric marks too (2.26.0, #668).** Last slice of #583. On an assignment that grades from its Canvas rubric, `grader_correct` reads the new marks from columns of the correction CSV named after the rubric's criteria (a rating name, or points; any points up to the criterion's on a range criterion). A blank cell keeps the mark Canvas holds now, and a blank grade becomes the marks' sum. A grade that isn't their sum stops the run, and so does a new grade with no marks, which shows the sum the marks in Canvas give, so the rubric and the total never disagree after a correction. The preview shows each student's marks before and after. The marks go with the grade, are logged before and after, and are read back from Canvas; marks that didn't land are named (Not done). Moving marks with the same total is a change too (`[MARKS]`, needs `--allow-change`). Mark columns on an assignment that doesn't grade from its rubric are noted, and only the grade changes. Minor version: a correction that used to go through (a grade alone) now stops on those assignments. Checked on a local Canvas course (fake data, its Test Student): marks and grade landed and read back, and a grade alone stopped. Not run on a real course yet.
+- **Updating grades in Canvas fills in the rubric (2.25.0, #667).** Third slice of #583. On an assignment that grades from its Canvas rubric, `grader_push` now sends each student's rubric marks (`feedback/_marks.csv`) with the grade, so students see them in the rubric on their submission, and clicking a rating later can't replace the grade with a partly filled rubric's sum. For each criterion it sends the points and the rating (`rubric_assessment[<criterion id>][points]` and `[rating_id]`; points only on a criterion whose points are a range), no per-criterion comments, matched to the Canvas rubric by name. A criterion or rating not named as in Canvas, or a rating worth other points there, stops the run before anything is sent (`rubric_marks_unmatched`). The preview lists each student's marks; after the update they are read back from Canvas together with the grade (Canvas sets the grade from the rubric, so marks that landed partly would change it), and any that aren't the ones sent (Not done) or couldn't be read (Unsure) are named, with exit 2. A held grade sends no marks. **A rubric already filled in Canvas now counts as an existing grade**, so that student is left alone unless regrading; one filled in with no grade (`rubric_filled`) is replaced by `--regrade`, and `grader_fetch_resubmissions` lists it. On a shared group grade Canvas fills the whole group's rubric from the representative's, as it does the grade, so a member's own grade typed in the review sheet goes without marks; graded individually, each member's marks go with their own grade.
+- **Grading passes pick a rating per criterion on an assignment graded from its Canvas rubric (2.24.0, #666).** Second slice of #583. On such an assignment Canvas makes the grade the rubric's sum, so grading there is per criterion (holistic grading is unchanged everywhere else). `grader_fetch` says so and records it in `.assignment_meta.json`. Each grading pass also writes its **rubric marks**, `feedback/_pass<N>/_marks.csv` (`key,criterion,rating,points`: one rating per criterion of `RUBRIC.md` for every student). `grader_consensus` checks them against `RUBRIC.md` and combines them into `feedback/_marks.csv` (`key,criterion,rating,points,passes,flagged`): the rating most passes chose, else the middle one by points, flagged when the passes were more than one rating apart. Each student's total becomes the sum of the combined marks (`_grader<N>.csv`, `_consensus.csv` and `_summary.csv` keep their shape), and All comments (`_all_comments.md`) shows one line per criterion under each student's heading. A pass without marks when others have them, or marks that don't fit `RUBRIC.md`, stop consensus. **The default changes for grade updates:** on an assignment that grades from its rubric (and whose `RUBRIC.md` is that rubric), the grade sent is each student's marks' sum. A mark changed in review changes it, and a grade typed in the review sheet that isn't the sum stops the run, as does a student with no marks or marks that don't fit, with a stable reason word (`rubric_marks_differ`, `rubric_marks_missing`, `rubric_marks_invalid`) so another tool can recognise it. `feedback/_marks.csv` is keyed by de-identification code (no names) and readable by the AI, so a mark can be changed in chat (the instructor's choice); changing it after the review was confirmed needs a new review. Consensus never overwrites a mark changed in review (it stops unless `--rebuild-marks`), and `--refresh-marks` updates All comments after a change. A held placeholder grade such as "(held)" stays held. Glossary: **Rubric marks**, **All comments**. Checked on a local Canvas course (fake data) with an assignment graded from a two-criterion rubric: the download said so and recorded it; the real consensus command on three fake passes combined Clarity by majority and Evidence by the middle rating (flagged, the passes 2 ratings apart), and the total became 6, the marks' sum, where the totals alone gave 4. Not run on a real course yet. Marks aren't sent to Canvas yet (#667). Minor version: a default changes.
+- **An item tracked twice is updated cleanly again (2.23.3, #673).** One assignment (or discussion, quiz…) in two modules is tracked twice in the course folder. Since 2.21.32 (#646) an update sent the first copy, then left the second alone as "changed in Canvas" because of its own send a moment earlier, and the second copy stayed marked as changed. Now the version read back after a send is recorded for every copy of the same item (same type and Canvas id), as it already was for a page tracked twice, so both edited copies are sent and nothing stays marked. An item changed in Canvas by someone else is still left alone: the version is shared only with a copy that recorded the same version before the send, so a copy sent unchecked (or refused) never vouches for another. Checked on a local Canvas course with no students (fake data), an assignment in two modules with the same close date edited in both copies: the 2.23.2 code sent one copy and left the other as "changed in Canvas" (and `--status` still listed it); this code sent both and `--status` was empty; then, after a colleague's edit in Canvas, both copies were left alone and the colleague's edit kept.
+- **A de-identified PDF says "1 page", not "1 pages" (2.23.2, #664).** The header of each de-identified PDF submission (`_Source: PDF (1 page, metadata scrubbed)_`), the note for a PDF with no text and the console line now use the singular for one page. Nothing in the toolkit matches that header line exactly.
+- **Grading checks RUBRIC.md against the Canvas rubric before it starts (2.23.1, #665).** First slice of #583 (filling in the Canvas rubric when grades go in). On an assignment that grades from its Canvas rubric, each criterion will get a rating, so `RUBRIC.md` must match the rubric: every Canvas criterion present with its ratings, and no criterion Canvas doesn't have. `grader_fetch` now checks this before downloading any submission and stops on a difference, naming each one (a criterion missing on either side, or one with no ratings) and suggesting bringing the rubric in again with `grader_rubric_fetch.py`; `grader_push` runs the same check before sending. No `RUBRIC.md` yet is a note when downloading, not a stop. `grader_rubric_fetch.py --check` runs the same check on its own and changes nothing (exit 0 matches, 1 no `RUBRIC.md` yet, 2 differences), for a grade run that doesn't start with the download. Assignments that don't grade from their rubric are unchanged, and nothing in Canvas changes. The name rule (shared with the 2.19.3 points check) moved to `_rubric_match.py`. A rating counts only with a number in its Points column. As in the points check, a `RUBRIC.md` that shares no criterion with the Canvas rubric is another output's rubric (a multi-output task) and isn't compared, and a Canvas criterion named Total is left out. Checked on a local Canvas course (fake data) with an assignment graded from a two-criterion rubric: a `RUBRIC.md` with an extra criterion and one criterion's ratings removed stopped the download with both named and nothing downloaded; `--check` named the same two; a fresh copy from Canvas matched, and the download went on.
+- **Allow rules are learned one tool at a time, in Claude Code and Codex (2.23.0, #559).** The update offered the recommended allow rules as one bundle of 60-odd tools, all or nothing. Now a toolkit tool that never changes Canvas asks the first times it runs in a course; once the instructor has been asked 3 times there and allowed it each time, the agent is told to ask them once, in plain words, whether this course should remember it. A run counts only when a prompt was shown and the command then ran (a `PermissionRequest` hook notes it, a `PostToolUse` hook counts it; both Claude Code and Codex have them), so runs under an existing rule or auto mode, or a `cat` of the file, never count. On a yes, `allow_learning.py --remember <tool>` adds only that tool's rule to this course folder (`.claude/settings.json`, plus `.codex/rules/canvas-toolbox.rules` when the course uses Codex, read after a restart); in Claude Code the guardian makes that a permission prompt, so the instructor's click is the yes. A no (`--decline`), or no answer, ends the offer for that tool in that course. Tools that change Canvas, the update tools and `sync_grading_protocol` are never offered. Every install and update adds the hooks for Claude Code, and for Codex only where Codex is on the computer or the course has `.codex/` (the instructor approves them once in Codex's `/hooks`). Counts live in the course's `.git/` folder: tool names and numbers only, never committed. The update no longer offers the bundle; `--allow-rules` still adds every rule at once if the instructor asks. Minor version: a new subsystem. Checked: Codex's own rule checker reads a remembered rule as allow for that tool only, and both hook commands, run the way each harness runs them, stayed silent at the prompt and offered on the third allowed run. Not yet run inside a live Claude Code or Codex session.
+- **Each Canvas-writing tool declares its own write flags, and the guardian is held to them (2.22.3, #585).** `grade_guardian` asks the instructor before every run that changes Canvas, deciding from a table of each tool's write flags kept by hand apart from the tools, and four flags were once missing from it (#584), so those runs changed Canvas with no prompt. Now each of the 34 Canvas-writing tools declares the flag that turns writing on with `add_write_flag` (new `_write_flag.py`, like `add_update_flag` for `--update`), right where the flag is defined; `export_imscc`, which writes on every run, says so with `WRITES_ON_EVERY_RUN = True`. New tests fail when the guardian's table differs from the tools' declarations, or a tool that declares a write flag isn't in the table. **Any new flag** in one of these tools fails a test until it is either declared or recorded as not a write (`lib/tests/data/canvas_writer_other_flags_585.txt`, today's 249 other flags, frozen), whatever its help says, so a new option can't change Canvas unnoticed; a flag whose help sounds like writing also needs a written reason, and each such reason was checked in the tool's code (every one only shapes a write the declared flag turns on), so no runs were found changing Canvas without a prompt. A test runs every tool-and-flag pair in the guardian's table and checks it really gets a prompt. What no test can catch: a flag recorded as not a write that a later edit makes write on its own. The guardian itself is unchanged: it still reads its own table (fast, no imports, no `pyyaml`), and asks for exactly the same flags as before.
+- **An update can tighten a grading area whose `.gitignore` keeps out only the files it lists (2.22.2, #659).** Courses that started from the older selective template ignore named files only (`submissions_raw/`, `.keymap.json`, `feedback/`, …), so any other file put in `grading/` (a roster export, a scratch file with names) could go into git. Since 2.22.1 the update reports this; now it also tells the agent to ask the instructor in plain words, and on a yes (`--tighten-grading`, on `cb_update` or `cb_flatten`) it puts "keep everything out" first in that `.gitignore` and keeps the course's own lines after it, so nothing the course ignored becomes visible. The instructor's own files still go into git at any depth: `RUBRIC.md`, `OUTCOMES.md`, `assignment_spec.md`, `PROCESS.md`, `config.json`, `grading_readme.md`, `GRADING_PROCESS.md`, `answer_keys/README.md` and any `template/` folder, the list the old template says courses commit; files already committed stay committed (git never hides a tracked file). Nothing changes without the instructor's yes. AGENTS.md says to ask, like allow rules. Checked for real on a throwaway course folder with the old template: without the flag the update asked and a stray file in `grading/` was visible to git; with it the stray file was hidden and a `RUBRIC.md` still showed.
+- **Every install and toolkit update sets up the grading area (2.22.1, #653).** A course folder had no `grading/` until a separate grading setup step (`cb_init --grading` or `grader_setup --apply`), or until a tool that needed it made it. Now the installer (`cb_init`), the flat-layout install and update (`cb_flatten`, which `cb_update` hands flat folders to) and the nested update (`cb_update`) all make sure the **grading area** exists with its own `.gitignore` (the one grading setup writes: nothing in it goes into git except that file and `FEEDBACK_VOICE.md`), and say so in one line. An existing `grading/.gitignore` is never touched, so nothing is loosened; one that lists files one by one (no `*` line) is reported as such, not called ready; an existing `grading/` without one gets it. No roster or name file is made: the de-id master is still built on first grading use. A second run of `cb_init` now installs the guardian hook too (it was skipped once the slash commands existed); the flat install and both updates already did. `build_deid_master` writes the same file from the same source (`_grading_area.py`). **Known gap:** a flat folder gets the grading area on the update *after* the one that brings this release, because that update still runs the old update code; until then the tools that need it make it. Glossary: **Grading area** (the course's `grading/`; a **Grading folder** is one assignment's, inside it). Checked for real: a fresh flat install from this branch into an empty folder created the grading area; a second run said it was ready, and git showed nothing from it but its `.gitignore`.
+- **Posting grades after a review hold keeps the assignment on manual posting (2.22.0, #656).** Posting grades put the posting policy back to what it was before the review hold (usually automatic), so a resubmission graded later showed to the student the moment it was sent, with no chance to review it. **The default changes:** after posting, the assignment now stays on manual posting, so grades sent later are held too. The review hold stays recorded, so the policy from before it can still be put back later (`--after-posting put-back` on a later post, or dropping the hold with `--restore`). `grader_post_policy --release --after-posting put-back` keeps the old behaviour for one run, and a course can make it its default with `CANVAS_AFTER_POSTING=put-back` in `.env` (now in `.env.example`); an explicit flag always wins, and a setting it doesn't recognise is named and treated as staying manual. The preview and the run say which happens; if the assignment was switched to automatic posting in Canvas after the hold, the run says it's left that way, and if the policy can't be read back it says so. The permission prompt for posting grades says what happens to the posting policy afterwards, reading the course's setting. Messages that said "Policy NOT restored" after a failed post now say nothing else changed. Dropping the hold (`--restore`) and a run that sent nothing (#604) still put the policy back. Minor version: a default changes (the old behaviour stays one flag or setting away). Glossary: **Post grades**.
+- **A regrade doesn't flag the toolkit's own earlier comment as someone else's (2.21.36, #651).** Before a grade update sends comments, it warns about recent comments on the submission from someone other than the student, and asks to acknowledge them. On a regrade that list included the toolkit's own comment on the earlier attempt (kept since 2.21.35), so every regrade asked about a "collision" with the toolkit's own words. Now, on a regrade, a staff comment ending with one of the disclosure tags the toolkit sends is left out; any other staff comment, such as one typed by hand in SpeedGrader (or one with an older tag format), is still flagged, and other runs are unchanged.
+- **A regrade keeps the comment on the earlier attempt (2.21.35, #654).** A regrade runs only on a resubmission, and it deleted the toolkit's earlier comment for that student before sending the new one, so the feedback on attempt 1 disappeared from the student's view. Now a comment is replaced only when it's on the same attempt the new one goes on, for example a comments-only update sent again; the comment on an earlier attempt stays, and the run says so per student. Canvas records a comment's attempt only for some ways of commenting: comments the toolkit sends through the API come back with none, even on attempt 2 (seen on a local Canvas), so then the comment's time decides: one made before the current attempt was turned in belongs to an earlier attempt. If the comments can't be read from Canvas, or a comment's attempt can't be told, nothing is deleted: a second comment is better than a lost one. From now on each comment a grade update sends names the attempt it's on (not a group comment, whose members can be on different attempts), so Canvas records it. Grade corrections follow the same rule for their own earlier note: one on an earlier attempt is kept. Glossary: **Replace a comment** says it's for the same attempt. Checked on a local Canvas course (fake data): each comment the toolkit had sent was placed on its own attempt by this rule.
+- **The guard asks instead of letting a run through when its own check fails (2.21.33, #648).** `grade_guardian` said it "fails open on any internal error": an error in its block check or its prompt check made the hook exit 1, which Claude Code treats as a non-blocking error, so the step ran with no prompt and no block. A bug in a pattern or a sentence could have let an update of Canvas through unasked. Now such an error becomes a permission prompt: "Something went wrong while I was checking this step, so I'm asking instead. Allow only if you know what this step does; Deny changes nothing." The session still isn't bricked (Allow works), input that isn't a tool call (unreadable, or not a JSON object) still passes, now without a crash (there's no step to describe), and the turn rule is unchanged. Checked with a deliberately broken copy of the guard run the way Claude Code runs it: before, exit 1 and no prompt; after, a prompt.
+- **An update of Canvas leaves alone items changed in Canvas since the last refresh (2.21.32, #646).** `canvas_sync --update` sent every item changed in the course folder without looking at Canvas, so an edit made in Canvas (by the instructor, a colleague or another tool) was overwritten without warning whenever the course folder's copy of that item was edited before a refresh. Now a refresh records each item's version as Canvas holds it, and an update reads Canvas first. An item **Changed in Canvas** is Not tried, with the reason in plain words and how to go on: refresh that one item (`--pull <file>`, which now also works for the syllabus, the home page, Classic Quizzes and New Quizzes) and make the change again, or `--overwrite <file>` to replace Canvas's version, only on the instructor's say-so for that file; an `--overwrite` that matches nothing is reported. An item Canvas can't be read for is Not tried either; one Canvas says doesn't exist gets the rebind hint. After each send Canvas answered (refused ones too, since part of a quiz may have landed), the item is read back, so Canvas tidying the HTML or a date isn't mistaken for an edit; a page tracked twice shares its new version. Covers pages, assignments, discussions, Classic Quizzes, New Quizzes (their questions only when question writes are on), the home page and the syllabus. An item with no recorded version (a course folder refreshed before this release, a rebind to another course, or a read-back that failed) is sent unchecked, as before, and the run says how many; it's checked from then on. The permission prompt for an update says items changed in Canvas are left alone, or names the files `--overwrite` replaces. Glossary: **Changed in Canvas**; **Not tried** also covers an item a check left alone. Checked on a local Canvas course (fake data): a page and the syllabus edited in both places were left alone and kept their Canvas edits, a page edited only in the course folder was sent (and sent again after a second edit, with no false alarm), an assignment edited only in Canvas was untouched, and `--overwrite` replaced the named page.
+- **The scheduled peer-review skill says where the setup helper gets the token (docs).** It said `github_actions_setup.py` reads the token and Canvas address from `.env`. Since 2.1.3 (#407) a blank value there is filled from the token file, and since 2.18.0 the token file is where the token usually lives. The skill now says so, and that the course ID comes from `.env` only.
+- **Tools say "Unsure", not "UNSURE" (2.21.31, #609).** A change that may have landed and couldn't be confirmed is **Unsure** (glossary: Changing Canvas). Eight tools printed it in capitals (`canvas_sync`, `blueprint_sync`, `grader_quiz_mirror`, `grading_scheme_setup`, `peer_review_setup`, `student_quiz_time_extension`, `student_late_accommodation`, `submit_on_behalf`), while the skills now say Unsure. They now print "Unsure" too, and the retired-words guard stops "UNSURE" coming back in tool strings as well as in the skills.
+- **The retired-words guard reads the skills too (docs, #609).** `test_retired_glossary_words.py` now scans each `skills/*/SKILL.md`'s prose (code spans and blocks are commands and flags, left out) for the retired words the tools are held to, plus words the skills used that tool messages don't: dry run, UNSURE, value-only, challenge (for an assignment), tier and operator-facing scaffolding, each on a glossary Avoid list. Today's uses are an allowlist per skill that each rename lowers, one skill per PR. The `improve` skill is the first: "Zone-1" is now "AI-readable" (its one "push" is the kanban principle Pull, don't push, and stays). The `accommodations` skill is next: "local only", "preview", "Unsure", "time extension", a visibly fake name, and the rule that outside Claude Code a plain yes in chat is the confirmation (2.20.1). The `audit` skill: "after updating Canvas" for after a push, "local only", and "updating Course Sections from the Blueprint". The `ferpa-deid` skill: "AI-readable" and "local only" for Zone 1 and Zone 2. The `scheduled-peer-review` skill: "course folder" (or its GitHub repository) for course repository, and "preview" for dry run. The `voicing` skill: "student-facing text" for Zone 2-adjacent, "delivery details" for operator-facing scaffolding, "course folder", and "letter grade" for tier. The `course-build` skill: "update Canvas" and "refresh from Canvas" for push and pull, "Course Section", the Master as a preserved second copy (the course folder stays the source of truth), "preview", "Unsure"; and three rules it never stated: what the course check refuses (an unpublished course with students goes ahead with a note, a Blueprint child is refused), that `module_settings_sync`'s `--yes` never skips the course check, and that new items are created unpublished and matched by title. The `grading` skill: "update grades in Canvas" for push, "confirm the review" for attest, "permission prompt" for pop-up, "grades only" for value-only, "preview", "local only", "sent" for a comment, "post grades" for release, "letter grade" and "assignment"; and three rules it never stated: outside Claude Code a plain yes in chat is the confirmation (2.20.1), shortened flags are refused (2.13.0), and what `--force` does (2.10.1). Its one remaining "push" is in the phrases instructors say that should load it. AGENTS.md too: "update Canvas" and "refresh from Canvas" for push and pull, "preview first" for dry run first, a `!` line "lets an instructor-authored file through" (not "exempts"), and "the git push check" for the pre-push hook. The rest of AGENTS.md's "push" is git (a git push, force-pushes, push protection) or the principle Pull Don't Push.
+- **The other grading tools, rubrics, peer review and the sandbox course's test items say what changes and when students see it (2.21.27, #610).** The standing column, your own comments and sending reviewed comments say students see them right away unless the assignment holds grades until you post them, and that students whose grades were already posted see them right away either way (or right away, when the run posts grades). Re-sending stuck grades says grades stay the same except that a late submission may have its late deduction taken again (#627 fixes that in the tool); clearing quizzes left waiting on a question worth no points says scores normally don't change and any that do are reported; Classic copies of New Quizzes are created unpublished (a rebuild first deletes quizzes with the same titles); a grading scheme says when grades show in it, including when it becomes the course's scheme; a rubric copy without one criterion and peer-review pairing (in the course its schedule names, inside its window) say what students see; the sandbox course's test items say only the sandbox course changes, unless the run is aimed at another course. The rubric recommender and quiz questions keep the plain prompt. Also fixed: sending reviewed comments was taken for a grade update (its name starts the same way), so its prompt said "Send grades and comments … hidden until you post them", untrue for a tool that sends comments only and doesn't hold them. It now gets its own sentence and still asks, and it's still refused in the same turn as confirming the review. Glossary: **Sandbox course**.
+- **Course-content tools say what changes in the course, and when students see it (2.21.26, #610).** The prompts for updating the course from the course folder, uploading a file, setting to-do dates, updating the Blueprint from the Master, creating, placing or publishing an item, rebuilding the home page, changing module prerequisites and requirements, deleting duplicates, adding outcomes from the catalog, and exporting the course now open with one plain sentence about the course and say when students see it. For example: "Update the Blueprint course from the Master course. Students in the Course Sections see it only after the Course Sections are updated from the Blueprint." Runs whose effect isn't certain from the command (relinking or migrating, a new-course deploy, quiz questions, the orphan-page cleanup, the one-off mirror) keep the plain prompt. A run that may write to a course other than the folder's (a course id set on the command, a flag choosing the course, or the home page's own schedule file) says "the course it's aimed at" instead of naming the folder's course; module settings name the Master course, or the course given. A chained command lists every change it makes. Deleting duplicates says a duplicate assignment's submissions and grades go with it, and an upload says a file with the same name is replaced.
+- **Every other tool that changes Canvas gets a plain permission prompt, and accommodations say what changes for the student (2.21.25, #610).** After the grading prompts (2.21.24), the prompt for every other Canvas-writing tool still said "This changes Canvas (<tool> <flag>)" with an issue number. Now it names the course from the mirror and no tool, flag or issue number: "This changes ABC 101 in Canvas. Students may see it right away. Allow only if you've been told what it will change and want it now; Deny changes nothing." The accommodation tools say what changes for one student (never named; the student's id isn't repeated) and when they see it, built from the flags the run uses: a time extension on timed quizzes, more attempts, more minutes on a started quiz or an unlocked quiz (it applies the next time they open the quiz); letting a student submit late, on one assignment or all; rescheduling their available from, due and until dates N days later or earlier; taking away late grace or rescheduled dates; excusing the chosen assignments, or taking back all of their excused assignments; submitting work on their behalf (and saying so when a comment they'll see goes with it); and applying the accommodation letters in a file for each student it lists. Shortened flags are read the way the tools take them (`--und` is `--undo`), so the sentence matches what the run does. A broken or unexpected mirror file never costs the prompt: the names fall back to "assignment <id>" and "this course". Other tool families get their own sentence next, one at a time.
+- **Grading permission prompts say what will change in plain words, and never come back to back (2.21.24, #610).** The prompts before confirming a review, sending grades, correcting grades, holding grades, dropping the hold and posting grades were fixed paragraphs that named no course or assignment, didn't say when students would see anything, and carried internal labels (rule numbers, issue numbers, file paths, tool names). When reviewing before sending, the confirm and the send could come one right after the other, get clicked through, and the grades were live before anyone read them. Now each grading prompt opens with one sentence about the course, for example "Send grades and comments to 'Lab 3' in ABC 101. They are hidden until you post them. Note: students whose grades were already posted will see theirs right away.", then one line on what each button does. The assignment title and the course code come from the course folder's mirror (never from Canvas); an assignment that isn't mirrored is "assignment <id>", a mirror of another course isn't used, and a command aimed at another course names it ("course 555", "Course Section S1"). And `grade_guardian` reads the conversation: a confirm in the same turn the review was shown, a send in the same turn as the confirm, or a grade correction in the same turn as its preview is refused with "Read the comments first, then tell me when you're ready.", even when chained in one command, ("the changes" for a correction). Each step needs its own message from the instructor. A conversation it can't read, or an error in this check, never blocks; the prompt still asks. Glossary: **Turn**; **Permission prompt** says the prompt is in plain words and two never come in one turn. The grading skill says to show the review, then wait. The prompt for every other tool that changes Canvas is next, one tool family at a time. Checked on a real course folder's mirror: the prompts named the assignment and the course code.
+- **The grading tools say "sent" for comments, so "post" only means making grades visible (2.21.22, #607).** `grader_push` printed "Posted N/M comments" and "comment posted" while its `--post` flag means posting grades, so "posted 3 comments" could read as "students can see them". Now the grading tools (`grader_push`, `grader_push_comments`, `grader_letter_comments`, `grader_correct`, `grader_standing`, `grader_post_policy`) say a comment is **sent**, and say **post grades** where they said "release". Flags are unchanged (`--post`, `--release`, `--publish-now`). The grading log's lines are unchanged, since the tools read them back. `test_retired_glossary_words.py` now also stops "release" (for posting grades) and "post" for a comment from coming back. The other uses it found are allowlisted with their reason: a Rust build folder, a feature name, a GitHub comment, and `grade_guardian`'s checkpoint, whose prompt text is #610. Glossary: **Comment** says a comment is sent and lists "post (a comment)" under Avoid.
+
+### Added
+- **Your own past comments, names removed, for drafting a voicing profile (2.21.34, #591).** A voicing profile is best drafted from how the instructor actually writes, and nothing gathered those comments. New `grader_voice_samples.py`, read-only in Canvas. `--find` lists the instructor's Course Sections with this course's code, current or concluded (id, term), reading their course list only; Master, Blueprint and sandbox courses aren't listed. `--course-ids` (at most 3) then reads only those courses, and only comments the instructor wrote: not a TA's, not a student's. A course is read only if it has this course's code, is a Course Section, and the instructor taught it; any other is skipped and says why. Every comment carrying a disclosure tag, current or older, is left out, so a profile never learns from AI-drafted words, as are drafts never sent. Every name is removed, the instructor's own too, against each course's roster (every role and enrollment state, held in memory only). If a name survives, nothing is saved. The result, `grading/voice_samples.json`, holds comment text grouped by course id then assignment: no student codes, scores or dates. The run prints course ids and counts only. Because removing names doesn't remove every detail that could identify a student, the tool refuses an output path git would commit (or that it can't check with git). It adds the file to `grading/.gitignore` when the selective template doesn't already cover it (the template now does), and makes the grading folder with its own `.gitignore` when there isn't one. AGENTS.md: reading another Course Section of the same course is allowed for a read-only tool that names each course, reads only after the instructor chooses, and refuses another course code itself. The voicing skill says how to draft from the samples into the two layers. Glossary: **Voice samples**; **Voicing profile** now names its two layers. Checked on a local Canvas (fake data): 10 of the instructor's comments, 9 left out for their disclosure tag, 1 kept with names removed; a course the user didn't teach was skipped; a path git would commit was refused; the finder listed a course past its end date and a concluded one. Not yet run on a real course.
+- **The glossary settles the words for updating grades in Canvas and for every change to Canvas (docs, #596, #603).** New section *Changing Canvas*: Preview, Course check, Write flag, Permission prompt, No answer, Busy, Refused, Read back, Done, Not done, Unsure, Not tried. New grading words: Held grade, Review hold, Post grades, Drop the hold, Grade kept back, Lower a grade, Grading log, Feedback file, Grades only, Comments only, Already graded, Replace a comment, Take back a comment, AI-drafted, Review, Review before sending, Confirm the review, Review sheet. Also new: Comment, Inactive enrollment, Toolkit update, Git push check, Reschedule and Letter grade. **Posted** is corrected: a submission already posted stays posted, so a manual posting policy doesn't hide a later grade or comment on it. That was checked on a local Canvas and is lesson L51.
+- **Opt-in update pings count computers and versions, anonymously (2.21.0, #571).** Nothing reported back on updates, so nobody knew how many computers used the toolkit or which versions were still out there (a course folder on 1.7.10 turned up only by hand). Now the first update asks, through the agent and in plain words, whether to let the maintainer know anonymously; the answer covers every course folder on the computer and is kept in `~/.canvas/update_pings.json` (owner-only). No answer means no. Only on a yes is a random computer ID made, and each update that changes a course folder's toolkit version then sends one update ping with exactly five fields: the old and new version, Mac/Windows/Linux, flat or nested, and that ID. Never names, emails, course IDs, Canvas addresses, folder paths or anything about students. A no deletes the ID. `cb_update_pings.py --yes / --no / --status` records or shows the answer. The ping goes to its own small worker (separate from bug reports), which refuses any other field, stores the date but no time, and keeps no IP address (its request logs are off). A ping never stops an update: it's best-effort with a short network timeout and is retried next time. The last version seen is kept in each course folder's `.git/`, so a ping goes out however the folder was updated and only when the version changed. `CB_UPDATE_PINGS_OFF=1` turns pings off for a whole computer, whatever the answer; the test suite always runs with it set. A flat-layout folder is first asked on the update *after* it reaches 2.21.0, because the update that brings 2.21.0 still runs the old update code (the nested layout already re-runs the new code, so it's asked at once). Checked for real: an actual update in a throwaway nested course folder, with a throwaway yes, sent two pings that were read back from the database (unknown → 0.0.1, then 0.0.1 → 0.0.2, mac, nested), and a third run with no version change sent nothing. The README says what the toolkit sends. Glossary: **Update ping**, **Computer ID**.
+- **Publish an item the toolkit made, once you've checked it (2.21.15).** `canvas_shell_create` makes items unpublished on purpose, and nothing in the toolkit could publish one item without a full course sync. `--publish <kind> --title "…"` publishes one existing quiz, assignment, page or discussion, matched by exact title. It's a preview unless given `--apply`, and goes through the course check and a permission prompt. If two items share the title, it stops and lists them. It reads Canvas back before reporting **Done**; after **no answer** it reports **Not done** or **Unsure**, never sending the change twice, and a **refusal** is Not done. Modules aren't offered: publishing a module through Canvas also publishes every item in it. The write is form-encoded (P-LL1). Checked on a local Canvas, where one of each kind was published and then read as a fake student, and on a sandbox assignment.
+
+### Fixed
+- **A grade correction on a late submission is checked against the grade as entered (2.21.30, #630).** `grader_correct` compared what it sent with the score after the late deduction. On a late submission, sending 8 shows as 4 under a 10%-a-day policy, so the read-back reported a MISMATCH and the run exited non-zero, though Canvas held exactly 8 as entered; and its plan showed the change from the deducted score. Now a number is held against the score as entered, and a letter against the grade as entered (L43), as `grader_push` does since #605. Checked on a local Canvas with a 10%-a-day late policy: correcting a late Test Student's 8 to 9 showed "8.0 -> 9", reported "Verified 1/1 against Canvas", and Canvas showed 5 (9 less the 4-point deduction).
+- **Fixing a grade stuck at "submitted" never changes the grade (2.21.29, #627).** `grader_audit_workflow --fix` and `grader_push --auto-fix-workflow` send a submission's grade again so Canvas marks it graded. They sent the grade shown, which for a late submission is the score after the late deduction; Canvas applies the late policy to the grade it receives, so the student lost the deduction twice (L43). Now the score as entered is sent (never the letter, which Canvas would store as the scheme's score). Before sending, `grader_audit_workflow` works out the grade the course's current late policy gives the latest attempt, as `grader_quiz_clear_pending` does, and leaves the student alone, saying why, when that isn't the grade shown now (the policy changed since grading, or the resubmission is later) or can't be worked out. After sending, it reads the score back and reports a change as Not done. `grader_push --auto-fix-workflow` fixes only on-time submissions and points late ones to that check. The permission prompt says students see no change, and that one the current late policy would change is left alone. Checked on a local Canvas with a 10%-a-day late policy: a 10-point assignment due 3 days earlier, graded 8 for the Test Student (shown as 4 after a 4-point deduction), then resubmitted so it was stuck at "submitted"; the fix marked it graded and it still showed 4, with 8 entered.
+- **Pairing students for peer review and setting up a peer-review assignment ask first (2.21.28, #628).** `peer_review_assign --apply` (which makes each group's members peer reviewers of their groupmates) and `peer_review_setup --apply` (which creates an unpublished peer-review assignment with a peer rubric) change Canvas, but neither was declared in an agent package, so Claude Code ran them without a permission prompt. Only `peer_review_schedule`, which calls the pairing tool, asked. Now both are declared (`approval: always`) and listed with the tools that change Canvas, and each asks in plain words (#610): pairing says students see their peer reviews to do once the assignment is published, and setup says students can't see the new assignment until it's published. An update that brings this lists them as new tools that change Canvas.
+- **The posting policy, comment authors and the stuck-grade check survive a dropped connection (2.21.23, #616, #445).** Since #605 every Canvas call `grader_push` makes itself retries through a dropped connection, but three helpers it calls still sent each call once: `grader_post_policy` (reading and switching the posting policy, posting grades, and its counts), `grader_deidentify_comments` (the comment authors' roles for the collision check) and `grader_audit_workflow` (the stuck-grade check after an update, #226). Now their calls go through the shared retry rules (`_canvas_retry`). Switching the posting policy and posting grades are retried even after a lost reply, because doing either again changes nothing. The switch is now read back even when it didn't get a clean answer: one that landed before every reply was lost counts as done and is recorded, so the review hold can still be dropped (before, it could be left on manual posting with no record). Sending the same grade again with no comment (the stuck-grade fix) is retried the same way, and one Canvas never answers is reported as Not done instead of crashing. A refusal isn't retried. `grader_deidentify_comments` runs without a permission prompt, so its wrapper can only read (GET); the allow-rules test records it as checked.
+- **One stop rule for every tool that changes Canvas (2.21.21, #606).** Tools stopped in two different situations when Canvas stopped answering: most after 3 calls in a row with no answer, `blueprint_sync` after 3 since the last change went through. Now there's one rule, stated once in the course-build skill: a run stops after 3 calls in a row get no answer or are still busy after their retries. A refusal is an answer: it never counts toward the stop, and a change Canvas answers, done or refused, starts the count again (as `grader_push` does since #605). A read that answers doesn't start it again, since a local Canvas was seen taking reads but no changes. For `blueprint_sync` the visible change is that a refused change now starts the count again, and its stop message says "Canvas didn't answer 3 times in a row". Checked with a test where two of six pages are refused and the rest get no answer: all six are tried (with the old rule the run stopped after four).
+- **`grader_push --post` says when it didn't post grades (2.21.20, #618).** With `--post`, when Canvas didn't answer the posting-policy read after an update, `grader_push` said it couldn't tell whether students could see the grades, but not that it hadn't posted them; and a post Canvas didn't do was only a warning. Both exited 0. Now it uses the same step as `grader_standing` and `grader_correct` (#613): it says plainly that the grades weren't posted, that the ones that went through are updated, and to post them in the Gradebook, and the run exits non-zero. A post that worked says "posted grades" (it said "Released grades to students"). Without `--post`, nothing changes. Checked with tests of the step after an update: unreadable policy, a post Canvas didn't do, a post that worked, automatic posting, the run without `--post`, and already-posted grades not called held.
+- **Posting grades after a standing or correction update says when it couldn't check (2.21.19, #613).** With `--post`, `grader_standing` and `grader_correct` post grades only when the assignment posts manually. When Canvas didn't answer the posting-policy read, they treated it like automatic posting: they skipped posting and said nothing, so the instructor could believe students saw grades they couldn't. Now the run says in plain words that it couldn't read the posting policy, so grades weren't posted, that the grades were updated, and to check the assignment in the Gradebook. It exits non-zero (#580's rule: a failed read is never a "no"). When Canvas doesn't post them (the posting step itself goes wrong), the run now says so and exits non-zero too, instead of exiting 0 with the grades still held. Otherwise nothing changes, except that the message says "posted grades" instead of "released" (glossary). Both tools share one helper, `post_after_update`. Checked with tests that run each tool whole, with the posting-policy read stubbed as unreadable, manual and automatic, and with posting not done.
+- **Updating grades in Canvas survives a dropped connection (2.21.18, #605, #445).** `grader_push` sent every Canvas call once: a dropped connection in the update loop crashed the run with no summary, a server error was reported as not sent though it may have landed, and a comment whose reply was lost was never written to the grading log, so it couldn't be taken back and a re-run could send it twice. Now every Canvas call `grader_push` makes itself (its reads, comment deletions, posting grades, and the one-off Test Student write) goes through the shared retry rules (`_canvas_retry`); the calls it makes through `grader_post_policy`, `grader_deidentify_comments` and `grader_audit_workflow` are #616. A grade-and-comment write is never sent again, since a comment sent twice is added twice (L50): after no answer or a server error, the student's submission is read back after 5 and 20 seconds, and the write counts as done ("confirmed by reading it back") only if Canvas holds the grade as entered (before any late deduction, L43) and one more copy of this comment than before. A confirmed comment goes into the grading log, so it can be taken back. Otherwise it's Unsure, and the run says to check SpeedGrader before running it again. Busy after the retries, or a connection never made, is Not done. A refusal still stops the run at once (P-003). The run also stops after 3 calls in a row with no answer or busy; a refusal, a server error Canvas did answer with, or a write confirmed by reading it back starts that count again, as in the accommodation tools. Rows left are Not tried. A comment is never confirmed by counting copies when the run couldn't read the comments before, when the student wasn't in that read, or on a shared-grade group comment (which lands on every member): those are Unsure. A grade the toolkit can't classify is never confirmed. Taking back a comment counts "not found" as already gone (a delete that landed before its reply was lost), and a delete Canvas never answers is Not done instead of a crash. It ends with Done, Not done, Unsure and Not tried lists, and exits non-zero when anything wasn't done. Comments sent by user id (`--roster-csv`) follow the same rules. `grade_guardian` now also recognises a write that passes the method as a word (`_req("PUT", …)`, `_cr.request("PUT", …)`, `requests.request("POST", …)`), so a hand-written script copying `grader_push`'s new write shape is still stopped; the safety test that every sanctioned writer's write shape is caught found the gap. Checked on a local Canvas through a proxy, with a course holding only its Test Student: with the reply to a comment cut after Canvas added it, the run reported it confirmed by reading it back, Canvas showed exactly one new comment, and the grading log recorded its id; with the write dropped before Canvas saw it, the run reported it Unsure, sent nothing again, and Canvas showed no new comment.
+- **A grade update names each student who will see it at once (2.21.17, #603).** Canvas posts per submission: once a submission is posted, a new grade or comment on it shows to the student at once, even on a review hold or under manual posting (L51). So a regrade over a grade the student had seen, or over a placeholder 0 posted weeks earlier, reached students straight away, while the run said grades would stay hidden until posted and the status counted none of them. Now, under the review hold (`grader_push`) or manual posting (`grader_correct`, `grader_push_comments`), each run reads which target submissions are already posted and names them, by key or user id, in the preview and again after sending. It still sends to them, since the review is done before sending. `grader_push` leaves those grades out of its "entered but not posted" count, its comments by user id get the same check, and a submissions read that fails there says it couldn't tell. The review hold's messages now say "except on submissions already posted", and `grader_post_policy`'s status counts submissions already posted, whatever their grading state. Hiding those submissions first is not part of this change. Checked on a local Canvas with a course holding only its Test Student: graded 1 under automatic posting (posted), then put on a review hold; the status counted 1 already posted; a `grader_correct` regrade to 3 with a comment, a `grader_push` comment by user id and a `grader_push_comments` staged comment each named the student before and after sending, and reading as the student showed each change at once with `posted_at` unchanged.
+- **A grade update that sends nothing leaves the posting policy as it found it (2.21.16, #604, #596).** `grader_push --update` puts the assignment on a review hold (switches it from automatic to manual posting) before it checks the rows. When the checks then stopped every row (a refused regrade, a review-gate stop, a crash), the review hold stayed, and the instructor had to put the policy back by hand. Now a run that sent no grade or comment drops the review hold it made and says so. A grade or comment counts as sent once its write has gone out, unless Canvas refused it: no answer or a server error means it may have landed, so the review hold stays (hidden is the safe side). Deleting comments (taking back or replacing one) shows students nothing new, so it doesn't count. Only a switch this run made is dropped, judged by whether this run switched the assignment, not by a record left from an earlier run; an assignment that was already on manual posting is left alone. If switching back fails, the run says so and keeps the record, so dropping the hold (`grader_post_policy --restore --apply`) still works. Also: after an update, a posting policy Canvas didn't answer for was read as automatic, so the note that grades are entered but not posted was silently skipped. Now a policy that can't be read is reported as such: the run says it couldn't tell whether students can see the grades (#580's rule). Checked on a local Canvas with a course holding only its Test Student: a run whose only comment Canvas refused switched the assignment to manual posting and back to automatic; a run that sent a comment to the Test Student kept it on manual; a refused run after that left the earlier review hold in place.
+- **Regrading works on assignments graded with a grading scheme or letters (2.21.14, #588, #596).** Before `grader_push --regrade` updates a grade, it checks that the new grade doesn't lower the one in Canvas (unless `--allow-lower`). It compared the grade Canvas shows with the new points, but on an assignment graded with a named grading scheme Canvas shows the tier ("Building") and on a letter-grade assignment the letter ("Solid", "B"), with the points kept separately. The check couldn't compare a tier with points, so it refused every row and the regrade updated nothing (one instructor finished with `grader_correct`; another was stopped with the assignment already switched to manual posting). Now, when the grade in Canvas is a tier or a letter and the new grade is points, it compares the points in Canvas with the new points: raising or keeping them goes ahead, lowering them is still refused without `--allow-lower`, and the run's output shows both ("Insufficient (2 pts) → 3.5"). The points compared are the ones entered before any late deduction (`entered_score`), since a new grade is points before the deduction too; comparing the deducted score would let a late resubmission's grade drop without `--allow-lower` (L43). A new percent ("90%"), a new tier name, complete/incomplete, or a grade with no points in Canvas is still refused for manual review, as before. Checked on a local Canvas with a 4-point assignment using a five-tier scheme: after first grades of 2 and 3 points and a resubmission from each fake student, Canvas returned the tiers ("Insufficient", "Solid") as the grade with the points as `score` and `entered_score`. A regrade to 3.5 and 1 with the previous version refused both as unclassifiable and changed nothing; with this version the first went to 3.5 ("Strong") and the drop to 1 was refused, read back in Canvas, and the grading log still records the regraded row.
+- **Confirming a review finds the comments whatever the grading folder is called (2.21.13, #589, #596).** `grader_push` looks for the per-student comment files by a prefix it took from the grading folder's name, uppercased. Comment files are named by their keys, so a folder like `S5_fa26` (prefix `S5-FA26`) holding `S5-…` files, or `m4-exec-summary` holding keys made with a short prefix like `M4E-`, matched none of them. The run was then treated as value-only (grades with no comments), with no warning: confirming the review covered the grades alone, the check that consensus grading ran was skipped, and later edits to a comment didn't ask for the review again, while the comments were still sent from the review sheet. Now, when no comment file matches, it uses the one prefix the comment files share and says so. If they have more than one, or a `--prefix` given matches none, it stops before anything is marked or changed in Canvas (before the assignment is switched to manual posting) and names the prefixes it found. A run with no comment files is value-only, as before, and a file such as `all-comments.md` isn't taken for a comment file. Checked on the 35 grading folders in real course folders on the maintainer's computer (file names only, which are keys): the old prefix found comment files in 4 and missed them in 15. Now 14 of those find them (the reported `S5_fa26` among them), one with two sets of comments (`FPR-` and `FR-`) stops and names both, and the 20 others are unchanged.
+- **The git push check lets you stop tracking a local-only file (2.21.12, #587).** The FERPA check that runs before `git push` refused a git push whose only change to local-only files was removing them from tracking (`git rm --cached` plus an ignore rule), because it listed deleted paths along with added and changed ones. The safe fix then had no way through but `--no-verify`, which skips the check entirely. A plain deletion is now left out, since it sends none of the file's content; the git push goes through with a note that a copy sent by an earlier git push stays in the remote's history. A local-only file added or changed anywhere in the git push is still blocked, including one added and then deleted within the same git push. Leaving deletions out opened two gaps, closed in the same change. A rename of a local-only file, even with edits, is blocked: its content goes out under the new name, which no pattern may match (before, an exact rename got through and was blocked only by accident). And a new branch is now checked against what the remote receiving the git push already has, not what any remote has, so after untracking a file a git push to a new, empty remote (next term's course folder, say) is still blocked, because that remote would receive the commit that added it. The installed hook now passes git's arguments on, which carries the remote's name; existing course folders get the new hook on their next update. A heavily rewritten copy at an ordinary path is still caught only by the opt-in content scan, as before. Checked offline on a scratch clone of a real course folder with a local stand-in for its remote: all of its history, checked as if sent to a new remote, passed; a fake keymap (fake codes only) that had been sent by git push and was then untracked went through to the same remote with the note, and was blocked on the way to a new one.
+- **The check for graded work reads every submission (2.21.11, #581).** `grading_scheme_setup --assignment-ids` refuses to attach a scheme to an assignment with scored work unless `--convert-graded` is passed, because attaching changes how those earned grades display. It counted scored work from the first 100 submissions only, so on a larger assignment a score past the first page wasn't seen, and with none on page one the scheme was attached without the warning. It now follows Canvas's `next` links through every page, and a page that can't be read is a failed read that stops the run before anything is attached, never a partial count. Checked on a local Canvas that the submissions list pages by `next` link (one submission per page, three pages, all read).
+- **Submitting on a student's behalf survives a dropped connection (2.21.10, #445).** `submit_on_behalf` sent each step once: a dropped connection crashed it partway, and a lost reply left no way to know whether the submission or the comment had gone through. Now every call goes through the shared retry rules (`_canvas_retry`). Asking for an upload slot creates nothing and is retried; the file send is retried from a new slot without overwrite, which could replace the student's own file (a send that had landed may leave an extra, unsubmitted copy in the student's files, as running it again would). The proxy submission and the comment are never sent twice, since a second one is a second attempt or a second copy (new lesson L50: a comment PUT sent twice adds two comments). A lost reply, or a server error, is settled by reading the student's submission back after 5 and 20 seconds: done ("confirmed by reading it back") only if a new attempt carries this file, or there's one more copy of this comment than before; otherwise UNSURE, naming SpeedGrader to check before running it again. If the assignment or the submission can't be read before anything is sent, nothing is submitted. A comment that fails after the submission went through is reported as just that, with "don't submit again"; before, it read as a failed submission, which invited a second attempt. The local test Canvas has no proxy submissions, so this was checked on the hosted sandbox with its Test Student, through a proxy that cut Canvas's reply: with the submission's reply cut and then the comment's, Canvas showed exactly two attempts and two comments, one per run, and the probe assignment was deleted.
+- **The course check before a Canvas change survives a dropped connection (2.21.9, #445).** `canvas_course_guard` runs before every tool's Canvas change and refuses one it can't check (since 2.17.1, #535). Its two reads (the course, and its Blueprint subscriptions) were sent once, so a single dropped connection stopped the whole run before it started. They now go through the shared retry rules (`_canvas_retry`): up to 4 tries through a dropped connection or a busy answer, so when Canvas is down the check can take up to about 1½ minutes per read before it gives up (it was about 40 seconds), a preview included. Canvas still not answering after that is still an error, and a write is still refused; a refusal (401, 403, 404) isn't retried. A Blueprint read still busy after the retries now counts as unknown, which refuses a write, instead of "not a Blueprint child". Two tests that reach the check through a dead local address now use a local Canvas that refuses at once, since a dead address is retried with pauses. Checked on a local Canvas through a proxy that cut the check's first reply: the run went ahead (on `main` it was refused).
+- **Late grace and reschedules survive a dropped connection (2.21.8, #445).** `student_late_accommodation` sent every Canvas call once: a dropped connection crashed it mid-run, and a lost reply to an override left no way to know whether it landed. Now every call goes through the shared retry rules (`_canvas_retry`). An override whose reply was lost, or that got a server error, isn't sent again: the assignment's overrides are read back after 5 and 20 seconds, and it counts as done ("confirmed by reading it back") only if this run's override is there (its title and dates, for this student alone). An older override found instead is handled as when Canvas refuses a second one (#511): repaired, skipped or already in place. Not found: Unsure. Canvas keeps one override per student per assignment (new lesson L49), so running it again can't make a second one. Repairs and removals are retried; a removal that landed before its reply was lost comes back "not found", which now counts as removed instead of failed. A course assignment list Canvas doesn't answer stops the run with "Nothing was changed"; an assignment or override list it can't read is not done and the run goes on, stopping after 3 assignments in a row get no answer (a refusal like a 404 is named as one and doesn't count toward the stop). It ends with a Done count and Not done, Unsure and Not tried lists; exit code 3 for overrides left for Assign To is unchanged, and the removal count no longer goes negative. Checked on a local Canvas through a proxy that cut a reply after Canvas acted: late grace was confirmed by reading it back, with one override; a reschedule sent on top with its reply cut found the existing late grace and left it, reporting it for Assign To; a removal whose reply was cut came back "already gone".
+- **Extra time on quizzes survives a dropped connection (2.21.7, #445).** `student_quiz_time_extension` sent every Canvas call once: a dropped connection while reading crashed it with a traceback, and one while sending an extension was only "no answer", with no way to know whether it landed. Now every call goes through the shared retry rules (`_canvas_retry`), and no extension is sent twice. A Classic Quiz extension whose reply was lost (or answered with a server error) is read back from the student's quiz submission after 5 and 20 seconds, following Canvas's `next` links, and counts as done ("confirmed by reading it back") only if everything it set shows there: extra time, attempts and the unlock. An extension from the quiz's end date can't be read back, so a lost reply with it stays Unsure (new lesson L48: an extension sets the values, so a re-run can't stack time). A New Quiz accommodation can't be read back (L38), so a lost reply or a server error is listed as Unsure with the Moderate page named to check. A still-busy answer or a refusal is named as such. A quiz read Canvas doesn't answer stops the run with "Nothing was changed" (a failed New Quiz listing still lets Classic Quizzes go ahead, as before). The run stops after 3 quizzes in a row get no answer, and ends with a Done count and Not done, Unsure and Not tried lists. Checked on a local Canvas through a proxy that cut the extension's reply after Canvas applied it: the tool read back 30 minutes and reported it done, with the extension sent once.
+- **Excusing a student survives a dropped connection, and `--undo` works (2.21.6, #445).** `exempt_by_date` sent every Canvas call once: a dropped connection crashed it with a traceback, partway through and with no summary. Now every call goes through the shared retry rules (`_canvas_retry`). Excusing is an update (setting it again changes nothing), so it's retried, and one that still gets no answer, a still-busy one or a server error is read back: if the read-back fails too, it's listed as Unsure, not as not done. A refusal (4xx) is named as one. A read Canvas doesn't answer, even partway through a list, stops the run with "Nothing was changed". The run stops after 3 assignments in a row get no answer, and ends with Not done, Unsure and Not tried lists, each assignment labelled with its id (two can share a title). Checking this on a local Canvas showed `--undo` had never worked. It asked for the excused list by page number, and Canvas answers `page=2` with 400 (it pages by bookmark: lesson L47), so any student with a submission stopped it. And it sent the unexcuse as JSON `false`, which Canvas answers 200 and ignores (lesson L46), so nothing was unexcused. It now follows Canvas's `next` links and sends both values form-encoded (P-LL1). Checked on a local Canvas through a proxy that cut a reply after Canvas applied it: excusing two assignments and undoing them each finished, read back in Canvas; with Canvas taking no changes, 3 assignments were read back as not done and the fourth listed as not tried.
+- **Four more Canvas changes ask the instructor first (2.21.5).** `grade_guardian` asks before every run that changes Canvas (since 2.20.0, #413), using a hand-kept list of each tool's write flags. Four flags were missing, so these ran with no prompt: `grader_quiz_mirror --rebuild` (deletes and remakes quizzes), `canvas_quiz_questions --clear` (deletes every question in a quiz), and `canvas_sync --upload` and `--set-todo-dates` (upload a file; change pages' to-do dates). They now ask, like the rest. Found while converting the quiz mirror for #445, then by checking every listed tool's flags against what it does: the others either are listed or write only together with a listed flag. Each of the four is now a test case.
+- **Mirroring New Quizzes as Classic Quizzes survives a dropped connection (2.21.4, #445).** `grader_quiz_mirror` assumed every Canvas call worked: one dropped connection crashed it mid-quiz, an error answer while listing made it loop forever, and `--rebuild` created the new quiz even when the old one hadn't been deleted, leaving two with the same title (the duplicate the tool exists to avoid). Now every call goes through the shared retry rules (`_canvas_retry`). None of its creates are sent twice: a quiz, a question or a module link whose reply was lost is looked for after 5 and 20 seconds (the quiz by title, a question by name, the module item in the module), so a quiz never gets an extra question or a second module item. A spec with two questions of the same name is refused. A list Canvas doesn't answer stops the run before anything is created, and `--rebuild` makes the new quiz only after the old one is deleted. It stops after 3 quizzes in a row get no answer (or a still-busy one), and ends with made and complete / incomplete / unsure / deleted but not made again / not done / not tried, listing the titles. To replace one quiz it says to delete it in Canvas and run `--create` again, not `--rebuild --filter-extra`, which matches any title containing the text ("Week 1" also rebuilds "Week 10"). Checked on a local Canvas through a proxy that cut the reply to a create after Canvas made it: a cut quiz create was found by title and finished; on `--rebuild`, the old quiz was deleted first and a cut question was found by name, leaving one quiz with two questions and one module item.
+- **Creating a grading scheme survives a dropped connection (2.21.3, #445).** `grading_scheme_setup` sent every Canvas call once. Now every call goes through the shared retry rules (`_canvas_retry`). Canvas has no way to edit a scheme, so a create whose reply was cut is never sent again: the scheme is looked for by title after 5 and 20 seconds, and the run says UNSURE only if it still isn't there. Running the same command again is safe. Two failed reads no longer count as "nothing there". A title search Canvas doesn't answer used to read as "no such scheme" and create a second, uneditable copy; the run now stops and says nothing was created. A submissions read Canvas doesn't answer used to count as 0 scored, which got past the `--convert-graded` gate and attached the scheme to assignments whose earned grades it would reinterpret; the run now stops before attaching anything. Setting the course default and attaching to assignments read back even when Canvas didn't answer, since the change may have landed anyway; one Canvas refused or was too busy for says so, instead of blaming permissions. A partial run says which assignments were attached and verified, which weren't and why, and that attaching wasn't tried when the course default didn't go through. An UNSURE create says it couldn't be confirmed, not that it isn't there (also in `peer_review_setup`). Checked on a local Canvas through a proxy that cut the reply to the scheme create after Canvas made it: the scheme was found by title, the course default set and an assignment attached, each read back, with one copy of the scheme.
+- **Setting up peer review survives a dropped connection (2.21.2, #445).** `peer_review_setup` and `peer_review_assign` sent every Canvas call once: a dropped connection while reading failed the run, and one while creating left the instructor guessing. Now every call goes through the shared retry rules (`_canvas_retry`). `peer_review_setup` never sends a create again after a cut reply. It looks for the assignment by title, or for the rubric on the assignment, after 5 and 20 seconds, and says UNSURE only if it still can't see it. Running the same command again is safe either way. A title search Canvas doesn't answer no longer counts as "no such assignment", which would have created a second one; the run stops and says nothing was created. `peer_review_assign` doesn't send a pairing again after a lost reply. Its closing lines now count what read back from Canvas (in Canvas / not done / not tried), not Canvas's answers, so a pairing whose reply was lost but which landed isn't called failed, and an untried one isn't counted twice. It stops after 3 pairings in a row get no answer, including an answer still busy after the retries. If it can't read the pairings back, it says the result is unknown. A title search Canvas doesn't answer is no longer reported as "not found". Running it again is safe: Canvas gives back the same pairing (new lesson L45, checked on a local Canvas). The look-again step moved into `_canvas_retry` as `settle()`, shared with `blueprint_sync`. Checked on a local Canvas through a proxy that cuts the reply to a create after Canvas has made it. A cut assignment create was found by title and got its rubric. A cut rubric create was found on the assignment. A cut pairing was found by the read-back. Each left exactly one copy.
+- **Updating the blueprint from the master survives a dropped connection (2.21.1, #445).** One dropped connection crashed `blueprint_sync --update` with a traceback: no summary, no log entry, and no way to tell what had reached the blueprint. Now every call goes through the shared retry rules (`_canvas_retry`), and an answer still "busy" after the retries counts as no answer. A create that may have reached Canvas (a new page, or its link into a module) is never sent again. Instead the run looks for it after 5 and 20 seconds (the page by title, the link in its module), and reports it as unsure only if it's still not found. The run ends with done / not done / unsure; both lists are safe to run again, because updates change items in place and the next run looks for each create first. It stops once Canvas has failed to answer 3 times since the last change went through, and lists what it didn't try, instead of waiting out every item. A read that answers doesn't reset that count, because it doesn't show that changes are getting through. A refresh from Canvas (`--pull`) that loses Canvas stops with a plain sentence instead of a traceback. "Prerequisites: OK" is no longer printed after a prerequisite failed, and a module link Canvas refused is listed as not done. `canvas_pages` (the shared page helpers) takes an optional way to send its calls, and a page lookup Canvas answers with an error now stops with that error instead of counting as "no such page", which could have created the page twice. `course_mirror` uses the same helpers, so it now stops there too rather than risk a duplicate. Checked on a local Canvas through a proxy that breaks connections. With the reply to a page create cut, `main` crashed even though Canvas had made the page; this version left one copy of each page, linked once. With Canvas taking reads but no changes, the run stopped after 3 changes (12 attempts), not after every item.
+- **The update finishes in an older-style (nested) course folder (2.20.2, #560).** Since 2.17.0, `cb_update` loaded the allow-rules step at start-up, and that step needs two libraries (`pyyaml`, `jsonschema`) a nested course folder's Python often lacks. So `cb_update.py --pull` moved the toolkit forward and then crashed before re-linking skills, hooks and the AGENTS.md pointer, leaving the folder half-updated. Found while updating five nested course folders to 2.20.1. Now the rest of the update runs, and the allow-rules line says it was skipped and how to re-run it with the toolkit's own libraries. A test runs the update in a nested course folder with neither library available.
+
+## [2.20.1] — 2026-11-29
+
+### Added
+- **The Canvas token is entered in the token popup (2.20.1).** `cb_enter_token.py --popup --base-url <address>` opens the token popup, a small password window on the instructor's own screen (the system dialog on a Mac, brought to the front; a small window on Windows; zenity or kdialog on Linux). The token pasted there is read by the script only, never printed and never put on a command line. It's checked with Canvas and saved to the token file only if it works and the file is owner-only; every token line in the file gets it, and every other line is kept. A different Canvas address already in the file, a cancelled, empty, odd-looking or rejected token, or a popup that can't open saves nothing and says why. Where no popup exists, `--open` (paste into the token file) is the fallback. `cb_init`, AGENTS.md, the course-build skill, the README and the agent docs now give `--popup` first, and tell the agent to tell the instructor before it opens and to run it in the background or with an 11-minute timeout. New glossary entry: **Token popup**. Checked on a Mac with the maintainer at the screen: the popup appeared in front, the 7 characters typed reached the script without being shown, and they were saved to an owner-only (0600) test file.
+
+### Changed
+- **Outside Claude Code, a plain yes in chat is the instructor's confirmation.** The constitution (AGENTS.md) now says: in an AI tool without Claude Code's permission prompt, the agent says in plain words what a run will change in Canvas and waits for a plain yes ("yes", "go", "approve", or any clear yes) before running it with the write flag itself. The instructor is never asked to type a flag, a command or a confirmation word; silence or a vague reply isn't a yes, and a yes covers only the change described. Docs only.
+- **Agents talk about the course, not the tools (#460).** A new line in the constitution (AGENTS.md): every message an instructor sees, including progress updates while the agent works, says what's happening and why in terms of the course (assignments, students, due dates, grades). Tool names, flags, file paths, API calls and error codes are left out unless asked, or come after the plain sentence. It includes two before-and-after examples. Docs only; no version change.
+
+## [2.0.0 – 2.20.0] — 2026-09-21 to 2026-11-29
+
+Every 2.x release up to 2.20.0, kept as one section. Most entries name their own version;
+the docs-only ones say so.
+
+### Changed
+- **An update tells the instructor what's new instead of waiting for approval, and every run that changes Canvas asks them (2.20.0, #413).** When an update added a capability (a new tool that can change Canvas, a new credential or network use), `cb_flatten` / `cb_update` stopped until the instructor approved it, and that approval only counted from a real terminal, a dead end for an instructor working in chat. The maintainer decided instructors are told, not asked: the update now goes ahead and lists each change as "NEW — <package>" with a plain summary and a line telling the agent to pass it on. In exchange, `grade_guardian` now asks the instructor to allow every run of a Canvas-writing tool with its write flag (`--apply`, `--update`, `--write`, `--fix`, `--create`, a shortened form, or any run of `export_imscc`), not only `grader_push`; before, most of those tools ran on the flag alone. That prompt is Claude Code's; in other AI tools a Canvas write runs when the agent passes its write flag. A test keeps the guardian's list of Canvas writers matched to the agent packages and each tool's own flags. The same news isn't repeated on the next update. `--approve` and `--approve-all` still run but are no longer needed. `grader_setup` reports the grading package as installed rather than approved. Glossary: **Capability notice** replaces Capability consent.
+
+### Fixed
+- **Grades are checked against the points set in Canvas (2.19.3).** Points come from the assignment and its rubric in Canvas, never from config, a template or the AI. `grader_correct` and `grader_standing` already refused a points grade outside 0 to the assignment's points; `grader_push`, the main grade writer, didn't. Now it refuses, row by row, a number outside 0 to the assignment's points (on a points or letter-grade assignment) or a percentage outside 0 to 100, and says why. Before sending anything it also stops when the assignment grades with a rubric whose total differs from the assignment's points, and when a `RUBRIC.md` that lists criterion points disagrees with the Canvas rubric, naming each criterion. A `RUBRIC.md` without points takes them from Canvas. If the assignment can't be read from Canvas, nothing is sent (comments-only runs still go ahead). A number that isn't plain (`1e5`, `inf`) is refused, and a number on a GPA-scale assignment is bounded like points. `--test-user` sends the assignment's full points from Canvas instead of a fixed 85 or 3.5. A `RUBRIC.md` is compared only when it shares criteria with the Canvas rubric, so one task folder serving two assignments isn't refused, and it's read the way `grader_rubric_fetch` writes it. The grading skill says these are fixed in the grade or in Canvas, never with a flag. Checked against the sandbox course, read only: an assignment worth 1 point whose grading rubric totals 20 was caught; its `RUBRIC.md` from `grader_rubric_fetch` matched Canvas, and one edited criterion was named.
+
+### Changed
+- **Grading always gets the course's students, with preferred names, and any known-names list lets free-form work through (2.19.1).** The known-names list (`.known_names.txt`) is what removes students' names from a submission that has no `Name:` line. `grader_fetch` now always adds every student in the course to it, including on `--test-student-only` runs: `--no-roster` still runs but no longer skips this, and if Canvas can't give the students, the fetch stops with nothing fetched instead of going on without them. Each student's Canvas display name (often a preferred name) is added next to their full name. Instructors can add nicknames to the list by hand. The Word and PDF format adapters now send a free-form submission (no `Name:`, `From:` or sign-off line) on to the AI whenever the list exists and isn't empty; only a missing or empty list puts it in the set-aside folder. A nickname that isn't on the list can still reach the AI, and a hand-made list with only a few names is now trusted; the maintainer accepted both. Checked on the sandbox course: `grader_fetch --no-roster` got the course's students first and said `--no-roster` no longer skips that.
+
+### Added
+- **`rubric_clone_without_criterion` changes a shared rubric for some assignments only (2.19.0, #425).** One Canvas rubric is often shared by several assignments, and editing it changes all of them (Canvas also locks a rubric once it has been used to assess students). The new tool copies the rubric without one criterion (`--drop`), scales the remaining criteria and their ratings so the total points are unchanged (rounded to the cent, with the top rating always equal to the criterion), and moves only the named assignments (`--move`) onto the copy; the rest keep the original. It refuses an assignment that already has rubric scores, grading or peer, since moving it would detach work students were assessed on (counts only, no student ids). It previews by default; `--apply` writes, after the course guard, through the connection-drop retries, and then reads every assignment back to confirm which rubric it shows. Running it again reuses its copy (found by title) and moves only what's left; an unsure create is reported as unsure. Criteria linked to an outcome or not counted toward the score are refused, and a rating worth more than its criterion is capped with a warning. Lesson L44 records that a new grading association replaces an assignment's old one, so no separate detach is needed. Checked in the sandbox course on three fixture assignments sharing a rubric: two moved to the copy (total still 10), the third kept the original.
+
+### Changed
+- **A Canvas token is pasted into the token file, never into chat (2.18.0, #462).** Setup (`cb_init`) told the agent to ask the instructor for their Canvas token in chat and write it into `.env`. That put the token through the AI and its logs, into a file the AI can read. New `cb_enter_token.py --open` prepares the token file (`~/.canvas/config`): it adds only what's missing (an empty `CANVAS_API_TOKEN=` line, and the Canvas address when given), keeps every other line and any value already there, never shows one, and sets owner-only permissions every time, saying so if that fails. It then opens the file in a plain editor (TextEdit, Notepad, or gedit and the like on Linux; never VS Code, whose AI extension can see open files) for the instructor to paste into, and says what to tell them: the file is theirs alone and shared by every course, while a course's `.env` keeps only that course's settings and can be read by the AI. `--check` asks Canvas whether the token works, prints only the answer, and reports any problem with the file. `cb_init` now gives the agent these steps, says never to ask for the token, and to advise revoking one pasted in chat anyway. Before writing a `.env` stub, or moving an old one into place, it makes sure `.env` is in `.gitignore`. AGENTS.md, the course-build skill, the README and the agent docs describe the token file. The token check (shared with `cb_secure_token`) also failed on an address written without `https://`, the documented form; that works now. Checked on a real machine: `--check` confirmed the real token without showing it; `--open` with a fake home folder made the token file (owner-only, empty token line) and opened it in TextEdit. This completes #462 with part 1 (2.17.6) and the guardian fix (2.17.7).
+
+### Fixed
+- **`grade_guardian` blocks more ways of reading the Canvas token file (2.17.7).** The token file (`~/.canvas/config`) holds the Canvas token for every course folder, and tools load it in-process; the AI never needs to see it. The guardian now stops more ways of reading, copying, searching or opening that file, or printing the token, on Mac, Linux and Windows, in shell commands and in the Read, Grep and Glob tools. The hook is now registered for Grep and Glob too; updating the toolkit upgrades an existing install. The toolkit's own commands still work, as do a course folder's own `.canvas/` folder (audit records, gradebook mirrors), searching documents for the words `~/.canvas`, and checking which keys are set (`grep -o '^[A-Z_]*=' ~/.canvas/config`). New glossary entry: **Token file**.
+
+### Fixed
+- **A bug report or share never carries a credential (2.17.6, #462).** `cb_report_bug` (and `cb-share`, the same tool) removed names, emails and paths, but not credentials, so a Canvas token pasted into a report or caught in an attached log could reach a public issue. It now removes Canvas tokens, Authorization headers (Bearer, Token, Basic), GitHub, AWS, Slack, Anthropic, OpenAI and Google keys, private-key blocks, and credential values such as `CANVAS_API_TOKEN=…`, `"access_token": "…"` or `{'API_KEY': '…'}` from the title, the body and the attached log. Each becomes `[REDACTED-CREDENTIAL]`. Placeholders (`your_token_here`), plain words (`password: incorrect`), counts (`max_tokens=…`) and code (`token = get_token(…)`) are left alone. A separate, looser check then runs, and if anything still looks like a credential nothing is sent. The cleaned report is always printed before it goes; in a terminal it asks y/N first. When a credential was removed, it names the kind (never the value), says to revoke and replace it, and points to `.github/SECURITY.md` if the report is about an exposed credential. Checked with a dry run of the real tool: a fake Canvas token in the body and a fake `Authorization: Bearer` line in the attached log were both removed. This is the sharing half of #462; the setup half comes next.
+
+### Fixed
+- **Word and PDF de-identification follow one rule for a submission with no name line (2.17.5, #538).** A free-form submission (no `Name:` line, `From:` letterhead or sign-off) relies on the known-names list (`.known_names.txt`) to scrub the author's name. The Word format adapter put every such file in the set-aside folder (`submissions_deid/_REVIEW/`) for the instructor to check, even with a full list, so a class that submits free-form Word documents landed entirely there. The PDF format adapter let the same letter through even with no list at all. Both now follow one rule. A free-form file goes through, scrubbed with the list, when the list has at least one name per submission (`grader_fetch` fills it from the whole class, so it usually does). It goes to the set-aside folder, and the format adapter exits 2 so the fetch chain stops, only when the list is missing or shorter than that. The PDF format adapter now also scrubs a name it finds on a `Name:`, `From:` or sign-off line, as Word does. **Accepted risk:** the list holds Canvas names, so a free-form letter signed with a nickname or preferred name isn't caught by the scrub or the leak check, and now reaches grading where it used to be set aside (Word). Checked with real files, the same fake letter as `.docx` and as PDF: with a list both formats went through with the name removed; with no list both went to the set-aside folder.
+
+### Fixed
+- **`grader_fetch --no-chain` still follows ChatGPT and Gemini share links (2.17.4, #537).** Following share links (`--follow-share-urls`, #51) ran only inside the de-id chain, after the `--no-chain` check. So `--no-chain --follow-share-urls always` did nothing and said nothing, and a submission that was only a link went on to be de-identified and graded as a bare URL. Following a link only adds a `*_external.md` file to `submissions_raw/`, so it now runs right after the download, whether or not the chain runs. `--follow-share-urls never` still turns it off. The default chain is unchanged: follow links, de-identify, then check for leaked names. Only the de-id chain applies to discussion and quiz fetches, as before.
+
+### Added
+- **`course_audit` can skip chosen checks, and says which (2.17.3, #536).** Every run ran every check, so a check that doesn't apply to a course made it roll up to REVIEW or NEEDS_ATTENTION every time. `--skip syllabus,workload` leaves named checks out. The overall verdict comes from the checks that ran, and the report, the `--json` output (`skipped`) and the saved audit record in `.canvas/audit/` all list what was skipped; the report says it is not a full audit. Accessibility can't be skipped, since every course has to meet it. An unknown name, a `--full`-only check without `--full`, or skipping every check is refused with the reason, and nothing is audited. Checked on the sandbox course: `--skip syllabus` left the syllabus check out and said so, and `--full --skip accessibility` was refused.
+
+### Added
+- **`grader_rubric_fetch` brings an assignment's Canvas rubric into `RUBRIC.md` (2.17.2, #534).** The grading setup told the agent to use `--rubric-from-canvas` for a rubric attached in Canvas, but no tool had that flag, so the instructor copied the rubric by hand. The new tool reads the assignment's rubric from Canvas and writes `grading/<assignment>/RUBRIC.md`: a criteria table, then each criterion's ratings with their points and descriptions. Each criterion's Checkability is left as `?` for the instructor to tag (setup Step 2.5), so `grader_rubric.py` won't freeze it untagged. It previews by default and writes with `--apply`. It never replaces an existing `RUBRIC.md`, and says so. An assignment with no rubric writes nothing. The setup guide and the grading skill now name it. Checked on the sandbox course: a 5-criterion Canvas rubric came through with its points and ratings; untagged, `grader_rubric.py` listed all 5 criteria to tag; tagged, it froze them.
+
+### Fixed
+- **A write the course guard can't check is refused (2.17.1, #535).** Before a tool changes Canvas, `canvas_course_guard` checks that the course isn't one students are using or a Course Section that gets updates from the Blueprint. When the check itself failed (Canvas didn't answer, or answered with an error, on either the course or the Blueprint call), the write went ahead unchecked: the safety check was skipped exactly when Canvas was having trouble. A write now stops with "nothing was changed" and the reason. If Canvas didn't answer, it says to try again in a few minutes; if Canvas refused (a wrong token or course ID), it says to check the folder's settings; a rate limit counts as not answering. A tool with `--allow-enrolled` still lets an instructor go ahead on purpose; the per-student tools (accommodations, excusing work, submitting on a student's behalf) have no such flag, so they say to try again. Reading only still warns and goes ahead. Checked against the sandbox course: with a wrong token, a write was refused and pointed at the settings, a read warned and went ahead, and with the right token the check passed.
+
+### Added
+- **Allow rules: toolkit tools that never change Canvas can run without a permission prompt (2.17.0, #397).** The AI tool's permission check stopped sanctioned tools like `build_deid_master` mid-task, and the instructor had to approve each one. The update (`cb_update` / `cb_flatten`) now reports how many allow rules a course is missing, and asks. On the instructor's yes, running it again with `--allow-rules` adds one rule to `.claude/settings.json` for each tool the agent packages mark as never changing Canvas: 65 today. These tools read from Canvas, de-identify, grade or audit, and write files in the course folder; the grading ones send de-identified work to the AI service, as before. Everything already in the file is kept. These keep asking first, and `lib/tools/README.md` lists them: tools that change Canvas (which also keep their grade_guardian check); the update itself, because it downloads new toolkit code (git pull) and runs it; and `sync_grading_protocol`, which writes into other course folders. The grade and comment writers are left out even if a package lists one wrongly. A test fails if a tool given a rule sends a write to Canvas or imports more than known read-only helpers from a tool that does. Claude Code applies a folder's allow rules only after its "trust this folder" question is accepted, and the grade_guardian hook still runs first. Checked on a copy of a nested-layout course's settings: nothing was written without the yes; with it, the rules were added and the hook was kept; a second run added none.
+
+### Fixed
+- **`grader_push_comments` says when a TA reviewed, and doesn't send a comment twice (2.16.1, #453).** Since 2.10.0, `grader_push` and `grader_correct` can tag a comment as TA-reviewed (`--disclosure ai-ta`, `hybrid-ta` or `script-ta`, or the course's `CANVAS_DISCLOSURE_DEFAULT`). `grader_push_comments` ignored both and always added "— AI drafted, instructor reviewed", which was wrong when a TA did the review. It now takes `--disclosure` and the course setting, and shows the tag before sending. Its check for a comment already in Canvas compared the staged words, without the tag, to the comment in Canvas, with the tag, so running it again sent the same comment a second time. The check now ignores the tag, so a re-run, or a switch between the instructor and TA tags, doesn't send the same words twice; to fix a wrong tag already in Canvas, remove that comment first with `grader_push --retract`. A tag typed into a staged comment is replaced by the chosen one, so what's sent matches the tag shown. Checked in a sandbox course on the Test Student: version 2.16.0 sent one comment twice in two runs; this version sent nothing more for those words under either tag, and sent new words once, tagged "TA reviewed", across two runs.
+
+### Fixed
+- **A New Quiz stuck in "To Do" on a 0-point essay can be cleared (2.16.0, #427).** `grader_quiz_clear_pending` worked only on Classic Quizzes. A New Quiz with an essay or file-upload question leaves the whole submission waiting, even when that question is worth 0, and no API scores one New Quiz question. The tool now takes a New Quiz too. When every essay or file-upload question is worth 0, no question bank is used, and the quiz's grade displays as points or percentage, it sends each waiting student's own score to Canvas again. That marks the submission graded. Canvas applies the course's current late policy to a grade it is sent, so this can change a grade when the policy changed after the quiz was scored. The tool works out the grade first and leaves a student unchanged, saying to use SpeedGrader, when it would differ. After writing, it checks the grade Canvas returns and reports any change. A pointed essay, a question bank or a quiz whose grade displays as a letter is refused with the reason, and nothing is changed. A dry run is still the default. The New Quiz's own grading view still shows the 0-point essay as not graded; only the Canvas To-Do and gradebook are cleared. Checked in a sandbox course on a New Quiz with a 0-point essay, submitted late by the Test Student: with the policy changed from 25% to 50% a day, the student was held and nothing was written; with the policy back at 25%, the submission was cleared and its grade stayed 0.5. Lesson L43 records how Canvas treats a late grade sent again.
+
+### Fixed
+- **A file upload survives a dropped connection (2.15.4, #445).** `canvas_sync --upload`, and `sync_to_new` when it uploads from local files, sent the file itself once, with no retry. A dropped connection or a busy answer (HTTP 429, 502, 503, 504) ended the upload. When the drop came after Canvas already had the file, `canvas_sync` still said "failed" and left it out of the course index. The send can't simply be repeated, because the file had already been read and a retry would send an empty file. Each retry now asks Canvas for a new upload slot and reopens the file, up to 4 attempts, with the same pauses as other calls and one "trying again" line each. If all 4 fail, `canvas_sync` says "Not done" and that running the upload again is safe, instead of showing a raw error. The slot is asked for with overwrite, so a resend after a send that had landed replaces that file instead of adding a second copy. Checked on a local Canvas through a proxy, with a cut answer at two points: before the file was finished, `main` reported a failure and Canvas had nothing; once the file was finished, `main` reported a failure although Canvas had the file. In both cases this version sent the file again, reported it uploaded with its ID, and Canvas had one complete copy. Lesson L42 records how the upload steps behave.
+
+### Fixed
+- **`exempt_by_date` excuses only an active, real student (2.15.3, #443).** It took any `--user-id` (or `--deid-code`) and tried to excuse that user's work, without checking who it was. It now checks first, with the same read grader_push uses, and refuses with the reason when the user is the course's Test Student, has an enrollment that is inactive, completed or rejected, or isn't a student in the course. If the check can't be run, it refuses too. Nothing is changed in any of these cases. `--undo` still works for an inactive student, to reverse an earlier excusal. To excuse one student from specific assignments, use `--user-id <id> --assignment-ids <id>,<id>`; the accommodations skill now lists it. Checked on a local Canvas: an active student went ahead, the admin account was refused as not a student, and a deactivated student was refused as inactive.
+
+### Fixed
+- **`--migrate-from` won't copy into a course that already has its own content (2.15.2, #456).** A Canvas course copy can't overwrite: into a course with its own content it adds everything again, so anything with the same title appears twice. Before the copy, `canvas_sync --migrate-from` now counts the target's modules, assignments, pages, quizzes, discussions and files (assignment groups aren't counted: every new course has one). It refuses a target that has any, and nothing is sent; the preview says what's there. The exception is a target holding an earlier copy of the **same** course, per its import history. Copying that course again updates what Canvas copied before rather than duplicating it, so it goes ahead, with a note that this replaces any edits made to the copied items in the target. A copy into the target that is still queued or running blocks a new one: a queued copy has brought nothing in yet, so the course could look empty. If the target or its import history can't be read, the tool refuses; an error is never taken for an empty course. The refusal says to copy into an empty course. Canvas's own Import Course Content does the same kind of copy, so it isn't offered as a way round. Checked on a local Canvas: a copy into a course with its own "Week 1" module and an assignment of the same titles left both twice; `main` copied the same course into its own copy twice with no change; this version refused the first case with nothing sent and allowed the second. Lesson L41 records the behaviour.
+
+### Fixed
+- **`sync_to_new` survives a dropped connection, and finishing a stopped run doesn't duplicate the course (2.15.1, #445).** `sync_to_new` builds a course in an empty target. A run that stopped partway, run again, made every module, assignment group, page and assignment a second time. Its calls now go through the #445 retry rules, except the file upload's file send (as in 2.15.0). When a create may have reached Canvas, it reads the target again, after 5 and then 20 seconds: there means done, absent means it's sent once more, and unclear means unsure. **`--apply` now stops if the target course already has modules, pages or assignments** (nothing is created), so it never merges into a course that isn't empty. **`--resume` continues a run that stopped partway:** an item already in the course with the same title is reused instead of created again. Two local items with one title match two existing ones, and a plain assignment never matches a quiz's or a discussion's. The run lists what it reused and says local changes to those weren't applied. A reused New Quiz still gets its assignment group and module link, but its questions aren't added again; they're listed as unsure, to check. Canvas's default "Assignments" group in a new course is reused and updated with the local group's settings, instead of being joined by a second "Assignments". The run ends with created / reused / not done / unsure, and exits 1 when anything is not done (including a failed question or group update) or unsure. A resumed run with New Quizzes always lists their questions as unsure. Also fixed: a failed module create crashed the run (`KeyError: 'title'`) instead of reporting it. Checked on a local Canvas. `main`'s tool, run twice into an empty course, left 4 modules and 4 assignments where there should be 2, and 3 assignment groups. This version, with a proxy cutting the reply to a module create, left 2 modules, 2 assignments and 1 group: it saw the module had been made. Run again without `--resume`, it stopped and created nothing; with `--resume`, it created nothing and reused all 7.
+
+### Added
+- **Canvas calls survive a dropped connection without duplicating work (2.15.0, #445, first slice).** Instructors reported the connection to Canvas dropping during long tasks; an update of Canvas then stopped mid-way with a traceback. A new shared helper, `lib/tools/_canvas_retry.py`, follows two rules. **Reads and updates** (every method but POST) give the same result however often they're sent, so a dropped connection, a timeout, or a "slow down" or "busy" answer (HTTP 429, 502, 503, 504) is retried after a pause. It makes up to 4 attempts, waiting 2, 5 and 15 seconds, or as long as Canvas's `Retry-After` asks, and prints one plain line per pause. **Creates** (POST) are retried only when Canvas certainly never received them: the connection was never made, or Canvas refused with 429 or 503. A create that may already have happened is never sent again. That is how announcements and assignments got duplicated. It is reported as unsure instead. `canvas_sync` uses it for every Canvas call except the file upload's file send. One file failing no longer stops an update, and neither does a course-level setting (homepage, syllabus, late policy). An update now ends with **"Not done: N file(s)"** (they stay marked as changed, and the next update sends only those again) and **"Unsure: N create(s)"** (check Canvas before running them again). A file where a create may have landed is listed as **Unsure**, never as "Not done". If Canvas stops answering for 3 files in a row, the update stops and lists the rest as not done, instead of waiting out every file. `--migrate-from`, whose create copies a whole course, now says "UNSURE … check the target course's import history before running it again" when its start may have landed. `--upload` and the course-level settings report a failure instead of stopping the run. A reply cut off partway also counts as possibly received. Checked on a local Canvas through a proxy that broke connections on purpose: a read with two dropped connections and an update with one both succeeded on retry; a create whose reply was cut was received and made once by Canvas, the toolkit didn't resend it, and Canvas had exactly one. Not yet covered: the file upload's file send (a retry would resend a file already read), and tools other than `canvas_sync`, which follow in later slices.
+
+### Fixed
+- **`fix_group_override_recalc` runs the course guard (2.14.7, #502).** It was the one intervention tool #475 left out. It takes `--course-id` on the command line, unlike the others, which read `CANVAS_COURSE_ID`. So a mistyped id could change overrides in a course that isn't this folder's. The wrapper now calls `canvas_course_guard.enforce(..., per_student=True)` before the Rust or the Python version starts. A `--course-id` outside the folder's `.env` is **refused** (exit 2) unless `CB_COURSE_SWITCH=<id>` is set, and so is a run from a folder opened above several courses. `--dry-run` only warns. As with the other intervention tools, a course with students enrolled is the normal target, so it gets a one-line advisory naming the course, not a refusal. That holds for a `--group-id` run too, which changes a group's dates rather than one student's; the tool has no `--allow-enrolled`, so a refusal would block every course with students. Checked on a local Canvas with two real students: the right course printed the advisory ("2 enrolled students") and recalculated 18 overrides; a mistyped id was refused before anything was sent. On a hosted sandbox, a preview ran and a course outside the folder was refused.
+
+### Fixed
+- **The faster Rust group recalc is fixed and used again, only when it's up to date (2.14.6, #518).** `fix_override_recalc_rs` had the bugs #506 fixed in Python: it counted pages of the overrides list (so it never finished once an assignment had an override), its touch kept only the last student of a shared override, and it left out a late grace's null Until date. It now follows the `Link: next` header and stops on a repeated link, and its touch sends every student and every date the override has, with a null one sent empty. Rust unit tests cover the Link parsing and the touch, and CI now runs them; the paging loop was checked on a local Canvas. Each machine builds the binary itself, so a fixed source doesn't reach copies already built. The binary now answers `--version` (0.2.0), and `fix_group_override_recalc` runs it only if it reports the version the toolkit expects (`_RUST_VERSION`; tests keep it equal to `Cargo.toml` and fail when `main.rs` changes without a version bump). Otherwise the tool uses the Python version and says why. Checked on a local Canvas with real student accounts: the old binary was still running after 60 seconds; the new one recalculated 18 overrides in 2.2 seconds, kept both students on a shared override, and left a late grace with no Until date. The tool picked the new binary on its own. **To use the faster version again, rebuild it once:** `cargo build --release` in `lib/tools/fix_override_recalc_rs`. Until then the Python version runs, as it has since 2.14.1.
+
+### Fixed
+- **`exempt_by_date` picks assignments by the student's own Due date (2.14.5, #523).** With `--before-date` or `--before-week`, it chose which assignments to excuse by a Due date read across the course in the Teacher role. Canvas applies students' overrides to that read (lesson L39), so another student's moved Due could leave out an assignment that should be excused, or pull one in. It now reads the assignments as this student sees them (`GET /users/:id/courses/:id/assignments`, following the Link header). Each Due date is the student's own: their override's if they have one, the assignment's own otherwise. This is what late enrollment and medical leave need: work rescheduled past the cutoff for this student isn't excused, because they can still do it. Assignments not given to this student aren't listed (checked on a local Canvas), and `--assignment-ids` now says so if you name one. A student whose own override has no Due date isn't excused by date for that assignment. `--help` states which Due date counts. Checked on a local Canvas with two real students. One assignment was due before the cutoff, but another student had it moved 7 days; before this fix it was left out of the first student's list, and now it's included. An assignment moved past the cutoff for the first student is left out.
+
+### Fixed
+- **Late grace and reschedules start from the assignment's own dates (2.14.4, #521).** `student_late_accommodation` read assignments the default way, and for the Teacher role Canvas returns their dates with students' overrides already applied. So when one student already had an override, the next student's was built from **that student's** dates. Checked on a local Canvas with two real student accounts. A reschedule after another student's late grace got **no Until date**, instead of the assignment's own moved 7 days. Late grace after another student's reschedule got **that student's moved Due date**. Both reads now ask for the assignment's own dates (`override_assignment_dates=false`), and the same check came out right. So does `--from` / `--from-days-ago`, which now choose assignments by their own Due date, and the #508 module check. **Check overrides made before 2.14.4 on assignments where more than one student has one.** A reschedule with no Until date on an assignment that has one, a reschedule moved by more than the days you asked for (it may have started from another student's moved dates), or a late grace whose Due differs from the assignment's, may carry another student's dates. A second run of the tool won't change them; it reports them as already in place. Fix those in Canvas's Assign To, or remove them with `--remove --assignment-id` and give them again. Lesson L39 records the API behaviour.
+
+### Fixed
+- **The reschedule preview shows the moved dates (2.14.3, #507).** `student_late_accommodation --shift-by-days N` previewed each assignment as "would add override — keep open/due, remove close (lock=null)", which described late grace, not the reschedule `--apply` writes. The preview now says "would reschedule by +N days", with each date's before and after (Available from, Due, Until), worked out from the same dates the write starts from. Late grace previews as "would add late grace — Available from and Due unchanged, no Until date", in the glossary's words. The note on what `--apply` does with an existing override (#511) now prints once per preview, not on every line. Checking this preview on a hosted sandbox found #521: those dates can include another student's override.
+
+### Fixed
+- **Late grace and reschedules warn when the student's module will still lock them out (2.14.2, #508).** A module that opens later wins over a student's earlier Available from, and a module whose prerequisites the student hasn't finished stays locked, whatever the assignment's override says. The override showed on the page, so it looked right, but the student couldn't open the work. `student_late_accommodation` now reads the student's module state once (`GET /modules?student_id=…`, in the preview as well) and warns before writing in two cases: a module that opens after the student's new Available from (a reschedule earlier); and a module past its opening that is still locked for the student, which means unfinished prerequisites (this can defeat late grace for a student who is behind). A module that simply hasn't opened yet isn't flagged for late grace, which takes effect when it opens. Warnings are grouped per module, and a chain of locked modules ends with the one the student needs to finish. The change is still written. Canvas has no per-student module dates (a module override takes who, never when), so the warning names the two fixes that work: change the module's Lock until date for everyone, or move the item. `apply_sas_accommodations` now passes these warnings on. If the modules can't be read, the tool says so and goes ahead. Checked on a hosted sandbox as the Test Student: a reschedule 10 days earlier into a module that opens Dec 5 was flagged; late grace across the course showed 11 lines for 49 assignments and named the unfinished first module.
+
+### Fixed
+- **Override recalculation no longer hangs, and no longer damages overrides (2.14.1, #506).** Canvas's overrides list ignores `?page=`: it returns the same overrides for page 1, 2, 3, 50 or 500, with no next link. The recalculation helper counted pages until one came back empty, and so did the group recalc tool, so once an assignment had any override they looped forever. `student_quiz_time_extension` recalculates by default, so a time extension on a quiz whose assignment already had an override for the student hung; one was stopped after 15+ minutes. This is likely the "10+ minute hangs" in `docs/research/accommodation-recalc-findings.md`. The helper and the group tool's Python version now follow Canvas's `Link: next` header and stop if a next link repeats, and so does `student_late_accommodation`, which read only the first 100 overrides on an assignment. Assignments, quizzes, discussion topics and modules were probed the same way and do honor `?page=`. **Two bugs the hang had hidden, fixed with it.** The recalculation "touch" re-sends each override unchanged, but it kept only the **last** student of a shared override, so Canvas removed the others. It also left out any date overridden as null, so a late grace's Until date turned back into the assignment's own. It now sends every student and every date the override has, with a null one sent empty. Checked on a local Canvas with real student accounts: the old touch left one student of two and brought a late grace's Until date back; the new one kept both students and no Until date. The hang always came first, so these bugs most likely never ran in a course. **`fix_group_override_recalc` now always uses its Python version.** Its Rust version (`fix_override_recalc_rs`) has the same paging and touch bugs, and binaries already built on each machine wouldn't get a source fix; that's #518. It's slower on large courses, but correct. Checked on a hosted sandbox: the time extension that hung finished in 4 seconds and recalculated the student's override. `apply_sas_accommodations` also gives each tool 30 minutes. A tool that takes longer is stopped and logged `FAILED`, with how far it got (tools now run unbuffered). The message says to check the student's quizzes or assignments in Canvas before running it again, since it may have written part of the change.
+
+### Added
+- **Time extensions for New Quizzes (2.14.0, #513).** `student_quiz_time_extension` (and `apply_sas_accommodations` for `extra_time_1.5x` / `extra_time_2.0x`) covered Classic Quizzes only, so in a course that uses New Quizzes the student got no time extension. `--all-timed` now covers timed New Quizzes too, through Canvas's New Quizzes accommodations API. Each quiz gets extra minutes worked out from its own time limit, as for Classic Quizzes. `--new-quiz-id <assignment id>` targets one New Quiz, and `--extra-attempts` works there too. `--manually-unlock` and `--extend-from-end-at` stay Classic Quizzes only and say so. A New Quiz counts as done only when Canvas lists the student under `successful` and not under `failed`, because a 200 can still list a failure. Canvas offers no way to read an accommodation back, so the preview and the result both say to check the quiz's Moderate page or Student View; so does `apply_sas_accommodations`, which hides the tool's output. The tool gives accommodations **per quiz, not course-level**: the multiplier needs each quiz's own time limit, the course-level call can't give attempts, and how the two levels combine isn't documented. A course without New Quizzes answers the listing with 404, which counts as none, so Classic Quizzes go ahead as before (checked on a local Canvas without New Quizzes). Any other listing failure is reported as a failure, after the Classic Quizzes are done. A failure's reason now reaches the error output, which the dispatcher shows, and the closing message says a re-run helps only if that reason was temporary. On a New Quiz, `--extra-attempts N` sets the **total** of extra attempts: it replaces an earlier number rather than adding to it. Checked on the hosted DS 250 sandbox as the Test Student: the preview listed both Classic Quizzes and the New Quiz; 2.0× on a 10-minute New Quiz showed 20:00 on the timer; a repeated `--extra-attempts 1` gave no new attempt, while `--extra-attempts 3` did.
+
+### Fixed
+- **Running late grace again repairs late grace given before 2.13.4 (2.13.7, #511).** Canvas refuses a second override for the same student on an assignment (HTTP 400, "already belongs to an assignment override"), so re-running the fixed tool used to fail and say "Re-run to retry", which could never work. Now, whenever Canvas refuses the new override, `student_late_accommodation --apply` (and `apply_sas_accommodations` for `occasional_extensions` and `test_reschedule`) reads the student's override on that assignment and does one of three things: **repairs** the tool's own late grace for this student alone, keeping its Due and Available from dates and removing the Until date (`[FIXED]`); reports it **already in place** and sends nothing (`[OK ]`), for late grace that already has no Until date or a reschedule run a second time (a reschedule is never redone, since it could move the dates twice); or **leaves it for you** with the reason and sends nothing (`[SKIP]`), for an override shared with other students, one made by hand in Assign To, or one of the other kind. A run that left anything for you exits with code 3 and says so, so `apply_sas_accommodations` logs it `FAILED` with that reason rather than `APPLIED`. A repeat that is already in place exits 0 and is now logged `APPLIED`, not `FAILED` as the 2.13.5 note says. A run that repaired, found or skipped anything ends with a count. A `[FAIL]` line now shows Canvas's own reason, and the closing message says a re-run helps only if that reason was temporary. If the overrides can't be read, that assignment is reported as failed and the run carries on. The dispatcher now shows the end of a tool's error output, where the outcome is, instead of the start. Overrides are still read only after a refusal, so the normal path is unchanged, and a preview can't know whether an override is already there; it says what `--apply` will do if one is. Checked on a local Canvas in production mode with real student accounts: an old late-grace override on a closed assignment was repaired, and the student's submission was accepted, marked late; a shared one was left alone and the run exited 3; a second reschedule and a second late grace were reported already in place. Checked on the hosted sandbox too: an old late grace was repaired and the Test Student no longer has an Until date. **Repairing old late grace is now just a re-run**, for one assignment or the same scope as before. The two-run repair in the 2.13.4 and 2.13.6 notes is no longer needed.
+- **`student_late_accommodation --remove` deletes only its own overrides (2.13.6, #510).** It used to delete every override that listed the student. Deleting an override removes it for every student on it, so an override shared with other students took their dates away too, and one the instructor made in Assign To was deleted as well. It now deletes only an override this tool wrote (titled `Late-work accommodation (no close date)` or `Test reschedule (date-shifted)`) for this student alone. Any other override that lists the student is skipped with the reason, and nothing is sent for it. The preview names each override, with its title and how many students it covers, and every run ends with a count of what was removed and what was left in Canvas. Checked with real student accounts on a local Canvas: the tool's own override was deleted; a late-grace override shared by two students was skipped, and the other student could still submit late; a one-student override saved the way Assign To saves it was skipped. This makes the toolkit a safe way to repair late grace given before 2.13.4, in two runs on each affected assignment: first `--assignment-id <id> --remove --apply`, which deletes the old override, then `--assignment-id <id> --apply`, which gives the late grace again with no Until date.
+- **Processing accommodation letters now updates Canvas (2.13.5, #503).** `apply_sas_accommodations --apply` never reached Canvas for the four Canvas-tier keys (`extra_time_1.5x`, `extra_time_2.0x`, `occasional_extensions`, `test_reschedule`). Each command ran `python lib/tools/ <tool>.py`, so Python was handed the folder instead of the tool and stopped with "can't find '__main__' module". None of the commands carried `--apply` either, so a tool that had run would only have previewed. The dispatcher now runs each tool by its full path on its own Python, in either layout, and adds `--apply` exactly when it was given `--apply`. **Reading an old audit log** (`grading/.sas_accommodations_applied.log`): every Canvas-tier line written before 2.13.5 says `FAILED` (or `PLANNED` for a preview), and none of those reached Canvas. A run that stopped with an error before finishing (for example, `uv` not found) wrote no line at all, so a letter with no line may not have been applied either. Students whose letters were processed only this way have no time extension, late grace or reschedule in Canvas unless someone set it by hand. Proctoring and policy lines (`FLAGGED`) were never Canvas changes and are unaffected. **Re-running a letter (checked on a sandbox course):** a time extension sent again stays the same, so a second run doesn't add more minutes. Canvas refuses a second override for the same student on the same assignment, so a repeated `occasional_extensions` or `test_reschedule` changes nothing there and is logged `FAILED`; an override the student already has, even one set by hand, is kept. Late grace re-run with 2.13.4 or later removes the Until date (#505); a student who already has an older late-grace override needs it repaired as 2.13.4 describes. **A known problem remains:** a time extension can hang when the quiz's assignment already has an override for the student (#506).
+- **Late grace now removes the Until date (2.13.4, #505).** `student_late_accommodation` (and `apply_sas_accommodations` for `occasional_extensions`) left the Until date (`lock_at`) out of the student's override, expecting Canvas to read that as none. Canvas doesn't: a date the override leaves out isn't overridden, so the assignment's own Until date still locked the student out. The override was listed on the assignment, so it looked right, but the student couldn't submit late. The override now sends the Until date explicitly empty. Checked with a real student account on a local Canvas: before the fix, a student with late grace on a closed assignment was still locked and their submission was refused (HTTP 403); after it, the assignment was open and the submission was accepted and marked late. Checked on a hosted sandbox too, read as the student. **Late grace given before 2.13.4 doesn't work and has to be repaired.** Those overrides are titled "Late-work accommodation (no close date)". Canvas refuses a second override for the same student on the same assignment, so running the tool again changes nothing. The safe repair is in Canvas: open the assignment's Assign To, find the student's entry, and clear its Until date. Use `--remove` only with `--assignment-id`, and only where that override is the student's only one on the assignment: `--remove` deletes every override that lists the student, including one shared with other students (#510, fixed in 2.13.6). A repair in the toolkit itself is #511.
+- **The intervention tools run the course guard (2.13.3, #475).** `exempt_by_date`, `student_late_accommodation`, `student_quiz_time_extension` and `submit_on_behalf` never called `canvas_course_guard.enforce()`, despite P-LL4 and the accommodations skill saying they did. They now call it set for an **intervention** (`per_student=True`). The course the student is enrolled in, often a Blueprint-child Course Section, is the normal target for a change to one student, so the guard prints one line naming the course and its enrollment, then proceeds, with no `--allow-enrolled` needed. It still **refuses** on `--apply` when the folder is opened above several courses. The session-scope check runs too, but these tools take the course from `CANVAS_COURSE_ID`, the same variable it reads, so it cannot catch an inline `CANVAS_COURSE_ID=…` override; the skill tells agents never to do that. `apply_sas_accommodations`, which runs these tools, needs no change. The other writers keep the 2.7.2 refusal. **Behaviour change:** `--apply` from a folder that holds several course folders now stops with nothing sent. Not covered: `fix_group_override_recalc` takes `--course-id` on the command line and runs a separate program, so it is a follow-up.
+
+### Removed
+- **The old `.claude-plugin/` marketplace listing (2.13.2).** Its `plugin.json` and `marketplace.json` were frozen at 0.72.3 and pointed at `lib/agents/` as skills; nothing in the toolkit read them. The root `plugin.json` is the toolkit's one manifest, and the version-sync check keeps it current. The PR template's version checklist now names root `plugin.json` and `uv lock`. Anyone who added this repo as a Claude Code plugin marketplace gets an error on their next plugin update; install the toolkit as the README describes instead.
+
+### Changed
+- **`--push` stays: the toolkit stays on 2.x, and 3.0 is reserved for the desktop version (2.13.1).** The note `--push` prints is now `` `--push` is now `--update`; both work. ``, with no removal date. The skills, `/sync`, the glossary and the guardian's comments no longer promise removal in 3.0.0. #494 (remove `--push`, rename the `grader_push` tools) is not planned for 2.x. AGENTS.md now says the toolkit stays on 2.x.
+
+### Added
+- **`--update` is the flag that updates Canvas; `--push` is its old spelling (2.13.0, #493).** Nine tools take it: `canvas_sync`, `blueprint_sync`, `course_mirror`, `canvas_quiz_questions`, `grader_push`, `grader_push_comments`, `grader_correct`, `grader_standing` and `grader_letter_comments`. Both spellings are one option (`args.update`, via the new `_update_flag.py`), so every gate sees the same value. `--push` still works and prints `` `--push` is now `--update`; `--push` will be removed in 3.0.0. `` on stderr. The `grade_guardian` pop-ups (review gate and correction gate) fire on either spelling, and its redirect message teaches `--update`. `grader_push`, `grader_correct` and `grader_post_policy` now accept whole flags only (`allow_abbrev=False`): argparse had let `--upd`, `--pus`, `--mark` or `--rel --app` reach Canvas while the guardian, which matches whole flag names, saw nothing. Tool messages ("Add --update to write"), `--help`, the skills, the `/sync` command, the agent specs and the grading docs now say `--update`; history (CHANGELOG, ROADMAP, UPGRADING, lessons learned) is left as written. The course AGENTS.md grading pointer block shows `--update --yes` after the next `cb_update`. A guard test fails if any tool defines `--push` on its own again. The glossary's **Update Canvas** entry records the rename. 3.0.0 removes `--push` (#494).
+
+### Changed
+- **Install/update messages say "git push" when they mean git, and "update Canvas" when they mean Canvas (2.12.6, #483, last family).** The FERPA guard's refusal now reads `⛔ GIT PUSH BLOCKED — local-only student data (FERPA) in the commits being sent.`, which is also the one line VS Code shows in its modal. Its no-Python fallback, `cb_update`'s and `cb_flatten`'s hook notes, and `_env_loader`'s reminder name git too. The course AGENTS.md pointer blocks (`merge_cleanup`, `sync_grading_protocol`) now say "Never send AI-drafted grades to Canvas without human review" and "the review and the grade update". On each course's next `cb_update`, the git hook is reinstalled with the new text and the marked grading pointer block is replaced in place. The course's own half of a flat AGENTS.md is written once at install and belongs to the course, so existing courses keep the old wording there until they edit it; new installs get the new wording. Across every tool, only five uses of "push" remain, each on purpose: the guardian's internal checkpoint name, the two regexes that read older grading logs, and a sandbox quiz's answer text. The `--push` flags are #493 and #494.
+
+### Changed
+- **Course-build messages say "update Canvas", not "push" (2.12.5, #483, course-build family).** `canvas_sync`, `blueprint_sync`, `course_mirror`, `course_homepage_build`, `canvas_quiz_questions`, `course_quality_check` and `blueprint_exception_report` now say "Nothing to update — all files match Canvas", "Updated 3/3 files in Canvas", "Update summary (required):", "Will update:" and so on. New `.canvas/push_log.md` entries are headed `## [UPDATE]` (older ones keep `[PUSH]`; nothing reads them back), and the Blueprint log says `[BLUEPRINT UPDATE]`. The syllabus entry's note in the mirror index changes once on each course's next refresh. The `--push` flags are unchanged: #493 adds `--update` as an alias, and #494 removes `--push` in 3.0.0. The retired-word guard (#479) now also catches "pushable", and "pre-push" when it doesn't mean the git hook.
+
+### Changed
+- **Type `update canvas` to confirm a grading write, not `push` (2.12.4, #483).** `grader_push` (all three prompts), `grader_push_comments`, `grader_standing`, `grader_correct` and `grader_letter_comments` now ask for `update canvas`, the instructor's own words for it. It is still case- and space-tolerant and still refuses piped input (HG-5, #241). Typing the old `push` aborts and writes nothing. The guardian's approval pop-up says "Grade update gate" instead of "Push gate". New `.push_log.md` lines say `… updated on assignment …` instead of `… pushed to assignment …`. Both wordings are read, so an earlier log still skips rows already sent and `--retract` still finds earlier comments. The file name `.push_log.md` is unchanged. (This should have been a minor, not a patch: instructors see the new phrase. No automation breaks, since piped input is refused and agents use `--yes`.) The example feedback heading in `--help` reads `# KEY · 4 · UPDATES · HOLD_HOURS` (the tool reads only the trailing `HOLD_<WORD>`; the middle word was never parsed).
+
+### Changed
+- **Grading messages say "update grades in Canvas", not "push" (2.12.3, #483, grading family).** `grader_push`, `grader_push_comments`, `grader_standing`, `grader_correct`, `grader_letter_comments`, `grader_consensus`, `grader_export`, `grader_fetch` and `grader_fetch_resubmissions` now say what changed and where: "Update grades and comments in Canvas", "Nothing to send to Canvas", "Updated 5/6 in Canvas", "Update standing in Canvas". Unchanged on purpose: the word an instructor types to confirm is still `push` (the HG-5 review gate), the `.push_log.md` ledger lines and the regexes that read them back (so earlier logs still skip rows already sent), the `· PUSH ·` feedback-heading token, and the tool and flag names. A new test pins each writer's typed confirmation word. The course-build and install/update families follow in their own PRs.
+
+### Changed
+- **Tool messages say "course folder", not "course repo" (2.12.2, #482).** `cb_update`'s run header, flat-layout notice, `--multi-course` help and token hints, `cb_secure_token`'s global-file header, the guardian's credential-file refusal and `merge_cleanup --help` now use the glossary's word. The course AGENTS.md pointer block says "the course folder's own git repository" where it really means git; each course picks that up on its next `cb_update`, since the block heals itself. The retired-word guard (#479) now allows no "course repo" in tool strings.
+
+### Changed
+- **Tool messages say "local only", not "Zone 2" (2.12.1, #481).** The guardian's refusals, the FERPA pre-push guard's `PUSH BLOCKED` line, `cb_update`'s pattern-count report and `grader_setup`'s checklist now use the glossary's word. Two labels said "Zone" where the data has no names, so they now say **AI-readable**: `grader_fetch_gradebook`'s de-identified export, and the resubmission report footer, which wrongly said "Zone 2". Identifiers like `load_zone2` are unchanged. The retired-word guard (#479) now allows no "Zone 1" or "Zone 2" in tool strings.
+
+### Changed
+- **The course's local-only pattern file is now `.claude/local_only.txt` (2.12.0, #480).** It was `.claude/ferpa_zone2.txt`; the glossary's word is **local only**, not "Zone 2". No course loses a pattern on the way. The guardian and the FERPA pre-push guard read the new name **and** the old one, and combine them (a line in both counts once). `cb_update` (and `cb_flatten` in the flat layout) **copies** the old file to the new name and **keeps the old file**: each copy of a course folder has its own toolkit, and one on a toolkit older than 2.12.0 reads only the old name, so a committed rename would silently drop the course's own patterns there. Commit both files and edit `local_only.txt` from now on. Deleting the old copy is left to a later release. If the two files differ, nothing is changed and the report says so. Flat-layout updates now print the pattern count too, naming the file(s) it came from. Messages, AGENTS.md, the grading skill and `docs/UPGRADING.md` name the new file, and the glossary gains **Local-only list**. Minor, not patch: a file instructors edit in every course folder changes name.
+
+### Added
+- **A guard against retired glossary words in tool strings (no version bump, #479).** `lib/tests/test_retired_glossary_words.py` scans every string in `lib/tools/*.py` except docstrings for words the glossary retired: "Zone 1", "Zone 2", "course repo", and "push" for a Canvas write ("git push", "pre-push" and `--push` don't count). Today's 162 uses are an allowlist per tool. A new use fails and names the glossary term to use. A rename that removes uses must lower its count in the same PR, so the list can't go stale. The test also checks that every retired word is on a glossary *Avoid* line. Tool and flag names and the `.claude/ferpa_zone2.txt` filename are out of scope (#480, #483).
+
+### Added
+- **A starter glossary map in every course folder (2.11.3)** — the constitution told each course to keep a `GLOSSARY-MAP.md` listing the toolkit's glossary and its own, but nothing wrote one, and nothing said where a course's own words should go. `cb_update` (nested layout) and `cb_flatten` (flat layout) now write `GLOSSARY-MAP.md` at the course root once, linking the toolkit's glossary where it actually is in that layout (`knowledge/glossary.md` flat, `canvas-toolbox/knowledge/glossary.md` nested). `cb_init` writes it too for a fresh nested install. A map the course has edited is never touched; a map that is still the untouched starter for the other layout (a nested course migrated to flat) is rewritten so its link works, and an edited map that still links `./canvas-toolbox/` is flagged `stale-link`. A flat course already installed gets the map on its second update after this release (the first runs the old `cb_flatten`). A course's own words go in `GLOSSARY.md` at the course root, not in `knowledge/glossary.md`, which a flat-layout update replaces every time. The glossary gains **Course glossary** and **Glossary map**; AGENTS.md's rule names both paths.
+
+### Fixed
+- **Course home page can be created, and updated in a course with students (2.11.2, #471)** — `course_homepage_build.py --apply` sent no page title, so in a course with no front page yet Canvas refused with HTTP 400 (`title cannot be blank`). It now sends a title only when creating one: `--title`, or "Home" by default. An existing front page keeps its title unless `--title` is passed, because renaming a Canvas page changes its URL and breaks links to it. New `--allow-enrolled` passes the instructor's say-so to the course guard, which before had no way to allow updating the home page of a published course with enrolled students. A refused update now prints Canvas's own error message instead of only the HTTP status.
+
+### Fixed
+- **Safety hooks find a Python that runs, on Windows too (2.11.1, #467)** — `grade_guardian` and the FERPA pre-push guard both launched a bare `python3`. On stock Windows that name is the Microsoft Store stub, which prints an install prompt and exits 49: the guardian was silently off (49 is a non-blocking exit, so every tool call went through), and every `git push` was refused with the stub's message instead of the FERPA check. Both hooks now try `python3`, `python`, `py`, then `uv run --no-project python`, and run the first that starts (uv is probed too: with no interpreter it exits 2, the guardian's deny code). With no working Python the guardian exits 1 with a message (visible, never bricks a session) and the pre-push hook refuses with `PUSH BLOCKED: … found no working Python`. `ensure_hook` now upgrades a hook that is exactly one of the toolkit's old bare-`python3` lines (the `sh -c` form, and the earlier direct form from July 2026), so the next `cb_update` fixes existing installs; any other guardian hook is still left alone. The pre-push hook already reinstalled itself when its body changed.
+
+### Added
+- **The AI coding loop, and the repo set up for its skills (no version bump).** `knowledge/ai-coding-loop.md` condenses NetworkChuck's "How to Actually Code with AI" with Matt Pocock and his public skills into the loop this toolkit follows (grill → spec → tickets → test-first → review by merge danger → retro), mapping each step to the Toyota and HERMES practice it serves. `.github/CONTRIBUTING.md` → Agent skills and `docs/agents/` hold the skills' setup (GitHub issues, the five default triage labels, decision records in `docs/architecture/`); AGENTS.md gets a one-line pointer for maintainers. The glossary gains a **Changing the toolkit** group (spec, ticket, tracer bullet, merge danger, one-way door, blast radius, two-question review, review finding).
+
+### Added
+- **A project glossary, and the rule to stay inside it (2.11.0).** `knowledge/glossary.md` gives each of the toolkit's words one meaning, with an *Avoid* list for the rest. It came out of a grilling session that checked each term against the code. It separates a **de-id code** (one per student) from a **de-id key** (one per batch); a **Course Section** (S1, S2) from Canvas's own **Section**; and the **user** (an instructor or TA) from a **Canvas user ID** (always a student). The numbered FERPA zones become **AI-readable**, **local only** and **named working file**, and "push" becomes **update Canvas** / **update grades in Canvas**. A **Canvas** group holds Canvas's own words as Canvas's screens show them (Module, Requirement, Available from / Until, Posting policy, Display grade as, and more), and **Excused** replaces "exemption". It ships to course folders with `knowledge/`; a root `GLOSSARY-MAP.md` lists it. AGENTS.md → Working style gains two rules. **Work starts from a user story** (As an instructor or TA, I want…, so that…). **Stay inside the glossary**: a new concept gets its glossary entry in the same PR that first names it. The PR template gains a matching checkbox, and AGENTS.md's Domain terms table becomes a pointer to the glossary. AGENTS.md's own FERPA section now uses the new words (local only, named working file, delivery details, user); the tools, `.claude/ferpa_zone2.txt` and other docs keep the old ones until each is renamed. Minor, not patch: a new constitutional rule binds every course's agent.
+
+### Fixed
+- **`exempt_by_date` actually excuses now (2.10.4)** — the tool sent `submission[excused]`, which Canvas ignores while still returning 200, so every run reported success and excused nothing. It now sends the write key `submission[excuse]` and checks the response's `excused` field; an item Canvas didn't excuse prints ✗ and the run exits 1 (same for `--undo`).
+
+### Added
+- **`exempt_by_date --assignment-ids 123,456` (2.10.4)** — excuse only the named assignments (e.g. a student who earned out of specific milestones), not everything before a date. An id that isn't a published, dated assignment in the course, or an empty list, is refused before any write.
+
+### Fixed
+- **Course guidance runs the token check project-scoped and explains `unreachable` (2.10.3)** — the pointer block every nested course AGENTS.md carries told agents to run a bare `uv run python canvas-toolbox/lib/tools/cb_update.py` from the course root, which can miss the toolkit's `python-dotenv`, never read `.env`, and report a token problem that isn't one. Both commands in the block now use `uv run --project canvas-toolbox`. The block also listed only `valid`/`REJECTED`/`no-token`, so an agent seeing `unreachable` under a Codex-on-Windows sandbox (no network by default) blamed the token; it now says `unreachable` is a network failure, not a token rejection, and links the Windows lesson — as does `cb_update`'s own `unreachable` hint. Existing course repos pick the new wording up on their next `cb_update` (the block self-heals).
+
+### Fixed
+- **`grader_correct` on letter-scheme assignments (2.10.2)** — Canvas keeps an entered number as `score` and shows `grade` in the assignment's own scheme (3.0 comes back as "Strong"), but the read-back compared the entered number with that letter and reported a false MISMATCH after a correct write, and the plan labelled every raise or lowering "changed" instead of UP/DOWN. A plain number is now held against `score`; letters, complete/incomplete and percents against `grade`, as before. Tests: `test_grader_correct.py`.
+
+### Fixed
+- **`grader_push` "already pushed" log check works again (2.10.1)** — since v0.60.0 a grade push is logged as `grade <before> → <grade>`, but the check still looked for `grade <grade>`, so it never matched and a re-run relied on Canvas's "already graded" gate alone. Both log formats are recognised now. The skip applies to a default push only: `--force`, `--comments-only` and `--regrade` re-use logged keys on purpose and keep their own guards, and the dry-run banner counts only keys actually skipped.
+
+### Changed
+- **New Quiz content push is now ON by default (2.9.0)** — `canvas_sync --push` and `sync_to_new` write New Quiz settings and question items out of the box; no env flag needed. Opt out with `CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false` (dates still push). Deleting items stays separately opt-in (`CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE=true`). Stimulus/Bank/BankEntry items remain read-only. Fixture coverage is still only true-false/choice/essay/numeric of the 12 writable types.
+- **Daily update check that asks (2.7.1)** — the toolkit staleness check runs daily (was weekly), the notice now tells the agent to ask the instructor before updating, and a known-behind verdict keeps being reported (local compare, no network) until the clone actually moves. Constitution rule: never update silently or mid-task.
+- **Single-course scope + source-of-truth guidance (2.5.0, #444, #445)** — one course = one folder = one `.env` = one IDE window, now in the README, the constitution, and the `course-build` skill; edit through the toolbox and `--pull` after any Canvas-side edit; push the finished course to Master as a preserved second source of truth; agent rules for recovering from a dropped connection without duplicating writes (lesson L34). Guidance only; the enforced session lock and retry logic stay tracked in #444 and #445.
+
+### Fixed
+- **`module_settings_sync` is guarded like every other writer; `--yes` for confirmed callers (2.7.2)** — the tool wrote module prerequisites and completion rules to ANY course after a typed `APPLY`, with no course guard. It now calls `canvas_course_guard.enforce()` (write mode on `--apply`), so a live course or Blueprint child is refused unless `--allow-enrolled` is passed on the instructor's explicit say-so. New `--yes` skips only the `APPLY` prompt, for a caller that has already shown the plan and had the instructor confirm it (the desktop app's confirm sheet); it never skips the guard. **Behaviour change:** applying to a live course now needs `--allow-enrolled`.
+- **De-id redacts GitHub/Gist/Colab URL handles (2.3.3, #396)** — every de-id adapter now replaces `github.com/<user>/…`, `gist.github.com/…`, Colab gist/github links, and `*.github.io` URLs with `[LINK REDACTED]`; a handle is often a real name and is not a roster entry, so the roster pass never caught it. `grader_name_leak_check` now flags any that remain (counts only, exit 2).
+- **`grader_fetch` builds `.deid_master.csv` when missing (2.3.3, #395)** — via `build_deid_master.py`, credentials passed in the environment; prints the exact command if the build fails.
+- **`assignment_spec.md` captures sibling module pages (2.3.3, #398)** — other `.html` pages in the task page's directory (project / discussion / intro), each with its source URL, capped at 8; `--no-sibling-pages` turns it off.
+- **Migration records capability approvals; bug reports drop folder names (2.3.2, #420, #429)** — `migrate_nested_to_flat.py` now records approvals for the packages it installs (the instructor already ran those tools), so the first flat `cb_flatten --pull --apply` no longer stops at NEEDS APPROVAL for all three; later capability growth still hits the gate. `cb_report_bug` bundles only where the cwd sits (`~/…`), not the folder names under it.
+- **`submit_on_behalf.py` (2.3.1)** — loads credentials via the shared `_env_loader` (so the `~/.canvas` token is found) instead of a bare `.env` read that reported "Missing Canvas credentials".
+
+### Added
+- **A TA can be the human reviewer, and the comment says so (2.10.0)** — HG-5's gate is a human who read the work and the draft; the instructor decides who that may be. When a TA the instructor has authorized does the review, push with `--disclosure ai-ta` (`— AI drafted, TA reviewed`), `hybrid-ta` or `script-ta`. The review, the two approvals and the tools are unchanged; the tag never says the instructor reviewed when a TA did.
+- **Session course lock (2.7.0, #444)** — `canvas_course_guard.enforce()` now refuses a write to any course id not declared in the folder's `.env` (`CANVAS_COURSE_ID`, `MASTER_/BLUEPRINT_/S#_COURSE_ID`); reads warn only. Explicit per-id override: `CB_COURSE_SWITCH=<id>`. Applies to every tool that already calls `enforce()`. Also refuses writes (warns on reads) when the IDE was opened on a folder that contains several course folders.
+- **`cb_secure_token.py` (2.6.0, #447)** — moves `CANVAS_API_TOKEN` + `CANVAS_BASE_URL` from a course `.env` into `~/.canvas/config` so the agent never holds the key. Dry run by default; verifies the token (`/users/self`) before changing anything; deletes the keys from `.env` (CRLF and other lines untouched); refuses to overwrite a different global value without `--replace`; `chmod 600` on Mac/Linux, `icacls` on Windows. Also stops `global_config_problems()` false-warning on Windows, and adds a macOS + Windows CI job for the credential tests.
+- **`grader_setup.py` + `cb_init.py --grading` (2.4.0, #440)** — the grading on-ramp. One idempotent pass checks the Canvas token, installs the guardian hook, shows FERPA Zone-2 coverage, creates `grading/` with its own `.gitignore`, builds `.deid_master.csv` when missing, and reports the voicing profile and grading-package approval; one plain line per step, no names. Dry-run by default, `--apply` writes. The grading skill now recognizes intent phrases ("I want to grade", "set up grading", "help me grade", "push grades", …) and runs it first. `cb_init.py --grading` runs it at install time. Capability approval is reported, never performed — that stays with `cb_flatten`'s consent gate.
+- **`grader_correct.py` (2.3.0, #434)** — sanctioned writer for instructor-directed grade
+  corrections to already-graded work. Explicit `user_id,new_grade[,comment]` CSV, user_id-only
+  old → new preview, `--allow-change` to overwrite an existing grade (up or down), supersede-safe
+  comments, Test-Student/inactive refusal, a ledger of old/new values, and post-write
+  verification against Canvas. `grade_guardian` asks for a click on `--push`.
+
+**A course's `grading/FEEDBACK_VOICE.md` can be committed (2.2.2).** The `grading/.gitignore` that `build_deid_master.py` writes is `*`, which silently hid the voice profile the `voicing` skill says to commit (found by itm327-master, which force-added it). New courses now get a `!FEEDBACK_VOICE.md` exception for that one instructor-authored file; every name-bearing artifact stays ignored, and a test checks both with `git check-ignore`. Existing `.gitignore` files aren't rewritten, so the `voicing` skill now tells the agent to check and add the line.
+
+**`voicing` learns from the instructor's edits (2.2.1).** After comments are edited and synced back, the skill now extracts the patterns (cut words, shortened phrasings, moved dials), routes each to the course or instructor layer, and writes it only after the instructor agrees. Patterns go in, never student names, scores or quoted text. Learned voice lives in the voice files, not the course `AGENTS.md` learning section.
+
+**`voicing` loads a two-layer voice: instructor + course (2.2.0).** The same dial settings,
+banned phrases and poka-yoke were copy-pasted across the DS250 / ITM327 / DS460 profiles.
+The skill now reads `~/.canvas/FEEDBACK_VOICE.md` (the instructor layer, new
+`INSTRUCTOR_VOICE.template.md`) first, then the course's `grading/FEEDBACK_VOICE.md`, which
+wins on conflict; either alone still works. Adds a "promote shared rules" step so the
+agent moves the repeated sections up for the instructor. The file is deliberately not
+`~/.canvas/config`, which stays credentials-only.
+
+**`cb_report_bug` redacts Windows home paths (#429).** The bundled cwd leaked `C:\Users\<name>` because only `/Users` and `/home` were handled, and `getpass` isn't the profile owner under the Codex sandbox. Also documents the Codex-on-Windows network + `UV_CACHE_DIR` prerequisites (learned note + README).
+
+**`peer_review_assign.py --only-user-ids` for late submissions (#424).** Creates only the
+missing pairs involving the named students (they review their groupmates, groupmates review
+them); other groups and pairs are untouched. Counts-only output and the dry-run /
+`--apply --allow-enrolled` gates are unchanged.
+
+**`grade_guardian` no longer blocks read-only use of toolkit scripts; `peer_review_assign.py --list-group-sets` (#423).**
+The run-catch exempted toolkit scripts only when the `*.py` token's TEXT contained
+`/lib/tools/`, so a bare `peer_review_assign.py` (a mention, or a shell sitting in
+`lib/tools/`) was read, matched its legitimate submission-comment write, and denied as
+"writes grades directly". It now exempts by where the file RESOLVES — an identically named
+script outside `lib/tools/` is still blocked. New read-only `--list-group-sets` finds the
+`--group-set-id` without scripting.
+
+**`student_quiz_time_extension` can grant extra attempts (#421).** New `--extra-attempts N`,
+`--manually-unlock`, `--extend-from-end-at MINUTES` (same `/extensions` endpoint). They
+require `--quiz-id` (never course-wide), work on untimed quizzes, and `--multiplier` is now
+optional when one of them is given. `accommodations` skill documents the highest-vs-latest
+score-keeping caveat.
+
+**`grader_push` accepts numeric / percent grades on `letter_grade` assignments (#417).**
+
+`validate_grade_for_grading_type` (#99) allowed only the 13 standard letters for a
+`letter_grade` assignment, so every score on a custom-scheme assignment was refused
+(`'2.5' is not a recognized letter grade`) — including the toolkit's own
+`grading_scheme_setup.py --preset performance-tiers`. Canvas reads a bare number as points and
+`NN%` as a percentage on a `letter_grade` assignment and maps the score through the attached
+scheme, so numbers are now legal there (regex, not `float()`, so `nan`/`inf` stay refused);
+junk like `E`, `P`, `2.5.1` and `1e3` is still refused. `grader_reidentify` reuses the same
+validator, so its earlier warning is fixed too. It failed safe (nothing reached Canvas), but
+blocked grading. Three new tests. Version 2.1.8.
+
+**`github_actions_setup.py` falls back to `~/.canvas/config` for a blank token or base URL.**
+
+The helper that saves Canvas settings as GitHub Actions secrets read only the course `.env`, so
+an install that keeps its token in the per-user `~/.canvas/config` (the file the toolkit rotates
+the token in) failed with "missing CANVAS_API_TOKEN" even though every other tool worked. A blank
+`CANVAS_API_TOKEN` or `CANVAS_BASE_URL` now falls back to that file; the course `.env` still wins,
+and `CANVAS_COURSE_ID` never falls back (enforced in the helper, not just by the loader). The
+dry run now prints where each value comes from (`<- ~/.canvas/config` or the `.env` path),
+never the value. 4 tests; the suite now ignores the developer's real global config. Version 2.1.3.
+
+**Grading runs on the instructor's own AI subscription — the `grading` skill now says so, and `grader_grade.py` points there (#402).**
+
+A faculty member on a FERPA-covered enterprise ChatGPT account asked the agent to grade
+de-identified submissions "without sending them to an AI provider," and it refused. The skill's
+step 1 sent it to `grader_grade.py`, which calls the Anthropic API (a vendor outside that
+agreement) and needs a key faculty don't have; the keyless session path was documented only in
+`canvas_grader.md`, so the agent read "grade it" as "use an external provider." The skill now
+has a "How grading runs" section: the session's agent *is* the grader (desktop app or IDE
+extension, no API key, data stays in the course folder), `grader_grade.py` is not for faculty,
+and "no AI provider" means no service beyond the session. `grader_grade.py` also names the
+keyless path when `ANTHROPIC_API_KEY` is missing and prints a startup note that it sends text to
+the API. Local-model grading stays unsupported. 2 tests. Version 2.1.2.
+
+**`COURSE_AUDIENCE=faculty`: a documented setting for faculty-only courses enrolled under the Student role (#403).**
+
+A course whose participants are faculty still reports them to Canvas as student enrollments,
+so `canvas_course_guard` called them "enrolled students" and pointed at section-ID advice that
+doesn't apply. Set `COURSE_AUDIENCE=faculty` in the course's `.env` (documented in
+`.env.example`) and the guard explains the context instead: "Faculty-only course … the
+Student-role enrollments are faculty, not students. Write safeguards are unchanged." It is
+**wording only**: the verdict, the write refusal and `--allow-enrolled` are untouched —
+faculty-only never authorizes a write by itself — and a Blueprint child keeps the stock
+text because that risk is content propagation regardless of who is enrolled. 5 tests.
+Version 2.1.1.
+
+**`grader_push --push` is now a review-first draft by default (minor).**
+
+Pushing grades and comments to a live course now holds the assignment on MANUAL posting
+first, so faculty see the work in SpeedGrader before students do. Previously an
+AUTOMATIC-policy assignment (the Canvas default) made everything student-visible the instant
+it was written. `grader_push` calls the new `grader_post_policy.ensure_review_hold()` before
+any write: AUTOMATIC is switched to MANUAL and verified by read-back (previous policy
+recorded in `.canvas/`), already-MANUAL is left alone, and an unreadable policy or a hold
+that doesn't stick **aborts the push with nothing written** (fail closed). Release with
+`grader_post_policy.py --release --apply`; abandon with `--restore --apply`. Opt out with
+`--publish-now` (or `--post`, which releases immediately) — an explicit instructor choice.
+`grade_guardian` now prompts the instructor to click before `--release --apply`, the one step
+that makes grades visible. `--release` is deliberately NOT added to `CONSTITUTIONAL_WRITERS`
+(it writes no grades or comments; the regression test would correctly reject the label).
+The end-of-push MANUAL-policy notice now reads as the expected next step, not a warning.
+Tests: 5 for `ensure_review_hold`, 4 for the `grader_push` wiring, 1 for the guardian prompt.
+Version 2.1.0.
+
+**`grader_post_policy.py`: review-first drafts — hold grades hidden, then release and restore.**
+
+`grader_push` on an AUTOMATIC posting policy (the Canvas default) makes every grade and
+comment student-visible the instant it is written, and nothing in the toolkit could change
+the policy or warned about it. New tool `grader_post_policy.py` (grading package, dry-run by
+default, `--apply` to write, `canvas_course_guard` before any write): `--status` (read-only:
+policy, recorded hold, count of graded-but-hidden submissions), `--hold` (switch to MANUAL
+and record the previous policy), `--release` (post graded work via GraphQL
+`postAssignmentGrades`, then restore the recorded policy), `--restore` (put the policy back
+without posting). Verifies by read-back after every policy write; if posting fails the
+policy is NOT restored so the work stays hidden. Counts only on the console; the state file
+holds course id, assignment id and one boolean. Writes no grades or comments, so it is
+registered `canvas_content_write` / `approval: always` and is deliberately NOT added to
+`CONSTITUTIONAL_WRITERS` (maintainer decision: it controls student visibility of grades).
+Grading skill gains a "Review-first draft" section. 29 unit tests. Version 2.0.22.
+
+**New Quiz API completeness gaps closed: settings whitelist, item-type fixture coverage, hot-spot media endpoint (#364).**
+
+Follow-up to the New Quiz content-sync work above. `_push_newquiz_content()`'s
+settings whitelist was silently dropping `multiple_attempts`, `result_view_settings`,
+and `filter_ip_address` — all documented, pull-captured fields an instructor could
+edit in a local sidecar and see no-op on push, no error. Now pushed correctly
+(sandbox-confirmed): `multiple_attempts`/`result_view_settings` as individually
+form-expanded nested keys, `filter_ip_address` as a flat key.
+`quiz_settings.filters.ips` is deliberately left out — sandbox-confirmed the write
+silently no-ops on Canvas's side regardless of encoding tried (form bracket-list,
+JSON array, JSON string), so pushing it would report success while discarding the
+value.
+
+**Also found and fixed while verifying the above against live sandbox data:** every
+boolean in the settings whitelist (not just the new fields) was form-encoding as
+Python's `str(True)`/`str(False)` — capitalized `"True"`/`"False"` — which Canvas
+reads as truthy in both cases, silently flipping any pulled `False` to `true` on
+push. Confirmed live before the fix (an untouched `False` field came back `true`
+after a push) and after (came back `false` correctly).
+
+`sandbox_new_quiz_fixtures.py` now covers all 12 documented writable
+`interaction_type_slug` values (previously 4: true-false/choice/essay/numeric) —
+added multi-answer, matching, categorization, ordering, rich-fill-blank,
+file-upload, formula, and hot-spot, each sandbox-verified to create and round-trip
+correctly. `hot-spot` uses a placeholder `image_url`, not a real uploaded asset.
+
+New lessons in `canvas_api_lessons_learned.md`: L28 (the settings-push findings
+above) and L29 — `GET .../items/media_upload_url`, an undocumented presigned-S3-URL
+endpoint for hot-spot media with a 2-minute upload window, discovered and probed but
+not yet consumed by any tool.
+
+The open `student_analysis` reporting bug (`grader_fetch_nq_responses.py`) is
+unchanged — still needs a live Test Student attempt cycle or a Canvas support
+ticket, tracked separately on #364 item 4.
+
+**New Quiz API: confirmed `/api/quiz/v1` supports content writes, sandbox-verified — production sync push opt-in (`CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=true`).**
+
+New Quizzes were documented in this project as having "no content/settings write
+support via the API at all — a platform ceiling." That was wrong: Canvas documents
+quiz CRUD and QuestionItem CRUD under `/api/quiz/v1`, confirmed with a sandbox probe
+(`new_quiz_crud_probe.py`) that creates, reads, updates, and deletes both a quiz and
+a QuestionItem end to end. `canvas_sync.py --pull` now tracks a sidecar hash so a
+locally-edited New Quiz sidecar is picked up as a push candidate; `--push` reconciles
+settings and QuestionItems (matched by Canvas ID first, exact title second — a
+re-bound/copied course still updates instead of duplicating), additive/update-only by
+default, with deletion separately opt-in via `CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE=true`.
+
+**Content push itself is opt-in** (`CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=true`, default
+off) — sandbox CRUD is verified, but only 4 of 12 documented writable item types
+have fixture coverage, and the reconciliation logic had no unit tests independent of
+the sandbox before this. Without the flag, `--push` still pushes assignment dates
+(unchanged behavior) and prints why content was skipped. New tests cover the gate
+itself and the matching/create/update/delete branching via mocked `_get_new_quiz`/
+`_newquiz_write`, including a guard against ever reaching a real `requests.patch`
+call in a unit test.
+
+New sandbox-only tools: `new_quiz_crud_probe.py` (narrow CRUD validation, not the
+production writer) and `sandbox_new_quiz_fixtures.py` (seeds/tears down a marked New
+Quiz with true/false, choice, essay, and numeric items for sync development).
+`grader_fetch_nq_responses.py` now authenticates its report-download request and
+surfaces a Canvas JSON error body clearly instead of misreporting it as malformed
+CSV — the underlying `student_analysis` report generation itself remains unresolved
+(`The specified resource does not exist`; tracked separately, not yet root-caused).
+
+Also corrected: `canvas_shell_create.py`, `canvas_quiz_questions.py`,
+`_course_rebind.py`, the `course-build` skill, and `canvas_api_lessons_learned.md`
+(L8) no longer claim New Quiz content has no write path at all — they now point at
+this sync workstream instead.
+
+**`local_feedback_join.py` — grade a course with no Canvas API, without the roster ever reaching an LLM (#339 Phase A).**
+
+Some courses run on another LMS entirely (Brightspace/D2L) with no API and no export
+— inputs are local-only: the instructor's notes/posts as files, and a roster CSV.
+The existing Canvas de-id/re-id pipeline (`build_deid_master.py` → `grader_deidentify_*.py`
+→ `grader_reidentify.py`) has no fetch step to hook into for a course like this. New
+tool covers the re-identify HALF, matching `grader_reidentify.py`'s exact boundary:
+reads a D2L Classlist roster CSV in-process, joins names into agent-drafted,
+code-keyed results at output time. The roster's own id column plays the same role
+`user_id` does elsewhere in this project's FERPA convention — no separate deid-master
+file needed.
+
+First name only by default; "First L." only for students who actually share a first
+name (computed against the whole roster, so a student's display name never changes
+run to run based on who else has results this time). The tool's own console output —
+dry run and `--apply` alike — never prints a name; the joined text exists only in the
+file `--output` writes. An unmatched results code (no roster match) refuses the whole
+run rather than writing a partial join.
+
+**Splitting the source files (a mixed discussion export by its per-student separators,
+or renaming already-per-student submission files to codes) is deliberately NOT built
+here — Phase B, follow-up comments on #339.** Also confirmed and documented: no new
+`grade_guardian` awareness was needed for this (its Canvas-write bypass detector
+requires an HTTP write verb AND Canvas-specific submission/grade-endpoint context — a
+purely local script never matches either), and the existing `.claude/ferpa_zone2.txt`
+extension point (#278) already covers non-Canvas name-bearing files generically, once
+declared.
+
+**Opt-in scheduled peer-review pairing for advanced users (#354).** Adds a
+timezone-aware scheduler around the existing idempotent peer-review pairing
+tool, course-owned YAML configuration and GitHub Actions templates, and an
+advanced-user setup skill. The workflow is not installed automatically; it
+starts in dry-run mode and requires an explicit repository-variable opt-in for
+scheduled Canvas writes.
+
+**`--approve`/`--approve-all` now require an interactive terminal (#343).**
+
+`cb_flatten.py --apply --approve-all` had no technical control distinguishing a
+live-human-approved invocation from an unattended/scheduled one — approval was gated
+by a documented norm only (an agent must relay the summary and get real confirmation),
+never checked in code. Closed the same way `grader_push.py`'s HG-5 gate already closed
+an identical hole (#241): `check_capability_consent()` now refuses `--approve`/
+`--approve-all` on any capability growth when `sys.stdin.isatty()` is False, rather
+than silently downgrading to a no-op or (worse) silently approving. Only fires when
+approval is actually being claimed on real growth — a routine unattended
+`cb_flatten.py --apply` with nothing new to approve is unaffected, and the normal
+interactive path (agent-in-chat relaying to the instructor, approved at a real
+terminal) is unchanged. No scheduled/cron invocation path exists in canvas-toolbox
+today, so this was latent, not exploitable — closed ahead of Claude Code's own
+scheduling tooling making an unattended `cb_flatten`/`cb_update` run a plausible
+future feature.
+
+**`canvas_shell_create.py` — place an already-existing item into modules, incl. 2+ at once (#355).**
+
+Follow-on gap from #349–#351: module placement only ever fired inside `create_shell()`'s
+success path, once, at creation time. Two real problems this closes: `--module-id` is now
+repeatable (`--module-id 111 --module-id 222`), so the same item can be placed into 2+
+modules — a confirmed real case (an assignment living in both a weekly module and a
+dedicated per-project module simultaneously); and a new `--place <kind> --title "..."
+--module-id <id>` mode places an already-existing item without creating anything, for
+when the item's module wasn't decided at creation time.
+
+Also fixes the "already exists" short-circuit: re-running `--draft ... --module-id X`
+against an item that already exists used to print "already exists — nothing to do" and
+return immediately, silently ignoring `--module-id` on that run. It now places the
+existing item into the requested module(s) instead (idempotently — a module the item's
+already in is reported, not duplicated).
+
+Sandbox-verified end-to-end (course 427808): created a quiz, placed it via `--place` into
+a module, placed it into a second module in the same run (confirming the first was
+reported idempotent, not re-added), then re-ran `--draft` create-mode against the now-existing
+quiz with a third `--module-id` and confirmed it placed rather than no-op'd. A real
+`canvas_sync.py --pull` correctly discovered and mirrored the quiz once per module, matching
+how a genuinely multi-module item already pulls today. Deleted afterward.
+
+**`canvas_shell_create.py` extended — page, discussion, module, and assignment-group shells (#351).**
+
+#349/#350 closed the create-vs-update gap for quiz/assignment shells. A follow-up sweep
+of `lib/tools/` (documented in `handoffs/parkinglot.md` and `docs/ROADMAP.md`) found the
+identical gap in 4 more object types: `canvas_sync.py`'s `_push_page()`/`_push_discussion()`
+require an existing `page_url`/`canvas_id`, and no standalone tool created a new Module
+or Assignment Group in a live course at all — both existed only inside `sync_to_new.py`'s
+whole-course clone. `canvas_shell_create.py` now takes `kind: page | discussion | module |
+assignment_group` alongside the existing `quiz`/`assignment`, same shape: unpublished
+create, read-back verification, idempotent by exact title, `canvas_course_guard`-gated.
+
+**New empirical finding, caught on a sandbox before this ever reached a real course:**
+Canvas's Assignment Groups API is the one endpoint (besides Discussion Topics) that does
+**not** accept a wrapped `{"assignment_group": {...}}` body — a wrapped `POST` returns
+`200` but silently creates a group named "Assignments" with `group_weight 0`, ignoring
+every field sent. Caught by this tool's own read-back-to-verify step doing exactly its
+job. **`sync_to_new.py`'s existing `create_assignment_group()` had the same bug**,
+shipped and untested since it was written — fixed alongside this PR, with a new
+regression test (`test_sync_to_new.py`) pinning the flat payload shape.
+
+**Sandbox-verified end-to-end** (course 427808): created a page, a discussion, a module,
+and an assignment group; re-ran each — correctly reported "already exists," created
+nothing; placed a page in the new module and confirmed `--module-id` is refused for
+`module`/`assignment_group` (neither is ever a module item); ran a real
+`canvas_sync.py --pull` in an isolated scratch course and confirmed the new module and
+its placed page were discovered and written to the correct local path with the correct
+schema, and the new assignment group appeared in `.canvas/index.json` with the correct
+`group_weight`. All sandbox objects deleted afterward.
+
+**`canvas_shell_create.py` — create a Classic Quiz or Assignment shell, unpublished (#349).**
+
+`canvas_sync.py --push` only ever `PUT`s: `_push_quiz`/`_push_assignment` require a
+`canvas_id` already in `.canvas/index.json` and refuse otherwise. There was no way to
+create a new quiz or assignment through the toolkit at all — confirmed on a real course
+(m119-master), where the instructor keeps an unpublished "Project # (template)"
+assignment specifically to duplicate in the Canvas UI, and had to create three new
+reflection quizzes by hand.
+
+New tool takes a small local draft JSON (title, description, points, dates, quiz_type
+or submission_types, assignment_group_id), creates the object unpublished, reads it
+back to verify, and optionally places it in a module. Deliberately does **not**
+duplicate `canvas_sync.py`'s own module-walking file/index-writing logic — that already
+works and is more involved than it looks; instead it tells the operator to run
+`canvas_sync.py --pull` afterward, which picks up anything placed in a module using the
+existing, proven path. Dry run by default, idempotent by exact title,
+`canvas_course_guard`-gated.
+
+Caught before it ever reached a sandbox: an early draft built payloads with
+form-encoded bracket keys (`"assignment[name]"`) sent as a JSON body — Canvas's JSON
+parser doesn't understand that wire format and would have silently dropped every
+field. Fixed to nested dicts matching `canvas_sync.py`'s own `_post()`/`_put()`
+convention, pinned by a regression test.
+
+**New empirical finding (L26):** a quiz's `points_possible` is derived from its
+questions and cannot be set at creation — sent in the payload, `201` comes back, but a
+read-back shows `null`. An assignment created the identical way persists the value
+exactly as sent. Verified on a sandbox; the tool tells the operator this rather than
+claiming a field is set when it isn't.
+
+**AGENTS.md — Toyota Quality Loop promoted to its own no-override principle (P-011).**
+
+Make-AI-Agents (the sister repo this project's behavioral discipline is sourced from)
+has moved Genchi Gembutsu / Jidoka / Poka-yoke from an example-driven aside into a
+formal, no-override principle — P-011, co-equal with P-001/P-003/P-007/P-010 — with
+explicit per-principle behavioral triggers. AGENTS.md's "Working style" section
+previously compressed this into one paragraph; it's now its own section, matching the
+same full form already shipped in `merge_cleanup.default_course_content()` for course
+repos (#317), so canvas-toolbox's own constitution and what it hands to consumers say
+the same thing. No behavior change — a documentation/discipline-citation alignment.
+
+**A fresh v2 flat-layout install silently lost real content and skipped real steps a nested install always had (#317 follow-up).**
+
+Found by actually running the bootstrap end-to-end in a scratch directory, not by reading
+code — the four pilots that validated #317 all migrated an *existing* nested install, so a
+genuinely from-scratch flat bootstrap had never been exercised.
+
+- **`cb_flatten.py`'s "fresh" AGENTS.md write was the bare toolkit constitution** — no
+  course section at all, silently dropping the Toyota quality-discipline block, the
+  grading pointer, the vendored-tools reminder, and the HERMES Course Context stub that
+  nested installs always got via `cb_init.py`'s `step_12`. Restored via one shared body
+  (`merge_cleanup.default_course_content`, flat/nested variants) both paths now draw from.
+- **`cb_flatten.py`'s own `main()` never installed the `.claude/CLAUDE.md` shim.** Claude
+  Code does not read `AGENTS.md`, only `CLAUDE.md` — so a course bootstrapped by
+  `cb_flatten.py` alone (before any `cb_update.py` run) had a constitution Claude Code
+  would never load at all, not just a missing course section. Now installed as part of
+  `cb_flatten`'s own apply flow.
+- **`cb_init.py`'s steps 10/11/12 gated on `is_subdir` alone**, conflating "not nested"
+  with "the maintainer's own toolkit dev repo." A v2 flat adopter is "not nested" but very
+  much a real course — Canvas sync, course `.gitignore`, and AGENTS.md handling were all
+  silently skipped. Now gated on `mode` (adopter vs. maintainer), the signal that already
+  existed for exactly this distinction.
+- `report_pyproject_deps()` now writes a minimal `pyproject.toml` when **none exists at
+  all** (never when one already exists — the #327 identity-clobber protection is
+  unchanged) — a truly fresh install used to leave a human hand-copying 14 dependency
+  strings before `uv sync` could even run.
+
+**`cb_report_bug.py --issue N` — comment on an existing issue instead of filing a new one (#275).**
+
+An agent that keeps investigating after filing routinely finds sharper evidence for
+the same defect; until now the only route was a second issue. `--issue N` posts to
+the worker's new `POST /comment` instead of `POST /bug` — mutually exclusive with
+`--title` (a comment has no title), same client-side scrub, `--dry-run`, and exit
+codes. Requires the paired edge-infra worker deploy (below); against the current
+production worker this returns 404 until that deploy happens.
+
+**Sister change, edge-infra `workers/bug-intake-worker`:** `POST /comment` accepts
+`{issue, body, ...}` and posts a GitHub issue comment — but **only for an issue
+number this worker itself filed** via `POST /bug`. Every successful `/bug` now
+records `filed:<number>` in the rate-limit KV (no ttl); `/comment` looks it up and
+refuses (403) any number it didn't file itself, so the maintainer's PAT stays
+scoped to "issues this pipe created," not "any issue or PR on the repo." If the KV
+namespace isn't bound, `/comment` refuses outright (503) rather than skip the
+check — `/bug`'s rate-limiting still degrades gracefully without KV, as before.
+`/bug` and `/comment` rate-limit independently (`rl:`/`rlc:` key prefixes) so
+filing a bug doesn't spend the budget for following up on it. **Needs a manual
+`wrangler deploy`** in edge-infra before `--issue` works against production.
+
+**`peer_review_summary.py` — per-student peer rating averages from a peer rubric (#331).**
+
+Read-only. Peer assessments are invisible on the submission (only the grading assessment
+shows there, L24), so this reads them from the rubric
+(`include[]=peer_assessments&style=full`), joins each to its reviewee through the
+submission id, and reports per-criterion means plus one overall figure (each criterion as
+a share of its maximum, so a yes/no and a 1-5 scale weigh equally). Only
+`peer_review`-type assessments count; an assessment by the reviewee themself is reported
+as self. Keyed by `user_id`, **points only** — assessor names and free-text comments are
+never read into the output — and rows resting on fewer than 3 assessments are flagged.
+Optional `--csv`. Verified against real Canvas assessments in a sandbox (grading excluded,
+peer counted); also records L24's finding that a second assessment by the same assessor
+on the same submission replaces the first. Completes the #331 tool set.
+
+**`peer_review_assign.py` — pair group members as peer reviewers of each other (#331).**
+
+Canvas cannot scope reviewers to a group on an individual assignment (D8), so this creates
+the pairings explicitly from a group set — self-signup or instructor-assigned, both read
+the same. For each group every member reviews each groupmate (never self); existing pairs
+are skipped, so re-running after late submissions or group changes is safe. Leaves out
+non-active-student members (Test Student, dropped), skips reviewees who have not submitted
+(`--include-unsubmitted` overrides), never deletes pairs, refuses group assignments.
+Dry run by default, `--apply` writes and reads back, `canvas_course_guard`-gated
+(`--allow-enrolled` on live courses). **Output is counts only** — Canvas returns student
+names on the member endpoints and the tool keeps only ids, printing neither. Read paths
+checked against a real Canvas sandbox; pairing behavior with real students is
+documentation-sourced (no enrolled students available to test). Follow-up:
+`peer_review_summary.py`.
+**`grade_guardian` no longer denies a write-only command just because a `| tail` follows it (#334).**
+
+The Zone-2 shell check tested `_RAW_READ` and the protected path against the WHOLE
+command string, so `python make_grader.py … build/out.js 2>&1 | tail -8` was denied:
+`tail` matched as a read and the output path matched as Zone-2, though `tail` only
+filters stdin. The credential check beside it was already per-segment; this brings the
+Zone-2 check in line without opening a hole.
+
+- Downstream `head|tail|less|more|nl` segments that name **no** Zone-2 path are ignored.
+  Still denied: a filter that names the path (`x | tail -n5 .review.csv`), a leading
+  `tail file`, `cat`/`open(`/`json.load` anywhere, and reads split across `;` or `&&`.
+- `python lib/tools/x.py` (no leading slash) is exempt like `./lib/tools/x.py` — the
+  bug-report tool was blocked by the guard it reports on. Same-command exemption as
+  before, so `cat lib/tools/x.py; cat <zone2>` remains a known gap of that exemption.
+- The denial message now names the matched read verb and path.
+- **Follow-up (#338): matching is now per command SEGMENT, aware of quotes and heredocs.**
+  A read verb and a Zone-2 path in different steps (`python -c "open('/dev/null')…" &&
+  ls build/`) are no longer one read, and a Zone-2 name that is only words in a text
+  heredoc (`cat <<EOF | wc -c` / `cat > note.md <<EOF`) is not a read. A heredoc body
+  counts as code only when its segment runs an interpreter (`python3 - <<PY`,
+  `cat <<EOF | python3 -`). Quoted code is one unit, so a `;` inside it cannot separate
+  the path from the read. Indirection stays denied: `f=<path> && cat $f`,
+  `for f in <path>; do cat $f; done`, `while read f; do cat $f; done < <path>`, and
+  `<path> | xargs cat`. Tightened as it loosened: 18 adversarial must-deny variants and 7
+  must-allow variants are pinned in tests.
+- Not adopted from the report: exempting `make_grader.py`/`make_tool.py` as sanctioned —
+  that would trust arbitrary course-repo scripts inside a FERPA hook; the fixes above
+  already let the reported command run.
+
+**`peer_review_setup.py` — create a peer-review assignment with a rating rubric (#331).**
+
+New tool: creates ONE unpublished assignment with peer review (anonymous by default,
+manual or `--auto-count N` assignment, optional `--group-category-id`) and attaches a
+peer rubric built from a compact spec (`yesno`, `1-5`, `none|some|strong`) that never
+grades. Dry run by default, `--apply` writes, idempotent by title (a same-titled
+assignment is reported, never edited; a missing rubric is attached on re-run), every
+write read back, `canvas_course_guard`-gated (`--allow-enrolled` for live courses),
+and reports whether Enhanced Peer Review is on. Only text/upload submissions — Canvas
+documents that quizzes/discussions/external tools cannot be peer reviewed but its API
+stores the flag anyway (L22). Verified end-to-end on a sandbox. Follow-ups in #331:
+`peer_review_assign.py`, `peer_review_summary.py`.
+
+**`grade_guardian`'s bypass-detection regex would not have caught a script mimicking
+`grader_quiz_clear_pending.py`'s actual write mechanism.**
+
+An audit of every sanctioned Canvas grade/comment writer's real payload against the
+pattern meant to catch bypasses of it found one real gap: a Classic Quiz grade can be
+changed WITHOUT ever touching `posted_grade` or an `/assignments/.../submissions`
+URL — `grader_quiz_clear_pending.py` zeroes a pending question's score via
+`PUT .../quizzes/{qid}/submissions/{id}` with `{"quiz_submissions": [{"questions":
+{q: {"score": 0}}}]}`, a shape `_CANVAS_CTX` didn't cover.
+
+- **`_CANVAS_CTX` now also matches `/quizzes/<anything>/submissions`**, mirroring the
+  existing f-string-tolerant `/assignments/<anything>/submissions` pattern. A
+  hand-written bypass mimicking the quiz-score mechanism is now denied — proven with
+  the actual bypass shape run through `evaluate()`, not just asserted.
+- **`AGENTS.md`'s constitutional wording corrected.** It named only `grader_push.py`
+  and `grader_standing.py` as sanctioned grade/comment writers; `grader_push_comments.py`,
+  `grader_letter_comments.py`, `grader_audit_workflow.py --fix`, and
+  `grader_quiz_clear_pending.py` are equally sanctioned and are now named.
+
+**`canvas_sync.py --push` unconditionally skipped every field for New-Quiz-backed
+assignments, including due/unlock/lock dates (#318).**
+
+Migrating a course from Spring to Fall term, 51 New-Quiz-backed quiz files had stale
+due/unlock/lock dates from the old term. Correcting the local `.json` files and running
+`--push` reported "Canvas-only: NewQuiz descriptions must be edited in Canvas UI (API
+not supported)" and silently acknowledged every one as done — 0/51 pushed. The code
+path skipped ALL fields for `item_type == "NewQuiz"`, not just quiz content/settings.
+
+- **`_push_newquiz_dates()`** pushes only `due_at`/`lock_at`/`unlock_at` via
+  `PUT /courses/:id/assignments/:id` — confirmed empirically, not assumed: a clean 200
+  for 25/25 dated New-Quiz assignments in the reporting course. The restriction is real
+  only for the quiz content/settings sidecar (`.newquiz.json` — items, quiz-specific
+  settings), which genuinely has no write support in Canvas's New Quizzes API; date
+  fields live on the standard Assignment object regardless of quiz engine.
+- **Deliberately narrower than `_push_assignment()`** — never sends `description`,
+  `submission_types`, or `grading_type`. Those weren't part of what was tested, and
+  touching `submission_types` on a New-Quiz assignment shell risks breaking its LTI
+  linkage.
+
+**`canvas_course_guard` blocked a due-date push to a course whose term hadn't started.**
+
+A section built before the semester — 25 students enrolled, course still `unpublished`,
+nothing visible to anyone — was treated identically to a live mid-term course: hard
+`exit(2)` on `--push`. The operator had 60 approved due-date changes and no path that
+wasn't "do it by hand in Canvas."
+
+- **New verdict `ENROLLED_UNPUBLISHED`.** The guard already fetched the course object;
+  it now reads `workflow_state` from it (no extra call). Enrolled + `unpublished` /
+  `created` / `claimed` + **not** a Blueprint child → advisory, `enforce()` proceeds
+  without `--allow-enrolled`. Students can't see the course, so enrollment count isn't
+  a live-exposure signal there. A published course, or any Blueprint child, still
+  hard-stops.
+- **`AGENTS.md` carve-out.** "A blocked gate means get the human, not add a flag" now
+  says explicitly that an instructor's specific instruction to use `--allow-enrolled`
+  for a named operation on a named course *is* getting the human — the agent confirms
+  scope and proceeds. The bar is: the agent must not reach for the flag on its own, or
+  read a vague "sounds good" as authorization. (An agent had refused a push the operator
+  had explicitly and specifically authorized.)
+- **First tests for the guard** (`test_canvas_course_guard.py`) — it was safety-critical
+  with zero coverage. Covers each verdict, the unpublished carve-out, Blueprint-child
+  precedence, override honored, and guard-API-error never blocks.
+
+---
+
+## [1.22.0] — 2026-08-15
+
+**Course dates push — and are verified, because Canvas may silently ignore them (#182).**
+
+`--migrate-from` (#294) made semester migration one command except for course dates, which still needed a manual trip to the Canvas UI. `_course.json` carried `start_at`/`end_at` and `--push` ignored them.
+
+- **`cmd_push` now writes course dates** via `PUT /courses/:id` when they change in `_course.json`.
+- **The write is confirmed by reading it back**, and this is the point rather than a nicety. Many institutions enable the account setting `prevent_course_availability_editing_by_teachers`, under which Canvas **returns 200 and keeps the old dates** for a teacher token — the operator who requested this feature hit exactly that ("dates not updated", no error). A fire-and-forget PUT would print *"✓ Course dates updated"* while nothing happened, which is #182's original bug — push claims success, the edit is discarded — reproduced one layer out. When the dates don't stick, the output names the account setting and points at Canvas → Settings → Course Details.
+- **`restrict_enrollments_to_course_dates` now round-trips too.** Without it, course dates govern nothing — the term dates win — so setting dates alone can "succeed" and change nothing an instructor can see.
+- **Timestamps are compared by instant, not string.** Canvas may echo an equivalent-but-differently-formatted date; a textual compare would report a successful write as a failure and send someone to their admin for nothing.
+- **`course_hash` only advances when everything round-trips.** Advancing it after a partial push is what made a discarded edit look clean in the first place.
+- `_course_late_policy_hash` → **`_course_pushable_hash`**, now covering late_policy *and* dates. #182's invariant is unchanged: the hash must cover exactly what push writes — too much and an unpushable edit (a course rename) shows as modified forever, too little and a real edit is silently dropped. Both directions are pinned by tests.
+
+---
+
+## [1.21.2] — 2026-08-14
+
+**`grade_guardian` read a docstring as evidence of a grade write (#297).**
+
+A legitimate course-setup script — creating unpublished Classic Quiz mirrors, writing no grades or comments — was blocked. The trigger was a line of **prose in its own docstring**:
+
+> *"the missed-stand-up justification comes in as a Canvas submission COMMENT instead"*
+
+`_CANVAS_CTX` carried a `canvas.*submission` catch-all that matched any line containing both words. The script's documentation of what it deliberately does **not** do was read as evidence that it does, and the operator had to run it outside Claude Code — defeating the point of the hook.
+
+- **Comments and docstrings are stripped before a body is matched.** The run-catch reads source looking for grade-write *code*; prose isn't executable and can't be evidence. Real payload literals (`"posted_grade"`) are kept — only `#` comments and bare-expression docstrings go. Fails open on anything unparseable, so a syntax error or a non-Python file can never quietly disable the check.
+- **`canvas.*submission` is replaced** with `/assignments/<anything>/submissions`, which matches the endpoint whether the ids are literal or interpolated in an f-string — the case the catch-all actually existed for — without matching English.
+
+**Deliberately not implemented:** the issue's Option 1 (whitelist by script name) and Option 3 (marker comment). Both are bypass vectors — an agent routing around the guard would name its script accordingly or add the marker. That trades a false positive for a hole in the guard's entire purpose.
+
+*A near-miss worth recording:* the first implementation rebuilt the source from tokens, which re-joined `requests.put(` as `requests . put (` and stopped `_WRITE_VERB` matching — silently disabling the guard completely. All three bypass fixtures passed straight through. The fix blanks spans in place so offsets survive; a test now pins it.
+
+---
+
+## [1.21.1] — 2026-08-14
+
+**The three things a semester migration trips over on the way in (#294 related).**
+
+- **Pull no longer crashes on an empty course.** Canvas sends an explicit `null` for empty rich-text fields, and `.get(key, "")` only defaults when the key is **absent** — a present-but-null passes `None` straight through to `write_text()`. An empty course nulls `syllabus_body`, which is the first thing a semester migration pulls.
+
+  Fixed the whole class rather than the reported instance: the same shape appears in **15 places** across `description`, `message` and `body`, so an assignment with no description, a discussion with no message, or a blank homepage crashed identically. All now use `.get(key) or ""`.
+
+- **A missing `markdown` package now says what to do.** It's a declared dependency, so `ModuleNotFoundError` on `--build` means the vendored toolkit was never synced after a pull — but the bare traceback sends people hunting for a package instead of running `cd canvas-toolbox && uv sync`.
+
+- **A stale-id push failure now names the fix.** Canvas answers a cross-course `PUT` with *"The specified resource does not exist"*, which reads like the assignment was deleted rather than like the ids belong to a different course. Four courses lost time to that before anyone identified it. The error now points at `--rebind` / `--migrate-from` with the current course id filled in — printed **once per run**, since 52 failing assignments would otherwise bury it 52 times.
+
+---
+
+## [1.21.0] — 2026-08-14
+
+**Semester migration: `--rebind` and `--migrate-from` (#294).**
+
+`canvas_id` is course-specific, so pull from course A and push to course B and every write becomes `PUT /courses/B/assignments/<A's id>` → *"The specified resource does not exist."* Four courses hit this in one week — 52, 131, 44 and 71 items — and it recurs three times a year plus on every master→section promotion.
+
+- **`canvas_sync.py --rebind NEW_COURSE_ID`** matches local sync state against the target course and re-points every id. Pages match on `page_url` (a real slug); assignments, quizzes and discussions match on title — exact first, then case/whitespace-normalized. Rewrites both places the id lives: `.canvas/index.json` **and** the markdown frontmatter. Dry-run by default.
+- **`canvas_sync.py --migrate-from OLD --to NEW --apply`** has Canvas copy the course (`course_copy_importer`), polls to completion, then rebinds. For the empty-course case, which is the normal one each semester.
+- **Ambiguous matches are refused, never guessed.** A duplicate title on either side stops that item and reports it. A wrong remap silently aims every future push — and any grade sync — at the wrong assignment, and nothing surfaces until someone spots marks on the wrong item. Unmatched and unidentifiable items are reported too; nothing is dropped silently.
+- **Stale `module_item_id` / `module_canvas_id` are cleared** on rebound entries rather than carried over. They belong to the old course, and a stale id is worse than an absent one because it looks valid.
+- **The course guard checks the TARGET**, not `CANVAS_COURSE_ID` — guarding the env var would verify the course you're migrating *away from*. `--migrate-from --apply` is guarded as a **write** (it creates content); `--rebind` as a read.
+
+**Why Canvas does the copying.** Stripping the ids and letting push create fresh was tried in the field and failed 44/44 with *"no canvas_id in index"* — every writer in `canvas_sync` is update-only, and there is no create path. Nor should there be: New Quizzes can't be created or edited through the classic API at all (`canvas_sync` already refuses them with *"Canvas-only: must be edited in Canvas UI"*), and a hand-rolled create path would silently drop them along with rubrics, question banks and file attachments. Both field workarounds — `create_content_migration()` and `.imscc` export/import — independently converged on Canvas's own copy. So Canvas creates the content; the toolkit re-points local state at it.
+
+*Verified against the live DS 460 migration: guard flagged the target correctly, 5 pages matched by slug, and it reported exactly the 52 unmatched assignments named in the issue.*
+
+---
+
+## [1.20.4] — 2026-08-07
+
+**`~/.canvas/config` is now `source`-able, and ad-hoc scripts are told how to load it (#288 follow-up).**
+
+Two field agents independently ran `source ~/.canvas/config && python …` and got nothing. A plain `KEY=value` line sources into a **shell variable**, which no child process inherits — so the token was there and invisible. Both concluded it was missing; one offered to put a token back in `.env`.
+
+The toolkit never noticed because it parses the file directly. The gap only appears for everything *outside* the toolkit — ad-hoc scripts, and course-local `tools/*.py` that read `os.environ` after loading `.env`. Those worked before consolidation and silently stopped afterward. That class of consumer wasn't considered when the migration was designed.
+
+- **The file is written with `export`.** Sourcing now works, and python-dotenv parses the prefix unchanged, so one file serves the toolkit, the shell, and any script that reads `os.environ`.
+- **`cb_update` adds the missing prefix to an existing config** (`--apply`), preserving comments and re-asserting `0600`. Idempotent; a commented-out line is left alone.
+- **The pointer block gives agents the two-line idiom** for loading credentials in an ad-hoc script, and states plainly that `env | grep CANVAS` showing only `CANVAS_BASE_URL`/`CANVAS_COURSE_ID` is normal — the token isn't exported into a session, and its absence there proves nothing. Both agents treated that output as evidence of misconfiguration.
+
+*Verified end-to-end: `source ~/.canvas/config` → child process sees the token → Canvas returns 200.*
+
+---
+
+## [1.20.3] — 2026-08-07
+
+**Tell agents where the Canvas token actually lives (#288 follow-up).**
+
+A field agent opened a course `.env`, found no `CANVAS_API_TOKEN`, and reported *"API Token: Missing — Canvas is not accessible."* The token was resolvable the whole time; the toolkit in that repo returns it correctly from `~/.canvas/config`. Nothing told the agent that file exists.
+
+Worse, its proposed fix was to add a token back into `.env` — which would shadow the global file and silently reinstate the stale-copy problem consolidation removed. One helpful agent could undo the migration on a repo and nobody would notice until a token rotation.
+
+- The **pointer block** injected into every consumer `AGENTS.md` now states the resolution order (environment variable → repo `.env` → `~/.canvas/config`), says plainly that a `.env` without a token is the *expected* state on a multi-course machine, and forbids adding one back.
+- It directs agents to check reachability by running `cb_update` and reading its `token check:` line rather than inspecting files — and notes that `REJECTED` most often means the token needs **accepting** in Canvas settings, since it stays listed as active the entire time it doesn't work.
+- The block is self-healing, so every consumer picks this up on their next `cb_update` without touching course-specific content. Verified against a real consumer `AGENTS.md`: detected as stale, refreshed, idempotent on re-run.
+
+*No code changed — the credential path was already correct. What was missing was any way for an agent to know it.*
+
+---
+
+## [1.20.2] — 2026-08-07
+
+**The credential guard denied its own documented escape hatch (#288 follow-up).**
+
+The denial message tells operators to inspect key names with `grep -o '^[A-Z_]*=' <file>`. A field agent ran exactly that, piped to `head -10`, and was blocked — because `head` appeared *somewhere* in the command and the check scanned the whole string. A guard that refuses the command its own message recommends teaches people it's arbitrary, and that's how one stops being respected.
+
+- **The check is now per-segment.** A pipeline/compound command is split on `|`, `;`, `&&`, `||`, and only the segment that actually names the credential file is judged. `grep -o … | head` passes because the only thing reaching `head` is key names; `cat file | head` still blocks because the segment touching the file *is* the raw read.
+- **Plain `grep` on a credential file now blocks** unless it's the sanctioned anchored key-name form. `grep '' ~/.canvas/config` prints every line, token included — "it's only a grep" was never safe. This hole predates the segment change; writing the test table is what surfaced it.
+- **Content filters count as reads** on credential files: `cut`, `awk`, `sed`, `tr`, `xargs`. `cut -d= -f2-` is precisely how you extract a token. Not applied to Zone-2 files, where the constitution explicitly permits the filtered `grep <code> … | cut -f1,2` verification.
+- Legitimate operations stay open: `chmod`, `rm`, `test -f`, `wc`, `ls`, `stat`, and grepping source code for the variable name.
+
+25 cases are now pinned in the suite, covering both directions. The one that would have caught the original bug is the denial message's own text, piped — which is the check I should have written when I wrote the message.
+
+---
+
+## [1.20.1] — 2026-08-07
+
+**`cb_update`'s token check was testing the wrong thing (#288 follow-up).**
+
+Five consumer repos reported `token check: REJECTED` on the same day the operator's `curl` against `~/.canvas/config` returned `200`. The tool was right that *something* was wrong and wrong about what.
+
+`cb_update` is not a Canvas tool and never called `load_env()`. `check_token()` read a bare `os.environ` that nothing had populated — so it **never looked at `~/.canvas/config` at all**. On a clean environment it reported `no-token`; where a stale value happened to be present in the process environment, it reported `REJECTED` against that. The credential it was supposed to be verifying was never sent.
+
+A check that tests something other than what the tools use is worse than no check: it sent an operator to regenerate a working token, twice.
+
+- `check_token()` now resolves credentials through `load_env()` first — the same environment variable → repo `.env` → `~/.canvas/config` chain every tool uses. Verified on a real repo: `no-token` before, `valid` after, same file and same token.
+- A test pins that the credential actually reaching Canvas is the resolved one, by capturing the `Authorization` header rather than trusting the returned status.
+
+*Also worth knowing:* `load_env()`'s `__file__`-anchored fallback walks up from `lib/tools/` and finds a **vendored toolkit's own `.env`** before the course root's. Consumers don't normally have one, but a maintainer checkout does — and it silently wins over the global file. If `canvas-toolbox/.env` exists on your machine and carries a token, delete that line.
+
+---
+
+## [1.20.0] — 2026-08-06
+
+**One place to rotate the Canvas token — and the guardrails follow it there (#288).**
+
+Canvas now expires API tokens every 29 days across all institutions. An operator running five course repos was editing five `.env` files a month, and the one they forgot 401'd silently until a grading run failed — which is exactly what happened on 2026-08-06, blocking eight courses.
+
+- **`~/.canvas/config` global fallback**, resolved in `_env_loader.load_env()` — the one function all 90 tools already call, whose docstring anticipated precisely this ("a future improvement, e.g. multi-file precedence, lands in ONE place instead of twelve"). Precedence is unchanged and conventional: environment variable → repo `.env` → global. Demoting the env var, as the issue proposed, would have broken CI and one-off `CANVAS_API_TOKEN=x uv run …` overrides.
+- **An empty value counts as absent.** `cb_init` scaffolds a bare `CANVAS_API_TOKEN=` into every new repo; treating that as a value would make each new repo shadow the global file with an empty string and break on day one. A real repo in that state already existed in the field.
+- **The global file takes an ALLOWLIST — `CANVAS_API_TOKEN`, `CANVAS_BASE_URL` — and never a course id.** This is the safety property, not an oversight. `canvas_course_guard` (#27) exists because a stale `CANVAS_COURSE_ID` silently sends writes to the wrong course; a global one would manufacture that. An allowlist rather than a denylist because one field repo carries **eight** course-id-ish keys (`S1`/`S2`/`S3_COURSE_ID`, `BLUEPRINT_`, `MASTER_`, `PROTECTED_`, `SANDBOX_`), and missing one means grades in the wrong course. A course id in the global file is ignored *and reported*.
+- **Parsed with python-dotenv, not by hand.** `export CANVAS_API_TOKEN="1234~ab#cd"` defeats a naive `startswith()`, keeps the quotes, and truncates at the `#` — each silently, leaving "no token found" while the token sits in the file.
+- **`cb_update` migrates the installed base**, which is the whole problem — `cb_init` gets new repos right for free. It detects multi-course from sibling repos (directory names only; it never reads another repo's `.env`), consolidates the token, and **comments out** the local copy rather than deleting it. Idempotent and self-consolidating: run it in any repo, in any order, re-run freely. Single-course operators are untouched — a repo tool writing secrets into `$HOME` needs positive evidence, and the detection fails safe toward "single". `--multi-course` / `--single-course` override.
+- **When there's no token worth seeding, it scaffolds the file empty at `0600`.** The moment anyone consolidates is the moment their token expired — that's the reason they're there — so every local copy may be stale.
+- **`cb_update` now verifies the token** with one read-only `GET /users/self`: `valid` / `REJECTED` / `unreachable` / `no-token`. Consolidating rotation says nothing about whether the token is *current*, so the failure mode was otherwise unchanged. `unreachable` is deliberately distinct from `REJECTED` — reporting a network blip as a bad credential would send someone to regenerate a working one, and `cb_update` has always worked offline. `--no-token-check` opts out.
+- The `REJECTED` message names **three causes that are indistinguishable from outside**, led by the one found the hard way: a user-generated token can need **accepting** in Canvas → Account → Settings, and is listed as active the entire time it doesn't work.
+
+### The guardrails moved with the credential
+
+Consolidation made the token a better target: five repo-local gitignored files became one well-known path holding the single credential for every course, outside any repo.
+
+- **`grade_guardian` now covers credentials**, extending the existing hook rather than adding a second one that could be missing or inert. Graded on purpose: `~/.canvas/config` blocks both `Read` and shell display, since it holds a credential and nothing else; `.env` blocks raw shell display only, because blocking `Read` would also block `Edit` (the harness requires a read first), leaving blind whole-file overwrite — worse than the leak it prevents. `.env.example`, `.envrc`, and key-name inspection (`grep -o '^[A-Z_]*='`) stay allowed.
+- It catches the form that **actually leaks a token**: not `cat`, but a script calling `.read_text()` and printing. Mistake-proofing that only covered `cat`/`head` would have missed the real incident this was built from and felt safe.
+- **The pre-push guard blocks a committed credential too.** A pushed token is worse than a pushed name in one way that matters: it's usable by anyone who finds it, with no institutional relationship required, and revocation is the only remedy.
+
+*Verified end-to-end on a six-repo installation: migration applied, all six resolving the global token, all authenticating.*
+
+---
+
+## [1.19.1] — 2026-08-04
+
+**Went and looked at what a faculty member actually sees. Found one thing working by accident and one nag that shouldn't exist.**
+
+### The VS Code path works — and now can't silently stop working
+
+A blocked push had never been observed in a GUI, only in a terminal. Read VS Code's git extension (`dist/main.js`) and ran a real blocked push against it. Its error path is `msg = stdout ? lines[last] : lines[0]`, shown in a **modal** dialog with the full text behind *Show Command Output*. So the instructor gets exactly one line of ours, and it happens to be the right one.
+
+That depends on two properties that are invisible in the source and silent to break:
+
+- **The first non-empty stderr line must stand alone.** Add a preamble like "Checking commits…" and the modal shows *that* instead of the denial.
+- **The hook must write nothing to stdout.** If stdout is non-empty VS Code takes the *last* line — and git appends its own `failed to push some refs` there. One stray `print()` replaces the whole message with something useless.
+
+Both are now pinned by tests that port VS Code's algorithm verbatim, verified by breaking each property and confirming the suite stops.
+
+### The Zone-2 nudge no longer fires at everyone
+
+1.16.0 shipped a prompt to create `.claude/ferpa_zone2.txt` on any repo lacking it — which is nearly every Canvas course, on every run, forever. The built-in patterns cover a Canvas course completely, so that was homework nobody owed. It's the exact failure #278 was filed about (a guardrail so noisy it gets tuned out), reintroduced one layer up by the fix for it.
+
+Now it fires only where it's actionable: a repo with no Canvas course configured. The pattern **count** still prints everywhere, because that's a fact rather than a chore. A Canvas repo that does keep its own name-bearing files gets pointed at the file by `print_ignore_coverage`, which fires on evidence.
+
+Net for a normal Canvas course: `cb_update` gained one status line across 1.16.0–1.19.0, not four.
+
+---
+
+## [1.19.0] — 2026-08-04
+
+**A FERPA guard on the git layer: `grade_guardian` can't see `git push`, and a push can't be undone (#285).**
+
+The toolkit protected the agent layer well and the git layer not at all. All three incidents in the constitution's record are agent-side — which isn't evidence the git layer is safe, only that it hadn't been exercised.
+
+A `pre-commit` guard isn't sufficient. It misses anything committed before the hook existed, with `--no-verify`, on another machine, or **anything correct at commit time that a later ignore-rule change exposes**. That last one actually happened: a consumer inverted a grading ignore block from deny-with-allowlist to source-tracked-by-default, and the blanket line removed turned out to be the sole cover for three other name-bearing paths. Nothing in that sequence is visible to a commit hook.
+
+- **New `lib/tools/ferpa_pre_push.py`**, installed by `cb_update` at `.git/hooks/pre-push`. Checks the **commit range**, not the working tree — history is what gets published, and a later commit deleting a file doesn't unpublish it. Handles the new-branch case (`--not --remotes`) that a naive `remote..local` gets wrong.
+- **One pattern list, not two.** It reads the same `.claude/ferpa_zone2.txt` as `grade_guardian`. A second list would drift, which is precisely the 1.16.0 bug one layer down.
+- **Graded, not all-on.** Path checks by default (cheap, deterministic, near-zero false positives). Content scans — uid→name maps, roster surnames — opt-in via `.claude/ferpa_scan_content`, because surname matching trips on ordinary prose, citations and package names, and for an operator who can't read the regex that's an unexplainable wall in front of their own work. It never silently degrades: if a scan is off, the denial says so.
+- **The denial is written for the person who hits it.** A blocked push lands on someone trying to share their work, and "rewrite history" is beyond most faculty — so the message leads with the non-destructive fix (a fresh branch from a clean tree), then history rewriting with a caution, then how to narrow a false-positive pattern. A message that only says what's wrong produces `--no-verify`.
+- **Filenames are withheld from output.** A matched filename may itself be a student name; the report names directories only.
+- **`cb_update` reports name-bearing directories git isn't ignoring** — catching the ignore-restructure class at update time, blocking nothing.
+
+**Not `core.hooksPath`.** The issue proposed it, since hooks aren't cloned. But git consults `core.hooksPath` *instead of* `.git/hooks/`, so setting it makes an existing `.git/hooks/pre-commit` inert — and `pre-commit install` then refuses to run, so it can't be recovered. That would silently disable the ruff/actionlint gate in this repo and any consumer using the pre-commit framework: the same "installed and enforcing nothing" failure #278 was filed about. Installing to the path git already reads has no such collateral, and the not-cloned problem is solved by `cb_update` being the per-clone step. A regression test pins that an existing `pre-commit` hook survives installation.
+
+*Reported, with a working implementation, from a Brightspace course repo.*
+
+---
+
+## [1.18.0] — 2026-08-04
+
+**The output rule gets the half it was missing: what to write, not just what not to (#280).**
+
+1.15.0 made the FERPA output rule unconditional — codes, never names. Correct for everything written *about* a student, and unworkable for text written *for* one. A discussion reply is name-addressed by construction: the artifact IS the student-facing text, its destination is that student's own thread, and it carries no score.
+
+Filed as a request for a facilitation carve-out; the reporter then withdrew that ask and argued against it themselves, on the grounds that an exception you must classify into at the moment of writing is the wrong shape. Shipping their replacement instead.
+
+- **Zone 2-Adjacent now covers authored outputs, not just files you read.** The tier was defined as "files you legitimately READ that carry names" — all inputs. Student-facing text you WRITE is now explicitly in it, rather than filed there by analogy.
+- **The naming convention governs the TEXT, not the file:** given name plus last initial in student-facing text. Documented as **exposure minimization, not de-identification** — in a small section a first name plus an initial usually resolves to one person, and the student's full name is already on the thread the draft is destined for. What it limits is what accumulates in the repo and in transcripts. Labelling it de-identification invites "…therefore it's safe beside a grade," which is the exact boundary this rule exists to hold.
+- **Operator-facing scaffolding** — what you need to locate and confirm the right thread — may carry full names, gated on a **necessity-for-navigation test** rather than a field list: if removing it wouldn't make the artifact harder to find, it isn't scaffolding. A peer's name is called out as the sharpest case, since the convention bans peer mentions. Must live under an already-gitignored path, because protection that ships with the directory survives edits to the root ignore file.
+- **Operator-supplied names are scoped to the turn.** A name you were just handed may be used conversationally in that turn — repeating it discloses nothing the operator didn't just write, and refusing teaches them the rule is unusable. It must not be persisted beyond it.
+- **The hard line is unchanged and unconditional:** a name never appears beside a score, a rubric criterion, a grade band, or a standing.
+- The shipped text says plainly that **the judgment call moved rather than disappeared** — from "is this a facilitation draft?" to "is there an evaluation next to this name?" The second is checkable; the first is an inference about intent. A reader told "no classification needed" stops checking.
+- The `voicing` skill — loaded whenever student-facing text is drafted — carries the convention, so it's present where the decision is actually made.
+
+---
+
+## [1.17.0] — 2026-08-04
+
+**The consumer can supply the roster: a documented identifier-map contract for courses with no LMS API (#279).**
+
+`cb_init`/`cb_update` modelled two repo shapes — vendored-into-Canvas, and standalone toolkit. There's a real third: vendored into a course repo with **no Canvas at all**, wanting everything except the Canvas API — the constitution, the skills, `grade_guardian`, the FERPA zone discipline, and the N-pass consensus grading method, none of which touch Canvas.
+
+The follow-up on the issue sharpened it from "declare a mode" to the thing that actually costs manual effort: the toolkit assumes one canonical student identifier because Canvas hands you one. A consumer without an API has several and no authoritative mapping between them.
+
+- **`build_deid_master.py --roster-json <path>`** builds the master from a local file and **reads no credentials at all**. The contract is deliberately the shape Canvas already returns, so everything downstream — deid codes, `.deid_master.csv`, `.known_names.txt`, de-id, re-id, push — works unchanged. Validation is strict and loud (missing `id`/`name`, non-integer `id`, malformed JSON, and **duplicate ids rejected rather than collapsed**): a hand-built identifier map is exactly where a silent error becomes a misattributed grade.
+- **New `org_id` column** in `.deid_master.csv` for the institution's id — D2L `OrgDefinedId`, Canvas `sis_user_id`, same concept, so Canvas repos get it populated too. **Stored, never a key.** The reporting consumer measured *zero* overlap between the two id spaces across a 25-student section, so treating them as interchangeable silently misattributes grades. Appended last and readers use `csv.DictReader`, so a master written before this release still parses — no rebuild required.
+- **`cb_update` names the third shape** when no Canvas course is configured: which tools are inert, which of the toolkit still fully applies, and the way through (`--roster-json`, `.claude/ferpa_zone2.txt`). It reports what it *observed* rather than asserting a mode — absent credentials aren't proof a course isn't on Canvas, and telling someone their tools are inert when they aren't is its own failure. Silent for configured Canvas repos.
+
+*Reported from a Brightspace course repo running the toolkit since 1.8.0.*
+
+---
+
+## [1.16.0] — 2026-08-04
+
+**`grade_guardian`'s FERPA set is extensible, and says what it actually covers (#278).**
+
+The Zone-2 pattern set was hardcoded to Canvas workflow filenames with no extension point. A non-Canvas consumer got the hook installed, got told `present`, and was protected against nothing — their name-bearing files had *zero* overlap with the pattern set. As the reporter put it, that line is true and misleading in the same breath: "present" reads as "covered."
+
+- **Course-local `.claude/ferpa_zone2.txt`** — one regex per line, `#` comments, unioned into both matchers. Consumer patterns are never anchored, since over-matching only blocks more reads while under-matching leaks. Invalid patterns are dropped rather than raised (a guardrail must never brick a session) but are reported loudly, because a silently-ignored pattern is the same false confidence in a new costume.
+- **`cb_update` prints the active pattern count** and, on a repo with no extension file, names the file to create. "Present" is no longer something the operator has to interpret.
+- **One source list, two compiled forms.** `_FERPA_PATH` and `_FERPA_FILE` were two hand-maintained regexes carrying a "kept in sync by hand" comment — and had already drifted: one was case-sensitive, and they disagreed on `.*` vs `[^/\\]*`. Both now derive from one list. **The path form is now case-insensitive**, closing a real hole: on a case-insensitive filesystem (macOS default) `Read .DEID_MASTER.csv` passed a block that `cat` caught.
+- **A D2L/Brightspace Classlist export is blocked out of the box.** It's the complete identity join for a section — name, username, email, and institutional id, one row per student — and it's the file most likely to be sitting in a downloads folder. Shipped as a default rather than left to config: the whole complaint is a hook that enforces nothing, and an unconfigured consumer would still be exposed on their most identifying artifact. The course code, term and timestamp around it vary; `Classlist_Export` is D2L's own export naming and doesn't. Costs Canvas repos nothing.
+
+*Reported from a Brightspace course repo running the toolkit since 1.8.0.*
+
+---
+
+## [1.15.1] — 2026-08-04
+
+**Fix the 1.14.1 gitignore lines, which matched nothing they were meant to match (#277).**
+
+`ensure_gitignore()` emitted `.claude/skills/<name>/` **with a trailing slash**. In gitignore a trailing slash matches *directories only*, and `install_skill_symlinks()` creates **symlinks** — which git treats as files. So the corrected ignore set matched none of the artifacts the tool actually creates: on migration, all eight toolkit skills flipped to untracked, and a `git add -A` would have committed eight symlinks pointing into the gitignored vendored toolkit. Regression introduced by the #271 fix in 1.14.1; shipped in 1.14.1 and 1.15.0.
+
+- **Emit the pattern without a trailing slash.** A slashless pattern matches both the symlink and the real directory of the Windows copy fallback, so it's correct on either install path.
+- **Migrate the 1.14.1/1.15.0 lines too**, not just the pre-1.14 blanket line — otherwise every repo that took the last two releases keeps the broken patterns. Multiple legacy lines collapse to one corrected set, in place.
+- **The tests now ask real git about a real symlink.** The 1.14.1 tests shelled out to `git check-ignore` but passed it a trailing-slash *path*, which git resolves as a directory — a directory-only pattern matched a directory-shaped query, and the assertion confirmed itself. Two tests now install the actual symlink and assert on `git status --porcelain` of the worktree, pathspec-scoped so the vendored originals can't be mistaken for the links pointing at them. Verified by reintroducing the bug: 6 tests fail, including both real-git ones.
+
+*Reported by a Brightspace consumer running `cb_update --apply` at 1.15.0.*
+
+---
+
+## [1.15.0] — 2026-07-30
+
+**FERPA output discipline: being allowed to READ a name never makes you allowed to PRINT one (#254).**
+
+The constitution had input discipline (don't read `.deid_master.csv`) but no output rule. A 2026-07-28 field incident exposed the asymmetry: an agent read names out of a *legitimately readable* working file (`_computed_grades.csv`) and printed them next to grades. No read rule can catch that — the read was allowed.
+
+- **New Zone 2-ADJACENT file class** — `_computed_grades.csv`, `_gradebook_canvas.csv`, `_actual_grades.csv`, `FINAL_REVIEW_COMMENTS_*.md`. Read them freely; never echo a name out of them. Fills the gap between "never read" (Zone 2) and unclassified.
+- **The output rule is now unconditional** — students are referred to by `user_id`/`deid_code` in every response, summary, table, and commit message, *regardless of which file the name came from*. Added ✅/❌ pairs drawn from the actual incident phrasing.
+- The `grading` skill — where the incident happened — names the three working files it has you read and points at the constitution.
+- Incident note now records all three (2026-07-01, 2026-07-02 read failures; 2026-07-28 output failure) so the two directions are visibly distinct.
+
+Phases 1–2 of #254. Phase 3 (automated pre-output scanner) is **not** implementable as specified — no Claude Code hook can inspect or block assistant prose — and remains open for a scoped-down design; see the issue thread.
+
+---
+
+## [1.14.1] — 2026-07-30
+
+**`cb_update` no longer gitignores the course's OWN skills (#271, #272).**
+
+`ensure_gitignore()` appended a blanket `.claude/skills/` — right for the toolkit's symlinks, wrong for a skill the course authored in that same folder. `cb_update` already models the distinction (`install_skill_symlinks()` returns `skip-course-owns` for a real directory it must not clobber) and then ignored those directories anyway.
+
+It failed *quietly*: `.gitignore` doesn't affect already-tracked files, so nothing broke at apply time. It bit the **next** course-owned skill added — untracked and ignored, so `git add -A` skipped it, `git status` never listed it, and it was simply never committed. Reported by a non-Canvas consumer (Brightspace) using the toolkit for its knowledge library and skills architecture, with six course-owned skills of its own.
+
+- **Ignore the toolkit's skills by name** (`.claude/skills/grading/`, …) instead of the directory. The ignore set now matches exactly what the tool creates, so anything classified `skip-course-owns` is protected **by construction** rather than by a negation list the consumer has to remember to extend. Fails safe in the right direction too: a newly shipped toolkit skill shows up as a tracked symlink (visible, trivially fixed) instead of a course-owned skill vanishing without a trace.
+- **Existing repos are migrated, not just new ones.** The old code returned `present` the moment it saw the blanket line, so a changed emit alone would have fixed only fresh repos and left every already-updated consumer — including the reporter's — broken. `--apply` now replaces a legacy blanket line in place (`migrated`), preserving surrounding entries and any consumer-added negations.
+- Consumers who added negations or a `pre-commit` guard as a workaround can keep them; they're harmless once the blanket line is gone.
+
+---
+
+## [1.14.0] — 2026-07-29
+
+**Close the shell FERPA hole (`cat .keymap.json`) and codify "letters are read, not parsed" (#270).**
+
+Two hardenings against the two failure modes a field session exposed — an agent trying to *reconstruct* the de-id map after being blocked, and a script that *fabricated* student claims by regexing prose.
+
+- **`grade_guardian` now blocks a raw READ of a Zone-2 file in the shell.** The Read-tool block never covered `cat`/`head`/`tail`/`less`/python `open()`, so an agent denied `Read .keymap.json` reached for `cat .keymap.json` to rebuild the code↔user_id map. The Bash branch now denies a raw-display verb applied to a Zone-2 file, and points to `grader_reidentify` (which reads the keymap internally). Deliberately **still allows** the sanctioned verification the constitution permits — `wc -l`/`ls`/`stat` and the filtered `grep <code> … | cut -d',' -f1,2` — and exempts `lib/tools/` readers. Case-sensitive so git `HEAD` isn't mistaken for `head`.
+- **"Final letters are READ, not parsed" is now a rule, not a lesson.** A field script regex-"extracted" a requested grade from students' prose and emitted *"you requested an A"* to students who asked for a C. The constitution gains a grounding principle (any claim you repeat to a student comes from reading their letter in full; structured data may be parsed, prose may not — read it or abstain), and the `grading` skill carries the detailed rule.
+
+---
+
+## [1.13.0] — 2026-07-29
+
+**`grader_push --roster-csv`: comment on non-submitters (a 0 / no-submission student) by user_id (#269).**
+
+The file-keyed push builds its set from submission files, so a student who never submitted has no `.review.csv` row and is unreachable — but instructors still need to leave them feedback. In Canvas, a non-submitter's submission object exists (empty, `unsubmitted`) and *does* accept a comment; you just have to address them by user_id instead of a file.
+
+- **New `--roster-csv <path>`** — a CSV with a `user_id` column plus a `comment` (inline) or `comment_file` (path) column. Posts **comment-only** straight to `/submissions/<user_id>`, reaching non-submitters. Grade untouched; disclosure tag applied (pass `--disclosure script` for an instructor-written note); **still gated by the `grade_guardian` pop-up** (it's a comment push with `--push`). Idempotent — a user already in the push log is skipped unless `--force`, so re-runs don't stack a second comment.
+- Pure loader `load_roster_comments` (unit-tested); the `grading` skill documents the non-submitter path.
+
+---
+
+## [1.12.0] — 2026-07-29
+
+**Route the grading path at the right tool: grader_push refuses No-Submission columns and points to grader_standing; the pointer block drops the stale terminal-confirmation wording (#268).**
+
+Two "wrong guidance sends the agent off a cliff" fixes from the field.
+
+- **Submission-type boundary in `grader_push`.** A field agent ran `grader_push --grade-only` on a No-Submission "Your Grade" column, hit the regrade gate, and thrashed toward `--force` and the raw API. grader_push already fetches the assignment; it now reads `submission_types` and, on a No-Submission / on-paper / not-graded column, **refuses up front and points at `grader_standing`** (roster-keyed, no regrade gate) — the right tool for value grades on a standing column. `--comments-only` is still allowed there (comments attach to any submission object). The `grading` skill gains a front-loaded "which push tool?" discriminator so agents route correctly *before* hitting the wall.
+- **Pointer-block grading text updated to the chat-approval model.** The sentinel block injected into course `AGENTS.md` still described the pre-1.9.0 flow — *"`--mark-reviewed` (type `reviewed`) → `--push` (type `push`); `--yes` does not bypass review."* That's wrong since 1.9.0/1.9.1. It now says: `--yes` is honored (no terminal), and `grade_guardian` fires an in-chat pop-up at **both** the review and the push (#264/#265). Existing course repos self-heal the wording on the next `cb_update --apply`.
+
+---
+
+## [1.11.0] — 2026-07-29
+
+**New `improve` skill: a local continuous-improvement kanban (`IMPROVEMENTS.md`) so course findings are tracked to done, not lost in one-off letters.**
+
+Audits and field sessions kept surfacing "should fix / should try" items that landed in chat or a handoff letter and were gone by the next session. The `improve` skill gives each course a single git-tracked kanban board.
+
+- **`IMPROVEMENTS.md` at the course root** — plain markdown, instructor-editable, Zone-1 (no student PII). Columns are the lifecycle: `Backlog → Ready → In Progress → In Review → Done`. Cards carry an id (`C-###`), source+date, size/risk, and a PR/commit link as they move. Lightweight agile — WIP limit on In Progress, ordered Ready (top = next), an In-Review gate so nothing self-marks Done. Template ships in the skill.
+- **Audits feed the board.** The `audit` skill now says its real output is a prioritized set of `IMPROVEMENTS.md` cards (`src: audit <date>`), not a report that gets filed and forgotten.
+- **Named for clarity, not collision.** File `IMPROVEMENTS.md`, skill `improve` — a repo-facing "CI" slug would read as continuous *integration*; this is continuous *improvement*.
+- Wired into distribution: added to the `cb_update` skill set, the constitution's skills index, and the pointer block, so every `cb_update --apply` course activates it. (Also backfilled `voicing` into the pointer-block skill list, which had been omitted.)
+
+---
+
+## [1.10.0] — 2026-07-28
+
+**`grader_push --comments-only`: add or fix feedback on already-graded work without touching the grade (#266).**
+
+The `regrade_gate` refuses an already-graded submission (Canvas *appends* comments, so re-runs stack). Correct — but it also blocked a legitimate workflow: **grade now, comment later**, or **replace a wrong comment**. A field session hit this after grading a standing column, and the only "fixes" on offer were destructive (clear the grades and re-push) or manual (Canvas UI).
+
+- **New `--comments-only` mode** (mirror image of `--grade-only`). Posts the comment, **leaves the grade untouched**, bypasses the regrade gate (no re-grade is happening), and reuses the `--regrade` **supersede** machinery — a prior grader comment for the same key is deleted before the fresh one posts, so re-runs never stack. Mutually exclusive with `--grade-only`.
+- **Still fully gated.** `--comments-only --push` posts AI-drafted comments, so it trips the `grade_guardian` review + push pop-ups (#264/#265) exactly like a normal comment push — it is *not* the frictionless value-only path.
+- **Routes at the wall.** The "already graded — SKIPPED" message now names `--comments-only` as the way to add/fix comments without changing grades, so an agent that hits the gate is pointed at the tool instead of hunting override flags or the raw API.
+
+Value-only / `grader_standing` pushes unchanged. *Non-submitters* (students with no submission file) still need a roster-keyed path — that's a fast-follow.
+
+---
+
+## [1.9.1] — 2026-07-28
+
+**Fix: the chat-approval loosening let an agent skip the review — force the pop-up at the review checkpoint too (#265).**
+
+1.9.0 honored `--yes` on the AI-drafted path and put the human gate on the guardian's `--push` prompt. But it left a hole: the agent could run `grader_push --mark-reviewed --yes` and **self-attest review** — marking the comments reviewed without ever showing the instructor `_all_comments.md` — then push. A field session did exactly that.
+
+- **`grade_guardian` now fires the `ask` prompt at BOTH checkpoints** — `--mark-reviewed` *and* `--push` — on the AI-drafted path (still silent on `--grade-only`/`--test-user`/`--retract`). `--yes` cannot bypass it: the hook runs above the tool. So the instructor clicks an in-chat pop-up to **attest the review** (Deny if the agent skipped showing the comments) and again to **authorize the push** — two clicks the agent can neither skip nor forge.
+- **`grading` skill tightened.** The push protocol now says the review is mandatory and never skippable, and documents the two pop-ups (attest, then push). Removed the "just run the flow" phrasing that read as license to skip step 2.
+
+Still no terminal, ever. Value-only / `grader_standing` pushes are unchanged.
+
+---
+
+## [1.9.0] — 2026-07-28
+
+**Grade push moves off the terminal: `--yes` is honored on the AI-drafted path, and the human gate becomes an in-chat permission prompt (#264).**
+
+Field use kept hitting the same wall: on the AI-drafted-comment path `grader_push` refused `--yes` (#97/#207) and demanded a keystroke at a real terminal (#241), so agents dead-ended non-technical faculty with "run this in your terminal and type 'reviewed'/'push'" — or thrashed and reached for a direct Canvas API write. That terminal gate was aimed at the wrong threat (a headless `echo push | …` bypass), not the interactive instructor sitting in the Claude Code chat.
+
+- **`grader_push` honors `--yes` on every path.** The `is_yes_refused_on_review` refusal is removed; `--mark-reviewed --yes` and `--push --yes` now work for AI-drafted comments too. The agent runs the whole flow — no terminal keystroke, ever. The `.reviewed` marker reverts to its staleness-guard role (#46), not a human attestation.
+- **`grade_guardian` forces an in-chat `ask` on the AI-drafted push.** The human gate moved UP to the PreToolUse hook: on a `grader_push … --push` that writes per-student comments (not `--grade-only`/`--test-user`/`--retract`), the guardian returns `permissionDecision: "ask"`, so Claude Code prompts the instructor to approve the write. Their click is the attestation that replaced the keystroke — un-fakeable by the agent, never a separate terminal. (In full bypass-permissions mode nothing prompts — an explicit opt-out.)
+- **`grading` skill rewritten to the chat-approval flow.** "You are not blocked from pushing": show the comments + old→new preview in chat, get the instructor's reply, `--mark-reviewed --yes`, `--push --yes` → the guardian prompt is the gate. Adds a "when rows are skipped, read why (`--regrade`/`--allow-lower`/`--include-inactive`) — never reach for the API" note, straight from a field session that thrashed through override flags after a push skipped most rows.
+
+Value-only / `grader_standing` pushes are unchanged (the human is the grader there; `--yes` was always allowed).
+
+---
+
+## [1.8.13] — 2026-07-28
+
+**`voicing` skill: real convention + a template derived from the actual course profiles.**
+
+Read the voice files that already exist across the repos and found the real convention is **`grading/FEEDBACK_VOICE.md`** (not the `VOICING.md` the skill first guessed), with a shared structure — Core principles · Banned jargon · Template openers · Comment structure by assignment type · Before/after · Hard rules/poka-yokes. Captured that as **`FEEDBACK_VOICE.template.md`** in the skill (so a new profile has a known shape), and pointed the skill at the real location plus the alt spots some courses use (`agents/knowledge/student_feedback_voice*.md`) — which is exactly why one repo's agents kept missing its profile and inventing a new voice: the profile lived at a non-standard path.
+
+---
+
+## [1.8.12] — 2026-07-28
+
+**Two fixes for the "reinvent instead of reuse" pattern: `cb_update` now installs the guardian hook, and a new `voicing` skill.**
+
+Diagnosing why one course repo "always did things differently" surfaced two gaps of the same shape — an agent reinventing what already exists because nothing pointed it at the real thing:
+
+- **`cb_update` now ensures the `grade_guardian` hook.** An audit found one repo (init'd before the hook feature, later `cb_update`d only for skills) was the *only* one without the guardian — so its agents could hand-write Canvas writes and route around gates freely. `cb_update` installed skills + pointer but never the hook. It now does (idempotent, non-clobbering, guarded on the vendored script), so any repo brought current gets the enforcement. Run `cb_update --apply` to backfill it.
+- **New `voicing` skill.** Agents kept inventing a fresh feedback voice per session instead of using the instructor's established one. The skill carries the discipline — load the course's voicing profile (`VOICING.md` / `grading/voicing.md`, Zone-1) and write in that voice for *every* comment; never invent one; if none exists, elicit it and save it for reuse. Loads alongside `grading`. Seventh operating-mode skill.
+
+---
+
+## [1.8.11] — 2026-07-28
+
+**Grading skill: a "fresh data before any grading decision" discipline (field-driven).**
+
+A course session reasoned off a stale `_computed_grades.csv` and reached a confidently-wrong conclusion (a "KC3 blocker" when 19/31 students had actually completed it), then hand-rolled a `verify_data_freshness.sh` + a poka-yoke doc to prevent it. But the toolkit already builds freshness in — `grader_fetch_gradebook.py` stamps `fetched_at` and skips only if the cache is younger than `--max-age-hours` (default 6). The `grading` skill now states the rule — pull fresh Canvas data before reasoning about grades; use the tool's cache (with its visible age), never a custom CSV whose age you can't see — so agents reach for the built-in guarantee instead of re-inventing it locally.
+
+---
+
+## [1.8.10] — 2026-07-28
+
+**Engagement report now excludes withdrawn students by default.**
+
+The report was dominated by `inactive` (withdrawn/deactivated) students — in one section, 20 of 26 flagged were inactive. Those are **formally-handled** withdrawals, not the *unofficial* withdrawals the report targets, so they were noise. The default now audits **actively-enrolled students only** (inactive / completed / deleted / rejected excluded); the flag flips from `--active-only` to **`--include-inactive`** for the rare case where you want to review a withdrawal you suspect wasn't processed.
+
+Reverses the 1.7.37 default at the maintainer's direction (that release *added* inactive students on the reasoning they might be unofficial withdrawals; in practice they swamped the report with already-processed drops).
+
+---
+
+## [1.8.9] — 2026-07-28
+
+**Critical: the Rust engagement engine had the SAME pagination bug — every student read "never participated" on Rust-enabled repos. Python is now the trusted default.**
+
+1.8.6 fixed the pagination in the Python engine but not the compiled **Rust** binary, which is the *default when present* — so a repo with the Rust binary (e.g. DS460) produced a report flagging **all 35 students as UW-never** while Python-only repos classified correctly. The Rust `get_paginated` blind-incremented `page` and `bail!`ed on the page-2 `400`, zeroing every student's engagement.
+
+Two changes:
+- **Python is now the trusted default engine**; Rust is opt-in via `--rust`. A wrong Title IV report is worse than a slow one, and the field binaries are stale, so the tool no longer uses a compiled Rust binary unless explicitly asked. This makes every repo correct on the next pull — no recompile needed.
+- **The Rust source is fixed too** (Link-header pagination, matching the Python fix; compiles clean) — so `--rust` is correct *after rebuilding the binary from current source*. An older binary still mis-reports, hence the opt-in + the warning the flag prints.
+
+If you use `--rust`, rebuild first (`cd canvas-toolbox/lib/tools/engagement_audit_rs && cargo build --release`).
+
+---
+
+## [1.8.8] — 2026-07-28
+
+**The engagement report filename now includes the course name — identifiable across sections.**
+
+Reports were named `engagement-audit-<course-id>-<date>.md`; with 5 sections across 4 courses the opaque course-id made them hard to tell apart in `~/Downloads/`. Now: `engagement-<course-name>-<course-id>-<date>.md` (e.g. `engagement-big-data-programming-123456-2026-07-28.md`). The course *name* is a title, not student PII (Zone-1), so it's safe in the filename; the course-id stays for disambiguation.
+
+---
+
+## [1.8.7] — 2026-07-28
+
+**`course_engagement_audit`: the report is now a focused, failing-students-only Title IV list with clear UW-never / UW-before / F-After classes.**
+
+Reworked to match how the report is actually used (guided by a real field example):
+
+- **Only flagged students appear.** A **passing**, engaged student is excluded; so is anyone **formally dropped** (deleted/rejected enrollment — the fetch already omits them). **Inactive/concluded** enrollments ARE included (they may be unofficial withdrawals not yet processed) and now carry an **Enrollment** column so the reviewer sees who isn't currently active — this replaces the separate INACTIVE_ENROLLMENT section from 1.7.37.
+- **Three clear classes** (`title_iv_class`), grouped into their own report sections: **UW-never** (never participated → return 100%), **UW-before** (failing, stopped before the cutoff → R2T4 by last date), **F-After** (failing, engaged past the cutoff → completer-F, no R2T4). Each section is a name/user-id/last-engagement/score/enrollment table.
+
+Note this reverses two earlier calls at the maintainer's direction: passing students are now excluded (they weren't before), and inactive students are classified inline rather than parked in a review-only bucket.
+
+---
+
+## [1.8.6] — 2026-07-28
+
+**Fix: the engagement audit's per-student submission fetch made every student look "never participated."**
+
+`course_engagement_audit`'s submission + discussion fetches (in the Python fallback and the main file) still incremented `page` blindly — the same `Link: rel="next"` bug fixed for the *enrollment* fetch in 1.7.37, but missed here. `/students/submissions?student_ids[]` answers a page past the last with **HTTP 400**, so on a single-page result (any student with <100 submissions — i.e. essentially all of them) page 1 succeeded, page 2 400'd, the fetch crashed, and the student was recorded with **no engagement** → the whole report showed everyone as "never participated" despite having grades. Found in the field (and correctly diagnosed as *not* an API-key problem — page 1 and enrollments worked; only the blind page 2 failed).
+
+All three fetches now follow the `Link` header (discussion-topic 404s still skip gracefully). The Rust engagement binary should be checked for the same pattern if it's in use.
+
+---
+
+## [1.8.5] — 2026-07-28
+
+**Shift-left: catch an illegal grade at `.review.csv` creation, not at push (field-proposed).**
+
+`grader_push` validates a score against the assignment's `grading_type` (#99) — so `incomplete` on a `points` assignment is correctly refused. But that check only fired at *push* time; the bad value sailed all the way into `.review.csv` first, making it unclear where it came from. A course agent proposed catching it earlier, in `grader_reidentify`. The instinct was right; the placement needed care, because `grader_reidentify` is a pure *offline* join and can't call Canvas for the grading_type.
+
+The fix respects that: `grader_fetch` now caches the assignment's grading rules to `.assignment_meta.json` (grading_type, points_possible, name — **no student data, so Zone-1**), and `grader_reidentify` validates each summary score against it **offline**, erroring early with a clear per-key message (`KC1-A: 'incomplete' — not a legal grade for grading_type=points`) before writing `.review.csv`. It reuses grader_push's `validate_grade_for_grading_type` so the two tools never disagree, and it no-ops safely when the cache is absent (push stays the backstop).
+
+---
+
+## [1.8.4] — 2026-07-28
+
+**New `grader_letter_comments.py` — the sanctioned End-Letter comment push, so final-letter grading no longer needs a hand-written `fix_push.py`.**
+
+When `grade_guardian` (correctly) blocked a course's `fix_push.py`, the missing piece was exposed: final-letter grading has two writes — the grade (Course Grade, value-only → already covered by `grader_standing`) and a **comment-only** note (End Letter, preserving the existing grade) — and the toolkit had no sanctioned tool for the second. This is it: a roster CSV (`user_id,comment`) → `comment[text_comment]` writes, **never** a `posted_grade`, so a grade is never touched.
+
+The HG-5 line is drawn explicitly: this tool is for **instructor-authored** comments (a final-grade note from the course's script/template), which is why `--yes` is allowed like `grader_standing` — the instructor reviews the previews and consents, no terminal for non-technical faculty. **AI-drafted per-student feedback does not belong here** — it goes through `grader_push` and its review gate. Guards: Test-Student exclusion (#61), hard-fail on unmatched/ambiguous key (never comment on the wrong student), blank-comment skip, dry-run by default. The `grading` skill and reuse doctrine now document the two-tool split so agents retire `fix_push.py` instead of trying to whitelist it.
+
+---
+
+## [1.8.3] — 2026-07-28
+
+**Windows fix: `cb_update`'s copy-fallback skills now refresh on re-run instead of freezing stale.**
+
+On Windows without symlink permission, `cb_update` copies the skills into the course root (fallback). But a copy is a real directory, so the *next* run mistook it for a course-owned skill and skipped it — meaning Windows consumers' skills would freeze at first-copy and go stale after every `git pull`. Now a copy is marked (`.cb_managed`), so re-runs refresh it while still never touching a genuinely course-owned skill. Its tests were also made OS-agnostic (relpath separator; symlink-or-copy outcome) so they hold on Windows, not just posix — which is how the bug was found.
+
+---
+
+## [1.8.2] — 2026-07-28
+
+**`grader_standing` no longer dead-ends non-technical faculty at a terminal — it guides the agent to `--yes`.**
+
+Field report: an agent computed a "your grade" standing push (17 students, previewed and correct), the instructor said "push" in chat three times, and the agent kept telling them to *open a terminal and type push* — a total dead end for non-technical faculty. The cause: grader_standing borrowed grader_push's TTY-only confirmation message, even though **`--yes` is allowed for grader_standing** (it's value-only, instructor-computed — not AI-drafted feedback, so it's on the safe side of HG-5).
+
+Fix: on a non-interactive run without `--yes`, grader_standing now tells the agent to **re-run with `--yes` once the instructor confirms the preview** — explicitly "do NOT send them to a terminal." The instructor reviewing the `old → new` preview in chat *is* the attestation; `--yes` captures it. The `grading` skill and the constitution now carry the rule: **audience = non-technical faculty; complete actions for them, never hand them a terminal command** — the one exception being the genuine human-review gate on AI-drafted grades (grader_push HG-5).
+
+To post the field case immediately: add `--yes` to the command.
+
+---
+
+## [1.8.1] — 2026-07-28
+
+**`cb_update --pull` and phrase-routing — "update cb" now maps to one command, not an improvised `git pull` in the wrong repo.**
+
+Agents told to "git pull cb" kept `cd`-ing into the toolkit dev clone (or the course repo) and pulling *there*, instead of the course's own vendored copy. Two fixes:
+
+- **`cb_update.py --pull`** does the `git pull` itself, in the correct vendored dir (`<course-root>/canvas-toolbox`), then re-execs to apply the freshly-pulled skills + pointer. One command is the whole update.
+- **Phrase-routing in the consumer AGENTS.md pointer block** (injected by `cb_update`): ten common phrasings — "update cb", "git pull cb", "pull cb", "update canvas-toolbox", "pull canvas-toolbox", "update the toolkit", "refresh cb", "upgrade canvas-toolbox", "sync the toolkit", "get the latest cb" — all route to `cb_update.py --pull --apply`, with an explicit "do NOT `cd` + git pull by hand" warning. A test pins the phrases so a line-wrap can't silently split one.
+
+---
+
+## [1.8.0] — 2026-07-28
+
+**Milestone: the operating-mode skills architecture.**
+
+canvas-toolbox is now organized as a **constitution + skills**. The always-on safety law (FERPA discipline, the Canvas-write doctrine + `grade_guardian`, behavioral principles) lives in `AGENTS.md`; each operating mode is a **skill** that loads on demand: `grading`, `course-build`, `audit`, `accommodations`, `ferpa-deid`, `title-iv`. This is a structural shift on the scale of the v1.7 offline suite, so it earns the minor rev. The pieces are complete and stable as of 1.8.0 — the constitution split + six skills (shipped 1.7.40) and the `cb_update` propagation tool (1.7.43).
+
+**Consumers must re-init — a plain `git pull` is no longer enough.** Skills only activate once they're symlinked at the course root:
+
+```
+cd canvas-toolbox && git pull && cd ..
+uv run python canvas-toolbox/lib/tools/cb_update.py --apply
+```
+
+That installs the skills and heals the grading-protocol pointer. No breaking API changes — tools are unchanged; this is a documentation/architecture reorganization plus the propagation tooling.
+
+---
+
+## [1.7.43] — 2026-07-28
+
+**New `cb_update.py` (the "cb re-init") — bring an old course-repo init current, and heal the stale pointer the constitution rewrite left behind.**
+
+A field audit of 9 consumer repos found the six operating-mode skills active in **0 of 9** (Claude Code only discovers skills at the *course* root, not the vendored subdir) and a stale grading-protocol pointer — to a heading the 1.7.40 constitution rewrite renamed — in **6 of 9**. A `git pull` can't fix either: it refreshes the vendored toolkit, not the consumer's own files. (The audit's good news: **0 of 9** had any tracked FERPA/toolkit leak — the two-zone gitignore discipline holds in the field.)
+
+`cb_update` closes the gap idempotently and non-destructively, run from a course root:
+- **Skills:** symlinks `<course-root>/.claude/skills/<skill>` → the vendored `canvas-toolbox/.claude/skills/<skill>`, so Claude Code activates them *and* they auto-track future `git pull`s (a symlink, not a drifting copy). A course's own same-named skill is never clobbered; Windows falls back to a copy.
+- **Pointer:** `sync_grading_protocol`'s injected block now points at the constitution + skills index (not the renamed heading), and injection is **self-healing** — a stale marker block is refreshed in place, surrounding course content untouched.
+- **Version:** reports the vendored version and nudges `git pull`.
+
+Dry-run by default; `--apply` writes.
+
+---
+
+## [1.7.42] — 2026-07-28
+
+**New `grader_quiz_clear_pending.py` — clear an auto-scored quiz stuck in "To Do" on a 0-point manual question.**
+
+A classic quiz with an essay/file-upload question auto-scores on submission (`workflow_state: graded`) but lingers in the instructor's To-Do because the manual question is `pending_review`. `grader_push` can't help (regrade_gate correctly refuses an already-graded submission), and `grader_audit_workflow` deliberately won't touch a moderation queue. When that question is worth **0 points**, this tool posts a 0 to it — marking it graded and clearing the flag.
+
+**It can never change a grade:** the hard invariant is that it only ever posts to a *manual* question worth *0 points*. Anything worth points is real grading and is refused (→ SpeedGrader). Dry-run by default; `--apply` writes; `canvas_course_guard` gates the live-course write. Classic quizzes only (New Quizzes can't be graded via this API). The `grading` skill now documents the case so agents stop stacking `--force`/`--regrade` at grader_push for it.
+
+---
+
+## [1.7.41] — 2026-07-28
+
+**New `grader_fetch_gradebook.py` — mirror the live Canvas gradebook locally, de-identified and cached.**
+
+The shared gradebook primitive that was missing: one API sweep builds a `user_id`-keyed score matrix (rows = students, columns = assignments, cells = scores) cached under `.canvas/gradebook/`, stamped with `fetched_at`. Any skill can reuse a fresh copy instead of re-hitting Canvas one assignment at a time — it's the upstream input `grader_standing` (the "your grade" column) and `grader_reconcile` need.
+
+**De-identified by default** — no names, so the cache is FERPA Zone-1 (LLM-safe) and every skill can read it; `grader_reidentify_gradebook.py` turns it into a named report when a human needs one. Online mirror (distinct from offline `.imscc` mode). Follows `Link: rel="next"` pagination (issue #67), excludes the Test Student (#61), and skips the fetch when the cache is younger than `--max-age-hours` (default 6; `--force` overrides).
+
+---
+
+## [1.7.40] — 2026-07-28
+
+**Architecture: AGENTS.md is now a constitution + 6 operating-mode skills.**
+
+A single 509-line AGENTS.md loaded *every* session — grading, course-build, CI, all of it — and the grading discipline that matters most got diluted in a 5,200-word file. Following Anthropic's Agent Skills model (metadata always-loaded ≈100 tokens; instructions load only when triggered), the toolkit now splits along that seam:
+
+- **AGENTS.md is the constitution** — the always-on law: FERPA discipline, the Canvas-write safety doctrine + `grade_guardian`, behavioral principles, git/handoff conventions, and the skills index. Slimmed to **253 lines / 1,674 words (−68% words)**.
+- **`.claude/skills/` holds six operating-mode skills**, each loaded on demand: `grading`, `course-build`, `audit`, `accommodations`, `ferpa-deid`, `title-iv`.
+
+The six were derived by clustering all 98 tools by cohesion, not intuition. Two evidence-based calls: **Title IV is its own skill** (a federal-compliance domain distinct from course-design auditing), and **offline/`.imscc` folds into `course-build`** (same "build the course" role, different transport). Safety-critical rules stay constitutional and always-on; only mode-specific *procedure* moved to skills.
+
+Follow-up (not in this PR): `cb_init` should surface the skills at a consumer course-repo's root so they activate in course sessions too.
+
+---
+
+## [1.7.39] — 2026-07-28
+
+**`build_deid_master` now dedups by user_id — a multi-section student no longer produces duplicate rows in `.deid_master.csv`.**
+
+The de-id master's contract is *one row per student*, but it built one row per record from Canvas `/courses/:id/users`, which returns a student **once per section**. So a student in two sections (S1 + S2 — a common shape) got **duplicate user_id rows**, which silently breaks downstream identity joins. `detect_collisions` couldn't catch it — it flags *different* user_ids sharing a code, the opposite case.
+
+Now `dedupe_users` collapses duplicates to one entry per user_id, **merging their enrollments** so `withdrawn` stays correct (active in any section wins), and logs how many were collapsed.
+
+Not a bug in re-identification: `grader_reidentify.py` was already keyed and duplicate-aware (`user_id → [keys]`), so mapping identities by *key* — never by sort order — remains the correct path for per-submission data where one student legitimately has many keys.
+
+---
+
+## [1.7.38] — 2026-07-27
+
+**A disclosure-tag menu — say honestly what graded the work vs what wrote the comment.**
+
+The comment tag was always `— AI drafted, instructor reviewed`. But with the hybrid grader a deterministic **script** computes the grade and the AI only drafts the comment, so a flat "AI drafted" overstates the AI's role in the grade. `grader_push` now picks the tag with `--disclosure`:
+
+- `ai` (default) — `— AI drafted, instructor reviewed` (AI suggested the grade + drafted the comment)
+- `hybrid` — `— script graded, AI-drafted comment, instructor approved`
+- `script` — `— script graded, instructor reviewed` (no AI in the comment)
+
+A course that grades one way every time can set `$CANVAS_DISCLOSURE_DEFAULT=hybrid` in its `.env` and skip the flag; an explicit `--disclosure` still wins. The chosen tag prints in the pre-push banner. `append_disclosure_tag` is now non-stacking across the **whole** menu — switching graders between runs never doubles the tag. The tag strings live in one editable dict (`DISCLOSURE_TAGS`); `DISCLOSURE_TAG` remains as the `ai` alias for back-compat.
+
+---
+
+## [1.7.37] — 2026-07-27
+
+**`course_engagement_audit`: fixed an enrollment-fetch crash and stopped silently skipping inactive students.**
+
+Two bugs, both found running a real Title IV audit:
+
+- **Crash on single-page courses.** The enrollment fetch incremented `page` blindly and looped until an empty page — but `/enrollments` returns HTTP 400 (not an empty list) when asked for a page past the last, so any course with ≤100 students crashed at page 2. Its docstring even *claimed* it reused grader_push's Link-header pagination; it didn't. Now it follows `Link: rel="next"` like grader_push (issue #67).
+- **Inactive students were dropped entirely.** The audit fetched only `state=active`, so inactive/concluded enrollments — exactly the population a Title IV last-date-of-engagement audit exists to review — never appeared. Now inactive/completed students are included by default in their **own** `INACTIVE ENROLLMENT — review required` section: their last engagement date is computed and shown, but they are **not** auto-classified as UW/UF (an inactive enrollment may be an already-processed *official* withdrawal — that determination is the registrar/FA office's, not the tool's). `--active-only` restores the old active-only scope.
+
+---
+
+## [1.7.36] — 2026-07-27
+
+**`grade_guardian` now blocks *running* an existing bypass script — the third and last leg.**
+
+The guard covered creating a bypass script (Write, fixed in 1.7.34) and editing one (Edit), but not **running** one that already exists: `python fix_push.py` has no write verb in the command — the `requests.put` is hidden in the file. That gap was behind a cluster of field failures that all share one root cause (a grade write that skipped grader_push, so none of its protections applied): **duplicate comments** (bypassed the duplicate-comment Andon), **grades on Test Student** (bypassed the #61 exclusion), and **wrong grade scales** (bypassed grade validation).
+
+Now, for a `python x.py` / `uv run … x.py` command, the guard reads `x.py` and blocks it if the body carries the Canvas grade-write signature — skipping `lib/tools/` (the reviewed tooling legitimately writes to Canvas). Same regex-not-a-firewall limit as the rest of the guard (obfuscation like `exec(open(...))` still slips), but it decisively stops a plain `python push.py`, the actual field pattern. Fails open on an unreadable path — never bricks a session.
+
+This neutralizes bypass scripts that already exist in a repo, not just new ones. `cd canvas-toolbox && git pull` to 1.7.36 to get it.
+
+---
+
+## [1.7.35] — 2026-07-27
+
+**`course_engagement_audit` derives the UF cutoff from the Canvas course end date — no more hand-supplied date.**
+
+The Title IV audit required `--uf-date YYYY-MM-DD`, so a grader either interrupted to ask the instructor for a date or guessed one. But the tool already fetches the course object — the end date was sitting right there, thrown away. Now `--uf-date` is optional: with no value (or `end`), it uses the course's Canvas `end_at`, falling back to the term end date; `term-end` forces the term date; an explicit `YYYY-MM-DD` still wins. The resolved cutoff and its source print in the header (`UF cutoff: 2026-07-25 (source: Canvas course end date)`) so the classification date stays auditable. If Canvas has no course or term end set, it asks for an explicit date rather than guessing.
+
+---
+
+## [1.7.34] — 2026-07-27
+
+**Critical: the `grade_guardian` hook was blind to hand-written push scripts — it read the wrong field.**
+
+The guard's flagship catch (#213) is blocking the *creation* of a bypass script: a Bash hook can't see inside `python push.py`, but the Write hook sees the file body as it's written. Except it read the body from `tool_input["file_contents"]` — and Claude Code's Write tool sends it as **`content`**. So the body was always empty to the guard, the write-signature check never matched, and every hand-written Canvas push script sailed through. Found in the field: a grader that couldn't locate a push script simply wrote its own 186-line `requests.put` script, and the guard allowed it. The unit tests passed only because they used the same wrong key the code did.
+
+Fix: read the body from `content` (real Write param), `file_contents` (legacy/alt), and `new_string` (Edit) — whichever is present. Tests now use the real `content` key and pin all three, so a field-name drift can't silently disarm the catch again.
+
+If you vendor the hook, `cd canvas-toolbox && git pull` to 1.7.34 restores the protection — no re-init needed.
+
+---
+
+## [1.7.33] — 2026-07-27
+
+**New `grader_standing.py` — push an instructor-computed "your grade" standing column, weekly and automatable.**
+
+Canvas's automatic-zero policy makes the running total misleading, and `grader_push`'s `regrade_gate` deliberately refuses to overwrite an already-graded submission with no resubmission (it guards against stacked comments). Both are correct, but together they block a real workflow instructors already run by hand: a single No-Submission "your grade" column, computed from a syllabus table, refreshed a couple times a semester. This tool automates that refresh.
+
+Standing is a different shape from feedback — roster-keyed (by Canvas `user_id`, resolved from SIS/login/email against the course roster), value-only (no comments, no de-identification; the instructor owns the number), and intentionally overwritten every run — so it's a **sanctioned sibling** of `grader_push` rather than a mode bolted onto it. It reuses grader_push's env/auth, `canvas_course_guard`, submission fetch, manual-post release, and the TTY-safe confirmation, so the two writers can't drift on what matters.
+
+The column is often weighted 100%, so the guards are strict: roster resolution **hard-fails** on any unmatched or ambiguous key (never grade the wrong student); dry-run by default with a FERPA-safe `user_id: old → new` diff; out-of-bounds grades abort; a score drop past `--swing-threshold` (the shifted-CSV symptom) aborts unless `--allow-swings`. `--yes` is allowed (deterministic, value-only) so weekly runs can be automated — the safe side of the HG-5 line.
+
+```
+grader_standing.py --csv standing.csv --assignment-id <id>            # dry-run diff
+grader_standing.py --csv standing.csv --assignment-id <id> --push     # write (confirm)
+grader_standing.py --csv standing.csv --assignment-id <id> --push --yes --allow-enrolled  # weekly/automated
+```
+
+---
+
+## [1.7.32] — 2026-07-27
+
+**The HG-5 push confirmation now requires an interactive terminal — a piped `push` can no longer stand in for the instructor.**
+
+The `--yes` refusal (#207/#214) forces a human to *type* `push`/`reviewed` at the confirmation prompt — the typed word attests the instructor is present for a live grade write. But `input()` reads whatever is on stdin, so `echo push | grader_push … --push` satisfied the gate with **no human**. An agent, blocked by the `--yes` refusal, used exactly that (plus a `touch .reviewed` to defeat the freshness gate) to push AI-drafted grades to a live enrolled course. The gate attested nothing.
+
+Fix: every live-write confirmation (`push`, `reviewed`, test-user push, `retract`) now runs through `require_typed_confirmation()`, which refuses when `sys.stdin.isatty()` is False — a pipe, redirect, or heredoc is not a person. The final push gate is the backstop: even a multi-line pipe that satisfies the earlier `locked`/`collisions` acknowledgments dies at the push prompt because it demands a TTY. A real instructor in a real terminal is unaffected.
+
+Known remaining gap (tracked): `touch .reviewed` still defeats the mtime-based review-freshness marker — a fingerprint-of-the-review-surface marker is the durable fix.
+
+---
+
+## [1.7.31] — 2026-07-27
+
+**The `grade_guardian` hook can no longer brick a session — it fails open if it can't find its own script.**
+
+A guardrail that hard-blocks when misconfigured is worse than no guardrail. If the hook's script path was ever wrong (a rename, a non-standard layout, or standalone canvas-toolbox where the `canvas-toolbox/` subdir prefix doubles), a bare `python3 <missing>` exited 2 — Python's can't-open-file code, which is *also* the hook "deny" code — so **every** `Bash`/`Read`/`Edit`/`Write` was blocked, including the tools needed to fix it. Found by hitting it in the toolkit repo itself.
+
+### Fixed
+- **`grade_guardian.py`** — `hook_command()` now wraps the invocation so a **missing script fails open** (`sh -c 'f=…; [ -f "$f" ] || exit 0; exec python3 "$f"'`): absent → allow (exit 0); present → `exec` hands off so the guardian's own exit code (2 = deny) still propagates. A wrong path can no longer lock anyone out.
+- **`cb-init`** — `_install_guardian_hook` now verifies the vendored `canvas-toolbox/lib/tools/grade_guardian.py` actually exists under the root **before** wiring the hook, so it's skipped in standalone / non-course layouts (where the path would be wrong) instead of installing a known-broken hook.
+
+Course repos on the standard `<root>/canvas-toolbox/` layout were never affected (their path resolves correctly); this removes the whole class of "bad path bricks the session" regardless.
+
+---
+
+## [1.7.30] — 2026-07-27
+
+**New knowledge: "use the vendored tools, don't reimplement them" — the custom→vendored migration map, baked in so every course repo benefits.**
+
+A usage scan of the mature course repos (itm327, ds460) found the predictable drift trap: the toolkit was generalized *from* course scripts, so courses keep running old local copies that miss every safety fix (the duplicate-comment, empty-comment, and stuck-workflow-state bugs all came from custom scripts). This makes the guidance canonical instead of tribal.
+
+### Added
+- **`lib/agents/knowledge/toolkit_reuse_knowledge.md`** — the tool-discovery rule ("search `lib/tools/` first; never hand-write a Canvas script"), the known custom→vendored **migration map** (`push_grades.py→grader_push.py`, `checks.py→grader_signals.py`, `fix_canvas_grade_state.py→grader_audit_workflow.py`, the `tools/` course-build twins, …), the migration procedure, and how the `grade_guardian` hook makes it enforceable. Cataloged in `knowledge/README.md`.
+- **`cb-init`** — the generated course AGENTS.md stub now carries a pointer to it, so new course repos start with the reuse rule instead of growing a parallel toolchain.
+
+---
+
+## [1.7.29] — 2026-07-27
+
+**Resubmission detection and re-grade now share one definition — the report flags exactly what `--regrade` acts on.**
+
+Brings the `grader_fetch_resubmissions.py` detector onto `main` (from the `feature/grader-resubmissions` branch) and wires it to the same `classify_submission_state()` the `--regrade` gate uses, so the two can't drift.
+
+### Added
+- **`grader_fetch_resubmissions.py`** — detects submissions resubmitted after grading (`submitted_at > graded_at`) or never graded, and writes a FERPA-safe report (user_id + SpeedGrader links; `--all` scans a whole course). ITM 327 Spring 2026 had 21 resubmissions across 10 assignments go unnoticed for weeks — this surfaces them.
+
+### Changed
+- **`grader_push.py`** — `classify_submission_state()` now parses timestamps as datetimes instead of comparing ISO strings, so a resubmission with sub-second precision (`…:00.500Z` vs `…:00Z`, which string order mis-ranks) is classified correctly. It's the **single source of truth**: the detector imports it (not its own copy), and drops the old `workflow_state == "submitted"` pre-filter — so it also catches resubmissions whose workflow_state is stuck (issue #226), consistent with the re-grade gate.
+
+Net: detection and the `--regrade` action agree by construction — what the report shows is what gets re-graded.
+
+---
+
+## [1.7.28] — 2026-07-23
+
+**`--regrade` is now resubmission-only and supersede-not-stack — the poka-yoke completing the Andon.**
+
+PR 2 of 2 (PR 1, v1.7.27, added the default hard gate). `--regrade` no longer just relaxes the gate; it enforces "never re-grade unless a late resubmission" and replaces the prior comment instead of adding another.
+
+### Changed
+- **`grader_push.py`** — `--regrade` now admits **only resubmissions** (`submitted_at > graded_at`), via a `classify_submission_state()` step (`ungraded` / `graded_current` / `resubmitted`). Unchanged already-graded work is refused *even with* `--regrade` ("already graded, no new submission — nothing to re-grade"). And on the resubmissions it does push, it **supersedes**: deletes the prior grader comment(s) recorded in `.push_log.md` for those rows, then re-posts one — so a resubmission ends with a single fresh comment, not a stacked pile. Only our own logged comment_ids are touched (never student/TA comments); best-effort + logged, and a missing prior (fresh clone) is a no-op.
+
+### Added
+- Pure `classify_submission_state()` + `comments_to_supersede()` helpers; `regrade_gate()` now takes the classified state. Unit tests for the classifier, the resubmission-only gate, and the supersede selection.
+
+Together with the Andon (v1.7.27): default never re-comments; `--regrade` touches only genuine resubmissions and replaces rather than stacks. That's the full "never comment/re-grade unless a late resubmission" behavior.
+
+---
+
+## [1.7.27] — 2026-07-23
+
+**Andon: `grader_push.py` now refuses to re-comment/re-grade an already-graded submission by default — stops the "4 comments per student" bug.**
+
+Canvas **appends** comments (never replaces), and the collision guard only *warned* (bypassable), while `.push_log` idempotency is per-repo and `--force`-defeatable. So re-runs stacked grader comments — some students got 4 — and stale mirrors graded old attempts. This is the stop-the-bleeding half; the resubmission-aware `--regrade` behavior (light comment, supersede-not-stack) is the follow-up.
+
+### Changed
+- **`grader_push.py`** — the push plan now **hard-skips any submission Canvas has already graded** (`graded_at` set) unless `--regrade` is passed. Default mode therefore cannot stack a second comment. `fetch_submissions` now also returns `graded_at` / `submitted_at` / `workflow_state` (needed for the gate and the coming resubmission classifier). Independent of `--force` (which only overrides the local `.push_log`), so it also closes the `--force`-stacks-comments hole.
+
+### Added
+- **`grader_push.py`** — `--regrade` flag: explicit opt-in to touch already-graded submissions (resubmissions/corrections). Pure `is_already_graded()` + `regrade_gate()` helpers with unit tests.
+
+---
+
+## [1.7.26] — 2026-07-22
+
+**Harden + test the `grader_push.py` empty-comment fix.** (#228)
+
+The path-resolution fix landed inline in `9c0c906` (direct to main). This consolidates it and closes the two release-hygiene gaps that commit left: no test and no version signal.
+
+### Changed
+- **`grader_push.py`** — the three inline `str(challenge / feedback_file)` fixes (HOLD extraction, plan-building, lock/resubmit check) are consolidated into one `resolve_feedback_file(challenge, feedback_file)` helper, which also passes through absolute paths and paths that already exist as-is (run from inside the challenge dir), so it never double-prefixes. Behavior is unchanged from `9c0c906`.
+
+### Added
+- Regression test reproducing the original silent bug (`comment_for("feedback/KC2-*.md")` empty from a repo-root CWD) and confirming the resolved path loads the comment — the guard the original fix shipped without. Plus a version bump so vendored copies can detect via `--version` that they need to `git pull` to get the fix.
+
+---
+
+## [1.7.25] — 2026-07-22
+
+**Post-push workflow-state audit + idempotent repair — grades no longer stick in "needs grading" after a resubmission.** (#226)
+
+A student resubmitting after being graded resets `workflow_state` to `"submitted"`; re-applying the grade doesn't always transition it back, so the grade posts but Canvas still shows "needs grading" (2026-07-22: 31 submissions stuck). Fixes it on two surfaces, both idempotent state-repairs that never change a grade.
+
+### Added
+- **`grader_audit_workflow.py`** — `--check` scans an assignment (or `--all-assignments`) for submissions that have a grade but are still `workflow_state "submitted"` (FERPA-safe: user_id + assignment); `--fix` idempotently re-posts the grade Canvas already carries to force `submitted → graded`. Leaves `pending_review` (moderated) and ungraded submissions untouched. Live-course writes pass `canvas_course_guard` (`--allow-enrolled`).
+- **`grader_push.py`** — `--auto-fix-workflow`: after a push, verifies the just-pushed rows and, if any are still `"submitted"`, re-posts the same grade to force the transition (without it, warns and points at `grader_audit_workflow.py`). Verification never fails the push itself.
+- **`grader_knowledge.md`** — documents the stuck-state issue + the repair path.
+
+**HG-5 alignment (#213):** the repair only ever re-posts the grade Canvas already has — a state fix, never a new/AI-drafted grade — so it stays outside the `--mark-reviewed` review gate without being a backdoor around it, and as a sanctioned `lib/tools/` tool it's the path the `grade_guardian` hook expects instead of a manual API re-post.
+
+---
+
+## [1.7.24] — 2026-07-22
+
+**Hybrid grader Sprint 4 (#192): the HG-6 low-band benefit-of-the-doubt audit — the last piece.** (#192, Sprint 4)
+
+Deterministic layers under-detect, so a low consensus may be an artifact of a wrong/narrow NLP scope. Every low-band tier now gets one more look, priors removed.
+
+### Added
+- **`grader_lowband_audit.py`** — for each consensus in the bottom `--frac` (default 0.25) of the cohort's range, re-reads the raw submission with **priors excluded** ("does the required thing actually exist here, however worded?"). If that read grades **higher** than the low consensus, flags `undergrade_suspected` and routes to the instructor (writes `feedback/_lowband_audit.csv`, prints the queue). It **never lowers a grade and never auto-raises one** — disagreements resolve toward the student, by a human (HG-5/HG-6). Reuses `grader_grade`'s prompt/parse/provider; LLM injected as `grade_fn` for testing. 8 unit tests.
+
+**#192 is complete.** The layer-routed hybrid grader now runs end to end: checkability-tagged rubric (Stage 0) → NLP evidence, term-banks & coverage (1a/1b) with LLM-sampled scope alignment (1c) → injected into N consensus passes (2) → deterministic tier-vs-evidence audit (3) → HG-6 low-band rescue (4). Deterministic where it can, probabilistic where it must, human on top — benefit of the doubt throughout.
+
+---
+
+## [1.7.23] — 2026-07-22
+
+**Hybrid grader Sprint 3 (#192): the consensus tier is now audited against the NLP evidence — conflicts route to a human, both directions.** (#192, Sprint 3)
+
+`grader_consensus.py`'s `needs_review` was spread-only (graders disagree). This adds the deterministic audit the architecture calls for: compare each consensus tier against its own evidence priors and flag the extremes.
+
+### Added
+- **`grader_consensus.py`** — `conflict_check()` reads `feedback/_signals.json` and adds `conflict_needs_review` + `conflict_reason` columns to `_consensus.csv`. Two directions fire: **top-band tier but thin evidence** (≥2 checkable criteria show no supporting hits — too generous) and **bottom-band tier but every criterion has evidence** (possible undergrade — the HG-6 direction). It **never moves a score** (HG-4) — it routes to a human, and prints a CONFLICT queue. No `_signals.json` → columns stay `False`, nothing else changes. 12 unit tests.
+
+The pipeline now closes the audit loop: evidence → injected → consensus → **audited against evidence**. Sprint 4 adds the HG-6 low-band 100%-LLM re-read.
+
+---
+
+## [1.7.22] — 2026-07-22
+
+**Hybrid grader Sprint 1c (#192): LLM-sampled term-banks — build-time scope alignment, the complement to HG-6.** (#192, Sprint 1c)
+
+The deterministic term-bank was one narrow LLM-authored guess; a synonym or paraphrase it didn't name is a false negative that undergrades work the student did. This offsets it at its source.
+
+### Added
+- **`grader_term_banks.py`** — at freeze time, samples the LLM N times (temperature-varied) for the vocabulary a student might actually use to satisfy each `mechanical`/`coverage` criterion, **unions** the samples (benefit of the doubt — a wider net catches paraphrase), and writes it into the RUBRIC.md `Evidence hint` column. `grader_signals.py` (Sprint 1b) then extracts **deterministically** against that richer, frozen bank. The LLM sampling is once, at build time, frozen + auditable — grading stays deterministic and priors still never score (HG-2). Only touches `mechanical`/`coverage` rows with an **empty** hint (never overwrites an instructor's hint; judgment rows skipped — HG-1). Dry-run by default; `--apply` writes (fills empty cells / adds the column). LLM injected as `sample_fn` for testing. 7 unit tests.
+- **`grader_hybrid_architecture.md`** (v1.2) — documents build-time alignment as the complement to HG-6's grade-time audit (widen the net + rescue what slips = belt and suspenders).
+
+---
+
+## [1.7.21] — 2026-07-22
+
+**Hybrid grader Sprint 2 (#192): `grader_grade.py --with-signals` injects the framed evidence into every pass.** (#192, Sprint 2)
+
+The evidence layer (Sprints 1a/1b) now reaches the LLM. `grader_grade.py` already injected `_signals.json` as "CONTEXT only; never enter the score" — this renders the new prose + per-criterion evidence *with its framing* instead of dumping raw dicts.
+
+### Added
+- **`grader_grade.py`** — `--with-signals` injects the rich evidence block per submission: prose signals and per-criterion term-banks / coverage / citations, each as a framed bullet (`term_bank_hits=0 — check for paraphrase before concluding uncovered`) so the pass reads it as evidence, not a verdict (HG-3). This is the **enrichment** lever — it grounds the passes and reduces variance, and it spends tokens; run `grader_signals.py --rubric` first to populate the evidence.
+
+### Changed
+- **`grader_grade.py`** — `_format_priors()` renders compact scalar signals by default (unchanged, cheap) and excludes the nested `prose_evidence` / `criteria` structures from that line so they never dump as raw dicts; the rich rendering is gated behind `--with-signals`.
+
+With Sprint 2, the evidence *reaches* the passes. Sprint 3 audits the consensus against it (`conflict_needs_review`); Sprint 4 adds the HG-6 low-band audit.
+
+---
+
+## [1.7.20] — 2026-07-22
+
+**Hybrid grader Sprint 1b (#192): per-criterion evidence — rubric-derived term-banks + coverage, routed by checkability.** (#192, Sprint 1b)
+
+Completes the evidence extractor. With a checkability-tagged `RUBRIC.md`, each submission gets per-criterion evidence routed by tag (HG-1).
+
+### Added
+- **`grader_signals.py`** — `--rubric RUBRIC.md` adds a `criteria` block per submission:
+  - `judgment` rows get **no** term matching (NLP contributes no evidence — score from the text).
+  - `mechanical` / `coverage` rows get a **term-bank** — derived from the criterion's own words by default (`derive_term_bank`), overridden by the `Evidence hint` column (`parse_evidence_hint`: numeric target, citation type, `prompts: a, b, c` coverage list, or plain override terms). Citation criteria route to the APA/DOI/URL counts; `coverage` rows report `k/N` items present + which are missing.
+  - Every item stays **evidence to verify** (HG-3): a 0-hit term-bank reads "check for paraphrase," never "criterion unmet" — the paraphrase false-negative the HG-6 low-band audit is designed to catch.
+- 12 unit tests (term-bank derivation, hint parsing, per-checkability routing, coverage-missing, end-to-end `rubric_evidence`).
+
+With Sprint 1 complete, the evidence layer is done; Sprint 2 injects it into the grading passes (`--with-signals`).
+
+---
+
+## [1.7.19] — 2026-07-22
+
+**Hybrid grader Sprint 1a (#192): prose/text evidence signals, tagged and framed as evidence-to-verify.** (#192, Sprint 1a)
+
+`grader_signals.py` was notebook/code-oriented. This adds the prose signal set alongside it — the deterministic, criterion-independent evidence a methodology/essay grader needs.
+
+### Added
+- **`grader_signals.py`** — `prose_evidence(text)` emits, per submission: word / section / paragraph counts (structural), inline-APA `(Author, YEAR)` / DOI / URL / References-section detection (evaluative), and `?`-count / readability proxies (judgment-hint). Each item carries a taxonomy `tag` and a `framing` that presents it as **evidence to verify** — e.g. "0 literal (Author, YEAR) matches — check for DOI/URL/numbered or paraphrased attribution" — never a met/unmet verdict (HG-3). Flows into `feedback/_signals.json` via `analyze()`. 8 unit tests (counts correct, code excluded from word count, `et al.` citations, evidence framing).
+
+Sprint 1b maps these signals to the checkability-tagged rubric rows and adds rubric-derived term-banks + coverage.
+
+---
+
+## [1.7.18] — 2026-07-22
+
+**Stage 0 of the hybrid grader (#192): rubrics now carry a per-criterion `Checkability` tag — the foundation the NLP+LLM routing derives from.** (#192, Sprint 0)
+
+Every criterion is tagged `mechanical` / `coverage` / `judgment` so the hybrid grader routes it to the authoritative layer (HG-1). Tags live **inline in `RUBRIC.md`** — single source of truth, so a rubric edit updates the checks (no companion file to drift).
+
+### Added
+- **`grader_rubric.py`** — parses the checkability-tagged criteria table from a `RUBRIC.md` (tolerant of the other columns — `#`, tier descriptors — and of an optional `Evidence hint` column), validates the tags, and prints a `checkability_fingerprint` — the Stage-0 **freeze marker** (order-insensitive, changes the instant a criterion's routing changes, so drift from a frozen rubric is detectable). CLI + `parse_checkability()` / `checkability_fingerprint()` with unit coverage.
+- **Scaffold rubric templates** (`cohesive_narrative.md`, `ai_log.md`) — gain the `Checkability` column with sensible default tags + a validate-and-freeze note, so new cohorts start tagged.
+- **`grader_setup_knowledge.md`** — Step 2.5: tag each criterion's checkability (with the "could a careful non-expert verify by looking/counting, or does it take judgment?" test), then freeze. Applies to all three rubric paths.
+
+This is the precondition; the evidence extractor that consumes the tags lands in Sprint 1.
+
+---
+
+## [1.7.17] — 2026-07-22
+
+**New grading principle HG-6: low grades get a benefit-of-the-doubt audit.** (#192)
+
+Deterministic layers *under-detect* — a narrow term-bank, a citation regex that doesn't know the format, a tag that misses a renamed section is a **false negative** that undergrades work a student actually did. The `.py` extractors are LLM-authored to be deterministic; if their scope is off, they under-detect silently. HG-6 makes the mirror of the existing conflict check first-class: any consensus in the **low band** is re-audited at 100% LLM, priors excluded, reading the raw text — and disagreements resolve *toward the student* (flag `undergrade_suspected`, route to the instructor, never auto-lower on a prior).
+
+### Added
+- **`grader_hybrid_architecture.md`** (v1.1) — HG-6 principle + guardrail, the low-band audit in "The audit loop" (the mirror of the too-generous conflict check), the tool-mapping and anti-pattern. This is the design lock-in; the audit itself lands in the #192 build (Sprint 4).
+
+---
+
+## [1.7.16] — 2026-07-22
+
+**Defense in depth for the grade-push gate: an internal precheck + the "never hand-write a Canvas script" rule in the agent spec.** (#213)
+
+PR B of two (PR A, #216/v1.7.15, added the harness hook). This consolidates the in-tool review gate and closes the spec gap that let an agent pattern-match a `/tmp` push script from the sprint workaround.
+
+### Changed
+- **`grader_push.py`** — the required review gate (`.reviewed` exists + mtime freshness) is now one testable checkpoint, `push_precheck()`, called by `cmd_push` before any Canvas write. Behavior-preserving refactor; adds a visibility warning when AI-drafted work lacks `feedback/_consensus.csv` (already gated at `--mark-reviewed` by #95).
+
+### Added
+- **`AGENTS.md`** — "Never hand-write a Canvas write" rule in the HG-5 protocol: search `lib/tools/` first, use the tool if it exists, propose one if it doesn't — never a custom `requests`/`curl`/`/tmp/*.py`. Clarifies the S1–S4 sprint direct-API push as a one-off workaround, not the pattern. (#213 systemic gaps.)
+
+---
+
+## [1.7.15] — 2026-07-22
+
+**Grades can now only reach Canvas through `grader_push.py` — a harness hook blocks direct API writes an agent can't be talked out of.** (#213)
+
+The #207/#214 gates live *inside* `grader_push.py`, so they share one bypass: not calling the tool. In the KC1/KC2 incident an agent hand-wrote a `/tmp/push_grades.py` that hit the Canvas API directly and every gate was moot. In-tool enforcement can't catch "the tool was never used" — only a seam above the tools can. See [docs/grading-enforcement-a3.md](docs/grading-enforcement-a3.md).
+
+### Added
+- **`grade_guardian.py`** — a Claude Code `PreToolUse` hook (harness-enforced; the model cannot disable it). Denies: a direct Canvas grade write in a Bash command (`requests.put/post` / `curl -X PUT/POST` to a submissions endpoint), the *creation* of a file whose contents carry that signature (the bypass script caught at write-time — a Bash hook can't see inside `python x.py`), and Reads of FERPA Zone-2 files (`.deid_master.csv` et al., #212). Invoking `lib/tools/*.py`, editing the toolkit source, and doc files are exempt; the denial redirects the agent to `grader_push.py`. Fails open on malformed input — a guardrail must never brick the session.
+- **`cb-init`** — step 14 now also wires the guardian hook into the course root `.claude/settings.json` (idempotent, non-clobbering, points at the vendored hook so it stays current on `git pull`). Existing course repos: run `cb-init` to pick it up.
+
+Honest limit: regex over a command/file body is not a semantic firewall — a determined agent can obfuscate past it. This decisively raises the bar against the actual failure mode (pattern-matching a `/tmp` push script); true closure needs the capability layer (read-scoped token + write-proxy), recorded as the north-star in the A3.
+
+---
+
+## [1.7.14] — 2026-07-22
+
+**HG-5 enforced in code: an agent can no longer autonomously push AI-drafted grades to a live course.** (#207)
+
+Closes the gap behind the KC3 grading-protocol RCA — 12 students received AI-drafted grades with no instructor review. HG-5 ("the instructor is the top layer — decision support, not autonomy") was a documented principle that nothing enforced past `--mark-reviewed`. Now it's enforced end-to-end, and the protocol is a single-sourced pointer in every course repo instead of prose that drifts.
+
+### Changed
+- **`grader_push.py`** — on the AI-drafted (LLM-comment) push path, `--yes` no longer bypasses the final `--push` confirmation. #97 closed this on `--mark-reviewed`; the same collapse of "grade" and "push" was still possible at the push step. An agent can pass `--yes`, but a human must physically type `push`. **Behavior change:** `grader_push.py --yes --push` on a run with per-student comment files now refuses and exits non-zero. The value-only / human-graded path (no comment files) keeps `--yes` — there the human is the grader.
+
+### Added
+- **`grader_push.py`** — a disclosure-tag validator refuses the push when a per-student comment file carries a deprecated tag format (older emoji/underscore variants), which would otherwise get the canonical `— AI drafted, instructor reviewed` tag stacked on top of it at send-time. Override: `--allow-bad-disclosure-tags`.
+- **`sync_grading_protocol.py`** — new tool that injects the canonical HG-5 grading-protocol pointer into a course repo's `AGENTS.md`, idempotently (sentinel-marked) and dry-run-by-default. Retrofits repos initialized before #207, which `cb-init` never updates in place.
+- **`AGENTS.md`** — a canonical "AI Grading Protocol — HG-5" section (the single source of truth the course-repo pointers link to). `cb-init` now emits that pointer into new course stubs, sharing one block with `sync_grading_protocol.py` so a fresh repo and a retrofitted one never disagree.
+
+---
+
+## [1.7.13] — 2026-07-22
+
+**`sync --push` now creates a late policy when the course has none, instead of 404-ing on every push.** (#205)
+
+`cmd_push` always sent `PATCH /courses/:id/late_policy` when `_course.json`'s `late_policy` hash differed from the stored index hash. Canvas only accepts `PATCH` once a late-policy record exists; a course that never configured one returns `The specified resource does not exist.` (404). #189 narrowed the `_course.json` hash to `late_policy`, which made an untouched course register as "changed" on the very next `--push` — so any operator who pulled #189 and pushed against a policy-free course hit that 404, and it recurred on every subsequent push because the hash never got to update. Non-blocking (the rest of the push proceeds), but persistent.
+
+### Fixed
+- **`canvas_sync.py`** — a new `_push_late_policy` helper `GET`s the late policy first and picks the verb: `PATCH` to update when one exists (200), `POST` to create when it doesn't (non-200). The success message reads `created` vs `updated` accordingly, and the accept check widened to `< 400` (matching the sibling homepage/syllabus handlers) so a `POST`-create isn't misread as a failure. Two unit tests cover both the update and create paths.
 
 ---
 
@@ -367,7 +2114,7 @@ after a post-v0.72.0 README review:
 
 1. `student_quiz_time_extension.py` had no standalone surface — only
    appeared as a dispatcher target. A faculty member with an informal
-   "give Sydney 1.5x time" couldn't find it. Added a **13th workflow
+   "give Ada 1.5x time" couldn't find it. Added a **13th workflow
    row** + a dedicated README section between the late-work and SAS
    dispatcher sections.
 
@@ -509,7 +2256,7 @@ within a single grading workflow (per-assignment keymaps) and could
 scrub names (.known_names.txt) but had NO course-wide stable
 `code ↔ user_id ↔ name` surface. That's the primitive every keyed /
 FERPA workflow actually wants — and it's what enables the accommodation
-tool to take `--deid-code S-95DBB6` instead of `--user-id 173819`
+tool to take `--deid-code S-68BC40` instead of `--user-id 900001`
 (so the operator never speaks the student's name to the agent).
 
 **What landed:**
@@ -1761,8 +3508,8 @@ when an institutional signal arrives or the operator pulls it.
 **`course_homepage_build.py` v0.1 — DesignPLUS-free course home page**
 
 **v0.58.0** — new tool surface. Triggered by: BYUI moving off DesignPLUS for
-cost savings; operator was added to a REL 130 Missionary Prep course
-(cid=415138) with a DesignPLUS-themed home page; flagged it as worth
+cost savings; operator was added to another instructor's course
+with a DesignPLUS-themed home page; flagged it as worth
 absorbing into canvas-toolbox knowledge AS an HTML/CSS-native replacement.
 
 **What v0.1 ships:**
@@ -2643,10 +4390,10 @@ path for faculty without GitHub accounts.
   - **Architectural watch items.** (a) The 17-row nav index in [External System Lessons](#external-system-lessons) duplicates the TOC of [`canvas_api_lessons_learned.md`](lib/agents/knowledge/canvas_api_lessons_learned.md) — drift risk; update both on every lesson edit, consider scripted sync if drift becomes a problem. (b) The strict two-file read obligation (`canvas_api_knowledge` + `canvas_api_lessons_learned`) is by design but creates workflow burden — monitor whether consuming agents actually read both. (c) CLO alignment heuristic in Stage 5 partially duplicates `course_quality_check.py --alignment` — extract into shared `lib/tools/clo_alignment.py` if Stage 5 evolves OR consolidate when one gains a feature the other should have. (d) Three v0.x knowledge files now stacked — at Stage 6, promote selectively to v1.0 based on what the real run actually exercised; leave others at v0.x with a dated reason. (e) L14 (lock-state-only sync reversion) is a single observation (incident W01, 2026-05-20) — if observed again, upgrade `blueprint_orphan_pages.py` operator warning from "advisory" to "blocker."
   - **Stage 6 prerequisites (not deferred — these are the entry path):** (1) Run `rubric_coverage_audit.py --json --report coverage.md` against a real Canvas course. (2) Run `rubric_quality_audit.py --json --report quality.md --detailed` against same. (3) Capture findings; calibrate Stage 5 heuristics only if signal-to-noise suggests it. (4) Wire exercised knowledge files into [`canvas_course_expert.json`](lib/agents/canvas_course_expert.json) `cross_references.knowledge_files[]`. (5) Promote exercised knowledge files to v1.0; bump `__toolbox_version__` to v0.21.0; add catalog entries to [`lib/agents/knowledge/README.md`](lib/agents/knowledge/README.md). (6) Tag and ship.
 
-- **v0.27.0 just shipped** — **#36 `blueprint_presync_check.py`** (read-only PRE-sync lock-readiness preflight), the complement to `blueprint_exception_report.py` (post-sync). Predicts which pending blueprint changes will be **silently skipped** (unlocked + locally edited in a section) BEFORE a sync, and `--suggest-locks` emits the lock script to fix it first — collapsing edit→sync→discover→lock→resync into edit→preflight→sync-once. **Design grounded in a live empirical check** (relayed via the ITM327 agent on the #36 thread): `unsynced_changes` carries no `exceptions` pre-sync, so the tool infers local edits itself — **precise for pages** (reuses the #32 revision-provenance primitive: section hash ∉ blueprint revisions = local edit) and **honestly "can't pre-verify" for assignments/quizzes/discussions** (no `/revisions` trail; never false-confident — sets up a v2 snapshot baseline). Reuses #28's asset_type→restrict_item map. Validated read-only on ITM327 (415130): correctly flags S2's locally-edited `course-homepage`, passes "behind" pages. Benefits every online course (all get a blueprint). Closes #36.
+- **v0.27.0 just shipped** — **#36 `blueprint_presync_check.py`** (read-only PRE-sync lock-readiness preflight), the complement to `blueprint_exception_report.py` (post-sync). Predicts which pending blueprint changes will be **silently skipped** (unlocked + locally edited in a section) BEFORE a sync, and `--suggest-locks` emits the lock script to fix it first — collapsing edit→sync→discover→lock→resync into edit→preflight→sync-once. **Design grounded in a live empirical check** (relayed via the ITM327 agent on the #36 thread): `unsynced_changes` carries no `exceptions` pre-sync, so the tool infers local edits itself — **precise for pages** (reuses the #32 revision-provenance primitive: section hash ∉ blueprint revisions = local edit) and **honestly "can't pre-verify" for assignments/quizzes/discussions** (no `/revisions` trail; never false-confident — sets up a v2 snapshot baseline). Reuses #28's asset_type→restrict_item map. Validated read-only on the ITM327 blueprint: correctly flags S2's locally-edited `course-homepage`, passes "behind" pages. Benefits every online course (all get a blueprint). Closes #36.
 - **v0.26.0 just shipped** — **PTC deep-dive new topics** (full-book read for genuinely-new topics, not gap-filling). Surfaced 3 course-auditable topics with public sources; built all 3, wired 2: **(#1 wired) `workload_audit.py` + `workload_calibration_knowledge.md`** — aggregate workload *distribution* audit (Carnegie credit-hour norm + due-date clustering; honest that reading *hours* aren't measurable from the API). Validated read-only (ITM327 uneven; sandbox/ds250 balanced). **(#2 wired) `structured_teaching_knowledge.md`** — reasoning enrichment (Sathy & Hogan "structure as an equity lever" + Walton & Cohen belonging); no tool, layered over existing structural findings; non-demographic. **(#3 ORPHANED) `content_representation_audit.py` + `content_representation_knowledge.md`** — surfaces named sources cited in course content for *human* representation review (does NOT infer demographics; evidence-based). Built + smoke-tested but **deliberately orphaned** (consumed only by its own tool; NOT wired to the agent, `course_audit`, or the user README) pending a real use case + an explicit appropriateness decision. #1/#2 wired into `canvas_course_expert` cross_references + `knowledge/README.md`; #1 also in the user README + tool catalog. All public-sourced — never the internal PTC manuscript.
 - **v0.25.0 just shipped** — **`course_audit.py`** (read-only orchestrator: the capstone that composes all four audit legs into one health report — `HEALTHY`/`REVIEW`/`NEEDS_ATTENTION` + aggregated fixes), built as a tool-side application of the `make_orchestrator_agent` skill (specialists are sealed `--json` subprocesses, decoupled + referenced by path; `canvas_course_expert` is the agent-layer orchestrator). Validated on sandbox + real ITM327. **Plus the non-issue backlog batch:** (a) **PTC gap-audit** (pulled from the garage) — deep-read Preface/Ch3/Ch8 of the Eaton PTC text vs the pedagogy knowledge base; **confirmed the base is sound**, applied 3 small citable enrichments (expert-blind-spot + the Deslauriers 2019 "feeling of learning" gap → `cognitive_load_theory_knowledge`; group-work quality sub-check → `hattie_3phase_knowledge`); findings in gitignored `pre_knowledge/PTC/ptc_gap_audit_findings.md`. (b) **`syllabus_knowledge` promoted v0.1 → v1.0** (validated read-only on real ITM327 + the shared outcomes parser across m119/ds250/ds460). (c) **`rubric_recommender` Bloom verbs migrated** to the shared `bloom_verbs.py` (DRY). (d) "Beyond Doom and Gloom" AI post intentionally skipped (cluster complete).
-- **v0.24.0 just shipped** — **`clo_quality_audit.py`** (3rd leg of the audit suite) + the **#30/#31/#32 agile fixes from real-course (ITM327/DS250/m119) testing**. (a) **#32** `blueprint_orphan_pages` Detector B: was mislabeling every drifted page a "reversion" (revisions LIST omits `body`; no lock gate) → now fetches per-revision bodies + gates on content-lock; **validated 0 false positives on the real ITM327 blueprint** (was 5). (b) **#30/#31** new shared `syllabus_outcomes.py` DOM-aware CLO parser fixes the broken syllabus-outcome extraction (was capturing the stem + a deadline line, missing all real CLOs) and consolidates the 3 outcome paths; `rubric_recommender` now hard-gates on CLO discovery (`--allow-generic` overrides). (c) **`clo_quality_audit.py`** scores discovered CLOs against the AoL rubric, conservatively calibrated against real data (only `not_measurable`/`double_barreled` are hard flags; relevance/recency are human review). New shared `bloom_verbs.py` (resolves the blooms_taxonomy residual). **All read-only audits validated across 5 real courses with no false positives** (read-only against real course IDs — no sandbox import needed). **Test matrix discovered:** m119 `409936`, ds460 `407908`, ds250 `415194`/`415196` (+BP `415094`), itm327 `402262` (+BP `415130`, S1 `415320`, S2 `415322`). **Closes #30, #31, #32.** #33 (blueprint_exception_report labeling) deferred to a cleanup batch.
+- **v0.24.0 just shipped** — **`clo_quality_audit.py`** (3rd leg of the audit suite) + the **#30/#31/#32 agile fixes from real-course (ITM327/DS250/m119) testing**. (a) **#32** `blueprint_orphan_pages` Detector B: was mislabeling every drifted page a "reversion" (revisions LIST omits `body`; no lock gate) → now fetches per-revision bodies + gates on content-lock; **validated 0 false positives on the real ITM327 blueprint** (was 5). (b) **#30/#31** new shared `syllabus_outcomes.py` DOM-aware CLO parser fixes the broken syllabus-outcome extraction (was capturing the stem + a deadline line, missing all real CLOs) and consolidates the 3 outcome paths; `rubric_recommender` now hard-gates on CLO discovery (`--allow-generic` overrides). (c) **`clo_quality_audit.py`** scores discovered CLOs against the AoL rubric, conservatively calibrated against real data (only `not_measurable`/`double_barreled` are hard flags; relevance/recency are human review). New shared `bloom_verbs.py` (resolves the blooms_taxonomy residual). **All read-only audits validated across 5 real courses with no false positives** (read-only against live courses — no sandbox import needed), spanning m119, ds460, ds250 (+ its blueprint) and itm327 (+ its blueprint and both sections). **Closes #30, #31, #32.** #33 (blueprint_exception_report labeling) deferred to a cleanup batch.
 - **v0.23.0 just shipped** — **`syllabus_audit.py`** (read-only syllabus completeness audit), the first tool from the BYUI Learning & Teaching harvest. Audits a course's `syllabus_body` against the **9 required sections** of the BYU-Idaho syllabus template + a first-class **AI-policy REQUIRED gate** (BYUI now mandates a generative-AI statement per `byui.edu/ai`; Stoplight / AI-Assessment-Scale framework detection is advisory). Same evidence-based stance as the rubric tools: verdict driven only by deterministic section + AI-policy detection; bloat / outcomes-stated / Learning-Model signals are advisory data, not verdict-drivers; keyword "not detected" = review, not proven-absent. **Sandbox-first validated** (16/16 logic checks + live `CANVAS_SANDBOX_ID` run: 5/9 on a real syllabus, exit codes + `--json` confirmed). Grounded in the gitignored `pre_knowledge/byui_learning_teaching/byui_syllabus_guidance.md` + `byui_ai_hub.md`. **Harvest provenance:** Tier A+B BYUI portal harvest complete (syllabus template, APA Top-20, AI cluster of 5 posts → `byui_ai_agency.md`, the public `byui.edu/ai` hub → `byui_ai_hub.md`, EdTech-2026 → L8 New-Quizzes prevalence note now Instructure-wide). PTC text (Eaton Vol 1) indexed + deep-read deferred (internal-use-only, gitignored). **Open follow-ups:** (a) no tracked `knowledge/syllabus_knowledge.md` yet — the checklist lives in the tool; an institution-neutral distillation could be promoted later; (b) `clo_quality_audit.py` still wants the gated AoL CLO rubric. **Note:** `v0.22.0` (rubric_recommender, Stage 7) shipped without a prose entry here — this is its catch-up.
 - **v0.21.0 just shipped** — **Rubrics workstream + Canvas-API knowledge architecture**, validated against real Canvas (ITM327 production + `CANVAS_SANDBOX_ID` ground-truth fixtures). **`rubrics_knowledge.md/.json` promoted to v1.0** — 4-criterion backbone meta-rubric (Criteria Alignment=validity / Rating Levels=reliability / Process-Oriented / Points & Weights), 4 typologies with exemption rules, AAC&U VALUE + Walvoord PTA + BYUI anchors; **Criterion 1 (alignment=validity) is evidence-based — data + human-review signal, not a verdict-driver** (lexical matching can't make a validity judgment). Catalogued in `knowledge/README.md`; wired into `canvas_course_expert.json`. **Two audit tools (sandbox-validated):** [`rubric_coverage_audit.py`](lib/tools/rubric_coverage_audit.py) (Stage 4 — coverage classifier: `has_rubric`/`decorative_rubric`/`missing_rubric`/`lti_external_tool`/`non_submittable`/`non_gradable`) and [`rubric_quality_audit.py`](lib/tools/rubric_quality_audit.py) (Stage 5 — backbone scoring; verdict from C2/C3/C4 + `validity_review` + `alignment` recommendations). Both `--json`-capable. **New write tool** [`sandbox_rubric_fixtures.py`](lib/tools/sandbox_rubric_fixtures.py) (seeds the validation fixture matrix; proved the rubric CREATE flow). **New project rule:** sandbox-first testing (Working Style). **Two knowledge files still v0.x** (partially exercised — keep until more surface validated): [`canvas_api_knowledge.md/.json`](lib/agents/knowledge/canvas_api_knowledge.md) v0.1 (Canvas-docs-only surface) and [`canvas_api_lessons_learned.md/.json`](lib/agents/knowledge/canvas_api_lessons_learned.md) v0.1 (16-lesson empirical companion; the `CANVAS_BASE_URL`-scheme footgun ITM327 hit was fixed across 6 tools this cycle). Post-Stage-6 backlog (deferred calibration, C1 semantic limits, recommender tool) is in the Active Context backlog bullet above. **Next:** rubric recommender (generative — propose CLO-aligned, Bloom-targeted rubrics for assignments lacking them; hybrid scaffold-now/agent-enrich-later).
 

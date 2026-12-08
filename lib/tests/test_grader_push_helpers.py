@@ -7,6 +7,8 @@ Source: lib/tools/grader_push.py
 """
 import sys
 from pathlib import Path
+
+import pytest
 from datetime import datetime, timedelta, timezone
 
 _TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
@@ -20,15 +22,27 @@ from grader_push import (  # noqa: E402
     consensus_gate_status,
     normalize_grade,
     regression_check,
-    is_yes_refused_on_review,
     truncate_comment_preview,
     validate_grade_for_grading_type,
     is_group_mirror_row,
     filter_group_mirror_rows,
     append_disclosure_tag,
     DISCLOSURE_TAG,
+    DISCLOSURE_TAGS,
+    DEFAULT_DISCLOSURE,
+    resolve_disclosure_kind,
+    find_deprecated_disclosure_tags,
+    DEPRECATED_DISCLOSURE_TAGS,
+    push_precheck,
+    comment_for,
+    resolve_feedback_file,
+    is_already_graded,
+    classify_submission_state,
+    regrade_gate,
+    comments_to_supersede,
     assignment_posts_manually,
     post_assignment_grades,
+    require_typed_confirmation,
 )
 
 
@@ -39,7 +53,7 @@ from grader_push import (  # noqa: E402
 def test_extract_hold_token_finds_marker(tmp_path):
     f = tmp_path / "feedback.md"
     f.write_text(
-        "# KC1-A1B2C3 · 4 · PUSH · HOLD_HOURS\n"
+        "# KC1-A1B2C3 · 4 · UPDATES · HOLD_HOURS\n"
         "\n"
         "## Score\n"
         "4/5\n",
@@ -51,7 +65,7 @@ def test_extract_hold_token_finds_marker(tmp_path):
 def test_extract_hold_token_no_marker(tmp_path):
     f = tmp_path / "feedback.md"
     f.write_text(
-        "# KC1-A1B2C3 · 4 · PUSH\n"
+        "# KC1-A1B2C3 · 4 · UPDATES\n"
         "\n"
         "## Score\n4/5\n",
         encoding="utf-8",
@@ -85,7 +99,7 @@ def test_extract_hold_token_only_scans_first_three_headings(tmp_path):
 def test_extract_hold_token_dim_uppercase_required(tmp_path):
     """The pattern requires `HOLD_[A-Z][A-Z0-9_]*` — lowercase doesn't match."""
     f = tmp_path / "feedback.md"
-    f.write_text("# KC1-A1B2C3 · 4 · PUSH · hold_hours\n", encoding="utf-8")
+    f.write_text("# KC1-A1B2C3 · 4 · UPDATES · hold_hours\n", encoding="utf-8")
     assert extract_hold_token(str(f)) is None
 
 
@@ -445,38 +459,244 @@ def test_regression_check_new_empty_is_mismatch_not_silent():
 
 
 # ---------------------------------------------------------------------------
-# is_yes_refused_on_review — issue #97 (review-gate attestation)
+# Chat-approval model (#264): --yes is now HONORED on the AI-drafted path — the old
+# is_yes_refused_on_review refusal was removed. The human gate moved to the
+# grade_guardian 'ask' permission prompt on the push; that behavior is covered in
+# test_grade_guardian.py (test_asks_on_ai_drafted_push et al.), not here.
 # ---------------------------------------------------------------------------
 
-def test_yes_refused_when_comment_files_exist():
-    """LLM-comment review path + --yes → refused. The agent flow that
-    motivated #97: write _all_comments.md + per-student .md files,
-    then immediately --mark-reviewed --yes to self-attest. Now blocked."""
-    fake_files = [Path("/tmp/KC1-A1B2C3.md")]
-    assert is_yes_refused_on_review(fake_files, yes_flag=True) is True
+
+# ---------------------------------------------------------------------------
+# find_deprecated_disclosure_tags — issue #207 (HG-5 disclosure validation)
+# ---------------------------------------------------------------------------
+
+def _write_fb(tmp_path, name, body):
+    p = tmp_path / name
+    p.write_text(body, encoding="utf-8")
+    return p
 
 
-def test_yes_allowed_when_no_comment_files():
-    """Value-only / human-graded path (no LLM comment .md files) keeps
-    --yes — the human IS the grader; --yes is a script convenience there."""
-    assert is_yes_refused_on_review([], yes_flag=True) is False
+def test_canonical_tag_is_not_flagged(tmp_path):
+    """The false-positive guard: a comment carrying ONLY the canonical
+    DISCLOSURE_TAG must pass — otherwise every legitimate push is blocked."""
+    fb = _write_fb(tmp_path, "KC1-A1B2C3.md", f"Nice work.\n\n{DISCLOSURE_TAG}\n")
+    assert find_deprecated_disclosure_tags([fb]) == []
 
 
-def test_no_yes_allowed_regardless_of_path():
-    """Without --yes, the interactive 'Type reviewed' prompt runs regardless
-    of which sub-path; the helper returns False both times."""
-    assert is_yes_refused_on_review([Path("/tmp/x.md")], yes_flag=False) is False
-    assert is_yes_refused_on_review([], yes_flag=False) is False
+def test_emoji_tag_is_flagged(tmp_path):
+    """The exact format from the RCA (emoji, underscore-wrapped) is caught."""
+    fb = _write_fb(tmp_path, "KC3-D4E5F6.md",
+                   "Feedback body.\n\n_🤖 AI-drafted feedback, instructor-reviewed_\n")
+    violations = find_deprecated_disclosure_tags([fb])
+    assert len(violations) == 1
+    assert violations[0][0] == "KC3-D4E5F6.md"
 
 
-def test_yes_refused_does_not_depend_on_file_count():
-    """One comment file is enough to count as the LLM-comment path; the
-    refusal isn't gated by N >= some-threshold (a single missed review
-    is still a missed review)."""
-    one_file = [Path("/tmp/KC1-A1B2C3.md")]
-    assert is_yes_refused_on_review(one_file, yes_flag=True) is True
-    many_files = [Path(f"/tmp/KC1-XXX{i}.md") for i in range(10)]
-    assert is_yes_refused_on_review(many_files, yes_flag=True) is True
+def test_generated_with_claude_code_is_flagged(tmp_path):
+    fb = _write_fb(tmp_path, "KC1-XYZ.md", "text\n\n🤖 Generated with Claude Code\n")
+    assert [v[0] for v in find_deprecated_disclosure_tags([fb])] == ["KC1-XYZ.md"]
+
+
+def test_only_offending_files_are_reported(tmp_path):
+    """Mixed batch: clean files pass, stale-tagged files are named."""
+    good = _write_fb(tmp_path, "KC1-GOOD.md", f"ok\n\n{DISCLOSURE_TAG}\n")
+    bad = _write_fb(tmp_path, "KC1-BAD.md", "ok\n\nAI-generated feedback\n")
+    reported = [v[0] for v in find_deprecated_disclosure_tags([good, bad])]
+    assert reported == ["KC1-BAD.md"]
+
+
+def test_untagged_file_is_not_flagged(tmp_path):
+    """A file with no disclosure tag at all isn't a deprecated-tag violation —
+    append_disclosure_tag adds the canonical one at send-time. This validator
+    only catches WRONG tags, not MISSING ones."""
+    fb = _write_fb(tmp_path, "KC1-PLAIN.md", "Just feedback, no tag.\n")
+    assert find_deprecated_disclosure_tags([fb]) == []
+
+
+def test_every_deprecated_tag_constant_is_detected(tmp_path):
+    """Guard the constant list itself: each entry in DEPRECATED_DISCLOSURE_TAGS
+    must actually trigger a violation when present (no dead/typo entries)."""
+    for i, dep in enumerate(DEPRECATED_DISCLOSURE_TAGS):
+        fb = _write_fb(tmp_path, f"KC1-{i}.md", f"body\n\n{dep}\n")
+        assert find_deprecated_disclosure_tags([fb]), f"not detected: {dep!r}"
+
+
+# ---------------------------------------------------------------------------
+# is_already_graded + regrade_gate — the duplicate-comment Andon
+# Default REFUSES already-graded submissions so re-runs never stack a 2nd comment.
+# ---------------------------------------------------------------------------
+
+def test_is_already_graded_by_graded_at():
+    assert is_already_graded({"graded_at": "2026-07-22T10:00:00Z"}) is True
+    assert is_already_graded({"graded_at": None}) is False
+    assert is_already_graded({}) is False           # unknown -> not graded (don't over-gate)
+    assert is_already_graded({"grade": "A"}) is False  # a display grade alone isn't the signal
+
+
+# --- classify_submission_state (resubmission classifier) -------------------
+
+def test_classify_ungraded():
+    assert classify_submission_state({"graded_at": None}) == "ungraded"
+    assert classify_submission_state({}) == "ungraded"
+
+
+def test_classify_graded_current_when_no_newer_submission():
+    assert classify_submission_state(
+        {"graded_at": "2026-07-22T12:00:00Z", "submitted_at": "2026-07-20T09:00:00Z"}
+    ) == "graded_current"
+
+
+def test_classify_resubmitted_when_submitted_after_graded():
+    assert classify_submission_state(
+        {"graded_at": "2026-07-20T09:00:00Z", "submitted_at": "2026-07-22T12:00:00Z"}
+    ) == "resubmitted"
+
+
+def test_classify_uses_datetime_not_string_comparison():
+    """A resubmission 500ms after grading: string comparison mis-orders it
+    ('.500Z' < 'Z' lexically) and would MISS the resubmission; datetime parsing
+    gets it right. Guards the shared classifier both the gate and the detector use."""
+    graded = "2026-07-22T12:00:00Z"
+    resubmit = "2026-07-22T12:00:00.500Z"   # 500ms later
+    assert resubmit < graded                 # string order is WRONG here...
+    assert classify_submission_state(
+        {"graded_at": graded, "submitted_at": resubmit}) == "resubmitted"  # ...datetime is right
+
+
+# --- regrade_gate: Andon + resubmission-only -------------------------------
+
+def test_regrade_gate_allows_first_time_grade():
+    assert regrade_gate("ungraded", regrade=False) == (True, "")
+
+
+def test_regrade_gate_refuses_graded_by_default():
+    """The Andon: any already-graded submission is refused unless --regrade —
+    what stops the 4-comments-per-student stacking."""
+    for state in ("graded_current", "resubmitted"):
+        allowed, reason = regrade_gate(state, regrade=False)
+        assert allowed is False and "--regrade" in reason
+
+
+def test_regrade_only_admits_resubmissions():
+    """--regrade is resubmission-only: a resubmission passes, but unchanged
+    already-graded work is still refused ('never re-grade unless a resubmission')."""
+    assert regrade_gate("resubmitted", regrade=True) == (True, "")
+    allowed, reason = regrade_gate("graded_current", regrade=True)
+    assert allowed is False and "resubmission-only" in reason
+
+
+# --- comments_to_supersede (supersede-not-stack selection) ------------------
+
+def test_supersede_selects_only_pushable_prior_comments():
+    ledger = [("KC2-A", 111), ("KC2-B", 222), ("KC2-C", 333)]
+    # only A and C are being re-pushed now
+    out = comments_to_supersede(ledger, {"KC2-A", "KC2-C"})
+    assert out == [("KC2-A", 111), ("KC2-C", 333)]
+
+
+def test_supersede_empty_when_no_prior_comments():
+    assert comments_to_supersede([], {"KC2-A"}) == []
+
+
+# ---------------------------------------------------------------------------
+# resolve_feedback_file — issue #228 (challenge-relative path resolution)
+# The fix landed inline in 9c0c906; this consolidates + guards it against
+# regression (the original silent bug shipped with no test).
+# ---------------------------------------------------------------------------
+
+def test_bug228_challenge_relative_comment_was_empty_now_found(tmp_path):
+    """Run from repo root, `.review.csv` stores `feedback/KC2-*.md` (challenge-
+    relative). comment_for's bare Path() resolved it against CWD -> empty comment
+    -> grades pushed with NO feedback (silent)."""
+    challenge = tmp_path / "grading" / "kc2"
+    (challenge / "feedback").mkdir(parents=True)
+    fb = challenge / "feedback" / "KC2-TESTXYZ.md"
+    fb.write_text("## Comment to student\n\nGreat work on the joins.", encoding="utf-8")
+
+    # BUG: the raw challenge-relative path is empty from a repo-root CWD
+    assert comment_for("feedback/KC2-TESTXYZ.md") == ""
+    # FIX: resolved against the challenge dir, the comment loads
+    resolved = resolve_feedback_file(challenge, "feedback/KC2-TESTXYZ.md")
+    assert resolved == str(fb)
+    assert "Great work on the joins." in comment_for(resolved)
+
+
+def test_resolve_feedback_file_passthroughs(tmp_path):
+    absfile = tmp_path / "x.md"
+    assert resolve_feedback_file(tmp_path / "grading", str(absfile)) == str(absfile)  # absolute
+    assert resolve_feedback_file(tmp_path, "") == ""                                   # empty
+
+
+def test_resolve_feedback_file_keeps_a_path_that_already_exists(tmp_path, monkeypatch):
+    """Run from inside the challenge dir: `feedback/x.md` already resolves against
+    CWD, so it passes through — no double-prefixing."""
+    (tmp_path / "feedback").mkdir()
+    (tmp_path / "feedback" / "x.md").write_text("## Comment to student\n\nok", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert resolve_feedback_file(tmp_path, "feedback/x.md") == "feedback/x.md"
+
+
+# ---------------------------------------------------------------------------
+# push_precheck — issue #213 Fix 2 (the review gate as one testable checkpoint)
+# ---------------------------------------------------------------------------
+
+def _setup_challenge(tmp_path, *, reviewed_mtime=None, files=None):
+    """Build a challenge dir. `files` maps relative path -> mtime (int)."""
+    import os
+    challenge = tmp_path / "kc3"
+    fbdir = challenge / "feedback"
+    fbdir.mkdir(parents=True)
+    for rel, mtime in (files or {}).items():
+        p = challenge / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x", encoding="utf-8")
+        if mtime is not None:
+            os.utime(p, (mtime, mtime))
+    reviewed = challenge / ".reviewed"
+    if reviewed_mtime is not None:
+        reviewed.write_text("reviewed\n", encoding="utf-8")
+        os.utime(reviewed, (reviewed_mtime, reviewed_mtime))
+    return challenge, fbdir, reviewed
+
+
+def test_precheck_blocks_without_reviewed_marker():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        challenge, fbdir, reviewed = _setup_challenge(
+            Path(d), files={"feedback/KC3-A.md": 100})
+        blockers, warnings = push_precheck(challenge, fbdir, "KC3", reviewed, "grading/kc3")
+        assert blockers and "Review required" in blockers[0]
+
+
+def test_precheck_passes_when_reviewed_and_fresh():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        challenge, fbdir, reviewed = _setup_challenge(
+            Path(d), reviewed_mtime=2000,
+            files={"feedback/KC3-A.md": 1000, "feedback/_consensus.csv": 1000})
+        blockers, warnings = push_precheck(challenge, fbdir, "KC3", reviewed, "grading/kc3")
+        assert blockers == [] and warnings == []
+
+
+def test_precheck_blocks_when_review_surface_edited_after_marker():
+    """The mtime re-lock: a comment file touched after .reviewed refuses the push."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        challenge, fbdir, reviewed = _setup_challenge(
+            Path(d), reviewed_mtime=1000,
+            files={"feedback/KC3-A.md": 5000, "feedback/_consensus.csv": 500})
+        blockers, warnings = push_precheck(challenge, fbdir, "KC3", reviewed, "grading/kc3")
+        assert blockers and "changed since you marked reviewed" in blockers[0]
+
+
+def test_precheck_warns_on_missing_consensus_but_does_not_block():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        challenge, fbdir, reviewed = _setup_challenge(
+            Path(d), reviewed_mtime=2000, files={"feedback/KC3-A.md": 1000})
+        blockers, warnings = push_precheck(challenge, fbdir, "KC3", reviewed, "grading/kc3")
+        assert blockers == []
+        assert warnings and "_consensus.csv" in warnings[0]
 
 
 # ---------------------------------------------------------------------------
@@ -623,6 +843,35 @@ def test_validate_grade_letter_grade_rejects_invalid_letter():
     for s in ("E", "P", "G"):
         status, _ = validate_grade_for_grading_type(s, "letter_grade")
         assert status == "invalid"
+
+
+def test_validate_grade_letter_grade_accepts_points_and_percent():
+    """#417: Canvas reads a bare number as points and "NN%" as a percentage on a
+    letter_grade assignment, then maps it through the attached grading scheme.
+    A custom scheme (grading_scheme_setup's performance-tiers preset) has no
+    letter names the validator knows, so numbers must be legal or it can never
+    be pushed to."""
+    for s in ("2.5", "2.0", "1.25", "0", "4", ".5", "62.5%", "100%", "+3"):
+        status, reason = validate_grade_for_grading_type(s, "letter_grade")
+        assert status == "ok", f"expected ok for {s!r}, got {status!r}: {reason}"
+
+
+def test_validate_grade_letter_grade_still_rejects_non_numbers():
+    """Widening to numbers must not widen to junk: nan/inf slip through float(),
+    so the check is a regex. Stray letters, scientific notation and
+    comma decimals stay refused."""
+    for s in ("nan", "inf", "-inf", "2.5.1", "abc", "%", "1e3", "2,5", "Solid!", "E"):
+        status, reason = validate_grade_for_grading_type(s, "letter_grade")
+        assert status == "invalid", f"expected invalid for {s!r}, got {status!r}"
+        assert "number / percent" in reason
+
+
+def test_validate_grade_letter_grade_sentinels_still_hold():
+    """A held/blank row is still a sentinel (not a push) and never reaches the
+    numeric branch."""
+    for s in ("", "(held)"):
+        status, _ = validate_grade_for_grading_type(s, "letter_grade")
+        assert status == "sentinel"
 
 
 def test_validate_grade_not_graded_refuses_everything():
@@ -793,6 +1042,78 @@ def test_disclosure_tag_wording_is_honest():
     assert DISCLOSURE_TAG == "— AI drafted, instructor reviewed"
 
 
+# --- the disclosure MENU: pick the tag that matches the grader ----------------
+
+def test_ta_tags_say_a_ta_reviewed_and_never_the_instructor():
+    """HG-5: a TA the instructor authorized may be the human reviewer. The tag must
+    say who ACTUALLY reviewed: a TA's review is never passed off as the instructor's."""
+    assert DISCLOSURE_TAGS["ai-ta"] == "— AI drafted, TA reviewed"
+    assert DISCLOSURE_TAGS["hybrid-ta"] == "— script graded, AI-drafted comment, TA approved"
+    assert DISCLOSURE_TAGS["script-ta"] == "— script graded, TA reviewed"
+    for kind, tag in DISCLOSURE_TAGS.items():
+        assert ("TA" in tag) == kind.endswith("-ta"), kind
+        assert ("instructor" in tag) != kind.endswith("-ta"), kind
+
+
+def test_every_instructor_tag_has_a_ta_twin():
+    """One menu, two reviewers: nobody has to pick a tag that misstates the grader
+    in order to state the reviewer honestly."""
+    base = {k for k in DISCLOSURE_TAGS if not k.endswith("-ta")}
+    assert {k + "-ta" for k in base} == {k for k in DISCLOSURE_TAGS if k.endswith("-ta")}
+
+
+def test_ta_tag_is_appended_and_does_not_stack_with_an_instructor_tag(monkeypatch):
+    out = append_disclosure_tag("Solid work.", "ai-ta")
+    assert out.endswith("— AI drafted, TA reviewed")
+    assert append_disclosure_tag(out, "ai-ta") == out          # idempotent
+    assert append_disclosure_tag(out, "ai") == out             # a re-push by the instructor does not add a second tag
+    already = append_disclosure_tag("Solid work.", "ai")
+    assert append_disclosure_tag(already, "ai-ta") == already  # nor the other way round
+    monkeypatch.delenv("CANVAS_DISCLOSURE_DEFAULT", raising=False)
+    assert resolve_disclosure_kind("ai-ta") == "ai-ta"
+    assert resolve_disclosure_kind("AI-TA") == "ai-ta"
+    monkeypatch.setenv("CANVAS_DISCLOSURE_DEFAULT", "hybrid-ta")
+    assert resolve_disclosure_kind(None) == "hybrid-ta"        # a TA's course folder can set it once
+    assert DEFAULT_DISCLOSURE == "ai"                          # the default is still the instructor's
+
+def test_disclosure_menu_hybrid_tag_credits_the_script_for_the_grade():
+    """The point of the menu: with the hybrid grader the SCRIPT grades and the AI
+    only comments, so a flat 'AI drafted' overstates the AI. The hybrid tag says so."""
+    out = append_disclosure_tag("Solid work.", "hybrid")
+    assert out.endswith(DISCLOSURE_TAGS["hybrid"])
+    assert "script graded" in out and "AI-drafted comment" in out
+
+
+def test_disclosure_menu_script_tag_has_no_ai_claim():
+    out = append_disclosure_tag("See rubric.", "script")
+    assert out.endswith("— script graded, instructor reviewed")
+    assert "AI" not in DISCLOSURE_TAGS["script"]
+
+
+def test_disclosure_default_kind_is_ai_backcompat():
+    assert DEFAULT_DISCLOSURE == "ai"
+    assert append_disclosure_tag("x").endswith(DISCLOSURE_TAGS["ai"])
+
+
+def test_disclosure_non_stacking_across_the_whole_menu():
+    """Switching graders between runs must not stack a second tag: a comment already
+    ending with ANY vetted tag is left alone, whatever kind is requested now."""
+    tagged_ai = append_disclosure_tag("Nice.", "ai")
+    assert append_disclosure_tag(tagged_ai, "hybrid") == tagged_ai  # no 2nd tag
+    assert sum(tagged_ai.count(t) for t in DISCLOSURE_TAGS.values()) == 1
+
+
+def test_resolve_disclosure_kind_precedence(monkeypatch):
+    monkeypatch.delenv("CANVAS_DISCLOSURE_DEFAULT", raising=False)
+    assert resolve_disclosure_kind(None) == "ai"                 # built-in default
+    assert resolve_disclosure_kind("hybrid") == "hybrid"         # explicit
+    assert resolve_disclosure_kind("HyBrId") == "hybrid"         # case-tolerant
+    assert resolve_disclosure_kind("bogus") == "ai"              # unknown -> default
+    monkeypatch.setenv("CANVAS_DISCLOSURE_DEFAULT", "script")
+    assert resolve_disclosure_kind(None) == "script"            # env fallback
+    assert resolve_disclosure_kind("hybrid") == "hybrid"        # explicit still wins
+
+
 # ---------------------------------------------------------------------------
 # #199 — manual posting policy detection + release. The push payload is correct
 # (verified on Canvas); a MANUAL policy enters grades but leaves posted_at null
@@ -822,10 +1143,35 @@ def test_assignment_posts_manually_false(monkeypatch):
     assert assignment_posts_manually("b", "c", {}, 1) is False
 
 
-def test_assignment_posts_manually_defaults_false_on_error(monkeypatch):
-    """A failed lookup must not warn spuriously — default to False."""
+def test_assignment_posts_manually_is_unknown_on_error(monkeypatch):
+    """#604: a failed read is not a "no" (#580's rule): it returns None, so the
+    caller can say it couldn't tell instead of silently skipping the note."""
     monkeypatch.setattr(_GP.requests, "get", lambda *a, **k: _Resp(500, None, "err"))
-    assert assignment_posts_manually("b", "c", {}, 1) is False
+    assert assignment_posts_manually("b", "c", {}, 1) is None
+
+
+def test_assignment_posts_manually_is_unknown_when_canvas_doesnt_answer(monkeypatch):
+    def boom(*a, **k):
+        raise _GP.requests.ConnectionError("down")
+    monkeypatch.setattr(_GP.requests, "get", boom)
+    monkeypatch.setattr(_GP._cr.time, "sleep", lambda s: None)  # retried, without the pauses (#605)
+    assert assignment_posts_manually("b", "c", {}, 1) is None
+
+
+def test_posting_note_says_when_the_policy_cant_be_read(capsys):
+    _GP.report_posting(None, updated=3, aid=7)
+    out = capsys.readouterr().out
+    assert "couldn't read" in out.lower() and "3" in out
+
+
+def test_posting_note_for_manual_says_entered_not_posted(capsys):
+    _GP.report_posting(True, updated=3, aid=7)
+    assert "NOT posted" in capsys.readouterr().out
+
+
+def test_posting_note_for_automatic_says_nothing(capsys):
+    _GP.report_posting(False, updated=3, aid=7)
+    assert capsys.readouterr().out == ""
 
 
 def test_post_assignment_grades_ok(monkeypatch):
@@ -842,3 +1188,193 @@ def test_post_assignment_grades_reports_graphql_error(monkeypatch):
                                                 "errors": [{"message": "not allowed"}]}}}))
     ok, detail = post_assignment_grades("b", "c", {}, 1)
     assert ok is False and "not allowed" in detail
+
+
+# ---------------------------------------------------------------------------
+# require_typed_confirmation — HG-5 human-attestation gate must demand a TTY (#241)
+#
+# The bug: `echo push | grader_push … --push` satisfied `input("Type 'push'")`
+# with no human — an agent used exactly that to defeat the --yes refusal and push
+# grades to a live enrolled course. The typed word must come from a real terminal.
+# ---------------------------------------------------------------------------
+
+class _FakeStdin:
+    def __init__(self, is_tty):
+        self._tty = is_tty
+
+    def isatty(self):
+        return self._tty
+
+
+def test_confirmation_refused_when_stdin_is_not_a_tty(monkeypatch, capsys):
+    """The core fix: piped/redirected stdin (isatty False) is refused, and input()
+    is NEVER consulted — so a piped 'update canvas' can't satisfy the gate."""
+    monkeypatch.setattr(_GP.sys, "stdin", _FakeStdin(is_tty=False))
+    def _boom(_prompt):  # input() must not be reached on the non-TTY path
+        raise AssertionError("input() consulted on a non-TTY — pipe would satisfy the gate")
+    monkeypatch.setattr("builtins.input", _boom)
+    assert require_typed_confirmation("Type 'update canvas' to confirm: ", "update canvas") is False
+    err = capsys.readouterr().err
+    assert "interactive terminal" in err and "#241" in err
+
+
+def test_confirmation_accepts_correct_word_at_a_tty(monkeypatch):
+    monkeypatch.setattr(_GP.sys, "stdin", _FakeStdin(is_tty=True))
+    monkeypatch.setattr("builtins.input", lambda _prompt: "  Update Canvas \n")  # case/space-tolerant
+    assert require_typed_confirmation("Type 'update canvas' to confirm: ", "update canvas") is True
+
+
+def test_confirmation_rejects_wrong_word_at_a_tty(monkeypatch):
+    monkeypatch.setattr(_GP.sys, "stdin", _FakeStdin(is_tty=True))
+    monkeypatch.setattr("builtins.input", lambda _prompt: "yes")
+    assert require_typed_confirmation("Type 'update canvas' to confirm: ", "update canvas") is False
+
+
+def test_the_old_word_push_no_longer_confirms(monkeypatch):
+    """#483: the word changed from `push` to `update canvas`. Typing the old word
+    out of habit must abort (the safe side), never write."""
+    monkeypatch.setattr(_GP.sys, "stdin", _FakeStdin(is_tty=True))
+    monkeypatch.setattr("builtins.input", lambda _prompt: "push")
+    assert require_typed_confirmation("Type 'update canvas' to confirm: ", "update canvas") is False
+
+
+def test_comments_only_and_grade_only_are_mutually_exclusive():
+    """--comments-only (comment, no grade) and --grade-only (grade, no comment) are
+    opposites — passing both must fail fast, before any Canvas call."""
+    import subprocess
+    r = subprocess.run(
+        [sys.executable, str(_TOOLS_DIR / "grader_push.py"),
+         "--comments-only", "--grade-only", "--challenge-dir", "/tmp/x", "--assignment-id", "1"],
+        capture_output=True, text=True)
+    assert r.returncode == 1
+    assert "opposites" in r.stderr
+
+
+def test_is_no_submission_assignment():
+    """No-Submission / on-paper columns → True (value grades belong in grader_standing);
+    online-submission types → False; unknown/empty → False (never block on missing data)."""
+    assert _GP.is_no_submission_assignment(["none"]) is True
+    assert _GP.is_no_submission_assignment(["on_paper"]) is True
+    assert _GP.is_no_submission_assignment(["none", "not_graded"]) is True
+    assert _GP.is_no_submission_assignment(["online_upload"]) is False
+    assert _GP.is_no_submission_assignment(["online_text_entry", "online_upload"]) is False
+    assert _GP.is_no_submission_assignment([]) is False
+    assert _GP.is_no_submission_assignment(None) is False
+
+
+def test_load_roster_comments(tmp_path):
+    """--roster-csv reads (user_id, comment) pairs; supports inline `comment` and a
+    `comment_file` path; drops rows missing a user_id or any comment text."""
+    fb = tmp_path / "feedback"; fb.mkdir()
+    (fb / "note.md").write_text(
+        "# x\n\n## Comment to student\n\nSee you next term.\n", encoding="utf-8")
+    csvp = tmp_path / "roster.csv"
+    csvp.write_text(
+        "user_id,comment,comment_file\n"
+        "111,Great work,\n"
+        "222,,feedback/note.md\n"
+        "333,,\n"
+        ",orphan,\n",
+        encoding="utf-8")
+    pairs = _GP.load_roster_comments(csvp, tmp_path)
+    assert ("111", "Great work") in pairs
+    assert ("222", "See you next term.") in pairs
+    assert len(pairs) == 2                     # the no-comment and no-user_id rows dropped
+
+
+# --- review-first draft is the default for --push --------------------------
+
+def _run_push_main(monkeypatch, tmp_path, extra, hold):
+    """Drive main() up to the hold hook with Canvas faked; returns (rc, hold_calls)."""
+    import grader_post_policy as _GPP
+    calls = []
+    monkeypatch.setenv("CANVAS_API_TOKEN", "t")
+    monkeypatch.setenv("CANVAS_BASE_URL", "https://canvas.test")
+    monkeypatch.setenv("CANVAS_COURSE_ID", "42")
+    monkeypatch.setattr(_GP, "guard_enforce", lambda *a, **k: None)
+    monkeypatch.setattr(_GPP, "ensure_review_hold",
+                        lambda *a: calls.append(a) or hold)
+    challenge = tmp_path / "ch"
+    challenge.mkdir()
+    monkeypatch.setattr(sys, "argv", ["grader_push.py", "--challenge-dir", str(challenge),
+                                      "--assignment-id", "7", "--push", *extra])
+    try:
+        rc = _GP.main()
+    except BaseException as e:  # past the hook the fake course has nothing to push
+        rc = type(e).__name__
+    return rc, calls
+
+
+def test_push_holds_for_review_by_default(monkeypatch, tmp_path):
+    rc, calls = _run_push_main(monkeypatch, tmp_path, [], (True, "switched to MANUAL"))
+    assert len(calls) == 1 and calls[0][3] == "7"
+
+
+def test_push_aborts_before_writing_when_hold_fails(monkeypatch, tmp_path):
+    rc, calls = _run_push_main(monkeypatch, tmp_path, [], (False, "could not read the posting policy"))
+    assert rc == 1 and len(calls) == 1
+
+
+@pytest.mark.parametrize("flag", ["--publish-now", "--post"])
+def test_push_opt_out_skips_the_hold(monkeypatch, tmp_path, flag):
+    rc, calls = _run_push_main(monkeypatch, tmp_path, [flag], (False, "should not be called"))
+    assert calls == []
+
+
+# ---------------------------------------------------------------------------
+# #681: the sent comment stops at the next section, like the review document
+# ---------------------------------------------------------------------------
+
+_FB_681 = ("# KC1-A1B2C3 · 4\n\n## Score\n\n4\n\n## Comment to student\n\n"
+           "Nice work on the joins.\n\n### Next time\n\nName your columns.\n\n"
+           "## Grader notes\n\nPOSSIBLE-NOT-OWN-MODEL: check with the instructor.\n")
+
+
+def test_comment_stops_at_the_next_section_681(tmp_path):
+    import grader_consensus
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text(_FB_681, encoding="utf-8")
+    c = comment_for(str(fb))
+    assert "Nice work on the joins." in c and "Name your columns." in c   # ### stays
+    assert "Grader notes" not in c and "POSSIBLE-NOT-OWN-MODEL" not in c
+    # the instructor reviews exactly what the student gets
+    assert c == grader_consensus._extract_comment(_FB_681)
+
+
+def test_the_sections_left_out_are_named_681(tmp_path):
+    from grader_push import sections_after_comment
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text(_FB_681, encoding="utf-8")
+    assert sections_after_comment(str(fb)) == ["## Grader notes"]
+    fb.write_text("## Comment to student\n\nok\n", encoding="utf-8")
+    assert sections_after_comment(str(fb)) == []
+    assert sections_after_comment(str(tmp_path / "missing.md")) == []
+
+
+def test_a_code_comment_in_a_code_block_doesnt_end_the_comment_681(tmp_path):
+    from grader_push import sections_after_comment
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text("## Comment to student\n\nTry this:\n\n```python\n# drop the nulls first\n"
+                  "df = df.dropna()\n```\n\nNice work.\n\n~~~\n## not a heading\n~~~\n\n"
+                  "## Grader notes\n\nfake note\n", encoding="utf-8")
+    c = comment_for(str(fb))
+    assert "# drop the nulls first" in c and "Nice work." in c and "## not a heading" in c
+    assert "fake note" not in c
+    assert sections_after_comment(str(fb)) == ["## Grader notes"]
+
+
+def test_a_repeated_comment_heading_isnt_sent_681(tmp_path):
+    fb = tmp_path / "KC1-A1B2C3.md"
+    fb.write_text("## Comment to student\n## Comment to student\nsecond\n", encoding="utf-8")
+    assert comment_for(str(fb)) == "second"
+
+
+def test_the_roster_route_names_what_isnt_sent_681(tmp_path, capsys):
+    from grader_push import load_roster_comments
+    (tmp_path / "fb.md").write_text("## Comment to student\n\nok\n\n## Grader notes\n\nx\n",
+                                    encoding="utf-8")
+    roster = tmp_path / "roster.csv"
+    roster.write_text("user_id,comment_file\n900003,fb.md\n", encoding="utf-8")
+    assert load_roster_comments(roster, tmp_path) == [("900003", "ok")]
+    assert "user_id=900003: not sent to the student (after the comment): ## Grader notes" \
+        in capsys.readouterr().out

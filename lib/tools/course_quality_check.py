@@ -26,6 +26,7 @@ Usage:
 """
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 import json
 import os
 import re
@@ -71,6 +72,16 @@ def _get_all(url: str, params: dict = None) -> list:
             if 'rel="next"' in part:
                 url = part.split(";")[0].strip().strip("<>")
     return results
+
+
+def _quiz_has_no_questions(base: str, course_id: str, quiz_id) -> bool:
+    """True when the quiz's real question list is empty. A failed fetch counts as
+    empty so the check keeps its old behaviour rather than hiding a real empty shell."""
+    r = requests.get(f"{base}/api/v1/courses/{course_id}/quizzes/{quiz_id}/questions",
+                     headers=_h(), params={"per_page": 1}, timeout=30)
+    if r.status_code >= 400:
+        return True
+    return len(r.json()) == 0
 
 
 def _parse_dt(s: str):
@@ -251,7 +262,7 @@ def _audit_course(course_id: str) -> dict:
                     "note": (
                         f"Duplicate assignment '{name}' — Blueprint-locked copy (id={keep_id}) is canonical; "
                         "delete non-locked copies manually. "
-                        "Likely cause: direct push overlapping a Blueprint sync."
+                        "Likely cause: a direct update overlapping an update from the Blueprint."
                     ),
                     "action": f"Canvas UI → Assignments — delete copies other than id={keep_id}",
                 })
@@ -317,7 +328,7 @@ def _audit_course(course_id: str) -> dict:
                     "note": (
                         f"Duplicate quiz '{title}' — Blueprint-locked copy (id={keep_id}) is canonical; "
                         "delete non-locked copies manually. "
-                        "Likely cause: direct push overlapping a Blueprint sync."
+                        "Likely cause: a direct update overlapping an update from the Blueprint."
                     ),
                     "action": f"Canvas UI → Quizzes — delete copies other than id={keep_id}",
                 })
@@ -517,15 +528,18 @@ def _audit_course(course_id: str) -> dict:
                 "action": "Set course start and end dates in Canvas Settings > Course Details"
             })
 
-    # Quiz questions — if a classic quiz has 0 questions it's an empty shell
+    # Quiz questions — if a classic quiz has 0 questions it's an empty shell.
+    # question_count is only a screen: Canvas reports 0 for quizzes built of essay
+    # questions (L31, #359), so a zero is confirmed against the real question list.
     for q in quizzes:
-        if q.get("quiz_type") != "assignment" and q.get("question_count", 1) == 0:
+        if (q.get("quiz_type") != "assignment" and q.get("question_count", 1) == 0
+                and _quiz_has_no_questions(base, course_id, q["id"])):
             manual_review.append({
                 "type": "empty_quiz",
                 "title": q["title"],
                 "canvas_id": q["id"],
                 "note": f"Quiz '{q['title']}' has 0 questions.",
-                "action": "Use canvas_quiz_questions.py --push <questions-file.json> to add questions"
+                "action": "Use canvas_quiz_questions.py --update <questions-file.json> to add questions"
             })
 
     return {
@@ -1593,7 +1607,7 @@ def main():
     parser.add_argument("--blueprint", action="store_true", help="Check BLUEPRINT_COURSE_ID")
     parser.add_argument("--all",       action="store_true", help="Check all three courses")
     parser.add_argument("--course",    metavar="ID",        help="Check a specific course ID")
-    parser.add_argument("--fix",       action="store_true", help="Auto-fix duplicate issues (deletes extras)")
+    add_write_flag(parser, "--fix",       action="store_true", help="Auto-fix duplicate issues (deletes extras)")
     parser.add_argument("--dry-run",   action="store_true", help="Show what --fix would do without changing Canvas")
     parser.add_argument("--files",     action="store_true",
                         help="Files audit: orphans, broken references, duplicates "

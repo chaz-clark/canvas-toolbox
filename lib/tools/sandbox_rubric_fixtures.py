@@ -50,6 +50,7 @@ identifiable and teardown only ever deletes fixtures it owns.
 from __future__ import annotations
 
 import argparse
+from _write_flag import add_write_flag  # #585: flags that change Canvas
 
 try:
     from _env_loader import force_utf8_console
@@ -65,7 +66,15 @@ from dotenv import load_dotenv
 import canvas_course_guard as guard
 from __toolbox_version__ import __version__
 
-load_dotenv()
+# ~/.canvas/config holds the shared, rotating token and ONLY _env_loader
+# reads it (#293). A bare load_dotenv() sees .env alone, so a repo whose
+# .env carries no token resolves to an empty bearer and 401s as though the
+# token were revoked.
+try:
+    from _env_loader import load_env
+    load_env()
+except ImportError:
+    load_dotenv()
 
 CANVAS_API_TOKEN = os.environ.get("CANVAS_API_TOKEN", "")
 _raw_url = os.environ.get("CANVAS_BASE_URL", "").strip().rstrip("/")
@@ -442,8 +451,8 @@ def main() -> None:
     ap.add_argument("--course-id", default=None,
                     help="Course ID to seed (default: CANVAS_SANDBOX_ID from .env)")
     mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--apply", action="store_true", help="Create the fixtures (write)")
-    mode.add_argument("--teardown", action="store_true",
+    add_write_flag(mode, "--apply", action="store_true", help="Create the fixtures (write)")
+    add_write_flag(mode, "--teardown", action="store_true",
                       help="Delete all FIXTURE: assignments from the course")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="Bypass the safety guard (NOT recommended; sandbox should be safe)")

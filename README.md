@@ -28,15 +28,23 @@ Three small choices before the toolkit is yours:
 
 An **IDE** ("integrated development environment") is the app you'll work in. Pick one, download it, and install it like any other application.
 
+[🎥 Watch the Step 1 video](https://youtu.be/fHYr6IASo4k)
+
 | If you… | Use | Free? | Download |
 |---|---|---|---|
 | **have no strong preference** *(the safe default)* | **Visual Studio Code** — the standard, with the largest selection of AI assistant extensions | yes | [code.visualstudio.com](https://code.visualstudio.com/) |
-| **want the AI to drive** *(and want a generous free option built in)* | **Antigravity IDE** — Google's agent-first IDE; Gemini AI is built in, no separate extension needed | yes (public preview, full Gemini 3 Pro, no usage limits announced) | [antigravityide.org](https://antigravityide.org/) |
+| **want the AI to drive** *(and want a generous free option built in)* | **Antigravity IDE** — Google's agent-first IDE; Gemini AI is built in, no separate extension needed | yes (free tier; paid tiers available) | [antigravity.google](https://antigravity.google/) |
 | **teach data science** *(R, Python, Quarto)* | **Positron** — Posit's data-science IDE, with a built-in AI assistant called *Positron Assistant* | yes | [positron.posit.co/download](https://positron.posit.co/download.html) |
 
-> ⚠️ **About Antigravity IDE:** it has Gemini built in and is **locked to Gemini** — you can't plug a ChatGPT, Claude, or Copilot subscription into it. Pick Antigravity if you're happy using Gemini (free now, paid tiers available). If you have a ChatGPT, Claude, or Copilot subscription you want to use, pick **Visual Studio Code** here and the matching extension in Step 2.
+> ⚠️ **About Antigravity IDE:** it has Gemini built in and is **locked to Gemini** — you can't plug a ChatGPT, Claude, or Copilot subscription into it. Pick Antigravity if you're happy using Gemini (free now, paid tiers available). If you have a ChatGPT, Claude, or Copilot subscription you want to use, pick **Visual Studio Code** here and the matching extension in Step 2. Already prefer VS Code but have a Google/Gemini subscription? There is also an **Antigravity extension** for VS Code (Step 2), so you don't have to switch IDEs.
 
 > 🐳 **Advanced — running the toolkit across several courses at once:** If you teach multiple courses and want to work them in parallel, **[Orca](https://github.com/stablyai/orca)** ([onorca.dev](https://onorca.dev)) is an alternative to a single IDE. It's an agent-orchestration workspace — desktop app plus a mobile companion, on macOS / Windows / Linux — that runs several AI coding agents at the same time, each in its own isolated git worktree. You can drive one course's grading run while another course's health audit runs beside it, then review and merge each independently. It's agent-agnostic (not locked to any one AI vendor) and integrates with GitHub directly. This is power-user territory — most faculty should start with **Visual Studio Code** above and reach for Orca only once juggling several course repos becomes the bottleneck.
+
+> 🔒 **One course = one folder = one `.env` = one IDE window.** This is the single most important habit. Give every course its own folder, its own `.env`, and its own VS Code (or Antigravity / Positron) window, and only ever work on that course in that window. Don't point one folder or one window at several courses, and don't keep other courses' IDs in the same `.env`. When the AI can see more than one course, it can start changing the wrong one. Orca (above) is the safe way to run several courses side by side, because each course stays isolated in its own worktree. Need a second course? Make a second folder and open a second window.
+
+> **Please open one course folder per VS Code Window (or your IDE of Choice), this tool cannot be used if opened from a higher level folder with multiple courses.** Open the course folder itself, never the folder that contains all your courses. Your AI assistant only loads a course's rules and safeguards from the folder you open.
+
+> 🔑 **Teaching several courses? Keep your token in one place.** Put your Canvas token and base URL once in `~/.canvas/config` (a `.canvas` folder in your user profile), and each course folder's `.env` then only needs its own course ID. The token is yours and the same for every course. **Never put a course ID in that file** — the toolkit ignores it there on purpose, so a course can't be picked up by accident. Ask your AI agent to run `cb_secure_token.py` for you: it moves the token and base URL out of the course's `.env` into that file (after checking the token works), so the AI can run the toolkit without ever seeing your key.
 
 ---
 
@@ -44,15 +52,24 @@ An **IDE** ("integrated development environment") is the app you'll work in. Pic
 
 Use the subscription you **already have** so you don't pay twice. In your IDE, open the **Extensions panel** (the icon that looks like four squares on the side bar), search by the name below, click **Install**, then **sign in** when it prompts you.
 
+[🎥 Watch the Step 2 video](https://youtu.be/c5Y0b2bm3Xk)
+
+[🎥 BYU-Idaho employees: log in to ChatGPT with your CES account](https://video.byui.edu/media/t/1_3z0s18cd) *(BYU-Idaho access required)*
+
 | You already have… | Install this | Sign in with | Link |
 |---|---|---|---|
 | **ChatGPT** *(Plus / Pro / Business / Edu / Enterprise)* | **Codex — OpenAI's coding agent** | your ChatGPT account | [Marketplace](https://marketplace.visualstudio.com/items?itemName=openai.chatgpt) |
 | **Claude** *(Pro / Team / Max)* | **Claude Code** *(official Anthropic extension)* | your Claude account | [Marketplace](https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code) |
+| **Google / Gemini** *(Google AI subscription or free Gemini access)* | **Antigravity extension** *(Google)* | your Google account | [Antigravity](https://marketplace.visualstudio.com/items?itemName=Google.google-antigravity) |
 | **GitHub Copilot** | **GitHub Copilot** + **GitHub Copilot Chat** | your GitHub account | [Copilot](https://marketplace.visualstudio.com/items?itemName=GitHub.copilot) · [Copilot Chat](https://marketplace.visualstudio.com/items?itemName=GitHub.copilot-chat) |
 | **Local models (Ollama)** *(no subscription, no cloud, data stays on your machine)* | **Continue.dev** (preferred) — or **Cline** as an alternative — both open-source agentic extensions; configure with your local Ollama models | no account — set the Ollama backend in the extension's settings | [Continue](https://marketplace.visualstudio.com/items?itemName=Continue.continue) · [Cline](https://marketplace.visualstudio.com/items?itemName=saoudrizwan.claude-dev) · [Ollama](https://ollama.com) |
-| **None of those** | Use **Antigravity IDE** instead of VS Code (from Step 1) — it's free, no extension to install, Gemini is built in | a Google account | [antigravityide.org](https://antigravityide.org/) |
+| **None of those** | Use **Antigravity IDE** instead of VS Code (from Step 1) — it's free, no extension to install, Gemini is built in | a Google account | [antigravity.google](https://antigravity.google/) |
 
 > 💡 **A common mix-up:** GitHub Copilot is a *separate* Microsoft/GitHub subscription — it does **not** connect to a ChatGPT account, even though they're both AI tools. If you have ChatGPT Plus, install **Codex** (first row). If you have Copilot, install **Copilot** (third row). Each is tied to its own account.
+
+> ⚠️ **Codex sign-in:** the first time Codex runs, it may prompt you to sign in. Use the **"Sign in with ChatGPT"** browser option — don't paste an API key into that prompt. It's asking for *Codex's own* login, not your Canvas API token from Step 3; pasting your Canvas token there won't work and won't be needed. If Codex insists on an API key instead of showing a sign-in button, it isn't logged in yet — sign in first.
+
+> ⚠️ **Codex on Windows:** the default permission profile blocks network access, so the Canvas token check reports "unreachable", and `uv` may then fail with `Access is denied (os error 5)`. Both need a one-time Codex config change — see [`codex-windows-network-and-uv-cache`](lib/agents/knowledge/learned/2026-10-27_codex-windows-network-and-uv-cache.md).
 
 > 🦙 **About Ollama + Continue.dev / Cline:** Both are open-source and fully agentic — they read files, run terminal commands, edit code, the same workflow as the cloud extensions above. **Continue.dev** is the safer first pick (Apache 2.0, broader adoption, more stable backend abstraction). **Cline** is a strong alternative — newer but capable for the same workflow. Both are local-first; nothing leaves your machine. Good fit for FERPA-strict institutions or cost-conscious workflows. The honest trade: today's local code models (e.g. `qwen2.5-coder`, `deepseek-coder-v2`, `codestral`) handle deterministic + structural work well, but need extra calibration for nuanced prose grading compared to Claude / GPT-4. Start with a recent code-focused model; tune from there.
 
@@ -64,35 +81,47 @@ Use the subscription you **already have** so you don't pay twice. In your IDE, o
 
 **Create an empty folder on your computer, open it in the IDE you set up in Steps 1 and 2, and paste this prompt to your AI assistant:**
 
-> *"Help me set up Canvas Toolbox for my Canvas course. Please clone https://github.com/chaz-clark/canvas-toolbox into this folder, run `cb-init` to bootstrap everything, and walk me through filling in my Canvas credentials when it pauses."*
+[🎥 Watch the Step 3 video](https://youtu.be/b1gys2PPY7w)
 
-That's it. `cb-init` is our one-command bootstrap — it installs `uv` and Python, writes a `.env` stub, syncs dependencies, smoke-tests your Canvas API token, and is **idempotent** (safe to re-run). You'll just need to provide three pieces of information when it asks:
+> *"Help me set up Canvas Toolbox for my Canvas course. Please clone https://github.com/chaz-clark/canvas-toolbox into a `canvas-toolbox` folder inside this folder (not into this folder itself), run its setup (`./canvas-toolbox/bin/cb-init`, or `./canvas-toolbox/bin/cb-init.cmd` on Windows) to bootstrap everything, and walk me through filling in my Canvas credentials when it pauses. Setup asks before some of its steps: tell me what they'll set up, and once I say yes, run it again with `--yes`."*
+
+> 💡 **If setup stalls:** the assistant needs **Git** to clone. If Git isn't installed, have it install Git for you (Windows: `winget install --id Git.Git -e`; Mac: `xcode-select --install`). On a Mac this opens a window where you click **Install**, then downloads for several minutes; wait for it to finish. On Windows, close and reopen your editor (VS Code, Antigravity or Positron) afterwards so it finds Git. Don't let it download a ZIP or run `git init` instead, because that folder can't be updated later. If a command fails with a permissions error, tell the assistant to run it again with full access (outside the sandbox) and approve the prompt.
+
+That's it. `cb-init` is our one-command bootstrap — on a new computer it installs `uv` first (Mac or Windows; nothing to install beforehand), then Python, writes a `.env` stub, syncs dependencies, smoke-tests your Canvas API token, and is **idempotent** (safe to re-run). You'll just need to provide three pieces of information when it asks:
 
 - **Course ID** — the number after `/courses/` in your Canvas course URL
-- **API token** — Canvas → Account → Settings → Approved Integrations → New Access Token (requires instructor or admin role)
+- **API token** — Canvas → Account → Settings → Approved Integrations → New Access Token (requires instructor or admin role). The assistant opens a small password window for you to paste it into; never paste a token into the chat.
 - **Institution URL** — your Canvas login address (e.g., `https://your-institution.instructure.com`)
 
-Total time on a fresh machine: ~5 minutes (most of it is the agent installing dependencies in the background).
+Total time on a new computer: a few minutes. Setup downloads about 300 MB (a minute or two on a typical connection); installing Git first, if needed, adds several minutes, and getting your token takes a minute or two more.
 
-> 🚀 **Performance for large courses (100+ students or assignments):** Some tools have optional Rust implementations that provide 10-100x speedup. Run `cb-init --with-rust` instead of `cb-init` to enable these optimizations (~500 MB install, 2-5 minutes). Optional in v1.5.x, will become required in v2.x. See [Rust migration strategy](docs/proposals/rust-migration-3-phase-strategy.md) for details.
+> 🚀 **Performance for large courses (100+ students or assignments):** Some tools have optional Rust implementations that provide 10-100x speedup. Run `cb-init --with-rust` instead of `cb-init` to enable these optimizations (~500 MB install, 2-5 minutes). Optional, and most courses never need it. See [Rust migration strategy](docs/proposals/rust-migration-3-phase-strategy.md) for details.
+
+---
+
+## Step 4 — How to use it
+
+[🎥 Watch the Step 4 video](https://youtu.be/qSsKr4T7SVY)
+
+Just ask your assistant in plain words. Three to start with:
+
+- *"Bring my Canvas course into this folder so I can start working with it."*
+- *"Run a course health audit."*
+- *"Help me grade the KC1 assignment."* (with your assignment's name)
+
+More in [What you can ask your AI agent to do](#what-you-can-ask-your-ai-agent-to-do).
 
 ---
 
 ### If a colleague is setting it up for you
 
-Just hand them those three pieces of information in this format:
-
-```
-CANVAS_API_TOKEN=your_token_here
-CANVAS_BASE_URL=https://your-institution.instructure.com
-CANVAS_COURSE_ID=123456
-```
-
-They'll handle the rest.
+Hand them your course ID and Canvas address. Don't send your token: when setup reaches that step, the assistant opens a password window on your computer for you to paste it into.
 
 ---
 
-> **Already have an older canvas-toolbox setup?** Ask your agent to run `python3 canvas-toolbox/scaffold/migrate_to_clone_layout.py` — it dry-runs by default, reports what it would change, and only writes when you re-run with `--apply`.
+> **Already set up?** Ask your assistant: *"Update Canvas Toolbox in this course folder."* It tells you what will change before it changes anything.
+>
+> **No `canvas-toolbox` folder inside your course folder?** Your course folder uses the older flat layout, where the toolkit's files sit directly in the course folder. It keeps working and updates the same way. To switch it to the nested layout the steps above set up, ask: *"Move this course folder to the nested layout."* You'll see what will change and be asked first. Details for your assistant: [docs/UPGRADING.md](docs/UPGRADING.md).
 
 ---
 
@@ -136,7 +165,7 @@ git merge upstream/main
 
 # If uv.lock conflicts, prefer upstream version
 git checkout --theirs uv.lock
-uv sync  # Re-sync dependencies
+uv sync --group dev  # Re-sync dependencies (--group dev keeps pytest, ruff, pre-commit)
 ```
 
 **Contributing back:**
@@ -164,8 +193,9 @@ git restore uv.lock
 # Then pull/merge upstream
 git fetch upstream && git merge upstream/main
 
-# Re-sync dependencies (regenerates uv.lock with your local uv version)
-uv sync
+# Re-sync dependencies (regenerates uv.lock with your local uv version;
+# --group dev keeps pytest, ruff, pre-commit)
+uv sync --group dev
 ```
 
 **Alternative:** If you rarely pull upstream updates and want to avoid this workflow, you can `.gitignore` the version stamp in `uv.lock`. However, this isn't recommended because `uv.lock` is meant to be committed for reproducible builds.
@@ -223,8 +253,8 @@ Thirteen workflows. Each one is a prompt your agent can act on.
 | **Pull New Quiz response data** | *"Pull the per-student responses from quiz <id>"* | The New Quizzes API doesn't expose responses directly; the toolkit reads them via the student-analysis report. FERPA-safe by default (uid-keyed; names opt-in). |
 | **Grade an assignment end-to-end** | *"Grade the KC1 assignment"* | Fetch → de-identify → 3-pass consensus → review surface (`_all_comments.md`) → push gated behind `--mark-reviewed`. You approve every grade. |
 | **Run a UW / UF check (Title IV)** | *"Run a UW check with UF date 2026-04-15"* or *"Last participation report"* | Classifies each enrolled student as ACTIVE / UW / UF / NEVER_PARTICIPATED by their last academically related activity vs your UF cutoff. PDF + MD report drops in **~/Downloads/** (outside the repo — FERPA tier 3). Compliant with 34 CFR 668.22 + the 2025-2026 FSA Handbook (verified 2026-06-26). |
-| **Give one student late-work accommodation** | *"Give student S-95DBB6 late-work grace for the rest of the semester"* / *"…starting from the last 2 weeks"* / *"…on assignment 1234 only"* | Writes per-student assignment overrides. Two flavors (drop close date OR shift dates forward) × four scoping modes (one assignment / whole semester / from a date / rolling window). PII-free via the [de-id master](#the-de-id-master--the-primitive-under-everything). See [Per-student late-work accommodation](#per-student-late-work-accommodation) below. |
-| **Give one student extra time on timed quizzes** | *"Give student S-95DBB6 1.5x time on all timed quizzes"* / *"…2x time on quiz 1234"* | Writes per-student quiz extensions on classic Canvas quizzes — `--multiplier 1.5` adds 50% extra; `--multiplier 2.0` adds double time. `--all-timed` covers every timed quiz in the course; `--quiz-id` scopes to one. Untimed quizzes auto-skip. |
+| **Give one student late-work accommodation** | *"Give student S-68BC40 late-work grace for the rest of the semester"* / *"…starting from the last 2 weeks"* / *"…on assignment 1234 only"* | Writes per-student assignment overrides. Two flavors (drop close date OR shift dates forward) × four scoping modes (one assignment / whole semester / from a date / rolling window). PII-free via the [de-id master](#the-de-id-master--the-primitive-under-everything). See [Per-student late-work accommodation](#per-student-late-work-accommodation) below. |
+| **Give one student extra time on timed quizzes** | *"Give student S-68BC40 1.5x time on all timed quizzes"* / *"…2x time on quiz 1234"* | Writes per-student quiz extensions on classic Canvas quizzes — `--multiplier 1.5` adds 50% extra; `--multiplier 2.0` adds double time. `--all-timed` covers every timed quiz in the course; `--quiz-id` scopes to one. Untimed quizzes auto-skip. |
 | **Apply a BYUI Accessibility Services letter** | *"Apply the SAS accommodations for this student"* / *"Run my .sas_accommodations.yml"* | Reads `grading/.sas_accommodations.yml` (produced by life-pm from your BYUI Outlook inbox), dispatches per accommodation key. **Canvas-tier** (quiz time extension 1.5x/2.0x, occasional extensions, test reschedule) auto-runs; **proctoring-tier** (Proctorio breaks, private testing room) + **policy-tier** (spelling/grammar, attendance, recording, etc.) surface as an instructor checklist. Audit log at `grading/.sas_accommodations_applied.log`. |
 | **Share your grader with another faculty teaching the same course** | *"Bundle this course's rubrics and configs to share with another faculty"* | Exports a ZIP with rubrics, task specs, configs, course-level pitfalls. Your personal voice file is REFUSED by the export — by design. They build their own voice. |
 | **Roll out a new semester** | *"Sync my master course to the spring section"* | Master → Blueprint; Canvas handles section distribution. Safety gates keep section edits from leaking back to master. |
@@ -266,11 +296,12 @@ Canvas Toolbox is the third option: **AI-assisted grading you train, review, and
 
 - **FERPA two-zone** — the cloud sees opaque keys (`KC1-A1B2C3`). Only the local zone has names. The AI never reads a student name. Files on disk are keyed by `user_id`, never by name.
 - **Voice-preservation** — per-instructor voice files are NEVER copied, exported, or shared between faculty. Your voice is yours alone.
-- **AI disclosure, no opt-out** — every AI-drafted feedback comment posts with `— AI drafted, instructor reviewed` appended. You own the judgment and review/edit the words, but the disclosure itself has no off switch. Students are never led to believe feedback was solely yours when AI drafted it — honesty runs both directions (the tag is only added to AI-drafted comments, never to your own hand-written notes).
+- **AI disclosure, no opt-out** — every AI-drafted feedback comment posts with `— AI drafted, instructor reviewed` appended (or `— AI drafted, TA reviewed` when a TA you authorized did the review). You own the judgment and review/edit the words, but the disclosure itself has no off switch. Students are never led to believe feedback was solely yours when AI drafted it — honesty runs both directions (the tag is only added to AI-drafted comments, never to your own hand-written notes).
 - **Brain-agnostic LLM** — Claude, GPT, Gemini, or local Ollama. You're not locked into a vendor.
 - **Read-only by default for audits** — every audit reports findings; none of them change anything in your Canvas course.
-- **Local files are source of truth** — Canvas is the sync target, not the source. Nothing pushes without your explicit approval.
+- **Local files are source of truth** — Canvas is the sync target, not the source. Nothing pushes without your explicit approval. This holds only if changes are made *through the toolbox*: edit locally, then push. If you do edit in Canvas directly, `--pull` before you do anything else: an update leaves alone items changed in Canvas since your last refresh, and replaces them only when you name them with `--overwrite <file>`. Then push the finished course to your Master course, so Canvas keeps a second, preserved copy besides your git history.
 - **Trusted-operator token model** — cb reads `CANVAS_API_TOKEN` from your environment and calls Canvas directly; it assumes *you* run it. If an autonomous agent runs cb, keep the token out of the agent's environment and isolate it at the deployment layer — cb can't (and won't pretend to) hide a secret from a process that can read files.
+- **What the toolkit sends on its own** — besides what you ask it to send (calls to your Canvas, de-identified student work to the AI service you chose, and bug reports or feature votes you see and approve first), there is one optional thing: the **update ping**. The first update asks you once, and only on a yes does each later update tell the toolkit's maintainer the old and new toolkit version, Mac/Windows/Linux, how the toolkit is installed, and a random number for your computer, so computers can be counted. No names, emails, course IDs, Canvas addresses or folder paths, and the receiving end doesn't keep your IP address. Say no and nothing is sent; to change your mind, ask your AI assistant to turn update pings on or off. (For IT departments: setting `CB_UPDATE_PINGS_OFF=1` turns them off for a whole computer.)
 
 ### Grading safety gates (the highest-stakes workflow)
 
@@ -447,7 +478,7 @@ When ONE student needs deadline flexibility — for any reason, on some or all a
 
 | Flavor | What happens | When you'd use it | SAS catalog key |
 |---|---|---|---|
-| Default (drop `lock_at`) | Keep original open/due; remove the close date | *"Allow late submission without penalty"* — student still sees the original deadline, can submit after | `occasional_extensions` |
+| Default (`lock_at` sent empty, #505) | Keep original open/due; remove the Until date | *"Allow late submission without penalty"* — student still sees the original deadline, can submit after | `occasional_extensions` |
 | `--shift-by-days N` | Shift open + due + close forward by N days | *"Reschedule the exam for this student"* — student gets a moved window with a real hard close | `test_reschedule` |
 
 **Scopes** (which assignments to apply to):
@@ -462,23 +493,23 @@ When ONE student needs deadline flexibility — for any reason, on some or all a
 ```bash
 # Preview (dry-run by default — use --apply to actually write)
 uv run python lib/tools/student_late_accommodation.py \
-  --deid-code S-95DBB6 --from-days-ago 14
+  --deid-code S-68BC40 --from-days-ago 14
 
 # Apply for one specific assignment
 uv run python lib/tools/student_late_accommodation.py \
-  --deid-code S-95DBB6 --assignment-id 123 --apply
+  --deid-code S-68BC40 --assignment-id 123 --apply
 
 # Apply from a specific date forward (rest of semester)
 uv run python lib/tools/student_late_accommodation.py \
-  --deid-code S-95DBB6 --from 2026-04-01 --apply
+  --deid-code S-68BC40 --from 2026-04-01 --apply
 
 # Apply across whole semester with backdating
 uv run python lib/tools/student_late_accommodation.py \
-  --deid-code S-95DBB6 --all --apply
+  --deid-code S-68BC40 --all --apply
 
-# Undo cleanly — same scope flags work for --remove
+# Undo cleanly — same scope flags work for --remove (deletes only this tool's own overrides for this student alone)
 uv run python lib/tools/student_late_accommodation.py \
-  --deid-code S-95DBB6 --from-days-ago 14 --remove --apply
+  --deid-code S-68BC40 --from-days-ago 14 --remove --apply
 ```
 
 ## When overrides don't take effect
@@ -488,14 +519,14 @@ Sometimes Canvas doesn't immediately apply assignment overrides created via the 
 ```bash
 # Apply accommodation AND force Canvas to recalculate
 uv run python lib/tools/student_late_accommodation.py \
-  --deid-code S-95DBB6 --from-days-ago 14 --apply --force-recalc
+  --deid-code S-68BC40 --from-days-ago 14 --apply --force-recalc
 ```
 
 This performs a no-op "touch" on each override to trigger Canvas's internal recalculation. Usually not needed, but critical when students report they still can't submit after an accommodation was applied.
 
 ## The de-id master — the primitive under everything
 
-`--deid-code S-95DBB6` resolves to a Canvas user_id **without anyone ever speaking the student's name to the agent**. That works because of a new primitive in v0.70.0: a **course-wide de-identification master** at `grading/.deid_master.csv` (gitignored, FERPA tier 2).
+`--deid-code S-68BC40` resolves to a Canvas user_id **without anyone ever speaking the student's name to the agent**. That works because of a new primitive in v0.70.0: a **course-wide de-identification master** at `grading/.deid_master.csv` (gitignored, FERPA tier 2).
 
 Build it once, refresh when your roster changes:
 
@@ -505,7 +536,7 @@ uv run python lib/tools/build_deid_master.py
 
 One row per enrolled student, four columns: `deid_code, user_id, sortable_name, withdrawn`. The `withdrawn` flag catches students who dropped mid-semester — the default Canvas People view silently hides them, and that's how 7 dropped students went missing from one pilot's final-grade analysis until this primitive existed.
 
-**You** look up "Sydney" in the local CSV → see `S-95DBB6` → hand the agent only that code. The tool reads only the `user_id` column. Names never cross the LLM boundary.
+**You** look up "Ada" in the local CSV → see `S-68BC40` → hand the agent only that code. The tool reads only the `user_id` column. Names never cross the LLM boundary.
 
 Full knowledge file: [`deid_master_knowledge.md`](lib/agents/knowledge/deid_master_knowledge.md).
 
@@ -513,20 +544,20 @@ Full knowledge file: [`deid_master_knowledge.md`](lib/agents/knowledge/deid_mast
 
 # Per-student extra time on timed quizzes
 
-For accommodations that say *"give Sydney 1.5x time on quizzes"* — whether they came through a formal SAS letter or an informal arrangement — the toolkit writes Canvas quiz extensions on classic quizzes. The tool computes the right number of extra minutes from each quiz's `time_limit` so a 60-minute quiz becomes 90 (1.5x) or 120 (2.0x) for that student only.
+For accommodations that say *"give Ada 1.5x time on quizzes"* — whether they came through a formal SAS letter or an informal arrangement — the toolkit writes Canvas quiz extensions on classic quizzes. The tool computes the right number of extra minutes from each quiz's `time_limit` so a 60-minute quiz becomes 90 (1.5x) or 120 (2.0x) for that student only.
 
 ```bash
 # Preview: 1.5x on every timed quiz in the course
 uv run python lib/tools/student_quiz_time_extension.py \
-  --deid-code S-95DBB6 --multiplier 1.5 --all-timed
+  --deid-code S-68BC40 --multiplier 1.5 --all-timed
 
 # Apply 2.0x (double time) across all timed quizzes
 uv run python lib/tools/student_quiz_time_extension.py \
-  --deid-code S-95DBB6 --multiplier 2.0 --all-timed --apply
+  --deid-code S-68BC40 --multiplier 2.0 --all-timed --apply
 
 # Apply to ONE specific quiz
 uv run python lib/tools/student_quiz_time_extension.py \
-  --deid-code S-95DBB6 --multiplier 1.5 --quiz-id 12345 --apply
+  --deid-code S-68BC40 --multiplier 1.5 --quiz-id 12345 --apply
 ```
 
 Partial minutes always round UP — the student never gets less time than the multiplier promises. Untimed quizzes are skipped automatically (no extension is needed). PII-free via the same de-id master.
@@ -535,10 +566,10 @@ Partial minutes always round UP — the student never gets less time than the mu
 
 ```bash
 uv run python lib/tools/student_quiz_time_extension.py \
-  --deid-code S-95DBB6 --multiplier 1.5 --all-timed --apply --force-recalc
+  --deid-code S-68BC40 --multiplier 1.5 --all-timed --apply --force-recalc
 ```
 
-> **Note on New Quizzes (LTI):** this tool covers classic Canvas quizzes only. New Quizzes use a different API path; per-student time multipliers there are currently set via the New Quizzes Moderation UI. New Quizzes API support is a follow-up.
+> **Note on New Quizzes:** since 2.14.0 this tool covers New Quizzes too (#513): `--all-timed` includes timed New Quizzes, and `--new-quiz-id <assignment id>` targets one. It uses the New Quizzes accommodations API, per quiz. Canvas can't be asked whether a New Quiz time extension applied, so confirm on the quiz's Moderate page or in Student View. On a New Quiz, `--extra-attempts N` sets the total of extra attempts rather than adding to it.
 
 ---
 
@@ -554,15 +585,15 @@ When Canvas assignment overrides don't apply correctly (student can't submit des
 ```bash
 # Force recalc for one student's overrides (dry-run)
 uv run python lib/tools/fix_group_override_recalc.py \
-  --course-id 407908 --student-id 280379 --dry-run
+  --course-id 123456 --student-id 900003 --dry-run
 
 # Apply fix for one student
 uv run python lib/tools/fix_group_override_recalc.py \
-  --course-id 407908 --student-id 280379
+  --course-id 123456 --student-id 900003
 
 # Force recalc for group overrides
 uv run python lib/tools/fix_group_override_recalc.py \
-  --course-id 407908 --group-id 1885662
+  --course-id 123456 --group-id 234567
 ```
 
 **What it does:** Performs a no-op PUT on each assignment override targeting the student or group. This triggers Canvas's `assignment_override_updated` event and forces recalculation of assignment availability.
@@ -582,13 +613,13 @@ When students submit assignments via Slack DM or email instead of through Canvas
 ```bash
 # Preview what would be submitted (dry-run by default)
 uv run python lib/tools/submit_on_behalf.py \
-  --deid-code S-95DBB6 \
+  --deid-code S-68BC40 \
   --assignment-id 12345 \
   --file ~/Downloads/essay.pdf
 
 # Actually submit
 uv run python lib/tools/submit_on_behalf.py \
-  --deid-code S-95DBB6 \
+  --deid-code S-68BC40 \
   --assignment-id 12345 \
   --file ~/Downloads/essay.pdf \
   --comment "Submitted via Slack on student's behalf due to Canvas access issue" \
@@ -672,9 +703,14 @@ Voting is anonymous, no GitHub account needed. Votes help prioritize development
 
 ## Managing multiple courses
 
-When running 4+ courses, consistent naming conventions help teams stay organized. Here are recommended patterns:
+**One course = one folder = one `.env` = one editor window.** Teaching several courses means several course folders, each set up on its own and opened in its own window. The toolkit refuses to change Canvas from a folder that holds several courses, because the assistant can only load a course's rules and safeguards from the folder you opened.
 
-### Repository/directory naming
+- **Each course folder** holds its own `.env` with that course's settings (`CANVAS_COURSE_ID` and the rest). Never keep several `.env` files in one folder or switch between them.
+- **Your Canvas token is shared.** It lives once in the token file in your user folder (`~/.canvas/config`), and every course folder on the computer uses it. Setup saves it there through a small password window; you never paste it into chat or into a course's `.env`.
+- **Working on two courses at once?** Open each course folder in its own window. Each assistant then sees only its own course.
+- **A Master, a Blueprint and Course Sections of one course** are set in that course folder's `.env` (`MASTER_COURSE_ID`, `BLUEPRINT_COURSE_ID`, `S1_COURSE_ID`, …). That's one course with several copies, not several courses.
+
+### Naming course folders
 
 **Pattern:** `{prefix}-{course_number}_{term}`
 
@@ -692,52 +728,6 @@ DS-250_F24-ONLN/     # Fall 2024, online section
 - Underscore separates course from term (readable at a glance)
 - Optional suffix for section variants (-ONLN, -002, -CAMPUS)
 
-### Environment variable naming (in `.env`)
-
-When managing multiple `.env` files:
-
-```bash
-# .env.pubh610-f24
-CANVAS_COURSE_ID=427808
-CANVAS_SANDBOX_ID=402262
-
-# .env.pubh612-s25
-CANVAS_COURSE_ID=428101
-CANVAS_SANDBOX_ID=402262  # Same sandbox, different production course
-```
-
-**Workflow:** Symlink the active course's `.env` file:
-```bash
-ln -sf .env.pubh610-f24 .env
-```
-
-### Git branch naming for course-specific work
-
-When working on features for specific courses:
-```
-pubh610/fix-week3-quiz    # Course-specific fix
-pubh612/add-module4       # Course-specific content
-shared/update-syllabus    # Cross-course change
-```
-
-### Multi-course monorepo layout (advanced teams)
-
-For teams managing 10+ courses in one repo:
-```
-courses/
-  pubh610-f24/
-    content/
-    grading/
-  pubh612-s25/
-    content/
-    grading/
-shared/
-  lib/
-  templates/
-```
-
-**Tradeoff:** Monorepo scales better for shared tooling but increases merge complexity. Recommended for teams with dedicated DevOps support.
-
 ---
 
 # License + acknowledgments
@@ -747,6 +737,8 @@ MIT. See [`LICENSE`](LICENSE).
 Built at BYU-Idaho. Designed for all instructors. Works with any Canvas institution.
 
 The architecture (FERPA two-zone, voice-preservation contract, consensus-based grading, push-side safety gates, cross-faculty sharing) reflects pedagogical research from Hattie & Timperley, Wiggins, Dweck, Brookhart, Cognitive Load Theory, Hammond's warm-demander pedagogy, and Black & Wiliam — distilled in [`lib/agents/knowledge/`](lib/agents/knowledge/README.md) and applied as Standard Work in the grader pipeline.
+
+The agent-engineering side tracks the field too. The **"Hermes promotion rule"** — a friction an agent hits twice across sessions gets promoted from a one-off note into a durable [`knowledge/learned/`](lib/agents/knowledge/learned/) file — adapts [Nous Research's Hermes Agent](https://github.com/NousResearch/hermes-agent) auto-distillation pattern, rebuilt as a manual Markdown convention rather than Hermes's own automated pipeline; it's been in active use since May 2026 and is referenced throughout `lib/agents/`. Canvas Toolbox 2.0's capability-capability notice (an update lists what a package can newly do, and every run that changes Canvas asks the instructor; until 2.20.0 this was an approval step) was built independently through this project's own pilot process, then checked against [Andrew Ng's OpenWorker](https://github.com/andrewyng/openworker) approval model as a second opinion — that comparison surfaced one real gap (tracked in [#343](https://github.com/chaz-clark/canvas-toolbox/issues/343): `--approve-all` has no check for whether a human is actually present in an unattended run).
 
 ---
 

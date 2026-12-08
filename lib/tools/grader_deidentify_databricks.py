@@ -61,6 +61,22 @@ except ImportError:
 MODEL_RE = re.compile(r"__DATABRICKS_NOTEBOOK_MODEL\s*=\s*(['\"])(.*?)\1", re.DOTALL)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 USERPATH_RE = re.compile(r"/Users/[^/\s\"']+")
+# GitHub/Gist/Colab/github.io URLs carry the author's handle, which is often a real
+# name and is not a roster entry (#396). The whole URL goes; trailing sentence
+# punctuation stays.
+HANDLE_URL_RE = re.compile(
+    r"(?:https?://)?(?:www\.)?"
+    r"(?:colab\.research\.google\.com/(?:gist|github)/|gist\.github\.com/|github\.com/"
+    r"|raw\.githubusercontent\.com/|[A-Za-z0-9-]+\.github\.io)"
+    r"(?:[^\s\"'<>)]*[^\s\"'<>).,;:!?])?",
+    re.IGNORECASE,
+)
+
+
+def redact_handle_urls(text: str) -> tuple[str, int]:
+    return HANDLE_URL_RE.subn("[LINK REDACTED]", text)
+
+
 # Credentials that must never reach the cloud (not FERPA, but students hardcode tokens/keys)
 SECRET_PREFIX_RE = re.compile(r"\b(?:github_pat_[A-Za-z0-9_]+|gh[opsru]_[A-Za-z0-9]+|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]+)\b")
 SECRET_ASSIGN_RE = re.compile(
@@ -163,6 +179,20 @@ def extract_cells(model: dict) -> list[dict]:
 #   Case-insensitive (matches title/upper/lower-case variants in prose).
 # ---------------------------------------------------------------------------
 
+def roster_weakness(roster: list, n_files: int) -> str | None:
+    """Why the known-names list (.known_names.txt) can't be relied on to scrub a
+    submission with no Name: / From: / sign-off line, or None when it can (#538).
+    The rule the Word and PDF format adapters share: a free-form file goes through
+    to the AI whenever the list exists and isn't empty (grader_fetch always fills it
+    from the whole class, with preferred names), and goes to the set-aside folder
+    (submissions_deid/_REVIEW/) only when it's missing or empty. A nickname the
+    student signs with that isn't on the list can reach the AI; the maintainer
+    accepted that, and instructors can add nicknames to the list by hand."""
+    if not roster:
+        return ".known_names.txt is empty or missing"
+    return None
+
+
 def expand_name_terms(extra_names) -> list[str]:
     """Decompose roster names into [full name + each part ≥3 chars]. For
     free-form prose where a student signs 'Best, Sarah' but the roster has
@@ -224,10 +254,11 @@ def scrub(text: str, terms: list[str]) -> tuple[str, int]:
     # belt-and-suspenders: any residual email/userpath
     text, k1 = EMAIL_RE.subn("[REDACTED]", text)
     text, k2 = USERPATH_RE.subn("[REDACTED]", text)
+    text, kU = redact_handle_urls(text)
     # credentials students hardcode — never send to the cloud
     text, k3 = SECRET_PREFIX_RE.subn("[REDACTED-SECRET]", text)
     text, k4 = SECRET_ASSIGN_RE.subn(r"\1=[REDACTED-SECRET]", text)
-    return text, n + k1 + k2 + k3 + k4
+    return text, n + k1 + k2 + k3 + k4 + kU
 
 
 def key_for(filename: str, prefix: str) -> str:

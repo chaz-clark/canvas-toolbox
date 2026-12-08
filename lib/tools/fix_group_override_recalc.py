@@ -32,18 +32,18 @@ THE FIX
 USAGE
   # Fix overrides for a specific group
   uv run python lib/tools/fix_group_override_recalc.py \\
-    --course-id 407908 \\
-    --group-id 1885662
+    --course-id 123456 \\
+    --group-id 234567
 
   # Fix overrides for a specific student
   uv run python lib/tools/fix_group_override_recalc.py \\
-    --course-id 407908 \\
-    --student-id 280379
+    --course-id 123456 \\
+    --student-id 900003
 
   # Check what overrides would be updated (dry run)
   uv run python lib/tools/fix_group_override_recalc.py \\
-    --course-id 407908 \\
-    --student-id 280379 \\
+    --course-id 123456 \\
+    --student-id 900003 \\
     --dry-run
 
 REQUIRES in .env: CANVAS_API_TOKEN, CANVAS_BASE_URL
@@ -81,7 +81,10 @@ IMPLEMENTATION NOTE (v1.5.1+)
     - Same functionality, just takes longer
 
   The tool automatically detects which implementation is available and uses the
-  fastest one. If Rust binary is missing, it warns you and falls back to Python
+  fastest one. If Rust binary is missing, it warns you and falls back to Python.
+  It also asks the binary its version and uses it only if it matches
+  _RUST_VERSION: a binary is built once per machine, so one built from older
+  source (before the #506/#518 fixes to paging and to the touch) is never run.
 """
 
 import argparse
@@ -89,6 +92,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+
+from canvas_course_guard import enforce as _course_guard  # set for an intervention (#502)
 
 try:
     from _env_loader import load_env
@@ -136,75 +141,73 @@ def main() -> int:
         )
         return 2
 
-    # Find the Rust binary
-    script_dir = Path(__file__).parent
-    rust_bin = script_dir / "fix_override_recalc_rs" / "target" / "release" / "fix-override-recalc"
+    # The course guard, before the Rust or the Python version starts (#502). This
+    # tool takes --course-id on the command line, so the out-of-folder check is
+    # the one that matters: a mistyped id refuses, CB_COURSE_SWITCH allows it.
+    # Set for an intervention: a course with students is the normal target. A
+    # --group-id run changes several students' dates, not one, but it's the same
+    # kind of targeted change, and this tool has no --allow-enrolled: without
+    # per_student every course with students would be refused.
+    _course_guard(base_url, {"Authorization": f"Bearer {token}"}, str(args.course_id),
+                  mode="read" if args.dry_run else "write", per_student=True)
 
-    if not rust_bin.exists():
-        # Rust binary not found - fall back to Python implementation
-        print(
-            "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-            file=sys.stderr,
-        )
-        print("⚠ Rust binary not found — falling back to Python", file=sys.stderr)
-        print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━", file=sys.stderr)
-        print(file=sys.stderr)
-        print("Python fallback is SLOW for large courses (5-10 min for 100+ assignments).", file=sys.stderr)
-        print("For 10-100x speedup, install Rust:", file=sys.stderr)
-        print("  cb-init --with-rust", file=sys.stderr)
-        print(file=sys.stderr)
-        print("Or manually:", file=sys.stderr)
-        print(f"  cd {script_dir / 'fix_override_recalc_rs'} && cargo build --release", file=sys.stderr)
-        print(file=sys.stderr)
-        print("Proceeding with Python fallback...", file=sys.stderr)
-        print(file=sys.stderr)
-
-        # Import and run Python fallback
+    rust_dir = Path(__file__).parent / "fix_override_recalc_rs"
+    rust_bin = rust_dir / "target" / "release" / "fix-override-recalc"
+    ok, why = rust_binary_ok(rust_bin)
+    if ok:
+        cmd = [str(rust_bin), "--course-id", str(args.course_id),
+               "--base-url", base_url, "--token", token]
+        if args.group_id:
+            cmd.extend(["--group-id", str(args.group_id)])
+        elif args.student_id:
+            cmd.extend(["--student-id", str(args.student_id)])
+        if args.dry_run:
+            cmd.append("--dry-run")
         try:
-            from _fix_group_override_recalc_python import run_python_fallback
-        except ImportError as e:
-            print(f"ERROR: Failed to import Python fallback: {e}", file=sys.stderr)
-            return 2
+            return subprocess.run(cmd, check=False).returncode
+        except KeyboardInterrupt:
+            print("\nInterrupted by user", file=sys.stderr)
+            return 130
 
-        return run_python_fallback(
-            course_id=args.course_id,
-            base_url=base_url,
-            token=token,
-            student_id=args.student_id,
-            group_id=args.group_id,
-            dry_run=args.dry_run,
-            quiet=False,
-        )
+    if why == "isn't built":
+        print("Using the Python version (the faster Rust version isn't built).", file=sys.stderr)
+    else:
+        print(f"Using the Python version: the faster Rust version here {why}. The agent "
+              f"can rebuild it with `cargo build --release` in {rust_dir}.", file=sys.stderr)
+    from _fix_group_override_recalc_python import run_python_fallback
 
-    # Build command args
-    cmd = [
-        str(rust_bin),
-        "--course-id", str(args.course_id),
-        "--base-url", base_url,
-        "--token", token,
-    ]
+    return run_python_fallback(
+        course_id=args.course_id,
+        base_url=base_url,
+        token=token,
+        student_id=args.student_id,
+        group_id=args.group_id,
+        dry_run=args.dry_run,
+        quiet=False,
+    )
 
-    if args.group_id:
-        cmd.extend(["--group-id", str(args.group_id)])
-    elif args.student_id:
-        cmd.extend(["--student-id", str(args.student_id)])
+# The Rust source's version this toolkit trusts (Cargo.toml's `version`; a test
+# keeps the two equal). Bump both whenever the Rust code's behaviour changes.
+_RUST_VERSION = "0.2.0"
 
-    if args.dry_run:
-        cmd.append("--dry-run")
 
-    # Execute Rust binary and stream output
+def rust_binary_ok(rust_bin: Path) -> tuple[bool, str]:
+    """(True, "") only if the binary exists and reports _RUST_VERSION; otherwise
+    (False, why). A binary built before #518 has the paging and touch bugs, and
+    rebuilding is the only way an existing install gets the fixed source."""
+    if not rust_bin.exists():
+        return False, "isn't built"
     try:
-        result = subprocess.run(cmd, check=False)
-        return result.returncode
-    except FileNotFoundError:
-        print(
-            f"ERROR: Failed to execute Rust binary at {rust_bin}",
-            file=sys.stderr,
-        )
-        return 2
-    except KeyboardInterrupt:
-        print("\nInterrupted by user", file=sys.stderr)
-        return 130
+        r = subprocess.run([str(rust_bin), "--version"], capture_output=True,
+                           text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"couldn't be run ({exc})"
+    words = r.stdout.split() if r.returncode == 0 else []
+    version = words[-1] if words else ""
+    if version != _RUST_VERSION:
+        return False, (f"was built from older source (version {version or 'unknown'}; "
+                       f"this toolkit needs {_RUST_VERSION})")
+    return True, ""
 
 
 if __name__ == "__main__":

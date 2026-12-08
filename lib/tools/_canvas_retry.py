@@ -1,0 +1,212 @@
+"""Canvas calls that survive a dropped connection without duplicating work (#445).
+
+Instructors report the Canvas connection dropping during long tasks. Three rules:
+
+  * A read or an update (every method but POST: GET, PUT, PATCH, DELETE, HEAD)
+    gives the same result however
+    many times it's sent (a repeated DELETE that had landed comes back
+    "not found"), so a dropped connection, a timeout, or a "slow down" /
+    "busy" answer (429, 502, 503, 504, or Canvas's throttle 403, below) is
+    retried after a pause: up to 4
+    attempts, waiting 2, 5 and 15 seconds, or as long as Canvas's Retry-After
+    asks (at most 60).
+
+  * A create (POST) may already have happened on Canvas when the connection
+    drops or the gateway gives up (502/504). Sending it again is how
+    announcements and assignments got duplicated (lesson L34). So it is retried
+    only when Canvas certainly never received it: the connection was never made,
+    or Canvas refused with 429/503 (Canvas's own "slow down" and "unavailable"
+    answers; a proxy that answers 503 after forwarding would be the rare
+    exception). Otherwise UnsureWrite is raised: the caller
+    reports it as unsure and says to check Canvas before running it again.
+
+    Pass safe_to_repeat=True for a POST that creates nothing new (an upload
+    token request, a search).
+
+  * A file upload's file send (send_file) is retried like an update: the slot
+    is asked for with on_duplicate=overwrite, so a send that had landed is
+    replaced, not doubled. Each retry asks for a new slot and reopens the file.
+
+  * settle(look) is how a caller resolves an UnsureWrite: look for the thing
+    again (by title, say) after 5 s and after another 20 s, never send it again.
+
+Each retry prints one plain line to stderr, so a long run shows why it paused.
+
+Canvas's request throttle answers "403 Forbidden (Rate Limit Exceeded)" unless the
+school turns on its 429 setting (app/middleware/request_throttle.rb, #574). That 403
+is treated as a 429: a "slow down" answer to a request Canvas didn't handle. Still
+that after the last attempt, it is returned with status_code 429 (Canvas's 403 kept
+as `canvas_status`), so every caller's "still busy" check (429 in _RETRY_STATUS)
+treats it as busy, not as a refusal. Canvas gives a blocked token the same answer,
+so a blocked token now waits through the retries before failing. Any other 403 is a
+real refusal and is returned as it is.
+"""
+from __future__ import annotations
+
+import sys
+import time
+
+import requests
+
+_WAITS = (2, 5, 15)            # seconds before attempts 2, 3 and 4
+_RETRY_STATUS = {429, 502, 503, 504}
+_NOT_RECEIVED_STATUS = {429, 503}  # Canvas refused it: nothing was created
+_MAX_RETRY_AFTER = 60
+_SETTLE_WAITS = (5, 20)  # seconds before each look for a create that may have landed
+
+
+# A dropped or cut connection. A reply cut off partway (ChunkedEncodingError,
+# ContentDecodingError) means Canvas did receive the request.
+_DROPPED = (requests.exceptions.ConnectionError, requests.exceptions.Timeout,
+            requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError)
+
+
+class UnsureWrite(Exception):
+    """A create may or may not have reached Canvas; it was not sent again."""
+
+
+def _never_sent(exc: Exception) -> bool:
+    """True when the request certainly never reached Canvas."""
+    if isinstance(exc, requests.exceptions.ConnectTimeout):
+        return True
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        text = repr(exc)
+        return any(s in text for s in ("NewConnectionError", "NameResolutionError",
+                                       "Failed to establish a new connection",
+                                       "Connection refused"))
+    return False
+
+
+def _throttled(resp) -> bool:
+    """Canvas asked to slow down: a 429, or its throttle's 403 (#574)."""
+    if resp.status_code == 429:
+        return True
+    if resp.status_code != 403:
+        return False
+    return "Rate Limit Exceeded" in (getattr(resp, "text", "") or "")
+
+
+def _status(resp) -> int:
+    """The status the retry rules go by: Canvas's throttle 403 counts as 429."""
+    return 429 if _throttled(resp) else resp.status_code
+
+
+def _as_busy(resp):
+    """A slow-down 403 handed back after the last attempt reads as a 429 (#574)."""
+    if resp.status_code == 403 and _throttled(resp):
+        resp.canvas_status = 403
+        resp.status_code = 429
+    return resp
+
+
+def _retry_after(resp) -> float | None:
+    try:
+        return max(0.0, min(float(resp.headers.get("Retry-After", "")), _MAX_RETRY_AFTER))
+    except (TypeError, ValueError):
+        return None
+
+
+def _note(why: str, wait: float, failed: int) -> None:
+    """`failed` is the 0-based attempt that just failed; the next is failed + 2 of N."""
+    print(f"  Canvas {why}; trying again in {wait:g} s "
+          f"(attempt {failed + 2} of {len(_WAITS) + 1}).", file=sys.stderr)
+
+
+def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
+            sleep=None, client=None, **kwargs):
+    """requests.request with the retry rules above. Returns the final response;
+    raises the last connection error after the last attempt, or UnsureWrite.
+    `client` is the caller's requests module (so the caller's stubs apply)."""
+    http = client or requests
+    method = method.upper()
+    repeatable = (method != "POST") if safe_to_repeat is None else safe_to_repeat
+    sleep = sleep or time.sleep
+    last = len(_WAITS)
+    for attempt in range(last + 1):
+        try:
+            # requests.get/put/post/... by name (the same request as requests.request),
+            # so callers' and tests' stubs of those functions still apply.
+            resp = getattr(http, method.lower())(url, **kwargs)
+        except _DROPPED as exc:
+            if not repeatable and not _never_sent(exc):
+                raise UnsureWrite(
+                    f"the connection to Canvas dropped during a create ({type(exc).__name__}); "
+                    f"Canvas may have done it already, so it was not sent again. Check "
+                    f"Canvas before running it again.") from exc
+            if attempt == last:
+                raise
+            _note(f"connection dropped ({type(exc).__name__})", _WAITS[attempt], attempt)
+            sleep(_WAITS[attempt])
+            continue
+        status = _status(resp)
+        if status in _RETRY_STATUS:
+            if not repeatable and status not in _NOT_RECEIVED_STATUS:
+                raise UnsureWrite(
+                    f"Canvas answered a create with HTTP {resp.status_code}; it may have "
+                    f"done it already, so it was not sent again. Check Canvas before "
+                    f"running it again.")
+            if attempt < last:
+                wait = _retry_after(resp) or _WAITS[attempt]
+                why = (f"asked to slow down (HTTP {resp.status_code})" if status == 429
+                       else f"was busy (HTTP {resp.status_code})")
+                _note(why, wait, attempt)
+                sleep(wait)
+                continue
+        return _as_busy(resp)
+    return resp  # pragma: no cover - the loop always returns or raises
+
+
+def send_file(start, local_path, filename: str, content_type: str, *,
+              sleep=None, client=None, timeout=60):
+    """Step 2 of a Canvas file upload (the file itself), retried like an update.
+
+    `start()` asks Canvas for an upload slot and returns (upload_url,
+    upload_params); it should ask with on_duplicate=overwrite, so a send that had
+    already landed is replaced by the next one, not doubled. A caller that can't
+    overwrite (submit_on_behalf: it could replace the student's own file) accepts
+    an extra copy instead. Each attempt starts
+    again from a new slot and reopens the file, so a retry sends the whole file,
+    not whatever a used-up file handle has left. Returns the last send's response."""
+    http = client or requests
+    sleep = sleep or time.sleep
+    last = len(_WAITS)
+    for attempt in range(last + 1):
+        upload_url, upload_params = start()
+        try:
+            with open(local_path, "rb") as fh:
+                resp = http.post(upload_url, data=upload_params,
+                                 files={"file": (filename, fh, content_type)},
+                                 allow_redirects=True, timeout=timeout)
+        except _DROPPED as exc:
+            if attempt == last:
+                raise
+            _note(f"connection dropped while sending {filename} ({type(exc).__name__})",
+                  _WAITS[attempt], attempt)
+            sleep(_WAITS[attempt])
+            continue
+        status = _status(resp)
+        if status in _RETRY_STATUS and attempt < last:
+            wait = _retry_after(resp) or _WAITS[attempt]
+            why = (f"asked to slow down (HTTP {resp.status_code})" if status == 429
+                   else f"was busy (HTTP {resp.status_code})")
+            _note(f"{why} while receiving {filename}", wait, attempt)
+            sleep(wait)
+            continue
+        return _as_busy(resp)
+    return resp  # pragma: no cover - the loop always returns or raises
+
+
+def settle(look, *, sleep=None):
+    """After an UnsureWrite: return what `look()` finds, looking after 5 s and
+    again after another 20 s. The create is never sent again. Returns None when
+    it isn't found or Canvas can't be asked (any requests exception)."""
+    sleep = sleep or time.sleep
+    for wait in _SETTLE_WAITS:
+        sleep(wait)
+        try:
+            found = look()
+        except requests.exceptions.RequestException:
+            return None
+        if found:
+            return found
+    return None

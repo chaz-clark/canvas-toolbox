@@ -287,6 +287,13 @@ fresh `grader_fetch.py --challenge-dir grading/kc1 --assignment-id 12345`
 call lands at a fully-de-identified, leak-verified `submissions_deid/` ready
 for grading.
 
+**Finding resubmissions** — `grader_fetch_resubmissions.py` detects submissions a student
+resubmitted after being graded (`submitted_at > graded_at`). These are easy to overlook
+(they already have a grade), and Canvas's `needs_grading_count` doesn't explain why. It
+generates a FERPA-safe report (user_id only + SpeedGrader links); `--all` scans every
+assignment. It shares its "is this a resubmission" definition with `grader_push.py --regrade`
+(one `classify_submission_state`), so what the report flags is exactly what `--regrade` re-grades.
+
 ---
 
 ## The value-only / human-graded push path
@@ -294,7 +301,7 @@ for grading.
 Not every push needs an LLM-generated comment. Common case: a **TA already graded** the assignment, and the instructor only needs to **post the consequential number** (e.g., the Layer-2 "Your Grade" in a Mid-Review-style dual-push, or any flat numeric grade the human computed). In that case the pipeline runs as:
 
 ```
-grader_reconcile  →  grader_reidentify --summary  →  review .review*.csv + _gradebook_actuals.csv  →  grader_push --mark-reviewed  →  grader_push --grade-only --push
+grader_reconcile  →  grader_reidentify --summary  →  review .review*.csv + _gradebook_actuals.csv  →  grader_push --mark-reviewed  →  grader_push --grade-only --update
 ```
 
 Two important differences from the LLM-comment path:
@@ -384,6 +391,10 @@ The two halves serve different audiences:
   the instructor's voice (per the voice file). Specific strength + coaching
   + habit-to-build. **Never feeds back data values** (concept + question
   instead, per the voice contract — fairness + safety).
+- **The comment ends at the next `#` or `##` heading** (#681). Use `###` for
+  sections inside it (`### What worked`); anything under a later `##`
+  heading, such as `## Grader notes`, is never sent. Headings inside a
+  fenced code block don't count. The preview names any section left out.
 
 The two are written together by the same grader pass so the comment is
 grounded in the evidence above it.
@@ -665,8 +676,9 @@ Three gates stand between it and a destructive push:
    act on the guidance. Operator types `locked` to ack OR passes
    `--allow-locked-resubmit`. `--no-lock-check` / `--grade-only` opt out.
 
-**Retract mode (issue #63).** Every comment push records a
-`- KEY: comment ID pushed to assignment AID` line in `.push_log.md`.
+**Retract mode (issue #63).** Every comment sent records a
+`- KEY: comment ID updated on assignment AID` line in `.push_log.md`
+(`pushed to assignment` in logs before 2.12.4; both are read).
 `grader_push --retract [--retract-keys K1,K2]` reads that ledger and
 DELETEs the matching comments via Canvas's
 `/submissions/:uid/comments/:id`. Same dry-run-by-default + canvas_course_guard
@@ -704,7 +716,7 @@ what to ask for if your assignment uses a format we haven't built yet.
 | `online_upload` `.zip` | Archive | ❌ Not built (extract + delegate per inner file) — ask if your assignment needs it |
 | `student_annotation` | Annotations on instructor-uploaded doc | ❌ Not built (Canvas DocViewer API) — ask if your assignment needs it |
 | `online_url` | Student submits a URL | ⚠ `grader_fetch.py` writes the URL to a file; no content fetch (arbitrary external URLs are FERPA-risky to cache locally) |
-| `online_text_entry` with a ChatGPT/Gemini share URL (AI Log) | ✅ `grader_follow_share_url.py` v1.1 — detects + Playwright-rendered fetch + extracts rendered conversation text. Validated against 5 real SP26 fixtures (8K–14K chars extracted per fixture). Auto-chained from `grader_fetch.py --follow-share-urls auto` (default). Supports `chatgpt.com/share/`, `gemini.google.com/share/` (+ legacy bard), and `share.google/aimode/`. **First-time setup per machine:** `uv run playwright install chromium` (~92 MB, one-time). **When bot-walled by Google:** see "When `grader_follow_share_url.py` is bot-walled" below. |
+| `online_text_entry` with a ChatGPT/Gemini share URL (AI Log) | ✅ `grader_follow_share_url.py` v1.1 — detects + Playwright-rendered fetch + extracts rendered conversation text. Validated against 5 real SP26 fixtures (8K–14K chars extracted per fixture). Auto-chained from `grader_fetch.py --follow-share-urls auto` (default). Supports `chatgpt.com/share/`, `gemini.google.com/share/` (+ legacy bard), and `share.google/aimode/`. **First use per computer:** it downloads its browser itself (~92 MB, once). **When bot-walled by Google:** see "When `grader_follow_share_url.py` is bot-walled" below. |
 | `external_tool` | LTI tool (Pearson, McGraw-Hill, etc.) | ⚠ Vendor handles grading; NWQ has the Classic-mirror pattern (`grader_quiz_mirror.py`). Other LTIs return scores only |
 | `on_paper` | Physical submission | n/a — operator grades in the gradebook UI |
 | `none` | No submission | n/a |
@@ -740,7 +752,7 @@ the recovery runbook; this section is the long-form context.
 **What "bot-walled" looks like:**
 
 ```
-  415951: share.google/aimode/OkBUB9ct… → FAILED (Google bot-detection
+  900007: share.google/aimode/Ab3Xy9Qz… → FAILED (Google bot-detection
     wall (google.com/sorry/index). Stealth flags didn't suffice.
     Operator may need to fetch manually …)
 ```
