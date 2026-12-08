@@ -77,7 +77,11 @@ def test_secret_assign_replaced_exactly(scrub, text, expected):
 
 @pytest.mark.parametrize("text", [
     'password = "short"',          # under 8 chars
-    "token = abcdefghijklmnop",    # unquoted
+    # Unquoted: deliberately left alone. In Python an unquoted right-hand side is
+    # an expression (token = resp.json()["t"]), so redacting it would misfire
+    # constantly. Known gap: .env/YAML-style TOKEN=abc... lines pass through.
+    # This pins today's trade-off, not a rule that unquoted values never redact.
+    "token = abcdefghijklmnop",
     "tokenize = \"abcdefghijk\"",  # key must be a whole word
     "api_key = \"abcdefgh'",       # mismatched quotes
 ])
@@ -87,6 +91,9 @@ def test_secret_assign_leaves_non_matches(scrub, text):
 
 def test_prefixed_secret_inside_assignment_fully_redacted(scrub):
     # Prefix pass runs first, then the assignment pass swallows its marker.
+    # The count of 2 is one secret hit by both passes; the output is what
+    # matters. If a later change dedupes the count to 1, update this, it is
+    # not a regression.
     assert scrub(f'token = "{GHP}"') == ("token=[REDACTED-SECRET]", 2)
 
 
@@ -101,9 +108,20 @@ def test_userpath_replaced_exactly(scrub, text, expected):
     assert scrub(text) == (expected, 1)
 
 
-def test_userpath_lowercase_users_untouched(scrub):
-    text = "/users/jdoe123/x"
-    assert scrub(text) == (text, 0)
+@pytest.mark.xfail(
+    strict=True,
+    reason="userpath is case-sensitive and Mac-only: lowercase /users, Windows "
+    "C:\\Users and /home paths leak the username (follow-up BYU-254)",
+)
+@pytest.mark.parametrize("text", [
+    "/users/jdoe123/x",
+    "c:/users/jdoe123/x",
+    "C:\\Users\\jdoe123\\x",
+    "/home/jdoe123/x",
+])
+def test_userpath_other_forms_redacted(scrub, text):
+    out, count = scrub(text)
+    assert "jdoe123" not in out and count >= 1
 
 
 # --- handle URL -------------------------------------------------------------
