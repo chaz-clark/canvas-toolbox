@@ -215,6 +215,12 @@ def test_scrub_strips_ansi_before_matching_names():
     "\x1b)0",
     "\x1b#8",
     "\x9b0;31m",      # 8-bit CSI introducer
+    "\x1bc",          # RIS (Fs escape), printed by `reset` / `tput reset`
+    "\x1b7",          # DECSC (Fp escape)
+    "\x1bP1$r0mq\x1b\\",  # DCS (DECRQSS reply) whose payload ends in a letter
+    "\x1b_Gfoo\x1b\\",  # APC (terminal image data) whose payload ends in a letter
+    "\x1bXabc\x07",   # SOS ended by BEL
+    "\x1b^abc\x1b\\",  # PM
 ])
 def test_scrub_strips_nf_and_8bit_escapes_before_names(prefix):
     text, _ = gj.scrub(f"{prefix}{FAKE}", [FAKE, "Zelda", "Quixotic"])
