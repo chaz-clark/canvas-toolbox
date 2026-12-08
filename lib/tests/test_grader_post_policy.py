@@ -447,3 +447,22 @@ def test_the_posting_prompt_says_what_happens_to_the_policy(monkeypatch, extra, 
                                                f"--assignment-id 7 --release --apply{extra}"})
     assert reason.startswith("Post grades for") and says in reason
     assert reason.endswith("Allow posts them; Deny keeps them held.")
+
+
+# --- BYU-57: programming errors in write/guard paths are not swallowed ------
+
+def test_get_post_manually_network_error_is_unknown_not_automatic(monkeypatch):
+    import requests
+
+    def boom(*a, **k):
+        raise requests.ConnectionError("down")
+    monkeypatch.setattr(gpp.requests, "get", boom)
+    assert gpp.get_post_manually(BASE, CID, H, AID) is None
+
+
+def test_get_post_manually_does_not_swallow_programming_errors(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("bug, not a network failure")
+    monkeypatch.setattr(gpp, "_req", boom)
+    with pytest.raises(RuntimeError):
+        gpp.get_post_manually(BASE, CID, H, AID)

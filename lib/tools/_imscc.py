@@ -290,7 +290,7 @@ def _patch_quiz(text: str, data: dict) -> tuple[str, int]:
     return text, n
 
 
-def _patch_assignment_groups(text: str, groups: list) -> tuple[str, int]:
+def _patch_assignment_groups(text: str, groups: list) -> tuple[str, int, int]:
     """Patch course_settings/assignment_groups.xml names/weights/positions,
     joining each group by its preserved identifier."""
     by_id = {g["identifier"]: g for g in groups if g.get("identifier")}

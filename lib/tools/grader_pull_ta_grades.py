@@ -164,7 +164,7 @@ def main() -> int:
             guard.enforce(base, headers, cid, mode="read", label="TA grade pull target")
         except SystemExit:
             raise
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 — guard failure is logged; read-only pull continues by design
             print(f"WARN: canvas_course_guard failed ({type(e).__name__}: {e}) — continuing read-only.",
                   file=sys.stderr)
 

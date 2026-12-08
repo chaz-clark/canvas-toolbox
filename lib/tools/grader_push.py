@@ -1861,8 +1861,8 @@ def assignment_posts_manually(base: str, cid: str, headers: dict, assignment_id)
                          headers=headers, timeout=_TIMEOUT)
         if r.status_code < 400:
             return bool(r.json().get("post_manually"))
-    except Exception:
-        pass
+    except (OSError, ValueError) as e:  # network (requests errors subclass OSError) or bad JSON
+        print(f"(note: could not read the posting policy — {e})", file=sys.stderr)
     return None
 
 
@@ -1898,7 +1898,7 @@ def post_assignment_grades(base: str, cid: str, headers: dict, assignment_id) ->
             prog = payload.get("progress") or {}
             return True, f"(progress {prog.get('_id')}, {prog.get('state')})"
         return False, f"HTTP {r.status_code}: {errs or r.text[:120]}"
-    except Exception as e:
+    except (OSError, ValueError) as e:  # network (requests errors subclass OSError) or bad JSON
         return False, str(e)
 
 
@@ -3216,7 +3216,7 @@ def _main() -> int:
                     print("   Fix: uv run python lib/tools/grader_audit_workflow.py "
                           f"--assignment-id {args.assignment_id} --fix --allow-enrolled "
                           "(or re-run with --auto-fix-workflow).")
-        except Exception as e:  # verification must never fail the push itself
+        except Exception as e:  # noqa: BLE001 — verification is advisory; must never fail the push itself (reported)
             print(f"\n(note: #226 workflow-state verify skipped — {e})")
 
     if incomplete or not post_checked:  # listed above (#605); grades not posted (#618)
