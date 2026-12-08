@@ -60,7 +60,12 @@ except ImportError:
 
 MODEL_RE = re.compile(r"__DATABRICKS_NOTEBOOK_MODEL\s*=\s*(['\"])(.*?)\1", re.DOTALL)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-USERPATH_RE = re.compile(r"/Users/[^/\s\"']+")
+# A home-folder path carries the OS username: Mac /Users/<name> (any case; APFS
+# ignores case), Linux /home/<name>, Windows C:\Users\<name> or c:/users/<name>,
+# including doubled backslashes from JSON-escaped notebook source (BYU-254). The
+# drive letter and the username go; what follows the username stays.
+USERPATH_RE = re.compile(
+    r"(?:\b[A-Za-z]:)?[\\/]+(?:users|home)[\\/]+[^/\\\s\"']+", re.IGNORECASE)
 # GitHub/Gist/Colab/github.io URLs carry the author's handle, which is often a real
 # name and is not a roster entry (#396). The whole URL goes; trailing sentence
 # punctuation stays.
