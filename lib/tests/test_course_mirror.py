@@ -1,0 +1,437 @@
+"""Tier 1 unit tests — course_mirror (Canvas write path: mirror course/ into MASTER_COURSE_ID).
+
+Source: lib/tools/course_mirror.py. No network: `requests` and the page helpers
+are replaced on the module; every test runs in a tmp course folder.
+"""
+import json
+import sys
+from pathlib import Path
+
+_TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
+if str(_TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TOOLS_DIR))
+
+import pytest
+
+import course_mirror as cm
+
+BASE, TARGET = "https://c.example", "999"
+
+
+class Resp:
+    def __init__(self, status=200, data=None, headers=None, text=""):
+        self.status_code, self._d, self.headers, self.text = status, data, headers or {}, text
+
+    def json(self):
+        if isinstance(self._d, Exception):
+            raise self._d
+        return self._d
+
+
+class FakeRequests:
+    """Records every call; GET answers come from `gets` keyed by URL suffix."""
+
+    def __init__(self, gets=None, put_status=200, post_status=200):
+        self.gets = gets or {}
+        self.put_status, self.post_status = put_status, post_status
+        self.calls = []
+
+    def get(self, url, **kw):
+        self.calls.append(("GET", url, kw))
+        for suffix, data in self.gets.items():
+            if url.endswith(suffix):
+                return data if isinstance(data, Resp) else Resp(200, data)
+        return Resp(404, None)
+
+    def put(self, url, **kw):
+        self.calls.append(("PUT", url, kw))
+        return Resp(self.put_status, {}, text="put failed")
+
+    def post(self, url, **kw):
+        self.calls.append(("POST", url, kw))
+        return Resp(self.post_status, {}, text="post failed")
+
+    def writes(self):
+        return [c for c in self.calls if c[0] != "GET"]
+
+
+@pytest.fixture
+def course(tmp_path, monkeypatch):
+    """A tmp course folder with env + module constants pointed at a fake Canvas."""
+    monkeypatch.chdir(tmp_path)
+    for k, v in {"CANVAS_API_TOKEN": "t", "CANVAS_BASE_URL": BASE,
+                 "CANVAS_COURSE_ID": "111", "MASTER_COURSE_ID": TARGET}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(cm, "BASE", BASE)
+    monkeypatch.setattr(cm, "TARGET_ID", TARGET)
+    monkeypatch.setattr(cm, "SOURCE_ID", "111")
+    (tmp_path / "course").mkdir()
+    return tmp_path
+
+
+def _write_index(files, **extra):
+    cm.MASTER_INDEX.parent.mkdir(parents=True, exist_ok=True)
+    cm.MASTER_INDEX.write_text(json.dumps({"files": files, **extra}))
+
+
+def _write_mirror(mappings, **extra):
+    cm.MIRROR_INDEX.parent.mkdir(parents=True, exist_ok=True)
+    cm.MIRROR_INDEX.write_text(json.dumps({"mappings": mappings, **extra}))
+
+
+def _write_item(rel, data):
+    p = Path(rel)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# _put / _get
+# ---------------------------------------------------------------------------
+
+def test_put_error_returns_truncated_error_text(monkeypatch):
+    fake = FakeRequests()
+    fake.put = lambda url, **kw: Resp(422, None, text="x" * 500)
+    monkeypatch.setattr(cm, "requests", fake)
+    assert cm._put("/courses/1", {}) == {"error": "x" * 300}
+
+
+def test_put_empty_or_non_json_body_counts_as_ok(monkeypatch):
+    fake = FakeRequests()
+    fake.put = lambda url, **kw: Resp(200, {})
+    monkeypatch.setattr(cm, "requests", fake)
+    assert cm._put("/courses/1", {}) == {"ok": True}
+    fake.put = lambda url, **kw: Resp(200, ValueError("not json"))
+    assert cm._put("/courses/1", {}) == {"ok": True}
+
+
+def test_get_follows_link_pagination_and_drops_params(monkeypatch):
+    pages = {
+        f"{BASE}/api/v1/x": Resp(200, [1, 2], {"Link": f'<{BASE}/api/v1/x?page=2>; rel="next"'}),
+        f"{BASE}/api/v1/x?page=2": Resp(200, [3]),
+    }
+    seen = []
+
+    class R:
+        @staticmethod
+        def get(url, params=None, **kw):
+            seen.append((url, params))
+            return pages[url]
+
+    monkeypatch.setattr(cm, "BASE", BASE)
+    monkeypatch.setattr(cm, "requests", R)
+    assert cm._get("/x", params={"per_page": 50}) == [1, 2, 3]
+    assert seen == [(f"{BASE}/api/v1/x", {"per_page": 50}), (f"{BASE}/api/v1/x?page=2", None)]
+
+
+def test_get_http_error_returns_none(monkeypatch):
+    monkeypatch.setattr(cm, "BASE", BASE)
+    monkeypatch.setattr(cm, "requests", FakeRequests())
+    assert cm._get("/missing") is None
+
+
+# ---------------------------------------------------------------------------
+# _confirm_module_match — exact match only, never fuzzy
+# ---------------------------------------------------------------------------
+
+def test_module_match_single_exact_returns_it():
+    mods = [{"id": 1, "name": "Week 01: Intro"}, {"id": 2, "name": "Week 02"}]
+    assert cm._confirm_module_match("week 01 intro", mods)["id"] == 1
+
+
+def test_module_match_no_exact_never_fuzzy_matches(capsys):
+    mods = [{"id": 1, "name": "Week 01: Introduction"}]
+    assert cm._confirm_module_match("Week 01: Intro", mods) is None
+    assert "no exact match" in capsys.readouterr().out
+
+
+def test_module_match_duplicates_require_a_choice(monkeypatch):
+    mods = [{"id": 1, "name": "Week 1"}, {"id": 2, "name": "week 1"}]
+    monkeypatch.setattr("builtins.input", lambda _: "1")
+    assert cm._confirm_module_match("Week 1", mods)["id"] == 2
+
+
+@pytest.mark.parametrize("answer", ["", "7", "abc"])
+def test_module_match_duplicates_skip_without_valid_choice(monkeypatch, answer):
+    mods = [{"id": 1, "name": "Week 1"}, {"id": 2, "name": "week 1"}]
+    monkeypatch.setattr("builtins.input", lambda _: answer)
+    assert cm._confirm_module_match("Week 1", mods) is None
+
+
+def test_module_match_duplicates_eof_skips(monkeypatch):
+    def eof(_):
+        raise EOFError
+
+    mods = [{"id": 1, "name": "Week 1"}, {"id": 2, "name": "Week 1"}]
+    monkeypatch.setattr("builtins.input", eof)
+    assert cm._confirm_module_match("Week 1", mods) is None
+
+
+# ---------------------------------------------------------------------------
+# cmd_pull — maps target ids by title, writes the mirror index
+# ---------------------------------------------------------------------------
+
+def test_pull_maps_items_by_title_case_insensitive(course, monkeypatch):
+    _write_index({
+        "course/w1/intro.html": {"title": "Intro", "type": "Page"},
+        "course/w1/hw.json": {"title": "Homework 1", "type": "Assignment"},
+    })
+    fake = FakeRequests(gets={
+        "/front_page": {"url": "home", "title": "Home"},
+        "/modules": [{"id": 5, "name": "Week 1", "items": [
+            {"title": " intro ", "content_id": None, "page_url": "intro-page", "type": "Page"},
+            {"title": "Only In Target", "content_id": 77, "type": "Assignment"},
+        ]}],
+    })
+    monkeypatch.setattr(cm, "requests", fake)
+
+    cm.cmd_pull()
+
+    mirror = json.loads(cm.MIRROR_INDEX.read_text())
+    assert mirror["target_course_id"] == TARGET
+    assert mirror["homepage"] == {"page_url": "home", "title": "Home"}
+    assert mirror["mappings"] == {"course/w1/intro.html": {
+        "target_canvas_id": None, "target_page_url": "intro-page", "target_module_id": 5,
+        "type": "Page", "title": " intro ", "module": "Week 1"}}
+    assert mirror["unmapped_local"] == ["course/w1/hw.json"]
+    assert mirror["unmapped_target"] == ["Only In Target"]
+    assert fake.writes() == []  # --pull never writes to Canvas
+
+
+def test_pull_empty_local_index_exits(course):
+    with pytest.raises(SystemExit):
+        cm.cmd_pull()
+
+
+def test_pull_missing_env_exits(course, monkeypatch):
+    monkeypatch.delenv("MASTER_COURSE_ID")
+    _write_index({"a": {"title": "A"}})
+    with pytest.raises(SystemExit):
+        cm.cmd_pull()
+
+
+# ---------------------------------------------------------------------------
+# cmd_push — the write path
+# ---------------------------------------------------------------------------
+
+def _push(monkeypatch, fake, upsert=None, in_module=False):
+    monkeypatch.setattr(cm, "requests", fake)
+    calls = []
+
+    def fake_upsert(base, hdr, target, title, body, published):
+        calls.append((target, title, body, published))
+        return upsert or ("new-page", "created")
+
+    monkeypatch.setattr(cm, "upsert_page", fake_upsert)
+    monkeypatch.setattr(cm, "page_in_module", lambda *a: in_module)
+    cm.cmd_push()
+    return calls
+
+
+def test_push_requires_mirror_mapping(course):
+    _write_index({"a": {"title": "A"}})
+    with pytest.raises(SystemExit):
+        cm.cmd_push()
+
+
+def test_push_mapped_assignment_puts_body_dates_and_points(course, monkeypatch, capsys):
+    fp = "course/w1/hw.json"
+    _write_item(fp, {"description": "<p>Do it</p>", "points_possible": 10, "published": False,
+                     "due_at": "2026-01-02T00:00:00Z", "lock_at": None, "unlock_at": None})
+    _write_index({fp: {"title": "HW", "type": "Assignment"}})
+    _write_mirror({fp: {"target_canvas_id": 42}})
+    fake = FakeRequests()
+
+    _push(monkeypatch, fake)
+
+    puts = [c for c in fake.writes() if "/assignments/" in c[1]]
+    assert len(puts) == 1
+    assert puts[0][1] == f"{BASE}/api/v1/courses/{TARGET}/assignments/42"
+    assert puts[0][2]["json"] == {"assignment": {
+        "description": "<p>Do it</p>", "points_possible": 10, "published": False,
+        "due_at": "2026-01-02T00:00:00Z", "lock_at": None, "unlock_at": None}}
+    assert "1 updated, 0 skipped, 0 failed" in capsys.readouterr().out
+
+
+def test_push_mapped_page_puts_body_and_published(course, monkeypatch):
+    fp = "course/w1/intro.html"
+    _write_item(fp, "<h1>Hi</h1>")
+    _write_index({fp: {"title": "Intro", "type": "Page", "published": False}})
+    _write_mirror({fp: {"target_page_url": "intro"}})
+    fake = FakeRequests()
+
+    _push(monkeypatch, fake)
+
+    (put,) = [c for c in fake.writes() if "/pages/" in c[1]]
+    assert put[1] == f"{BASE}/api/v1/courses/{TARGET}/pages/intro"
+    assert put[2]["json"] == {"wiki_page": {"body": "<h1>Hi</h1>", "published": False}}
+
+
+def test_push_discussion_maps_unlock_to_delayed_post(course, monkeypatch):
+    fp = "course/w1/d.json"
+    _write_item(fp, {"title": "Talk", "description": "msg", "unlock_at": "U", "lock_at": "L"})
+    _write_index({fp: {"title": "Talk", "type": "Discussion"}})
+    _write_mirror({fp: {"target_canvas_id": 8}})
+    fake = FakeRequests()
+
+    _push(monkeypatch, fake)
+
+    (put,) = [c for c in fake.writes() if "/discussion_topics/" in c[1]]
+    assert put[2]["json"] == {"title": "Talk", "message": "msg", "published": True,
+                              "delayed_post_at": "U", "lock_at": "L"}
+
+
+def test_push_quiz_sends_only_description_and_dates(course, monkeypatch):
+    fp = "course/w1/q.json"
+    _write_item(fp, {"description": "d", "due_at": "D", "points_possible": 99})
+    _write_index({fp: {"title": "Q", "type": "Quiz"}})
+    _write_mirror({fp: {"target_canvas_id": 3}})
+    fake = FakeRequests()
+
+    _push(monkeypatch, fake)
+
+    (put,) = [c for c in fake.writes() if "/quizzes/" in c[1]]
+    assert put[2]["json"] == {"quiz": {"description": "d", "due_at": "D",
+                                       "lock_at": None, "unlock_at": None}}
+
+
+def test_push_failed_put_is_counted_failed(course, monkeypatch, capsys):
+    fp = "course/w1/hw.json"
+    _write_item(fp, {"description": "x"})
+    _write_index({fp: {"title": "HW", "type": "Assignment"}})
+    _write_mirror({fp: {"target_canvas_id": 42}})
+
+    _push(monkeypatch, FakeRequests(put_status=500))
+
+    assert "0 updated, 0 skipped, 1 failed" in capsys.readouterr().out
+
+
+def test_push_never_writes_unpushable_or_creates_unmapped_graded_items(course, monkeypatch, capsys):
+    files = {
+        "course/w1/nq.json": {"title": "NQ", "type": "NewQuiz"},
+        "course/w1/tool.json": {"title": "Tool", "type": "ExternalTool"},
+        "course/w1/hw.json": {"title": "HW", "type": "Assignment"},  # unmapped
+        "course/w1/q.json": {"title": "Q", "type": "Quiz"},  # unmapped
+    }
+    for fp in files:
+        _write_item(fp, {"description": "x"})
+    _write_index(files)
+    _write_mirror({"course/w1/nq.json": {"target_canvas_id": 1},
+                   "course/w1/tool.json": {"target_canvas_id": 2}})
+    fake = FakeRequests()
+
+    _push(monkeypatch, fake)
+
+    assert fake.writes() == []
+    assert "0 updated, 4 skipped, 0 failed" in capsys.readouterr().out
+
+
+def test_push_missing_local_file_is_skipped(course, monkeypatch, capsys):
+    _write_index({"course/w1/gone.html": {"title": "Gone", "type": "Page"}})
+    _write_mirror({"course/w1/gone.html": {"target_page_url": "gone"}})
+    fake = FakeRequests()
+
+    _push(monkeypatch, fake)
+
+    assert fake.writes() == []
+    assert "0 updated, 1 skipped" in capsys.readouterr().out
+
+
+def test_push_new_page_without_exact_module_match_is_not_created(course, monkeypatch):
+    fp = "course/w1/new.html"
+    _write_item(fp, "<p>new</p>")
+    _write_index({fp: {"title": "New", "type": "Page", "module_slug": "week-1-intro"}})
+    _write_mirror({"other": {}})
+    fake = FakeRequests(gets={"/modules": [{"id": 5, "name": "Week 1: Introduction"}]})
+
+    upserts = _push(monkeypatch, fake)
+
+    assert upserts == []
+    assert fake.writes() == []
+
+
+def test_push_new_page_upserts_then_links_to_module(course, monkeypatch):
+    fp = "course/w1/new.html"
+    _write_item(fp, "<p>new</p>")
+    _write_index({fp: {"title": "New", "type": "Page", "module_slug": "week-1", "published": False}})
+    _write_mirror({"other": {}})
+    fake = FakeRequests(gets={"/modules": [{"id": 5, "name": "Week 1"}]})
+
+    upserts = _push(monkeypatch, fake)
+
+    assert upserts == [(TARGET, "New", "<p>new</p>", False)]
+    (post,) = [c for c in fake.writes() if c[0] == "POST"]
+    assert post[1] == f"{BASE}/api/v1/courses/{TARGET}/modules/5/items"
+    assert post[2]["json"] == {"module_item": {"type": "Page", "page_url": "new-page", "position": 1}}
+
+
+def test_push_new_page_already_in_module_is_not_relinked(course, monkeypatch):
+    fp = "course/w1/new.html"
+    _write_item(fp, "<p>new</p>")
+    _write_index({fp: {"title": "New", "type": "Page", "module_slug": "week-1"}})
+    _write_mirror({"other": {}})
+    fake = FakeRequests(gets={"/modules": [{"id": 5, "name": "Week 1"}]})
+
+    _push(monkeypatch, fake, upsert=("new", "updated"), in_module=True)
+
+    assert [c for c in fake.writes() if c[0] == "POST"] == []
+
+
+@pytest.mark.parametrize("action", ["ambiguous", "error:boom"])
+def test_push_new_page_ambiguous_or_error_upsert_does_not_link(course, monkeypatch, capsys, action):
+    fp = "course/w1/new.html"
+    _write_item(fp, "<p>new</p>")
+    _write_index({fp: {"title": "New", "type": "Page", "module_slug": "week-1"}})
+    _write_mirror({"other": {}})
+    fake = FakeRequests(gets={"/modules": [{"id": 5, "name": "Week 1"}]})
+
+    _push(monkeypatch, fake, upsert=(None, action))
+
+    assert fake.writes() == []
+    out = capsys.readouterr().out
+    assert ("1 skipped" in out) if action == "ambiguous" else ("1 failed" in out)
+
+
+def test_push_course_settings_and_syllabus(course, monkeypatch):
+    _write_item("course/_course.json", {"grading_standard_id": 12})
+    _write_item("course/syllabus.html", "<p>syl</p>")
+    # cmd_push requires non-empty files; give it one unpushable item
+    _write_index({"x": {"type": "NewQuiz"}}, syllabus={"filepath": "course/syllabus.html"})
+    _write_mirror({"x": {}})
+    fake = FakeRequests()
+
+    _push(monkeypatch, fake)
+
+    course_puts = [c[2]["json"] for c in fake.writes()
+                   if c[1] == f"{BASE}/api/v1/courses/{TARGET}"]
+    assert course_puts == [
+        {"course": {"grading_standard_id": 12}},
+        {"course": {"show_announcements_on_home_page": False}},
+        {"course": {"syllabus_body": "<p>syl</p>"}},
+    ]
+
+
+def test_push_module_structure_publish_state_items_and_sprint_prereqs(course, monkeypatch):
+    _write_item("course/a/_module.json", {"title": "Sprint 1", "position": 1, "published": False,
+                                          "items": [{"title": "Item A", "published": True, "position": 2}]})
+    _write_item("course/b/_module.json", {"title": "Sprint 2", "position": 2, "items": []})
+    _write_index({"x": {"type": "NewQuiz"}})
+    _write_mirror({"x": {}})
+    fake = FakeRequests(gets={"/modules": [
+        {"id": 10, "name": "Sprint 1", "items": [{"id": 100, "title": "item a", "published": False,
+                                                  "position": 1}]},
+        {"id": 20, "name": "Sprint 2", "items": []},
+    ]})
+
+    _push(monkeypatch, fake)
+
+    form = [(c[1].removeprefix(f"{BASE}/api/v1/courses/{TARGET}"), c[2]["data"])
+            for c in fake.writes() if "data" in c[2]]
+    assert form == [
+        ("/modules/10", {"module[workflow_state]": "unpublished"}),
+        ("/modules/10/items/100", {"module_item[published]": "true", "module_item[position]": 2}),
+        ("/modules/20", {"module[workflow_state]": "active"}),
+        ("/modules/20", {"module[prerequisite_module_ids][]": 10}),
+    ]
+    # form-encoded writes must not claim a JSON content type
+    assert all("Content-Type" not in c[2]["headers"] for c in fake.writes() if "data" in c[2])
