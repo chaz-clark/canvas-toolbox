@@ -593,7 +593,7 @@ def _download_file(file_meta: dict, local_path: Path) -> bool:
             for chunk in resp.iter_content(chunk_size=65536):
                 f.write(chunk)
         return True
-    except Exception:
+    except OSError:  # requests errors subclass OSError
         return False
 
 
@@ -659,7 +659,7 @@ def _get_new_quiz(path: str) -> any:
         if resp.status_code >= 400:
             return {"error": resp.text[:200], "status_code": resp.status_code}
         return resp.json()
-    except Exception as e:
+    except (OSError, ValueError) as e:  # network or bad JSON
         return {"error": str(e)}
 
 
@@ -2221,7 +2221,7 @@ def _newquiz_write(method: str, path: str, payload: dict) -> dict:
     except _cr.UnsureWrite as exc:
         _UNSURE.append(f"{method} {path}")
         return {"error": str(exc), "unsure": True}
-    except Exception as exc:
+    except OSError as exc:  # requests errors subclass OSError
         return {"error": str(exc)}
     if resp.status_code >= 400:
         return {"error": resp.text[:300], "status_code": resp.status_code}
@@ -2323,7 +2323,7 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
                 data=settings_payload,
                 timeout=20,
             )
-        except Exception as exc:
+        except OSError as exc:  # requests errors subclass OSError
             print(f"    ERROR updating New Quiz settings: {exc}")
             return False
         if resp.status_code >= 400:

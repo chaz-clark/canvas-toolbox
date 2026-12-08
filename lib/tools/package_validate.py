@@ -362,7 +362,7 @@ def validate_package_document(
             expected="tree",
         )
         issues.extend(path_issues)
-        if not path_issues and isinstance(skill.get("id"), str):
+        if not path_issues and isinstance(value, str) and isinstance(skill.get("id"), str):
             issues.extend(
                 _skill_frontmatter_issues(repo_root / value, skill["id"], source, location)
             )
