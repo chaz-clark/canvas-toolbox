@@ -11,24 +11,33 @@ if str(_TOOLS_DIR) not in sys.path:
 import grader_deidentify_text as gdt
 
 
-def test_read_text_fallback_utf8():
+def test_read_text_fallback_utf8(tmp_path):
     """UTF-8 bytes decoded correctly and reports utf-8."""
     text = "Hello wörld"
     raw = text.encode("utf-8")
-    tmp = Path("/tmp/test_gdt_utf8.txt")
+    tmp = tmp_path / "utf8.txt"
     tmp.write_bytes(raw)
     result, enc = gdt.read_text_with_fallback(tmp)
     assert result == text
     assert enc == "utf-8"
 
 
-def test_read_text_fallback_latin1(tmp_path):
-    """Latin-1 bytes succeed when UTF-8 fails."""
-    raw = "caf\xe9".encode("latin-1")
+def test_read_text_fallback_cp1252(tmp_path):
+    """Non-UTF-8 byte that is valid CP1252 → decoded via CP1252, not Latin-1."""
     p = tmp_path / "data.txt"
-    p.write_bytes(raw)
+    p.write_bytes("caf\xe9".encode("latin-1"))
     result, enc = gdt.read_text_with_fallback(p)
-    assert "caf" in result
+    assert result == "café"
+    assert enc == "cp1252"
+
+
+def test_read_text_fallback_latin1(tmp_path):
+    """Byte undefined in CP1252 (0x81) → falls through to Latin-1."""
+    p = tmp_path / "data.txt"
+    p.write_bytes(b"a\x81b")
+    result, enc = gdt.read_text_with_fallback(p)
+    assert result == "a\x81b"
+    assert enc == "latin-1"
 
 
 def test_strip_html_basic():
