@@ -95,7 +95,8 @@ def test_canvas_available(monkeypatch):
 # ---------------------------------------------------------------- write helpers
 
 def test_create_page_payload_returns_ids_and_caches_slug(canvas):
-    canvas.reply["resp"] = _Resp({"id": 77, "url": "week-1"})
+    # Canvas's Page object carries `page_id` (not `id`) and its slug in `url`.
+    canvas.reply["resp"] = _Resp({"page_id": 77, "url": "week-1"})
     out = T.create_page("Week 1", "<p>hi</p>", published=False)
     call = canvas.calls[0]
     assert call["method"] == "POST" and call["url"].endswith("/courses/42/pages")

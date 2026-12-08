@@ -567,10 +567,12 @@ def create_page(title: str, body_html: str, published: bool = False) -> dict:
     if "error" in result:
         return result
     # Auto-cache the slug so insert_module_item() can use it immediately
-    # (_canvas_request already renamed Canvas's `id` → `canvas_id`.)
-    if result.get("slug") and result.get("canvas_id"):
-        cache_page_slug(title, result["canvas_id"], result["slug"], published)
-    return result
+    # Canvas's Page object carries its numeric id as `page_id` (it has no `id`);
+    # fall back to `canvas_id` in case a response ever carries a plain `id`.
+    page_id = result.get("page_id") or result.get("canvas_id")
+    if result.get("slug") and page_id:
+        cache_page_slug(title, page_id, result["slug"], published)
+    return {**result, "canvas_id": page_id}
 
 
 def update_page(slug: str, title: str, body_html: str, published: bool = True) -> dict:
