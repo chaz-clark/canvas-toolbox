@@ -70,6 +70,7 @@ except ImportError:
     __version__ = "0.0.0+unknown"
 
 from grader_deidentify_databricks import (  # noqa: E402
+    strip_ansi,  # BYU-311 — colour codes hide names from the scrub
     EMAIL_RE,
     USERPATH_RE,
     redact_handle_urls,
@@ -256,6 +257,7 @@ def build_scrub_terms(stem: str, audit: str, cell_values: list[str],
 
 
 def scrub(text: str, terms: list[str]) -> tuple[str, int]:
+    text = strip_ansi(text)  # BYU-311 — before the name match
     n = 0
     for t in terms:
         # issue #47 — word-boundary lookarounds so 'Sam' doesn't match 'Samsung'
