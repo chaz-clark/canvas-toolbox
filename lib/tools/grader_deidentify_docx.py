@@ -64,6 +64,7 @@ except ImportError:
 # Reuse the scrub regexes + key_for from the databricks adapter (single source of truth).
 sys.path.insert(0, str(Path(__file__).parent))
 from grader_deidentify_databricks import (  # noqa: E402
+    strip_ansi,  # BYU-311 — colour codes hide names from the scrub
     EMAIL_RE,
     USERPATH_RE,
     redact_handle_urls,
@@ -198,6 +199,7 @@ def collect_structural_names(lines: list[str]) -> list[str]:
 
 
 def scrub(text: str, structural_names: list[str], extra_names: list[str]) -> tuple[str, int]:
+    text = strip_ansi(text)  # BYU-311 — before the name match
     # issue #47 — decompose roster names too (not just the extracted Name: field).
     # Free-form prose in a docx can still reference peers/students by first
     # name only, so the full-name-only matching pre-#47 missed those.
