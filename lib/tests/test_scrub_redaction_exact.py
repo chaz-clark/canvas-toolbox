@@ -103,6 +103,10 @@ def test_prefixed_secret_inside_assignment_fully_redacted(scrub):
     ("/Users/jdoe123/Workspace/nb.py", "[REDACTED]/Workspace/nb.py"),
     ("open('/Users/jdoe123')", "open('[REDACTED]')"),
     ("cd /Users/jdoe123 && ls", "cd [REDACTED] && ls"),
+    # Linux/JupyterHub and Windows home folders (#771).
+    ("/home/jdoe123/x", "[REDACTED]/x"),
+    ("c:/users/jdoe123/x", "[REDACTED]/x"),
+    ("C:\\Users\\jdoe123\\x", "[REDACTED]\\x"),
 ])
 def test_userpath_replaced_exactly(scrub, text, expected):
     assert scrub(text) == (expected, 1)
@@ -110,17 +114,11 @@ def test_userpath_replaced_exactly(scrub, text, expected):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="userpath is case-sensitive and Mac-only: lowercase /users, Windows "
-    "C:\\Users and /home paths leak the username (follow-up BYU-254)",
+    reason="a lowercase /users/<name> path without a drive letter (macOS is "
+    "case-insensitive) still leaks the username (follow-up BYU-254)",
 )
-@pytest.mark.parametrize("text", [
-    "/users/jdoe123/x",
-    "c:/users/jdoe123/x",
-    "C:\\Users\\jdoe123\\x",
-    "/home/jdoe123/x",
-])
-def test_userpath_other_forms_redacted(scrub, text):
-    out, count = scrub(text)
+def test_userpath_lowercase_users_redacted(scrub):
+    out, count = scrub("/users/jdoe123/x")
     assert "jdoe123" not in out and count >= 1
 
 
