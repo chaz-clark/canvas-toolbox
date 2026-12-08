@@ -60,7 +60,23 @@ except ImportError:
 
 MODEL_RE = re.compile(r"__DATABRICKS_NOTEBOOK_MODEL\s*=\s*(['\"])(.*?)\1", re.DOTALL)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-USERPATH_RE = re.compile(r"/Users/[^/\s\"']+")
+# Home folders carry the account name, which is often the student's name: macOS
+# /Users/<u>, Linux/JupyterHub /home/<u>, Windows C:\Users\<u> (either slash, and
+# doubled backslashes as JSON-escaped notebook metadata writes them). Over-redacts a
+# /home/ segment inside a URL; that is the safe direction. BYU-311.
+USERPATH_RE = re.compile(
+    r"(?:/Users/|/home/|(?i:\b[A-Z]:(?:\\+|/)users(?:\\+|/)))[^/\\\s\"']+")
+# Terminal colour codes (ipykernel tracebacks are full of "\x1b[0;31m"). Their final
+# letter defeats the name match's (?<![A-Za-z]) lookbehind, so a name right after a
+# code slips through. Strip them before any scrub (BYU-311).
+ANSI_RE = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])")
+
+
+def strip_ansi(text: str) -> str:
+    """Remove terminal escape sequences (colour codes etc.) from `text`."""
+    return ANSI_RE.sub("", text)
+
+
 # GitHub/Gist/Colab/github.io URLs carry the author's handle, which is often a real
 # name and is not a roster entry (#396). The whole URL goes; trailing sentence
 # punctuation stays.
@@ -246,6 +262,7 @@ def build_scrub_terms(stem: str, decoded_blob: str, extra_names: list[str] = ())
 
 
 def scrub(text: str, terms: list[str]) -> tuple[str, int]:
+    text = strip_ansi(text)  # BYU-311 — before the name match
     n = 0
     for t in terms:
         # issue #47 — word-boundary lookarounds so 'Sam' doesn't match 'Samsung'

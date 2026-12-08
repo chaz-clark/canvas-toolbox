@@ -176,3 +176,59 @@ def test_main_keeps_existing_keymap_entries(monkeypatch, tmp_path):
     rc, _, mp = _run(monkeypatch, tmp_path, {"new.ipynb": _nb([_code("x")])})
     assert rc == 0
     assert set(json.loads(mp.read_text())["map"]) == {"HW1-OLD", key_for("new.ipynb", "HW1")}
+
+
+# ---------------------------------------------------------------------------
+# BYU-311 — terminal colour codes and non-macOS home folders
+# ---------------------------------------------------------------------------
+
+def test_ansi_colour_codes_are_stripped_from_outputs():
+    out = gj._cell_text_outputs(_code("x", [
+        {"output_type": "stream", "text": "\x1b[1;32mok\x1b[0m"},
+        {"output_type": "error", "ename": "\x1b[0;31mKeyError", "evalue": "\x1b[0mbad",
+         "traceback": ["\x1b[0;31m---\x1b[0m", "\x1b[1;34mline\x1b[0m"]},
+    ]))
+    assert "\x1b" not in out
+    assert out == "ok\n[error] KeyError: bad\n---\nline"
+
+
+def test_main_redacts_roster_name_inside_coloured_traceback(monkeypatch, tmp_path):
+    tb = [f"\x1b[0;31m{FAKE}\x1b[0m wrote this", f"\x1b[1;32mZelda\x1b[0m and \x1b[0mQuixotic"]
+    nb = _nb([_code("raise KeyError", [
+        {"output_type": "error", "ename": "KeyError", "evalue": f"\x1b[0m{FAKE}", "traceback": tb},
+        {"output_type": "stream", "text": f"\x1b[0;31m{FAKE}\x1b[0m"},
+    ])])
+    rc, out, _ = _run(monkeypatch, tmp_path, {"hw_900002.ipynb": nb}, names=f"{FAKE}\n")
+    assert rc == 0
+    md = (out / f"{key_for('hw_900002.ipynb', 'HW1')}.md").read_text(encoding="utf-8")
+    assert "zelda" not in md.lower() and "quixotic" not in md.lower()
+
+
+def test_scrub_strips_ansi_before_matching_names():
+    text, _ = gj.scrub(f"\x1b[0;31m{FAKE}\x1b[0m", [FAKE, "Zelda", "Quixotic"])
+    assert text == "[REDACTED]"
+
+
+@pytest.mark.parametrize("path", [
+    "/Users/zquix/hw/a.py",
+    "/home/zquix/hw/a.py",
+    r"C:\Users\zquix\hw\a.py",
+    "C:/Users/zquix/hw/a.py",
+    r"c:\users\zquix\hw\a.py",
+    r"D:\\Users\\zquix\\hw",  # JSON-escaped, as in notebook metadata
+])
+def test_scrub_redacts_home_folders_on_every_os(path):
+    text, n = gj.scrub(f'File "{path}", line 3', [])
+    assert "zquix" not in text
+    assert n >= 1
+
+
+def test_main_redacts_linux_and_windows_home_folders(monkeypatch, tmp_path):
+    nb = _nb([_code("open(p)", [
+        {"output_type": "error", "ename": "FileNotFoundError", "evalue": "/home/zquix/data.csv",
+         "traceback": ["\x1b[0;32mFile \x1b[0m\x1b[0;32mC:\\Users\\zquix\\hw.py:3\x1b[0m"]},
+    ])], metadata={"kernelspec": {"path": "C:\\Users\\zquix\\env"}})
+    rc, out, _ = _run(monkeypatch, tmp_path, {"hw_900003.ipynb": nb})
+    assert rc == 0
+    md = (out / f"{key_for('hw_900003.ipynb', 'HW1')}.md").read_text(encoding="utf-8")
+    assert "zquix" not in md

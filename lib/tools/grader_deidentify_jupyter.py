@@ -85,6 +85,7 @@ from grader_deidentify_databricks import (  # noqa: E402
     check_stale_prefix_files,
     expand_name_terms,  # issue #47 — decompose roster names into parts
     name_aware_subn,    # issue #47 — word-boundary scrub
+    strip_ansi,         # BYU-311 — colour codes hide names from the scrub
 )
 
 MAX_OUTPUT_CHARS = 1200  # per-cell output cap (small results kept; giant dumps trimmed)
@@ -117,12 +118,14 @@ def _cell_text_outputs(cell: dict) -> str:
             ename = o.get("ename", "")
             evalue = o.get("evalue", "")
             chunks.append(f"[error] {ename}: {evalue}")
-            # traceback can carry /Users/... paths — but those get scrubbed
+            # traceback can carry home-folder paths — those get scrubbed
             # by the standard USERPATH_RE pass downstream.
             tb = o.get("traceback", [])
             if tb:
                 chunks.append("\n".join(str(t) for t in tb))
-    out = "\n".join(c for c in chunks if c).strip()
+    # ipykernel colours its tracebacks; the codes would hide a name from the
+    # scrub's word-boundary match (BYU-311), so they go before anything else.
+    out = strip_ansi("\n".join(c for c in chunks if c)).strip()
     if len(out) > MAX_OUTPUT_CHARS:
         return out[:MAX_OUTPUT_CHARS] + "\n…(truncated)"
     return out
@@ -175,6 +178,7 @@ def build_scrub_terms(stem: str, body: str, notebook: dict, extra_names: list[st
 
 
 def scrub(text: str, terms: list[str]) -> tuple[str, int]:
+    text = strip_ansi(text)  # BYU-311 — before the name match
     n = 0
     for t in terms:
         # issue #47 — word-boundary lookarounds so 'Sam' doesn't match 'Samsung'
