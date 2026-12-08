@@ -126,6 +126,7 @@ from _rubric_match import rubric_grading_gaps, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX
 from _rubric_marks import marks_required  # #666
 
 import requests
+from typing import Any, Callable
 
 _TOOLS_DIR = Path(__file__).resolve().parent
 
@@ -160,6 +161,21 @@ _NON_ATTACHMENT_EXT = {
     "online_url": "url.txt",
 }
 
+
+
+def _http_status(e: requests.HTTPError) -> object:
+    """The HTTP status of a failed Canvas call; HTTPError.response is Optional."""
+    return e.response.status_code if e.response is not None else "no response"
+
+
+def _int_or_none(v: Any) -> int | None:
+    """int(v) for a Canvas id, or None when it is missing or not a number."""
+    if v is None:
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
 
 def _env_canvas(course_id_override: str | None) -> tuple[str, str, str]:
     tok = os.environ.get("CANVAS_API_TOKEN", "")
@@ -199,7 +215,7 @@ def fetch_roster(base: str, cid: str, headers: dict) -> list[dict]:
         r = requests.get(
             f"{base}/api/v1/courses/{cid}/users",
             headers=headers,
-            params={
+            params=dict[str, Any]({
                 "per_page": 100,
                 "page": page,
                 "enrollment_type[]": "student",
@@ -210,7 +226,7 @@ def fetch_roster(base: str, cid: str, headers: dict) -> list[dict]:
                 # an active-only roster leaks those names past the scrub.
                 "enrollment_state[]": ["active", "invited", "inactive", "completed"],
                 "include[]": ["enrollments"],
-            },
+            }),
             timeout=_TIMEOUT,
         )
         r.raise_for_status()
@@ -396,11 +412,11 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str) -> list[dict
         r = requests.get(
             f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions",
             headers=headers,
-            params={
+            params=dict[str, Any]({
                 "per_page": 100,
                 "page": page,
                 "include[]": ["user", "submission_history"],
-            },
+            }),
             timeout=_TIMEOUT,
         )
         r.raise_for_status()
@@ -456,12 +472,9 @@ def needs_refetch(
     if not local_exists:
         return True
     # Compare attempts numerically when both sides have a value
-    try:
-        if recorded_attempt is not None and remote_attempt is not None:
-            if int(remote_attempt) > int(recorded_attempt):
-                return True
-    except (TypeError, ValueError):
-        pass
+    remote_n, recorded_n = _int_or_none(remote_attempt), _int_or_none(recorded_attempt)
+    if remote_n is not None and recorded_n is not None and remote_n > recorded_n:
+        return True
     # Compare submitted_at as ISO strings (lexicographic comparison works
     # for properly-formatted ISO-8601 timestamps with timezone)
     if recorded_submitted_at and remote_submitted_at:
@@ -560,18 +573,16 @@ def build_group_map(
     """
     out: dict[int, dict] = {}
     for g in groups:
-        try:
-            gid = int(g.get("id"))
-        except (TypeError, ValueError):
+        gid = _int_or_none(g.get("id"))
+        if gid is None:
             continue
         gname = (g.get("name") or "").strip() or f"Group {gid}"
         members = members_by_group.get(gid, []) or []
         member_uids: list[int] = []
         for m in members:
-            try:
-                member_uids.append(int(m.get("id")))
-            except (TypeError, ValueError):
-                continue
+            muid = _int_or_none(m.get("id"))
+            if muid is not None:
+                member_uids.append(muid)
         for uid in member_uids:
             out[uid] = {
                 "group_id": gid,
@@ -747,7 +758,7 @@ def extract_task_page_url(canvas_description_html: str) -> str | None:
         return None
     soup = BeautifulSoup(canvas_description_html, "html.parser")
     for a in soup.find_all("a", href=True):
-        href = (a.get("href") or "").strip()
+        href = str(a.get("href") or "").strip()
         text = (a.get_text() or "").strip().lower()
         if not href:
             continue
@@ -756,7 +767,7 @@ def extract_task_page_url(canvas_description_html: str) -> str | None:
                 return href
     # No keyword match — try the second heuristic (link to a non-Canvas host)
     for a in soup.find_all("a", href=True):
-        href = (a.get("href") or "").strip()
+        href = str(a.get("href") or "").strip()
         if not href or href.startswith("#") or href.startswith("mailto:"):
             continue
         # Skip self-links / Canvas-internal links
@@ -802,7 +813,7 @@ def extract_sibling_page_urls(page_html: str, page_url: str) -> list[str]:
     base_dir = base.path.rsplit("/", 1)[0]
     found: list[str] = []
     for a in BeautifulSoup(page_html or "", "html.parser").find_all("a", href=True):
-        u = urllib.parse.urlsplit(urllib.parse.urljoin(page_url, a["href"].strip()))
+        u = urllib.parse.urlsplit(urllib.parse.urljoin(page_url, str(a["href"]).strip()))
         if (u.scheme, u.netloc) != (base.scheme, base.netloc):
             continue
         if not u.path.lower().endswith((".html", ".htm")) or u.path.rsplit("/", 1)[0] != base_dir:
@@ -840,12 +851,13 @@ def render_assignment_spec(
     """Issue #102: render the assignment_spec.md content (pure function — no
     file I/O). Caller writes to disk separately so this is unit-testable
     without a tmp_path."""
+    md: Callable[..., str] | None
     try:
-        from markdownify import markdownify
+        from markdownify import markdownify as md
     except ImportError:  # pragma: no cover
-        markdownify = None  # type: ignore[assignment]
-    if markdownify and canvas_description_html:
-        desc_md = markdownify(canvas_description_html, heading_style="ATX").strip()
+        md = None
+    if md and canvas_description_html:
+        desc_md = md(canvas_description_html, heading_style="ATX").strip()
     else:
         desc_md = (canvas_description_html or "").strip()
     parts: list[str] = [
@@ -960,16 +972,16 @@ def existing_grades_rows(raw_dir: Path, subs: list[dict], prefix: str) -> list[d
             uid = int(m.group("uid"))
         except (TypeError, ValueError):
             continue
-        s = subs_by_uid.get(uid)
-        if not s:
+        sub = subs_by_uid.get(uid)
+        if not sub:
             continue
-        if s.get("workflow_state") != "graded":
+        if sub.get("workflow_state") != "graded":
             continue
         rows.append({
             "key": _key_for(f.name, prefix),
-            "existing_grade": s.get("grade") or "",
-            "existing_score": "" if s.get("score") is None else s.get("score"),
-            "workflow_state": s.get("workflow_state", ""),
+            "existing_grade": sub.get("grade") or "",
+            "existing_score": "" if sub.get("score") is None else sub.get("score"),
+            "workflow_state": sub.get("workflow_state", ""),
         })
     return rows
 
@@ -1391,7 +1403,7 @@ def main() -> int:
     try:
         asg_meta = fetch_assignment_metadata(base, cid, headers, args.assignment_id)
     except requests.HTTPError as e:
-        print(f"Canvas API error: {e.response.status_code} on assignment "
+        print(f"Canvas API error: {_http_status(e)} on assignment "
               f"{args.assignment_id} (metadata lookup). Check CANVAS_COURSE_ID + "
               "token scope.", file=sys.stderr)
         return 2
@@ -1456,6 +1468,7 @@ def main() -> int:
                   file=sys.stderr)
     sibling_pages: list[tuple[str, str]] = []
     if task_page_text is not None and not args.no_sibling_pages:
+        assert task_page_url is not None  # task_page_text is only set from the URL
         sibling_pages = fetch_sibling_pages(task_page_url)
         if sibling_pages:
             print(f"Module pages captured alongside the task page: {len(sibling_pages)}")
@@ -1478,12 +1491,12 @@ def main() -> int:
         gcat_id = asg_meta.get("group_category_id")
         grade_individually_flag = grades_individually(asg_meta)
         try:
+            assert gcat_id is not None  # is_group_assignment: it is set
             groups = fetch_group_category_groups(base, headers, int(gcat_id))
             members_by_group: dict[int, list[dict]] = {}
-            for g in groups:
-                try:
-                    gid_int = int(g.get("id"))
-                except (TypeError, ValueError):
+            for grp in groups:
+                gid_int = _int_or_none(grp.get("id"))
+                if gid_int is None:
                     continue
                 try:
                     members_by_group[gid_int] = fetch_group_members(base, headers, gid_int)
@@ -1519,7 +1532,7 @@ def main() -> int:
         try:
             view = fetch_discussion_view(base, cid, headers, str(topic_id))
         except requests.HTTPError as e:
-            print(f"Canvas API error: {e.response.status_code} fetching "
+            print(f"Canvas API error: {_http_status(e)} fetching "
                   f"discussion topic {topic_id} view.", file=sys.stderr)
             return 2
 
@@ -1569,14 +1582,14 @@ def main() -> int:
                     _v = _e.get(_k) or ""
                     if _v > remote_activity:
                         remote_activity = _v
-            remote_activity = remote_activity or None
+            remote_activity_at = remote_activity or None
             prior_entry = fetch_log_data["entries"].get(uid_s) or {}
             recorded_activity = prior_entry.get("latest_activity_at")
             if (not args.force
                     and not needs_refetch(
                         out_path.exists(),
                         None, None,  # discussions have no attempt# concept
-                        recorded_activity, remote_activity,
+                        recorded_activity, remote_activity_at,
                     )):
                 skipped += 1
             else:
@@ -1584,7 +1597,7 @@ def main() -> int:
                     out_path.write_text(render_discussion_html(entries), encoding="utf-8")
                     ok += 1
                     fresh_marker = ""
-                    if recorded_activity and remote_activity and recorded_activity != remote_activity:
+                    if recorded_activity and remote_activity_at and recorded_activity != remote_activity_at:
                         fresh_marker = " (refetched: discussion updated)"
                     print(f"  {uid_s}: {fname} (discussion, {len(entries)} entries){fresh_marker}")
                 except Exception as e:
@@ -1599,7 +1612,7 @@ def main() -> int:
                 "files": [fname],
                 "entry_count": len(entries),
                 # Issue #103: record freshness signal for the next fetch
-                "latest_activity_at": remote_activity,
+                "latest_activity_at": remote_activity_at,
             }
 
         added = update_known_names(names_file, new_names) if new_names else 0
@@ -1679,12 +1692,12 @@ def main() -> int:
             questions = fetch_quiz_questions(base, cid, headers, str(quiz_id))
             subs = fetch_submissions(base, cid, headers, args.assignment_id)
         except requests.HTTPError as e:
-            print(f"Canvas API error: {e.response.status_code} fetching quiz "
+            print(f"Canvas API error: {_http_status(e)} fetching quiz "
                   f"{quiz_id} questions or submissions.", file=sys.stderr)
             return 2
 
         quiz_title = asg_meta.get("name", f"Quiz {quiz_id}")
-        new_names: list[str] = []
+        new_names = []
         fetch_log_data = {
             "_warning": "FERPA — do NOT commit, do NOT let an AI read this. "
                         "Local re-identification only.",
@@ -1706,10 +1719,10 @@ def main() -> int:
         for s in subs:
             if not is_actual_submission(s):
                 continue
-            uid = s.get("user_id")
-            if not uid:
+            quiz_uid = s.get("user_id")
+            if not quiz_uid:
                 continue
-            uid_s = str(uid)
+            uid_s = str(quiz_uid)
             display_name = ((s.get("user") or {}).get("display_name") or "").strip()
             is_test_student = display_name == _TEST_STUDENT_NAME
 
@@ -1829,13 +1842,13 @@ def main() -> int:
     try:
         subs = fetch_submissions(base, cid, headers, args.assignment_id)
     except requests.HTTPError as e:
-        print(f"Canvas API error: {e.response.status_code} on assignment "
+        print(f"Canvas API error: {_http_status(e)} on assignment "
               f"{args.assignment_id}. Check CANVAS_COURSE_ID + token scope.",
               file=sys.stderr)
         return 2
 
-    new_names: list[str] = []
-    fetch_log_data: dict = {
+    new_names = []
+    fetch_log_data = {
         "_warning": "FERPA — do NOT commit, do NOT let an AI read this. "
                     "Local re-identification only.",
         "assignment_id": str(args.assignment_id),
@@ -1913,7 +1926,7 @@ def main() -> int:
                         fresh_marker = f" (refetched: attempt {recorded_attempt} → {remote_attempt})"
                     print(f"  {user_id_s}: {fname}{fresh_marker}")
                 except requests.HTTPError as e:
-                    print(f"  {user_id_s}: SKIP — HTTP {e.response.status_code} on attachment")
+                    print(f"  {user_id_s}: SKIP — HTTP {_http_status(e)} on attachment")
                     failed += 1
                 except Exception as e:
                     # Never let a traceback print a name — report by user_id only
