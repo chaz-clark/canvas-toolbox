@@ -63,9 +63,12 @@ EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # Home folders carry the account name, which is often the student's name: macOS
 # /Users/<u>, Linux/JupyterHub /home/<u>, Windows C:\Users\<u> (either slash, and
 # doubled backslashes as JSON-escaped notebook metadata writes them). Over-redacts a
-# /home/ segment inside a URL; that is the safe direction. BYU-311.
+# /home/ segment inside a URL; that is the safe direction. BYU-311. A Windows account
+# folder is often "<First> <Last>", so that branch runs to the next slash, quote or line
+# end, spaces included (BYU-315); macOS and Linux account names have no spaces.
 USERPATH_RE = re.compile(
-    r"(?:/Users/|/home/|(?i:\b[A-Z]:(?:\\+|/)users(?:\\+|/)))[^/\\\s\"']+")
+    r"(?:/Users/|/home/)[^/\\\s\"']+"
+    r"|(?i:\b[A-Z]:(?:\\+|/)users(?:\\+|/))[^/\\\"'\r\n]+")
 # Terminal colour codes (ipykernel tracebacks are full of "\x1b[0;31m"). Their final
 # letter defeats the name match's (?<![A-Za-z]) lookbehind, so a name right after a
 # code slips through. Strip them before any scrub (BYU-311). Covers OSC (ESC ] ... BEL/ST),

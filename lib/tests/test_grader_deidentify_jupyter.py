@@ -236,6 +236,20 @@ def test_scrub_redacts_home_folders_on_every_os(path):
     assert n >= 1
 
 
+@pytest.mark.parametrize("path", [
+    r"C:\Users\Zelda Quixotic\hw\a.py",
+    r"C:\\Users\\Zelda Quixotic\\hw",  # JSON-escaped, as in notebook metadata
+    "C:/Users/Zelda Quixotic/hw/a.py",
+])
+def test_scrub_redacts_windows_home_folder_with_a_space(path):
+    # Windows local accounts are often "<First> <Last>"; the whole folder name goes,
+    # not just the part before the space (BYU-315). No roster, so only the path rule acts.
+    text, n = gj.scrub(f'File "{path}", line 3', [])
+    assert "zelda" not in text.lower() and "quixotic" not in text.lower()
+    assert n >= 1
+    assert "hw" in text  # the rest of the path is kept
+
+
 def test_main_redacts_linux_and_windows_home_folders(monkeypatch, tmp_path):
     nb = _nb([_code("open(p)", [
         {"output_type": "error", "ename": "FileNotFoundError", "evalue": "/home/zquix/data.csv",

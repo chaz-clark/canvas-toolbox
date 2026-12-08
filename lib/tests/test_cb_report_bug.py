@@ -171,3 +171,13 @@ def test_windows_home_is_redacted_even_when_getuser_differs(raw):
 ])
 def test_summarize_cwd_drops_folder_names(raw, expected):
     assert crb._summarize_cwd(raw) == expected
+
+
+def test_scrub_body_strips_colour_codes_before_names():
+    # A pasted traceback's colour code ends in a letter that hid the name from the
+    # match (BYU-315). The body goes to a public issue, so it must be stripped first.
+    body = "Error: \x1b[0;31mZelda Quixotic\x1b[0m failed at C:\\Users\\Zelda Quixotic\\hw.py"
+    text, n = crb._scrub_body(body, ["Zelda Quixotic"])
+    assert "zelda" not in text.lower() and "quixotic" not in text.lower()
+    assert "\x1b" not in text
+    assert n >= 1
