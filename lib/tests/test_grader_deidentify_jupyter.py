@@ -67,9 +67,15 @@ def test_error_output_includes_name_value_and_traceback():
     assert out == "[error] ValueError: bad\nline 1\nline 2"
 
 
-def test_output_is_capped():
+def test_extracted_output_is_uncapped_so_scrub_sees_all_of_it():
+    # The cap is applied in main() AFTER scrub (see test_main_caps_after_scrub...).
     out = gj._cell_text_outputs(_code("x", [{"output_type": "stream", "text": "a" * 5000}]))
-    assert out == "a" * gj.MAX_OUTPUT_CHARS + "\n…(truncated)"
+    assert out == "a" * 5000
+
+
+def test_cap_output_trims_and_marks():
+    assert gj.cap_output("a" * 5000, gj.MAX_OUTPUT_CHARS) == "a" * gj.MAX_OUTPUT_CHARS + "\n…(truncated)"
+    assert gj.cap_output("short", gj.MAX_OUTPUT_CHARS) == "short"
 
 
 # ---------------------------------------------------------------------------
@@ -99,6 +105,20 @@ def test_scrub_is_word_bounded_and_counts():
     text, n = gj.scrub("Zelda wrote this; Zeldas and Quixotically are fine.", ["Zelda", "Quixotic"])
     assert text == "[REDACTED] wrote this; Zeldas and Quixotically are fine."
     assert n == 1
+
+
+@pytest.mark.parametrize("colored", [
+    "\x1b[1;32mQuixotic\x1b[0m",                       # SGR color right before the name
+    "\x1b[0;31mZelda\x1b[0m Quixotic",                 # colored first name
+    "\x1b]0;tab\x07Zelda \x1b(BQuixotic\x1b[?25l",     # OSC title, charset, cursor codes
+])
+def test_scrub_strips_ansi_before_names(colored):
+    # The trailing letter of an escape code ('m', 'B', 'l') used to defeat the
+    # (?<![A-Za-z]) lookbehind, so the name right after it survived.
+    terms = gj.build_scrub_terms("hw_1", "", {}, [FAKE])
+    text, n = gj.scrub(colored, terms)
+    assert "Zelda" not in text and "Quixotic" not in text and "\x1b" not in text
+    assert n >= 1
 
 
 def test_scrub_redacts_email_userpath_and_secrets_without_terms():
@@ -176,3 +196,70 @@ def test_main_keeps_existing_keymap_entries(monkeypatch, tmp_path):
     rc, _, mp = _run(monkeypatch, tmp_path, {"new.ipynb": _nb([_code("x")])})
     assert rc == 0
     assert set(json.loads(mp.read_text())["map"]) == {"HW1-OLD", key_for("new.ipynb", "HW1")}
+
+
+def test_main_redacts_name_in_ansi_colored_traceback(monkeypatch, tmp_path):
+    err = {"output_type": "error", "ename": "NameError", "evalue": "x",
+           "traceback": ["\x1b[0;31mZelda\x1b[0m wrote \x1b[1;32mQuixotic\x1b[0m"]}
+    rc, out, _ = _run(monkeypatch, tmp_path, {"hw_900001.ipynb": _nb([_code("x", [err])])},
+                      names=f"{FAKE}\n")
+    md = (out / f"{key_for('hw_900001.ipynb', 'HW1')}.md").read_text(encoding="utf-8")
+    assert rc == 0
+    assert "Zelda" not in md and "Quixotic" not in md and "\x1b" not in md
+
+
+def test_main_caps_after_scrub_so_no_name_fragment_survives(monkeypatch, tmp_path):
+    # The full name straddles the MAX_OUTPUT_CHARS boundary. Capping first used to
+    # leave a fragment like "Zeld" that no longer matched the whole-word term.
+    pad = "a " * ((gj.MAX_OUTPUT_CHARS - 3) // 2)
+    text = pad + FAKE + " done\n" + "b" * 3000
+    assert len(pad) < gj.MAX_OUTPUT_CHARS < len(pad) + len(FAKE)
+    nb = _nb([_code("print(x)", [{"output_type": "stream", "text": text}])])
+    rc, out, _ = _run(monkeypatch, tmp_path, {"hw_900001.ipynb": nb}, names=f"{FAKE}\n")
+    md = (out / f"{key_for('hw_900001.ipynb', 'HW1')}.md").read_text(encoding="utf-8")
+    assert rc == 0
+    assert "…(truncated)" in md
+    assert "Zel" not in md and "Quix" not in md
+    assert "[RED" in md  # the redaction marker itself is what straddles the cap now
+
+
+# ---------------------------------------------------------------------------
+# Databricks adapter — same two gaps (shared scrub helpers live there)
+# ---------------------------------------------------------------------------
+
+def _dbx_html(commands):
+    import base64
+    import urllib.parse
+    model = json.dumps({"commands": commands})
+    enc = base64.b64encode(urllib.parse.quote(model).encode()).decode()
+    return f"<script>var __DATABRICKS_NOTEBOOK_MODEL = '{enc}';</script>"
+
+
+def _run_dbx(monkeypatch, tmp_path, html):
+    import grader_deidentify_databricks as dbx
+    raw, out, mp, nf = (tmp_path / "raw", tmp_path / "out", tmp_path / "m.json", tmp_path / "n.txt")
+    raw.mkdir()
+    (raw / "hw_900001.html").write_text(html, encoding="utf-8")
+    nf.write_text(f"{FAKE}\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["x", "--in", str(raw), "--out", str(out), "--map", str(mp),
+                                      "--prefix", "HW1", "--names", str(nf)])
+    rc = dbx.main()
+    return rc, (out / f"{key_for('hw_900001.html', 'HW1')}.md").read_text(encoding="utf-8"), dbx
+
+
+def test_databricks_scrub_strips_ansi_before_names():
+    import grader_deidentify_databricks as dbx
+    text, n = dbx.scrub("\x1b[1;32mQuixotic\x1b[0m", dbx.build_scrub_terms("hw_1", "", [FAKE]))
+    assert text == "[REDACTED]" and n == 1
+
+
+def test_databricks_main_caps_result_after_scrub(monkeypatch, tmp_path):
+    import grader_deidentify_databricks as dbx
+    pad = "a " * ((dbx.MAX_RESULT_CHARS - 3) // 2)
+    data = pad + FAKE + " done " + "b" * 3000
+    rc, md, _ = _run_dbx(monkeypatch, tmp_path, _dbx_html(
+        [{"position": 1, "command": "display(df)", "results": {"data": data}}]))
+    assert rc == 0
+    assert "…(truncated)" in md
+    assert "Zel" not in md and "Quix" not in md
+    assert "[RED" in md  # the redaction marker itself is what straddles the cap now

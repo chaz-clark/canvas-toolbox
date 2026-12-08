@@ -87,6 +87,22 @@ IDENTITY_KEYS = {"user", "userId", "userName", "displayName", "email", "tags",
 
 MAX_RESULT_CHARS = 1200  # cap per-cell output: keep small results (counts, tables), drop giant data dumps
 
+# Terminal escape sequences (colored tracebacks, progress bars). They must go
+# BEFORE the name scrub: the final letter of a color code (the 'm' in ESC[0;31m)
+# defeats the (?<![A-Za-z]) lookbehind, so a name right after it would survive.
+# Covers CSI (ESC[ ... final), OSC (ESC] ... BEL/ST) and other ESC sequences (ESC(B, ESCc).
+ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[ -/]*[0-~])")
+
+
+def strip_ansi(text: str) -> str:
+    return ANSI_RE.sub("", text)
+
+
+def cap_output(text: str, limit: int) -> str:
+    """Trim scrubbed output to `limit` chars. Call only AFTER scrub(): capping
+    first can cut a name in half and the fragment no longer matches the term."""
+    return text[:limit] + "\n…(truncated)" if len(text) > limit else text
+
 
 def decode_model(raw: str) -> dict | None:
     """Databricks encodes the model as base64 (sometimes URI-wrapped) JSON. Try strategies."""
@@ -130,7 +146,8 @@ def strip_identity(obj):
 
 
 def result_text(cmd: dict) -> str:
-    """Pull a readable, length-capped text rendering of a command's results, if any."""
+    """Pull a readable text rendering of a command's results, if any. Uncapped:
+    the caller scrubs it first, then applies cap_output()."""
     res = cmd.get("results")
     if not isinstance(res, dict):
         return ""
@@ -149,7 +166,7 @@ def result_text(cmd: dict) -> str:
             else:
                 parts.append(str(row))
         out = "\n".join(parts)
-    return out[:MAX_RESULT_CHARS] + ("\n…(truncated)" if len(out) > MAX_RESULT_CHARS else "")
+    return out
 
 
 def extract_cells(model: dict) -> list[dict]:
@@ -246,6 +263,7 @@ def build_scrub_terms(stem: str, decoded_blob: str, extra_names: list[str] = ())
 
 
 def scrub(text: str, terms: list[str]) -> tuple[str, int]:
+    text = strip_ansi(text)  # before names: ESC[..m defeats the lookbehind
     n = 0
     for t in terms:
         # issue #47 — word-boundary lookarounds so 'Sam' doesn't match 'Samsung'
@@ -406,6 +424,7 @@ def main() -> int:
                 block = [f"### Cell {i}", "```", s_src, "```"]
                 if cell["result"]:
                     s_res, n2 = scrub(cell["result"], terms)
+                    s_res = cap_output(s_res, MAX_RESULT_CHARS)  # cap AFTER scrub
                     block += ["", "_Result:_", "```", s_res, "```"]
                     redactions += n2
                 redactions += n1

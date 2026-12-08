@@ -85,6 +85,8 @@ from grader_deidentify_databricks import (  # noqa: E402
     check_stale_prefix_files,
     expand_name_terms,  # issue #47 — decompose roster names into parts
     name_aware_subn,    # issue #47 — word-boundary scrub
+    strip_ansi,
+    cap_output,
 )
 
 MAX_OUTPUT_CHARS = 1200  # per-cell output cap (small results kept; giant dumps trimmed)
@@ -98,7 +100,8 @@ def _cell_source(cell: dict) -> str:
 
 def _cell_text_outputs(cell: dict) -> str:
     """Extract readable text from code-cell outputs; drop images and base64 blobs.
-    Length-capped per cell so a giant table doesn't bloat the deid output."""
+    Uncapped and unscrubbed: main() scrubs the full text, then applies
+    cap_output(MAX_OUTPUT_CHARS) so a name can't straddle the cut."""
     chunks: list[str] = []
     for o in cell.get("outputs", []):
         ot = o.get("output_type")
@@ -122,10 +125,7 @@ def _cell_text_outputs(cell: dict) -> str:
             tb = o.get("traceback", [])
             if tb:
                 chunks.append("\n".join(str(t) for t in tb))
-    out = "\n".join(c for c in chunks if c).strip()
-    if len(out) > MAX_OUTPUT_CHARS:
-        return out[:MAX_OUTPUT_CHARS] + "\n…(truncated)"
-    return out
+    return "\n".join(c for c in chunks if c).strip()
 
 
 def extract_cells(notebook: dict) -> list[dict]:
@@ -175,6 +175,7 @@ def build_scrub_terms(stem: str, body: str, notebook: dict, extra_names: list[st
 
 
 def scrub(text: str, terms: list[str]) -> tuple[str, int]:
+    text = strip_ansi(text)  # before names: ESC[..m defeats the lookbehind
     n = 0
     for t in terms:
         # issue #47 — word-boundary lookarounds so 'Sam' doesn't match 'Samsung'
@@ -277,6 +278,7 @@ def main() -> int:
                 block = [f"### Cell {i} ({cell['type']})", fence, src_scrubbed, "```"]
                 if cell["output"]:
                     out_scrubbed, n2 = scrub(cell["output"], terms)
+                    out_scrubbed = cap_output(out_scrubbed, MAX_OUTPUT_CHARS)  # cap AFTER scrub
                     total_redactions += n2
                     block += ["", "_Output:_", "```", out_scrubbed, "```"]
                 blocks.append("\n".join(block))
