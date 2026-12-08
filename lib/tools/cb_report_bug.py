@@ -142,7 +142,7 @@ try:
 except ImportError:
     EMAIL_RE = None
     USERPATH_RE = None
-    strip_ansi = lambda t: t  # noqa: E731
+    strip_ansi = lambda text: text  # noqa: E731  (name matches strip_ansi(text) for mypy)
     expand_name_terms = lambda *_: []  # noqa: E731
     name_aware_subn = lambda t, _: (t, 0)  # noqa: E731
 
