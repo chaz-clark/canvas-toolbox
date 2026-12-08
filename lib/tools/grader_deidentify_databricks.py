@@ -64,21 +64,26 @@ EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # /Users/<u>, Linux/JupyterHub /home/<u>, Windows C:\Users\<u> (either slash, and
 # doubled backslashes as JSON-escaped notebook metadata writes them). Over-redacts a
 # /home/ segment inside a URL; that is the safe direction. BYU-311. A Windows account
-# folder is often "<First> <Last>", so that branch runs to the next slash, quote or line
-# end, spaces included (BYU-315); macOS and Linux account names have no spaces.
+# folder is often "<First> <Last>", so that branch keeps spaces (BYU-315) but stops at a
+# slash, quote, line end or a character Windows forbids in a folder name or prose puts
+# after a path (, ; : ( ) < > | * ?), and at 64 characters, so a path at the end of a
+# sentence doesn't take the rest of the paragraph with it (BYU-340). macOS and Linux
+# account names have no spaces.
 USERPATH_RE = re.compile(
     r"(?:/Users/|/home/)[^/\\\s\"']+"
-    r"|(?i:\b[A-Z]:(?:\\+|/)users(?:\\+|/))[^/\\\"'\r\n]+")
+    r"|(?i:\b[A-Z]:(?:\\+|/)users(?:\\+|/))[^/\\\"'\r\n,;:()<>|*?]{1,64}")
 # Terminal colour codes (ipykernel tracebacks are full of "\x1b[0;31m"). Their final
 # letter defeats the name match's (?<![A-Za-z]) lookbehind, so a name right after a
 # code slips through. Strip them before any scrub (BYU-311). Covers the string codes
 # OSC, DCS, SOS, PM and APC (ESC ] / P / X / ^ / _ ... BEL or ST) whole, payload
-# included, since a payload ending in a letter hides a name the same way; CSI (ESC [ or
-# 8-bit \x9b); nF escapes like the charset switch ESC ( B that `tput sgr0` prints; and
+# included, since a payload ending in a letter hides a name the same way; a string cut
+# off by another ESC or by the end of the text goes too, up to that point (BYU-340); CSI
+# (ESC [; not the 8-bit \x9b, which kernels don't print and which a cp1252 "›" read
+# as latin-1 becomes, so stripping it would eat a name's first letter); nF escapes like the charset switch ESC ( B that `tput sgr0` prints; and
 # every remaining two-byte escape (Fp, Fe, and Fs such as ESC c, which `reset` prints).
 ANSI_RE = re.compile(
-    r"\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)"
-    r"|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
+    r"\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)?"
+    r"|\x1b\[[0-?]*[ -/]*[@-~]"
     r"|\x1b[ -/]+[0-~]"
     r"|\x1b[0-Z\\-~]")
 

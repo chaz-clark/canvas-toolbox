@@ -214,18 +214,28 @@ def test_scrub_strips_ansi_before_matching_names():
     "\x1b(B",
     "\x1b)0",
     "\x1b#8",
-    "\x9b0;31m",      # 8-bit CSI introducer
     "\x1bc",          # RIS (Fs escape), printed by `reset` / `tput reset`
     "\x1b7",          # DECSC (Fp escape)
     "\x1bP1$r0mq\x1b\\",  # DCS (DECRQSS reply) whose payload ends in a letter
     "\x1b_Gfoo\x1b\\",  # APC (terminal image data) whose payload ends in a letter
     "\x1bXabc\x07",   # SOS ended by BEL
     "\x1b^abc\x1b\\",  # PM
+    "\x1b]0;abc\x1b[0m",  # OSC cut off by the next escape, payload ends in a letter
+    "\x1bPabc\x1b[m",  # DCS cut off the same way (BYU-340)
+    "\x1b]0;abc",      # OSC never terminated: runs to the end of the text
 ])
-def test_scrub_strips_nf_and_8bit_escapes_before_names(prefix):
+def test_scrub_strips_every_escape_shape_before_names(prefix):
     text, _ = gj.scrub(f"{prefix}{FAKE}", [FAKE, "Zelda", "Quixotic"])
     assert "zelda" not in text.lower() and "quixotic" not in text.lower()
-    assert "\x1b" not in text and "\x9b" not in text
+    assert "\x1b" not in text
+
+
+def test_scrub_keeps_a_latin1_byte_9b_and_still_catches_the_name():
+    # A cp1252 "›" read as latin-1 is U+009B. It is not a colour code here; stripping
+    # it as an 8-bit CSI would eat the name's first letter and miss the match (BYU-340).
+    text, _ = gj.scrub(f"\x9b{FAKE}", [FAKE, "Zelda", "Quixotic"])
+    assert "zelda" not in text.lower() and "quixotic" not in text.lower()
+    assert "elda" not in text.lower()
 
 
 @pytest.mark.parametrize("path", [
@@ -254,6 +264,22 @@ def test_scrub_redacts_windows_home_folder_with_a_space(path):
     assert "zelda" not in text.lower() and "quixotic" not in text.lower()
     assert n >= 1
     assert "hw" in text  # the rest of the path is kept
+
+
+@pytest.mark.parametrize("sep", [",", ";", ":", ")", "?"])
+def test_windows_home_folder_at_the_end_of_a_path_keeps_the_rest_of_the_paragraph(sep):
+    # A docx/txt paragraph is one line; the path rule must not take the prose after the
+    # account folder with it (BYU-340).
+    text, n = gj.scrub(f"I saved it in C:\\Users\\zquix{sep} then wrote my analysis.", [])
+    assert "zquix" not in text
+    assert n >= 1
+    assert "then wrote my analysis." in text
+
+
+def test_windows_home_folder_name_is_capped_at_64_characters():
+    text, _ = gj.scrub("C:\\Users\\zquix " + "word " * 40, [])
+    assert "zquix" not in text
+    assert "word word" in text
 
 
 def test_main_redacts_linux_and_windows_home_folders(monkeypatch, tmp_path):
