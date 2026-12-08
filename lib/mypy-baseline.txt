@@ -64,24 +64,6 @@ lib/tools/canvas_pages.py: [assignment] Incompatible types in assignment (expres
 lib/tools/canvas_quiz_questions.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "str")
 lib/tools/canvas_shell_create.py: [misc] Assignment to variable "e" outside except: block
 lib/tools/canvas_shell_create.py: [misc] Trying to read deleted variable "e"
-lib/tools/canvas_sync.py: [arg-type] Argument 2 to "_pull_new_quiz_sidecar" has incompatible type "Any | None"; expected "int"
-lib/tools/canvas_sync.py: [arg-type] Argument 2 to "_pull_page" has incompatible type "Any | None"; expected "str"
-lib/tools/canvas_sync.py: [assignment] Incompatible default for parameter "src_dir" (default has type "None", parameter has type "Path")
-lib/tools/canvas_sync.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[str, int]")
-lib/tools/canvas_sync.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "str")
-lib/tools/canvas_sync.py: [assignment] Incompatible types in assignment (expression has type "dict[Any, Any] | None", variable has type "list[Any] | dict[Any, Any]")
-lib/tools/canvas_sync.py: [assignment] Incompatible types in assignment (expression has type "float", variable has type "int | None")
-lib/tools/canvas_sync.py: [attr-defined] any? has no attribute "__iter__" (not iterable)
-lib/tools/canvas_sync.py: [attr-defined] any? has no attribute "__iter__" (not iterable)
-lib/tools/canvas_sync.py: [attr-defined] any? has no attribute "__iter__" (not iterable)
-lib/tools/canvas_sync.py: [attr-defined] any? has no attribute "get"
-lib/tools/canvas_sync.py: [union-attr] Item "list[Any]" of "list[Any] | dict[Any, Any]" has no attribute "get"
-lib/tools/canvas_sync.py: [union-attr] Item "list[Any]" of "list[Any] | dict[Any, Any]" has no attribute "get"
-lib/tools/canvas_sync.py: [union-attr] Item "list[Any]" of "list[Any] | dict[Any, Any]" has no attribute "get"
-lib/tools/canvas_sync.py: [union-attr] Item "list[Any]" of "list[Any] | dict[Any, Any]" has no attribute "get"
-lib/tools/canvas_sync.py: [union-attr] Item "list[Any]" of "list[Any] | dict[Any, Any]" has no attribute "get"
-lib/tools/canvas_sync.py: [valid-type] Function "builtins.any" is not valid as a type
-lib/tools/canvas_sync.py: [var-annotated] Need type annotation for "items" (hint: "items: list[<type>] = ...")
 lib/tools/cb_flatten.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[Path, str, bool], str]")
 lib/tools/cb_flatten.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[], tuple[dict[Any, Any], list[str]]]")
 lib/tools/cb_flatten.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[dict[Any, Any], str], tuple[Any, ...]]")
@@ -131,37 +113,6 @@ lib/tools/course_homepage_build.py: [assignment] Incompatible types in assignmen
 lib/tools/course_homepage_build.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[str, int]")
 lib/tools/course_homepage_build.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
 lib/tools/course_homepage_build.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
-lib/tools/course_map_build.py: [arg-type] Argument 1 to "derive_start" has incompatible type "dict[Any, Any] | None"; expected "dict[Any, Any]"
-lib/tools/course_map_build.py: [arg-type] Argument 1 to "derive_start" has incompatible type "dict[Any, Any] | None"; expected "dict[Any, Any]"
-lib/tools/course_map_build.py: [arg-type] Argument 1 to "derive_start" has incompatible type "dict[Any, Any] | None"; expected "dict[Any, Any]"
-lib/tools/course_map_build.py: [arg-type] Argument 1 to "join" of "str" has incompatible type "list[Any] | None"; expected "Iterable[str]"
-lib/tools/course_map_build.py: [assignment] Incompatible types in assignment (expression has type "datetime", variable has type "str")
-lib/tools/course_map_build.py: [assignment] Incompatible types in assignment (expression has type "list[str]", variable has type "set[str]")
-lib/tools/course_map_build.py: [assignment] Incompatible types in assignment (expression has type "str", target has type "list[Any] | None")
-lib/tools/course_map_build.py: [attr-defined] "str" has no attribute "strftime"
-lib/tools/course_map_build.py: [attr-defined] "str" has no attribute "weekday"
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "dict[Any, Any] | None" is not indexable
-lib/tools/course_map_build.py: [index] Value of type "set[str]" is not indexable
-lib/tools/course_map_build.py: [misc] All conditional function variants must have identical signatures
-lib/tools/course_map_build.py: [union-attr] Item "None" of "dict[Any, Any] | None" has no attribute "get"
-lib/tools/course_map_build.py: [union-attr] Item "None" of "dict[Any, Any] | None" has no attribute "get"
-lib/tools/course_map_build.py: [union-attr] Item "None" of "dict[Any, Any] | None" has no attribute "get"
-lib/tools/course_map_build.py: [union-attr] Item "None" of "list[Any] | None" has no attribute "append"
-lib/tools/course_map_build.py: [union-attr] Item "None" of "list[Any] | None" has no attribute "append"
-lib/tools/course_map_build.py: [union-attr] Item "None" of "list[Any] | None" has no attribute "append"
-lib/tools/course_map_build.py: [var-annotated] Need type annotation for "dow_count"
-lib/tools/course_map_build.py: [var-annotated] Need type annotation for "row_buckets"
 lib/tools/course_quality_check.py: [assignment] Incompatible default for parameter "params" (default has type "None", parameter has type "dict[Any, Any]")
 lib/tools/course_quality_check.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "str")
 lib/tools/course_quality_check.py: [var-annotated] Need type annotation for "results" (hint: "results: list[<type>] = ...")
