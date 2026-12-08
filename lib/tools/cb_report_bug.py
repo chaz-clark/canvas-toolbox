@@ -137,10 +137,12 @@ try:
         USERPATH_RE,
         expand_name_terms,
         name_aware_subn,
+        strip_ansi,  # colour codes hide names from the scrub (BYU-311/BYU-315)
     )
 except ImportError:
     EMAIL_RE = None
     USERPATH_RE = None
+    strip_ansi = lambda text: text  # noqa: E731  (name matches strip_ansi(text) for mypy)
     expand_name_terms = lambda *_: []  # noqa: E731
     name_aware_subn = lambda t, _: (t, 0)  # noqa: E731
 
@@ -285,6 +287,7 @@ def _scrub_body(text: str, extra_names: list[str]) -> tuple[str, int]:
     if not text:
         return "", 0
     n = 0
+    text = strip_ansi(text)  # before the name match: a code's last letter hides a name
     # Roster names (if a .known_names.txt happens to be in cwd)
     for term in expand_name_terms(extra_names):
         text, k = name_aware_subn(text, term)
