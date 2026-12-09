@@ -367,6 +367,10 @@ _Avoid_: Code review (alone), approval
 One thing a reviewer reports, tied to a rule or a spec line; a lead to check, not a verdict.
 _Avoid_: Finding (that's an audit's), comment (that's Canvas's), issue
 
+**UX reviewer**:
+A reviewer in a fresh context for a change to anything a person sees. It opens each changed view and state, at the sizes and themes the project documents, before it gives a verdict; a read of the code alone is not a UX review.
+_Avoid_: Design review, QA (alone)
+
 ### Toolkit and installation
 
 **Toolkit**:
