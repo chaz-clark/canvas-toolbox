@@ -121,6 +121,15 @@ IDENTITY_KEYS = {"user", "userId", "userName", "displayName", "email", "tags",
                  "notebookPath", "orgId", "guid", "origId"}
 
 MAX_RESULT_CHARS = 1200  # cap per-cell output: keep small results (counts, tables), drop giant data dumps
+# Extraction keeps this much, far past the final cap, so the scrub stays fast on a giant
+# dump; a name this first cut splits lies past MAX_RESULT_CHARS and is thrown away.
+SCRUB_WINDOW_CHARS = 100_000
+
+
+def cap_output(text: str, limit: int) -> str:
+    """Trim scrubbed output to `limit` chars. Call only AFTER scrub(): capping
+    first can cut a name in half, and the fragment no longer matches the term."""
+    return text[:limit] + "\n…(truncated)" if len(text) > limit else text
 
 
 def decode_model(raw: str) -> dict | None:
@@ -165,7 +174,8 @@ def strip_identity(obj):
 
 
 def result_text(cmd: dict) -> str:
-    """Pull a readable, length-capped text rendering of a command's results, if any."""
+    """Pull a readable text rendering of a command's results, if any, up to
+    SCRUB_WINDOW_CHARS. The caller scrubs it first, then applies cap_output()."""
     res = cmd.get("results")
     if not isinstance(res, dict):
         return ""
@@ -184,7 +194,7 @@ def result_text(cmd: dict) -> str:
             else:
                 parts.append(str(row))
         out = "\n".join(parts)
-    return out[:MAX_RESULT_CHARS] + ("\n…(truncated)" if len(out) > MAX_RESULT_CHARS else "")
+    return out[:SCRUB_WINDOW_CHARS]
 
 
 def extract_cells(model: dict) -> list[dict]:
@@ -442,6 +452,7 @@ def main() -> int:
                 block = [f"### Cell {i}", "```", s_src, "```"]
                 if cell["result"]:
                     s_res, n2 = scrub(cell["result"], terms)
+                    s_res = cap_output(s_res, MAX_RESULT_CHARS)  # cap AFTER scrub
                     block += ["", "_Result:_", "```", s_res, "```"]
                     redactions += n2
                 redactions += n1
