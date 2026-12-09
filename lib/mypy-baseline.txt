@@ -155,30 +155,6 @@ lib/tools/grader_deidentify_comments.py: [assignment] Incompatible types in assi
 lib/tools/grader_deidentify_databricks.py: [assignment] Incompatible default for parameter "extra_names" (default has type "tuple[()]", parameter has type "list[str]")
 lib/tools/grader_deidentify_pdf.py: [assignment] Incompatible types in assignment (expression has type "int", variable has type "str")
 lib/tools/grader_deidentify_pdf.py: [operator] Unsupported operand types for + ("int" and "str")
-lib/tools/grader_fetch.py: [arg-type] Argument "params" to "get" has incompatible type "dict[str, object]"; expected "SupportsItems[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None] | tuple[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None], ...] | Iterable[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None]] | str | bytes | None"
-lib/tools/grader_fetch.py: [arg-type] Argument "params" to "get" has incompatible type "dict[str, object]"; expected "SupportsItems[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None] | tuple[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None], ...] | Iterable[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None]] | str | bytes | None"
-lib/tools/grader_fetch.py: [arg-type] Argument 1 to "fetch_sibling_pages" has incompatible type "str | None"; expected "str"
-lib/tools/grader_fetch.py: [arg-type] Argument 1 to "int" has incompatible type "Any | None"; expected "str | Buffer | SupportsInt | SupportsIndex"
-lib/tools/grader_fetch.py: [arg-type] Argument 1 to "int" has incompatible type "Any | None"; expected "str | Buffer | SupportsInt | SupportsIndex"
-lib/tools/grader_fetch.py: [arg-type] Argument 1 to "int" has incompatible type "Any | None"; expected "str | Buffer | SupportsInt | SupportsIndex"
-lib/tools/grader_fetch.py: [assignment] Incompatible types in assignment (expression has type "Any | None", variable has type "int")
-lib/tools/grader_fetch.py: [assignment] Incompatible types in assignment (expression has type "dict[Any, Any] | None", variable has type "dict[Any, Any]")
-lib/tools/grader_fetch.py: [assignment] Incompatible types in assignment (expression has type "dict[Any, Any]", variable has type "str")
-lib/tools/grader_fetch.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
-lib/tools/grader_fetch.py: [attr-defined] "str" has no attribute "get"
-lib/tools/grader_fetch.py: [call-overload] No overload variant of "int" matches argument type "object"
-lib/tools/grader_fetch.py: [no-redef] Name "fetch_log_data" already defined on line 1528
-lib/tools/grader_fetch.py: [no-redef] Name "new_names" already defined on line 1527
-lib/tools/grader_fetch.py: [no-redef] Name "new_names" already defined on line 1527
-lib/tools/grader_fetch.py: [truthy-function] Function "markdownify" could always be true in boolean context
-lib/tools/grader_fetch.py: [union-attr] Item "AttributeValueList" of "str | AttributeValueList" has no attribute "strip"
-lib/tools/grader_fetch.py: [union-attr] Item "AttributeValueList" of "str | AttributeValueList" has no attribute "strip"
-lib/tools/grader_fetch.py: [union-attr] Item "AttributeValueList" of "str | AttributeValueList" has no attribute "strip"
-lib/tools/grader_fetch.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
-lib/tools/grader_fetch.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
-lib/tools/grader_fetch.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
-lib/tools/grader_fetch.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
-lib/tools/grader_fetch.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
 lib/tools/grader_fetch_gradebook.py: [arg-type] Argument 1 to "int" has incompatible type "Any | None"; expected "str | Buffer | SupportsInt | SupportsIndex"
 lib/tools/grader_fetch_gradebook.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/grader_fetch_resubmissions.py: [arg-type] Argument "params" to "get" has incompatible type "dict[str, object]"; expected "SupportsItems[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None] | tuple[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None], ...] | Iterable[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None]] | str | bytes | None"
@@ -195,31 +171,6 @@ lib/tools/grader_print.py: [var-annotated] Need type annotation for "skipped" (h
 lib/tools/grader_pull_ta_grades.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/grader_pull_ta_grades.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_pull_ta_grades.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
-lib/tools/grader_push.py: [arg-type] Argument 1 to "float" has incompatible type "Any | None"; expected "str | Buffer | SupportsFloat | SupportsIndex"
-lib/tools/grader_push.py: [arg-type] Argument 1 to "float" has incompatible type "object"; expected "str | Buffer | SupportsFloat | SupportsIndex"
-lib/tools/grader_push.py: [arg-type] Argument 1 to "isfinite" has incompatible type "float | None"; expected "SupportsFloat | SupportsIndex"
-lib/tools/grader_push.py: [arg-type] Argument 6 to "repost_grade" has incompatible type "str | None"; expected "str"
-lib/tools/grader_push.py: [assignment] Incompatible types in assignment (expression has type "Any | None", variable has type "str")
-lib/tools/grader_push.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
-lib/tools/grader_push.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "list[tuple[str, object]]")
-lib/tools/grader_push.py: [assignment] Incompatible types in assignment (expression has type "int | None", variable has type "int")
-lib/tools/grader_push.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
-lib/tools/grader_push.py: [assignment] Incompatible types in assignment (expression has type "str", variable has type "Path")
-lib/tools/grader_push.py: [assignment] Incompatible types in assignment (expression has type "str", variable has type "int")
-lib/tools/grader_push.py: [attr-defined] "object" has no attribute "json"
-lib/tools/grader_push.py: [attr-defined] "object" has no attribute "json"
-lib/tools/grader_push.py: [attr-defined] "object" has no attribute "json"
-lib/tools/grader_push.py: [attr-defined] "object" has no attribute "status_code"
-lib/tools/grader_push.py: [attr-defined] "object" has no attribute "status_code"
-lib/tools/grader_push.py: [attr-defined] "object" has no attribute "status_code"
-lib/tools/grader_push.py: [attr-defined] "object" has no attribute "status_code"
-lib/tools/grader_push.py: [attr-defined] "object" has no attribute "text"
-lib/tools/grader_push.py: [attr-defined] "object" has no attribute "text"
-lib/tools/grader_push.py: [misc] Generator has incompatible item type "int"; expected "bool"
-lib/tools/grader_push.py: [no-redef] Name "data" already defined on line 2320
-lib/tools/grader_push.py: [operator] Unsupported operand types for > ("float" and "None")
-lib/tools/grader_push.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
-lib/tools/grader_push.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/grader_push_comments.py: [arg-type] Argument "params" to "get" has incompatible type "dict[str, object]"; expected "SupportsItems[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None] | tuple[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None], ...] | Iterable[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None]] | str | bytes | None"
 lib/tools/grader_push_comments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_quiz_clear_pending.py: [arg-type] Argument 1 to "get" of "dict" has incompatible type "Any | None"; expected "str"

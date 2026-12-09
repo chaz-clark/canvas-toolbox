@@ -67,9 +67,24 @@ def test_error_output_includes_name_value_and_traceback():
     assert out == "[error] ValueError: bad\nline 1\nline 2"
 
 
-def test_output_is_capped():
+def test_extracted_output_is_not_cut_at_the_final_cap_so_scrub_sees_past_it():
+    # The final cap is applied in main() AFTER scrub (see test_main_caps_after_scrub...).
     out = gj._cell_text_outputs(_code("x", [{"output_type": "stream", "text": "a" * 5000}]))
-    assert out == "a" * gj.MAX_OUTPUT_CHARS + "\n…(truncated)"
+    assert out == "a" * 5000
+
+
+def test_extracted_output_keeps_a_scrub_window_far_past_the_final_cap():
+    # A giant dump is cut to the scrub window first so the scrub stays fast; that cut
+    # lies far past the final cap, so anything it splits is thrown away anyway.
+    assert gj.SCRUB_WINDOW_CHARS > 10 * gj.MAX_OUTPUT_CHARS
+    big = "a" * (gj.SCRUB_WINDOW_CHARS + 5000)
+    out = gj._cell_text_outputs(_code("x", [{"output_type": "stream", "text": big}]))
+    assert len(out) == gj.SCRUB_WINDOW_CHARS
+
+
+def test_cap_output_trims_and_marks():
+    assert gj.cap_output("a" * 5000, gj.MAX_OUTPUT_CHARS) == "a" * gj.MAX_OUTPUT_CHARS + "\n…(truncated)"
+    assert gj.cap_output("short", gj.MAX_OUTPUT_CHARS) == "short"
 
 
 # ---------------------------------------------------------------------------
@@ -291,3 +306,54 @@ def test_main_redacts_linux_and_windows_home_folders(monkeypatch, tmp_path):
     assert rc == 0
     md = (out / f"{key_for('hw_900003.ipynb', 'HW1')}.md").read_text(encoding="utf-8")
     assert "zquix" not in md
+
+
+def test_main_caps_after_scrub_so_no_name_fragment_survives(monkeypatch, tmp_path):
+    # The full name straddles the MAX_OUTPUT_CHARS boundary. Capping first used to
+    # leave a fragment like "Zeld" that no longer matched the whole-word term.
+    pad = "a " * ((gj.MAX_OUTPUT_CHARS - 3) // 2)
+    text = pad + FAKE + " done\n" + "b" * 3000
+    assert len(pad) < gj.MAX_OUTPUT_CHARS < len(pad) + len(FAKE)
+    nb = _nb([_code("print(x)", [{"output_type": "stream", "text": text}])])
+    rc, out, _ = _run(monkeypatch, tmp_path, {"hw_900001.ipynb": nb}, names=f"{FAKE}\n")
+    md = (out / f"{key_for('hw_900001.ipynb', 'HW1')}.md").read_text(encoding="utf-8")
+    assert rc == 0
+    assert "…(truncated)" in md
+    assert "Zel" not in md and "Quix" not in md
+    assert "[RED" in md  # the redaction marker itself is what straddles the cap now
+
+
+# ---------------------------------------------------------------------------
+# Databricks adapter — the same cap-after-scrub order (shared helpers live there)
+# ---------------------------------------------------------------------------
+
+def _dbx_html(commands):
+    import base64
+    import urllib.parse
+    model = json.dumps({"commands": commands})
+    enc = base64.b64encode(urllib.parse.quote(model).encode()).decode()
+    return f"<script>var __DATABRICKS_NOTEBOOK_MODEL = '{enc}';</script>"
+
+
+def _run_dbx(monkeypatch, tmp_path, html):
+    import grader_deidentify_databricks as dbx
+    raw, out, mp, nf = (tmp_path / "raw", tmp_path / "out", tmp_path / "m.json", tmp_path / "n.txt")
+    raw.mkdir()
+    (raw / "hw_900001.html").write_text(html, encoding="utf-8")
+    nf.write_text(f"{FAKE}\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["x", "--in", str(raw), "--out", str(out), "--map", str(mp),
+                                      "--prefix", "HW1", "--names", str(nf)])
+    rc = dbx.main()
+    return rc, (out / f"{key_for('hw_900001.html', 'HW1')}.md").read_text(encoding="utf-8")
+
+
+def test_databricks_main_caps_result_after_scrub(monkeypatch, tmp_path):
+    import grader_deidentify_databricks as dbx
+    pad = "a " * ((dbx.MAX_RESULT_CHARS - 3) // 2)
+    data = pad + FAKE + " done " + "b" * 3000
+    rc, md = _run_dbx(monkeypatch, tmp_path, _dbx_html(
+        [{"position": 1, "command": "display(df)", "results": {"data": data}}]))
+    assert rc == 0
+    assert "…(truncated)" in md
+    assert "Zel" not in md and "Quix" not in md
+    assert "[RED" in md  # the redaction marker itself is what straddles the cap now
