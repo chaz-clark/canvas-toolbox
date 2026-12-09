@@ -185,11 +185,16 @@ wrong grade scales in the field were **all** hand-written scripts bypassing the 
 
 Before implementing *any* Canvas operation: **search `lib/tools/` first**; if a tool
 exists, use it; if none does, propose one and ask — don't improvise a write.
+**Course data goes through a tool too** (#782): read course data and student work with a
+toolkit tool, not an improvised `python -c` or heredoc script. Nothing checks what an
+improvised script does, and in Codex each one asks again. If no tool does it, say so
+and propose one (an `enhancement:` through `cb_report_bug.py`).
 
 **Every run that changes Canvas asks the instructor** (since 2.20.0, #413): in Claude
 Code, `grade_guardian` turns each run of a Canvas-writing tool with its write flag
 (`--apply`, `--update`, …) into a permission prompt only they can click. Tell them
-what the run will change before you start it.
+what the run will change before you start it. In Codex, the toolkit update's ask rules make
+every run of such a tool ask, even after an "always approve" (#782); tell them first there too.
 **In any other AI tool** (no permission prompt), ask in chat instead: say in plain
 words what will change, then wait for a plain yes ("yes", "go", "approve", or any
 clear yes) before you run it with the write flag yourself. Never ask the instructor
@@ -511,7 +516,8 @@ Dev tools (gitignored) → add to `.gitignore` on creation.
 
 **Changing the toolkit itself** (maintainers, in the toolkit repo): follow the AI coding
 loop, [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md); the skills' setup is in
-`.github/CONTRIBUTING.md` → Agent skills.
+`.github/CONTRIBUTING.md` → Agent skills. **A grill ends in a spec issue and ticket issues
+before any build**: the spec records the decisions, and each ticket is one small PR.
 
 ---
 
