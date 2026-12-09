@@ -102,8 +102,12 @@ The option that makes a tool change Canvas instead of previewing: usually `--upd
 _Avoid_: Write gate
 
 **Permission prompt**:
-What a run that changes Canvas, or changes something outside Canvas and this computer, waits on: in Claude Code, a prompt only the instructor can click; in any other AI tool, a plain yes in chat after being told what will change. It says in plain words what will change, where, and when students see it. Two never come in the same turn.
+What a run that changes Canvas, or changes something outside Canvas and this computer, waits on: in Claude Code, a prompt only the instructor can click; in Codex, a prompt the course's ask rules raise; in any other AI tool, a plain yes in chat after being told what will change. It says in plain words what will change, where, and when students see it. Two never come in the same turn.
 _Avoid_: Pop-up, guardian ask, grade update gate
+
+**Ask rules**:
+The Codex rules a toolkit update writes into a course folder that uses Codex (`.codex/rules/canvas-toolbox-asks.rules`), one for every tool that changes Canvas or something outside it, so each run of one waits on a permission prompt even after an "always approve". Rewritten whole by each toolkit update; the opposite of allow rules.
+_Avoid_: Prompt rules, Codex guard
 
 **Change outside Canvas**:
 A run that changes something that isn't Canvas or this computer, such as copying the course's Canvas connection settings into its GitHub repository settings. Declared `external_write` in an agent package; like a change to Canvas, it always waits on a permission prompt.
@@ -429,7 +433,7 @@ What a toolkit update shows when an agent package can now do more (a new tool th
 _Avoid_: Capability consent (the old approval step), permission, opt-in
 
 **Allow rules**:
-Entries in a course folder's `.claude/settings.json` (and, for Codex, `.codex/rules/canvas-toolbox.rules`) that let toolkit tools which never change Canvas run without a permission prompt. Learned one tool at a time: after the instructor has allowed a tool a few times in a course, the agent asks once whether this course should remember it. Added only on the instructor's yes; never for a tool that changes Canvas, for the update itself, or for a tool that writes into another course folder.
+Entries in a course folder's `.claude/settings.json` (and, for Codex, `.codex/rules/canvas-toolbox.rules`) that let toolkit tools which never change Canvas run without a permission prompt. Learned one tool at a time: after the instructor has allowed a tool a few times in a course, the agent asks once whether this course should remember it. Added only on the instructor's yes; never for a tool that changes Canvas (those get ask rules instead), for the update itself, or for a tool that writes into another course folder.
 _Avoid_: Whitelist, auto-approve
 
 **Course glossary**:

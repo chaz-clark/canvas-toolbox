@@ -1154,7 +1154,7 @@ def main() -> int:
     from allow_learning import describe_hooks, ensure_hooks  # #559
     print(f"  {describe_hooks(ensure_hooks(root, '', args.apply))}")
     from allow_learning import describe_codex_asks, ensure_codex_asks  # #782
-    if line := describe_codex_asks(ensure_codex_asks(root, args.apply)):
+    if line := describe_codex_asks(ensure_codex_asks(root, args.apply, '')):
         print(f"  {line}")
     rules_status, rules_n = ensure_allow_rules(root, root, "uv run python lib/tools/",
                                                args.apply, args.allow_rules)

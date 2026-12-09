@@ -193,8 +193,8 @@ and propose one (an `enhancement:` through `cb_report_bug.py`).
 **Every run that changes Canvas asks the instructor** (since 2.20.0, #413): in Claude
 Code, `grade_guardian` turns each run of a Canvas-writing tool with its write flag
 (`--apply`, `--update`, …) into a permission prompt only they can click. Tell them
-what the run will change before you start it. In Codex, the update's rules make every
-run of such a tool ask, even after an "always approve" (#782); tell them first there too.
+what the run will change before you start it. In Codex, the toolkit update's ask rules make
+every run of such a tool ask, even after an "always approve" (#782); tell them first there too.
 **In any other AI tool** (no permission prompt), ask in chat instead: say in plain
 words what will change, then wait for a plain yes ("yes", "go", "approve", or any
 clear yes) before you run it with the write flag yourself. Never ask the instructor

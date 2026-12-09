@@ -25,13 +25,17 @@ def _patterns(text):
     return [json.loads(m) for m in re.findall(r"pattern = (\[.*?\]), decision", text)]
 
 
+def test_the_writers_are_the_safety_hooks_own_tables():
+    assert al.codex_writers() == WRITERS
+
+
 def test_every_writer_asks_in_every_layout_and_nothing_else_does():
     text = al.codex_ask_rules(WRITERS)
-    assert text.count('decision = "prompt"') == len(_patterns(text)) == 3
+    assert text.count('decision = "prompt"') == len(_patterns(text))
     named = set()
     for pat in _patterns(text):
         for tok in pat[-1]:
-            named.add(tok.rsplit("/", 1)[1])
+            named.add(re.split(r"[/\\]", tok)[-1])
     assert named == WRITERS
     tokens = {t for pat in _patterns(text) for t in pat[-1]}
     for w in WRITERS:
@@ -52,6 +56,7 @@ def test_the_update_writes_the_rules_once_and_rewrites_an_edit(tmp_path, monkeyp
     assert al.ensure_codex_asks(root, apply=False) == "would be added"
     assert not (root / al.CODEX_ASKS).exists()
     assert al.ensure_codex_asks(root, apply=True) == "added"
+    assert (root / al.CODEX_ASKS).read_text() == al.codex_ask_rules(WRITERS)
     assert al.ensure_codex_asks(root, apply=True) == "present"
     (root / al.CODEX_ASKS).write_text("edited\n")
     assert al.ensure_codex_asks(root, apply=True) == "updated"
@@ -78,16 +83,33 @@ def test_the_update_says_it_in_plain_words():
     assert "Codex" in line and "Canvas" in line and "trusts this course folder" in line
 
 
-@pytest.mark.skipif(not shutil.which("codex"), reason="Codex isn't installed here")
-@pytest.mark.parametrize("cmd", [
+def test_a_renamed_toolkit_folder_is_covered(tmp_path, monkeypatch):
+    root = _course(tmp_path, monkeypatch)
+    al.ensure_codex_asks(root, apply=True, toolkit_subdir="toolbox")
+    text = (root / al.CODEX_ASKS).read_text()
+    assert "toolbox/lib/tools/canvas_sync.py" in text and '"--project=toolbox"' in text
+
+
+RUN_FORMS = [
     "uv run python lib/tools/canvas_sync.py --update",
+    "uv run python ./lib/tools/canvas_sync.py --update",
+    "uv run lib/tools/canvas_sync.py --update",
+    "uv run --no-sync python lib/tools/canvas_sync.py --update",
     "uv run python canvas-toolbox/lib/tools/canvas_sync.py --update",
     "uv run --project canvas-toolbox python canvas-toolbox/lib/tools/canvas_sync.py --update",
+    "uv run --project=toolbox python toolbox/lib/tools/canvas_sync.py --update",
     "python3 lib/tools/grader_push.py --update",
-])
+    "py -3 lib/tools/exempt_by_date.py --apply",
+    "py lib\\tools\\canvas_sync.py --update",
+    "uv run python canvas-toolbox\\lib\\tools\\canvas_sync.py --update",
+]
+
+
+@pytest.mark.skipif(not shutil.which("codex"), reason="Codex isn't installed here")
+@pytest.mark.parametrize("cmd", RUN_FORMS)
 def test_codex_itself_asks_despite_an_always_approve(tmp_path, cmd):
     asks = tmp_path / "asks.rules"
-    asks.write_text(al.codex_ask_rules(WRITERS))
+    asks.write_text(al.codex_ask_rules(WRITERS, "toolbox"))
     always = tmp_path / "default.rules"
     words = cmd.split()
     always.write_text(f"prefix_rule(pattern = {json.dumps(words[:-1])}, decision = \"allow\")\n")

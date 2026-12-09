@@ -339,35 +339,51 @@ def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
     return ("added for " if apply else "would add for ") + " and ".join(changed) + tail
 
 
-def codex_ask_rules(writers: set[str]) -> str:
+def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox") -> str:
     """The Codex rules that make every run of these tools ask, in each way the
-    toolkit is run: flat (`lib/tools/`), nested (`canvas-toolbox/lib/tools/`), with
-    or without `uv run`, and nested with its own pyproject (`--project`)."""
-    flat = [f"lib/tools/{t}" for t in sorted(writers)]
-    nested = [f"canvas-toolbox/lib/tools/{t}" for t in sorted(writers)]
-    py = ["python", "python3"]
+    toolkit is run: flat (`lib/tools/`) and nested (`<toolkit folder>/lib/tools/`),
+    with `./` or Windows backslashes, through `uv run` (with or without `python`,
+    common uv options, `--project`), or straight through python, python3 or py.
+    Codex matches the leading words exactly; an absolute path isn't covered."""
+    subs = sorted({"canvas-toolbox", toolkit_subdir} - {""})
+    dirs = ["lib/tools/"] + [f"{d}/lib/tools/" for d in subs]
+    dirs += [f"./{d}" for d in dirs]
+    dirs += [d.replace("/", "\\") for d in dirs]
+    paths = [f"{d}{t}" for d in dirs for t in sorted(writers)]
+    py = ["python", "python3", "py"]
     patterns = [
-        [["uv"], ["run"], py, flat + nested],
-        [["uv"], ["run"], ["--project"], ["canvas-toolbox"], py, nested],
-        [py + ["py"], flat + nested],
+        [["uv"], ["run"], paths],
+        [["uv"], ["run"], py, paths],
+        [["uv"], ["run"], ["--no-sync", "--frozen", "--locked", "--offline", "-q", "--quiet"],
+         py, paths],
+        [["uv"], ["run"], ["--project"], subs, py, paths],
+        [["uv"], ["run"], [f"--project={d}" for d in subs], py, paths],
+        [py, paths],
+        [["py"], ["-3"], paths],
     ]
     why = ("This changes Canvas, or copies settings outside it: the instructor "
            "decides each time (canvas-toolbox).")
-    head = ("# Written by canvas-toolbox's update (#782) and rewritten by each one: "
-            "edits here are replaced.\n# Every tool that changes Canvas asks in Codex, "
-            "even after an \"always approve\".\n")
+    head = ("# Written by canvas-toolbox's toolkit update (#782) and rewritten whole by "
+            "each one: edits here are replaced.\n# Every tool that changes Canvas asks "
+            "in Codex, even after an \"always approve\".\n")
     return head + "".join(
         f"prefix_rule(pattern = {json.dumps(pat)}, decision = \"prompt\", "
         f"justification = {json.dumps(why)})\n" for pat in patterns)
 
 
-def ensure_codex_asks(root: Path, apply: bool) -> str:
-    """Write CODEX_ASKS from the safety hook's tables when the course uses Codex.
-    Returns a status: "not used", "present", "added", "updated", or "would …"."""
+def codex_writers() -> set[str]:
+    """Every tool a run of which changes Canvas or something outside it, from the
+    safety hook's own tables (grader_push gates itself, so it isn't in them)."""
+    from grade_guardian import CANVAS_WRITERS, OUTSIDE_WRITERS
+    return set(CANVAS_WRITERS) | set(OUTSIDE_WRITERS) | {"grader_push.py"}
+
+
+def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-toolbox") -> str:
+    """Write CODEX_ASKS when the course uses Codex. Returns a status: "not used",
+    "present", "added", "updated", or "would be …"."""
     if not uses_codex(root):
         return "not used"
-    from grade_guardian import CANVAS_WRITERS, OUTSIDE_WRITERS
-    text = codex_ask_rules(set(CANVAS_WRITERS) | set(OUTSIDE_WRITERS) | {"grader_push.py"})
+    text = codex_ask_rules(codex_writers(), toolkit_subdir)
     path = Path(root, CODEX_ASKS)
     try:
         current = path.read_text(encoding="utf-8") if path.is_file() else None

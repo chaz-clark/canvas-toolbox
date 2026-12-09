@@ -877,7 +877,7 @@ def main() -> int:
     from allow_learning import describe_hooks, ensure_hooks  # #559
     print(describe_hooks(ensure_hooks(course_root, toolkit_subdir, args.apply)))
     from allow_learning import describe_codex_asks, ensure_codex_asks  # #782
-    if line := describe_codex_asks(ensure_codex_asks(course_root, args.apply)):
+    if line := describe_codex_asks(ensure_codex_asks(course_root, args.apply, toolkit_subdir)):
         print(line)
     if ensure_allow_rules is None:
         print("recommended allow rules (.claude/settings.json): skipped"
