@@ -268,7 +268,7 @@ def name_aware_count(text: str, term: str) -> int:
     return len(pat.findall(text))
 
 
-def build_scrub_terms(stem: str, decoded_blob: str, extra_names: list[str] = ()) -> list[str]:
+def build_scrub_terms(stem: str, decoded_blob: str, extra_names: list[str] | None = None) -> list[str]:
     """Terms to redact from cell text: emails, /Users paths, filename tokens, and
     operator-supplied names (decomposed into full + parts via expand_name_terms)."""
     terms = set(expand_name_terms(extra_names))  # issue #47 — decompose roster names

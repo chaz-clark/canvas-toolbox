@@ -142,7 +142,7 @@ def fetch_resubmissions(course_id: int, assignment_id: int, headers: dict, base_
     """
     url = f'{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}/submissions'
     # #667: with the rubric, so a rubric filled in with no grade is reported as --regrade sees it.
-    params = {'per_page': 100, 'include[]': 'rubric_assessment'}
+    params: dict = {'per_page': 100, 'include[]': 'rubric_assessment'}
 
     try:
         response = requests.get(url, headers=headers, params=params, timeout=30)

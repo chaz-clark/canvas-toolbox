@@ -75,7 +75,7 @@ def _headers() -> dict:
 
 
 def _get(endpoint: str, params: dict | None = None) -> list | dict | None:
-    url = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
+    url: str | None = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
     results: list = []
     p: dict = {**(params or {}), "per_page": 100}
     while url:

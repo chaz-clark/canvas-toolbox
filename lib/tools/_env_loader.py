@@ -113,7 +113,7 @@ def _global_values() -> tuple[dict, list[str]]:
 def global_config_problems() -> list[str]:
     """Human-readable warnings about ~/.canvas/config — for tools to surface rather
     than swallow. Never raises; a credential file problem must not brick a tool."""
-    out = []
+    out: list[str] = []
     if not GLOBAL_CONFIG.is_file():
         return out
     try:

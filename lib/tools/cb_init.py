@@ -138,7 +138,7 @@ try:
     # sourced in grade_guardian.py so the wiring never drifts from the hook.
     from grade_guardian import ensure_hook as _ensure_guardian_hook
 except ImportError:
-    _ensure_guardian_hook = None
+    _ensure_guardian_hook = None  # type: ignore[assignment]
 
 # ---------------------------------------------------------------------------
 # Constants

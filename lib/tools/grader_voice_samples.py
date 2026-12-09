@@ -66,7 +66,7 @@ except ImportError:
 try:
     import canvas_course_guard as guard
 except ImportError:
-    guard = None
+    guard = None  # type: ignore[assignment]
 
 from grader_deidentify_comments import _get_paged, leak_count, scrub_comment  # noqa: E402
 from grader_push import DEPRECATED_DISCLOSURE_TAGS, DISCLOSURE_TAGS  # noqa: E402

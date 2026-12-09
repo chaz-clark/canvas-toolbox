@@ -262,7 +262,7 @@ def classify_archetype(mode_dist: dict, tier_dist: dict, mode_counts: dict, prof
     """Evaluate each archetype's declarative rule; return the first match, else the default."""
     agency_mode_ids = [m["id"] for m in profile["modes"] if m["tier"] == "agency"]
     thresholds = {m["id"]: m.get("threshold", 0.0) for m in profile["modes"]}
-    modal_mode = max(mode_counts, key=mode_counts.get) if mode_counts else None
+    modal_mode = max(mode_counts, key=mode_counts.__getitem__) if mode_counts else None
     ctx = {
         "mode_dist": mode_dist, "tier_dist": tier_dist, "modal_mode": modal_mode,
         "agency_mode_ids": agency_mode_ids, "thresholds": thresholds,

@@ -88,7 +88,7 @@ def fetch_submissions(course_id: str, assignment_id: str) -> list[dict]:
     - user.display_name (for filtering, not included in JSON output)
     """
     url = f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/assignments/{assignment_id}/submissions"
-    params = {
+    params: dict = {
         "include[]": ["user", "submission_history"],
         "per_page": 100
     }

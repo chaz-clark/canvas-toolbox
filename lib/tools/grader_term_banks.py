@@ -40,7 +40,7 @@ from pathlib import Path
 try:
     from grader_rubric import parse_checkability
 except ImportError:
-    parse_checkability = None
+    parse_checkability = None  # type: ignore[assignment]
 
 _TEMPS = (0.3, 0.6, 0.9)
 _TERM_CAP = 20

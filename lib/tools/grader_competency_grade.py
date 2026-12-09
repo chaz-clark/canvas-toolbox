@@ -106,7 +106,7 @@ except ImportError:
 try:
     import canvas_course_guard as guard
 except ImportError:
-    guard = None
+    guard = None  # type: ignore[assignment]
 
 # Reuse the canonical completion-basis predicate + points_possible fetch.
 from grader_reconcile import (  # noqa: E402

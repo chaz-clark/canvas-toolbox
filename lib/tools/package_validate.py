@@ -409,7 +409,7 @@ def validate_package_document(
                     "Canvas writers require approval: always",
                 )
             )
-        required_effect = CONSTITUTIONAL_WRITERS.get(command)
+        required_effect = CONSTITUTIONAL_WRITERS.get(command) if isinstance(command, str) else None
         if required_effect and effect != required_effect:
             issues.append(
                 Issue(

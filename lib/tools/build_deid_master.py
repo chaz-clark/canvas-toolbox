@@ -336,18 +336,19 @@ def fetch_all_students(base_url: str, course_id: str, token: str) -> list[dict]:
     out: list[dict] = []
     page = 1
     while True:
+        params: dict = {
+            "per_page": 100,
+            "page": page,
+            "enrollment_type[]": "student",
+            "enrollment_state[]": [
+                "active", "invited", "inactive", "completed",
+            ],
+            "include[]": ["enrollments"],
+        }
         r = requests.get(
             f"{base_url}/api/v1/courses/{course_id}/users",
             headers=headers,
-            params={
-                "per_page": 100,
-                "page": page,
-                "enrollment_type[]": "student",
-                "enrollment_state[]": [
-                    "active", "invited", "inactive", "completed",
-                ],
-                "include[]": ["enrollments"],
-            },
+            params=params,
             timeout=_TIMEOUT,
         )
         r.raise_for_status()
