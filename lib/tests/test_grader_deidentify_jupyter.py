@@ -67,10 +67,19 @@ def test_error_output_includes_name_value_and_traceback():
     assert out == "[error] ValueError: bad\nline 1\nline 2"
 
 
-def test_extracted_output_is_uncapped_so_scrub_sees_all_of_it():
-    # The cap is applied in main() AFTER scrub (see test_main_caps_after_scrub...).
+def test_extracted_output_is_not_cut_at_the_final_cap_so_scrub_sees_past_it():
+    # The final cap is applied in main() AFTER scrub (see test_main_caps_after_scrub...).
     out = gj._cell_text_outputs(_code("x", [{"output_type": "stream", "text": "a" * 5000}]))
     assert out == "a" * 5000
+
+
+def test_extracted_output_keeps_a_scrub_window_far_past_the_final_cap():
+    # A giant dump is cut to the scrub window first so the scrub stays fast; that cut
+    # lies far past the final cap, so anything it splits is thrown away anyway.
+    assert gj.SCRUB_WINDOW_CHARS > 10 * gj.MAX_OUTPUT_CHARS
+    big = "a" * (gj.SCRUB_WINDOW_CHARS + 5000)
+    out = gj._cell_text_outputs(_code("x", [{"output_type": "stream", "text": big}]))
+    assert len(out) == gj.SCRUB_WINDOW_CHARS
 
 
 def test_cap_output_trims_and_marks():
@@ -315,7 +324,7 @@ def test_main_caps_after_scrub_so_no_name_fragment_survives(monkeypatch, tmp_pat
 
 
 # ---------------------------------------------------------------------------
-# Databricks adapter — same two gaps (shared scrub helpers live there)
+# Databricks adapter — the same cap-after-scrub order (shared helpers live there)
 # ---------------------------------------------------------------------------
 
 def _dbx_html(commands):
@@ -335,14 +344,14 @@ def _run_dbx(monkeypatch, tmp_path, html):
     monkeypatch.setattr(sys, "argv", ["x", "--in", str(raw), "--out", str(out), "--map", str(mp),
                                       "--prefix", "HW1", "--names", str(nf)])
     rc = dbx.main()
-    return rc, (out / f"{key_for('hw_900001.html', 'HW1')}.md").read_text(encoding="utf-8"), dbx
+    return rc, (out / f"{key_for('hw_900001.html', 'HW1')}.md").read_text(encoding="utf-8")
 
 
 def test_databricks_main_caps_result_after_scrub(monkeypatch, tmp_path):
     import grader_deidentify_databricks as dbx
     pad = "a " * ((dbx.MAX_RESULT_CHARS - 3) // 2)
     data = pad + FAKE + " done " + "b" * 3000
-    rc, md, _ = _run_dbx(monkeypatch, tmp_path, _dbx_html(
+    rc, md = _run_dbx(monkeypatch, tmp_path, _dbx_html(
         [{"position": 1, "command": "display(df)", "results": {"data": data}}]))
     assert rc == 0
     assert "…(truncated)" in md

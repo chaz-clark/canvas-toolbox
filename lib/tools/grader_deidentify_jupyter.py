@@ -87,6 +87,7 @@ from grader_deidentify_databricks import (  # noqa: E402
     name_aware_subn,    # issue #47 — word-boundary scrub
     strip_ansi,         # BYU-311 — colour codes hide names from the scrub
     cap_output,         # cap only after the scrub, so a name can't straddle the cut
+    SCRUB_WINDOW_CHARS,
 )
 
 MAX_OUTPUT_CHARS = 1200  # per-cell output cap (small results kept; giant dumps trimmed)
@@ -100,7 +101,8 @@ def _cell_source(cell: dict) -> str:
 
 def _cell_text_outputs(cell: dict) -> str:
     """Extract readable text from code-cell outputs; drop images and base64 blobs.
-    Uncapped: main() scrubs it first, then caps it, so a name can't straddle the cut."""
+    Kept up to SCRUB_WINDOW_CHARS; main() scrubs it, then caps it, so a name can't
+    straddle the final cut."""
     chunks: list[str] = []
     for o in cell.get("outputs", []):
         ot = o.get("output_type")
@@ -126,8 +128,8 @@ def _cell_text_outputs(cell: dict) -> str:
                 chunks.append("\n".join(str(t) for t in tb))
     # ipykernel colours its tracebacks; the codes would hide a name from the
     # scrub's word-boundary match (BYU-311), so they go before anything else.
-    # Uncapped: main() scrubs the full text, then applies cap_output(MAX_OUTPUT_CHARS).
-    return strip_ansi("\n".join(c for c in chunks if c)).strip()
+    # main() scrubs this, then applies cap_output(MAX_OUTPUT_CHARS).
+    return strip_ansi("\n".join(c for c in chunks if c)).strip()[:SCRUB_WINDOW_CHARS]
 
 
 def extract_cells(notebook: dict) -> list[dict]:
