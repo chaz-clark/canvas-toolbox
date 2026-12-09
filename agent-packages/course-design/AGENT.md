@@ -15,6 +15,9 @@ modules, dates, syllabus text. Never student submissions, grades, or roster iden
 **Writes:** sanctioned course-build tools only (declared in `manifest.yaml` as
 `canvas_content_write`), each gated by plan/confirmation/verification per the root
 `AGENTS.md` Canvas-write doctrine. This package never writes a grade or a comment.
+One tool changes something outside Canvas: `github_actions_setup.py` (declared
+`external_write`, `approval: always`) copies the Canvas connection settings into the
+course's GitHub repository settings for scheduled peer review.
 
 **Supersedes (informational, not yet removed):** `lib/agents/canvas_course_expert.md`,
 `canvas_blueprint_sync.md`, `canvas_content_sync.md`, `canvas_schedule_auditor.md`,

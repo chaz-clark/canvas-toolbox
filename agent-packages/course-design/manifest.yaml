@@ -111,6 +111,11 @@ tools:
   effect: canvas_content_write
   data_class: course_configuration
   approval: always
+- id: github-actions-setup
+  command: lib/tools/github_actions_setup.py
+  effect: external_write
+  data_class: none
+  approval: always
 - id: peer-review-assign
   command: lib/tools/peer_review_assign.py
   effect: canvas_content_write
@@ -271,4 +276,5 @@ credentials:
 - CANVAS_SANDBOX_ID
 network:
 - canvas_base_url_only
+- github_repository_only
 ships: true

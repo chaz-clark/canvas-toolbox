@@ -16,6 +16,7 @@ blueprint_sync.py --allow-enrolled
 blueprint_sync.py --pull
 blueprint_sync.py --status
 blueprint_sync.py --version
+canvas_quiz_questions.py --allow-enrolled
 canvas_quiz_questions.py --json
 canvas_quiz_questions.py --list
 canvas_quiz_questions.py --mode
@@ -86,6 +87,10 @@ exempt_by_date.py --deid-code
 exempt_by_date.py --undo
 exempt_by_date.py --user-id
 export_imscc.py --output
+fix_group_override_recalc.py --course-id
+fix_group_override_recalc.py --dry-run
+fix_group_override_recalc.py --group-id
+fix_group_override_recalc.py --student-id
 grader_audit_workflow.py --all-assignments
 grader_audit_workflow.py --allow-enrolled
 grader_audit_workflow.py --assignment-id

@@ -400,6 +400,15 @@ def validate_package_document(
             )
         effect = tool.get("effect")
         approval = tool.get("approval")
+        if effect == "external_write" and approval != "always":
+            issues.append(
+                Issue(
+                    source,
+                    "writer-approval",
+                    f"{location}.approval",
+                    "Writers to an outside service require approval: always",
+                )
+            )
         if effect in CANVAS_EFFECTS and approval != "always":
             issues.append(
                 Issue(

@@ -75,8 +75,11 @@ def compute_fingerprint(package: dict[str, Any]) -> dict[str, list[str]]:
     restricted to (schema: `credentials` is a name enum, never a secret)."""
     tools = package.get("tools") or []
     return {
+        # Every tool that changes Canvas or something outside Canvas (#413: named,
+        # so the agent can tell the instructor which tools are new).
         "canvas_writers": sorted(
-            t["id"] for t in tools if str(t.get("effect", "")).startswith("canvas_")
+            t["id"] for t in tools
+            if str(t.get("effect", "")).startswith("canvas_") or t.get("effect") == "external_write"
         ),
         "effects": sorted({t.get("effect", "") for t in tools}),
         "data_classes": sorted({t.get("data_class", "") for t in tools}),
@@ -121,7 +124,8 @@ def render_install_summary(package: dict[str, Any],
     fp = compute_fingerprint(package)
     lines = [f"{package.get('name', package.get('id', '?'))} (v{package.get('version', '?')})"]
     lines.append(f"  {package.get('description', '')}")
-    lines.append(f"  Canvas-write tools: {', '.join(fp['canvas_writers']) or 'none'}")
+    lines.append(f"  Tools that change Canvas or something outside it: "
+                 f"{', '.join(fp['canvas_writers']) or 'none'}")
     lines.append(f"  Data classes touched: {', '.join(fp['data_classes']) or 'none'}")
     lines.append(f"  Credentials required: {', '.join(fp['credentials']) or 'none'}")
     lines.append(f"  Network scope: {', '.join(fp['network']) or 'none'}")

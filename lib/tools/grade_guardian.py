@@ -1411,6 +1411,7 @@ CANVAS_WRITERS = {
     "clo_catalog_import.py": ("--write",), "course_homepage_build.py": ("--apply",),
     "course_mirror.py": _U, "course_quality_check.py": ("--fix",),
     "exempt_by_date.py": ("--apply",), "export_imscc.py": (),
+    "fix_group_override_recalc.py": (),
     "grader_audit_workflow.py": ("--fix",), "grader_correct.py": _U,
     "grader_letter_comments.py": _U, "grader_post_policy.py": ("--apply",),
     "grader_push_comments.py": _U, "grader_quiz_clear_pending.py": ("--apply",),
@@ -1424,16 +1425,34 @@ CANVAS_WRITERS = {
     "student_late_accommodation.py": ("--apply",), "student_quiz_time_extension.py": ("--apply",),
     "submit_on_behalf.py": ("--apply",), "sync_to_new.py": ("--apply",),
 }
+# A tool that writes on every run except with one of these flags: that run only
+# previews, so it doesn't ask.
+PREVIEW_FLAGS = {"fix_group_override_recalc.py": ("--dry-run",)}
+
+# A preview flag turns the prompt OFF, so it counts only where the shell surely
+# passes it to the tool: not after a comment (#), a background & or a substitution.
+_NOT_SURELY_PASSED = re.compile(r"[#&`]|\$\(")
+
+
+def _is_preview(name: str, seg: str) -> bool:
+    return (not _NOT_SURELY_PASSED.search(seg)
+            and any(_flag(seg, f)[0] for f in PREVIEW_FLAGS.get(name, ())))
+
+
+# Tools that change something outside Canvas and this computer (effect:
+# external_write in the agent packages), with the flags that make them do it.
+OUTSIDE_WRITERS = {"github_actions_setup.py": ("--apply",)}
 _TOOL_RUN = re.compile(r"(?:^|[\s\"'/])lib/tools/([\w-]+\.py)\b")
 
 
 def _flag(seg: str, flag: str) -> tuple[bool, str | None]:
-    """(given, value) for a flag the way argparse takes it: the full name, a prefix of
-    4+ characters (`--und` for `--undo`), or `--flag=value` (#610 review)."""
+    """(given, value) for a flag the way argparse takes it: the full name, any prefix
+    (`--und` for `--undo`, `--a` for `--apply`: argparse takes a prefix that names one
+    flag and refuses one that could name two), or `--flag=value` (#610 review)."""
     toks = seg.split()
     for i, t in enumerate(toks):
         name, _, val = t.partition("=")
-        if name.startswith("--") and len(name) >= 4 and flag.startswith(name):
+        if name.startswith("--") and len(name) >= 3 and flag.startswith(name):
             if not val and i + 1 < len(toks) and not toks[i + 1].startswith("--"):
                 val = toks[i + 1]
             return True, val or None
@@ -1480,6 +1499,10 @@ def _accommodation_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
                     f"in {c}.", "They see the new dates right away.")
         return (f"Let one student submit late{_on(a)} in {c}.",
                 "They can submit after the due date right away; the work still shows as late.")
+    if name == "fix_group_override_recalc.py":
+        who = "one group's" if given("--group-id") else "one student's"
+        return (f"Re-save {who} date overrides in {c} so Canvas applies them.",
+                "The dates stay the same; Canvas starts applying them right away.")
     if name == "exempt_by_date.py":
         if given("--undo"):
             return (f"Take back all of one student's excused assignments in {c}.",
@@ -1682,8 +1705,10 @@ def canvas_write_ask(cmd: str) -> str | None:
         name, flags = m.group(1), CANVAS_WRITERS[m.group(1)]
         used = [t.split("=", 1)[0] for t in seg.split() if t.startswith("--")]
         hit = next((f for f in flags for t in used
-                    if t == f or (len(t) >= 4 and f.startswith(t))), None)
+                    if t == f or (len(t) >= 3 and f.startswith(t))), None)
         if flags and not hit:
+            continue
+        if _is_preview(name, seg):
             continue
         parts.append(_write_part(name, seg))
     if not parts:
@@ -1700,6 +1725,21 @@ def canvas_write_ask(cmd: str) -> str | None:
             "Allow makes them all; Deny changes nothing.")
 
 
+def outside_write_ask(cmd: str) -> str | None:
+    """A permission-prompt reason when a command runs a tool that changes something
+    outside Canvas and this computer (OUTSIDE_WRITERS) with the flag that does it."""
+    for seg in re.split(r"\|\||&&|[;|\n]", cmd.replace("\\", "/")):
+        m = _TOOL_RUN.search(seg)
+        if not m or m.group(1) not in OUTSIDE_WRITERS:
+            continue
+        if any(_flag(seg, f)[0] for f in OUTSIDE_WRITERS[m.group(1)]):
+            return ("Copy this course's Canvas connection settings, including your Canvas "
+                    "token, into the course's GitHub repository settings, so scheduled "
+                    "peer-review pairing can run there.\nAllow saves them in GitHub; "
+                    "Deny changes nothing.")
+    return None
+
+
 def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     """Return a permission-prompt reason if this call is an AI-drafted grade checkpoint
     (review attestation or push) the instructor must click, else None. Pure function —
@@ -1712,7 +1752,8 @@ def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     kind = _grader_push_checkpoint(cmd)
     if kind:
         return _checkpoint_reason(kind, cmd)
-    return canvas_write_ask(cmd) or remember_ask(cmd)
+    asks = [r for r in (canvas_write_ask(cmd), outside_write_ask(cmd)) if r]
+    return "\n\n".join(asks) if asks else remember_ask(cmd)
 
 
 # ---------------------------------------------------------------------------

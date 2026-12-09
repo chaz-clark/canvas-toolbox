@@ -73,6 +73,7 @@ from pathlib import Path
 
 import requests
 
+from canvas_course_guard import enforce as guard_enforce
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
 try:
@@ -263,7 +264,7 @@ def cmd_list(file_path: str, mode: str = "instructor_view", emit_json: bool = Fa
         print()
 
 
-def cmd_clear(file_path: str):
+def cmd_clear(file_path: str, allow_enrolled: bool = False):
     _check_env()
     data = _load_file(file_path)
     quiz_id = data.get("canvas_quiz_id")
@@ -271,6 +272,8 @@ def cmd_clear(file_path: str):
     if not quiz_id or not course_id:
         print("ERROR: canvas_quiz_id and course_id required in question file.")
         sys.exit(1)
+    guard_enforce(CANVAS_BASE_URL, _h(), course_id, mode="write",
+                  allow_override=allow_enrolled, label="quiz questions")
 
     existing = _get_questions(course_id, quiz_id)
     if not existing:
@@ -283,7 +286,7 @@ def cmd_clear(file_path: str):
     print("Done.")
 
 
-def cmd_push(file_path: str):
+def cmd_push(file_path: str, allow_enrolled: bool = False):
     _check_env()
     data = _load_file(file_path)
     quiz_id = data.get("canvas_quiz_id")
@@ -296,6 +299,8 @@ def cmd_push(file_path: str):
     if not questions:
         print("ERROR: No questions found in file.")
         sys.exit(1)
+    guard_enforce(CANVAS_BASE_URL, _h(), course_id, mode="write",
+                  allow_override=allow_enrolled, label="quiz questions")
 
     print(f"Sending {len(questions)} question(s) to quiz {quiz_id} in course {course_id}...\n")
 
@@ -349,6 +354,8 @@ Exit codes:
     add_update_flag(parser, metavar="FILE", help="Clear existing + create from file (idempotent)")
     parser.add_argument("--list",  metavar="FILE", help="List current questions in Canvas")
     add_write_flag(parser, "--clear", metavar="FILE", help="Delete all existing questions")
+    parser.add_argument("--allow-enrolled", action="store_true",
+                        help="Proceed even if the course has enrolled students")
     parser.add_argument("--mode", choices=["student_view", "instructor_view"],
                        default="instructor_view",
                        help="Access mode: student_view (no answers) or instructor_view (with answers). Default: instructor_view")
@@ -358,11 +365,11 @@ Exit codes:
     note_old_flag()
 
     if args.update:
-        cmd_push(args.update)
+        cmd_push(args.update, allow_enrolled=args.allow_enrolled)
     elif args.list:
         cmd_list(args.list, mode=args.mode, emit_json=args.emit_json)
     elif args.clear:
-        cmd_clear(args.clear)
+        cmd_clear(args.clear, allow_enrolled=args.allow_enrolled)
     else:
         parser.print_help()
 

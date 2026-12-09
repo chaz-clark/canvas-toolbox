@@ -152,6 +152,19 @@ def test_any_canvas_writer_requires_always_approval(tmp_path):
     assert "writer-approval" in _codes(issues)
 
 
+def test_a_change_outside_canvas_requires_always_approval(tmp_path):
+    document = _write_valid_tree(tmp_path)
+    document["tools"][0].update(effect="external_write", data_class="none", approval="confirm")
+    issues = pv.validate_package_document(
+        document,
+        source="manifest.yaml",
+        repo_root=tmp_path,
+        tracked=set(),
+        schema=_schema(pv.PACKAGE_SCHEMA),
+    )
+    assert "writer-approval" in _codes(issues)
+
+
 def test_forbidden_zone_2_path_is_rejected_before_existence_check(tmp_path):
     document = yaml.safe_load((FIXTURES / "forbidden-path.yaml").read_text(encoding="utf-8"))
     _write_valid_tree(tmp_path)

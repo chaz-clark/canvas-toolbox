@@ -10,7 +10,7 @@ packages:
   - course-build
   - improve
   - scheduled-peer-review
-  tool_count: 47
+  tool_count: 48
 - id: grading
   version: 2.0.0
   name: Grading
@@ -28,4 +28,4 @@ packages:
   skills:
   - accommodations
   - title-iv
-  tool_count: 8
+  tool_count: 9

@@ -102,8 +102,12 @@ The option that makes a tool change Canvas instead of previewing: usually `--upd
 _Avoid_: Write gate
 
 **Permission prompt**:
-What a run that changes Canvas waits on: in Claude Code, a prompt only the instructor can click; in any other AI tool, a plain yes in chat after being told what will change. It says in plain words what will change, where, and when students see it. Two never come in the same turn.
+What a run that changes Canvas, or changes something outside Canvas and this computer, waits on: in Claude Code, a prompt only the instructor can click; in any other AI tool, a plain yes in chat after being told what will change. It says in plain words what will change, where, and when students see it. Two never come in the same turn.
 _Avoid_: Pop-up, guardian ask, grade update gate
+
+**Change outside Canvas**:
+A run that changes something that isn't Canvas or this computer, such as copying the course's Canvas connection settings into its GitHub repository settings. Declared `external_write` in an agent package; like a change to Canvas, it always waits on a permission prompt.
+_Avoid_: Outside-service write, external write (in prose)
 
 **Turn**:
 Everything the AI does between two of the instructor's messages. Showing the review, confirming the review and updating grades in Canvas each need their own turn, so each comes after the instructor has read and replied.
@@ -421,7 +425,7 @@ A named bundle of toolkit capability (course design, grading, student support) w
 _Avoid_: Plugin, module
 
 **Capability notice**:
-What a toolkit update shows when an agent package can now do more (a new tool that can change Canvas, a new credential): a plain summary the agent passes on to the instructor. Since 2.20.0 (#413) it no longer waits for approval; instead, in Claude Code, every run that changes Canvas asks the instructor to allow it.
+What a toolkit update shows when an agent package can now do more (a new tool that can change Canvas or something outside Canvas, a new credential): a plain summary the agent passes on to the instructor. Since 2.20.0 (#413) it no longer waits for approval; instead, in Claude Code, every run that changes Canvas asks the instructor to allow it.
 _Avoid_: Capability consent (the old approval step), permission, opt-in
 
 **Allow rules**:
