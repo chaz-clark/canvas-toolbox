@@ -88,6 +88,12 @@ def render_catalog(packages: list[dict]) -> str:
         )
         lines.append(f"- **Tools ({len(pkg['tools'])}):** {breakdown}")
         lines.append("")
+        described = [t for t in pkg["tools"] if t.get("summary")]
+        if described:  # #781: one plain sentence per tool, grouped under its skill
+            for tool in sorted(described, key=lambda t: (t.get("skill", ""), t["command"])):
+                name = tool["command"].rsplit("/", 1)[-1]
+                lines.append(f"- `{name}` ({tool.get('skill', '?')}): {tool['summary']}")
+            lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
 

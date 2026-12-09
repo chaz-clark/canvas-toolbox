@@ -77,6 +77,16 @@
           },
           "approval": {
             "$ref": "#/$defs/approval"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 200,
+            "description": "One plain sentence about what the tool does for the course, in glossary words; no tool or flag names (#781)."
+          },
+          "skill": {
+            "$ref": "#/$defs/id",
+            "description": "The id of the package skill that owns this tool (#781)."
           }
         },
         "required": ["id", "command", "effect", "data_class", "approval"]

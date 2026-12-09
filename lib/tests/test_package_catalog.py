@@ -76,3 +76,16 @@ def test_load_packages_from_repo(tmp_path):
     pkgs = pc.load_packages(tmp_path)
     assert len(pkgs) == 1
     assert pkgs[0]["id"] == "test-pkg"
+
+
+def test_the_catalog_lists_each_tool_with_its_summary():  # #785
+    pkg = {
+        "id": "example", "name": "Example", "description": "Synthetic.", "version": "2.0.0",
+        "skills": [{"id": "s", "path": "skills/s"}], "entry_prompt": "x/AGENT.md",
+        "data_access": {"classes": ["none"]}, "credentials": [],
+        "tools": [{"id": "read-fixture", "command": "lib/tools/read_fixture.py", "effect": "read",
+                   "data_class": "none", "approval": "none", "skill": "s",
+                   "summary": "Lists the course's assignments."}],
+    }
+    text = pc.render_catalog([pkg])
+    assert "`read_fixture.py` (s): Lists the course's assignments." in text

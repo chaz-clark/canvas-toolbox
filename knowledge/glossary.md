@@ -428,6 +428,10 @@ _Avoid_: Payload list, file list
 A named bundle of toolkit capability (course design, grading, student support) with a declared list of what it can do.
 _Avoid_: Plugin, module
 
+**Tool summary**:
+One plain sentence about what a tool does for the course, with no tool or flag names, kept in the tool's agent package entry. With the skill that owns the tool, it's what an agent picks a tool by and what the catalog and the desktop app show.
+_Avoid_: Tool description (for this field), docstring
+
 **Capability notice**:
 What a toolkit update shows when an agent package can now do more (a new tool that can change Canvas or something outside Canvas, a new credential): a plain summary the agent passes on to the instructor. Since 2.20.0 (#413) it no longer waits for approval; instead, in Claude Code, every run that changes Canvas asks the instructor to allow it.
 _Avoid_: Capability consent (the old approval step), permission, opt-in

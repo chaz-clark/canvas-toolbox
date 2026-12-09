@@ -24,6 +24,58 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID
 - **Tools (51):** 13 read, 30 local write, 1 Canvas content write, 7 Canvas grade/comment write
 
+- `build_deid_master.py` (ferpa-deid): Builds the course's de-id master, the local-only file that pairs each student with a de-id code.
+- `grader_deidentify_comments.py` (ferpa-deid): De-identifies the comment threads on submissions before the AI reads them.
+- `grader_deidentify_databricks.py` (ferpa-deid): De-identifies Databricks notebook submissions and pulls out their content for grading.
+- `grader_deidentify_docx.py` (ferpa-deid): De-identifies Word submissions before the AI reads them.
+- `grader_deidentify_gradebook.py` (ferpa-deid): De-identifies a gradebook export so it can be shared or worked on offline.
+- `grader_deidentify_jupyter.py` (ferpa-deid): De-identifies notebook submissions before the AI reads them.
+- `grader_deidentify_pdf.py` (ferpa-deid): De-identifies PDF submissions before the AI reads them.
+- `grader_deidentify_text.py` (ferpa-deid): De-identifies plain-text submissions before the AI reads them.
+- `grader_deidentify_xlsx.py` (ferpa-deid): Describes each Excel submission's sheets, formulas and formatting, names removed, for the AI to grade against.
+- `grader_join.py` (ferpa-deid): Joins the parts of a multi-part assignment by Canvas user ID, with any TA grades, into one AI-readable file with no names.
+- `grader_name_leak_check.py` (ferpa-deid): Checks de-identified files for any student name that slipped through.
+- `grader_reidentify.py` (ferpa-deid): Re-identifies grading results for the instructor's local-only review.
+- `grader_reidentify_gradebook.py` (ferpa-deid): Re-identifies a de-identified gradebook file so the instructor can import it into Canvas.
+- `grader_audit_workflow.py` (grading): Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value.
+- `grader_competency_grade.py` (grading): Gives each student the highest grade tier whose thresholds they all met, from the course's grading setup.
+- `grader_config_audit.py` (grading): Shows which assignments a grading setup points at, for the instructor to check before grading starts.
+- `grader_consensus.py` (grading): Combines several grading passes into one score per student and flags the ones that disagree for review.
+- `grader_correct.py` (grading): Corrects a grade already given, with the reason recorded, when the instructor asks for it.
+- `grader_export.py` (grading): Bundles the course's rubrics and grading setup to share with another instructor who teaches it.
+- `grader_fetch.py` (grading): Saves an assignment's submissions in its grading folder with no names in the file names, and gets the course's students for the name check.
+- `grader_fetch_gradebook.py` (grading): Saves a de-identified copy of the course's live gradebook in the course folder.
+- `grader_fetch_nq_responses.py` (grading): Saves each student's answers to a New Quiz in the grading folder.
+- `grader_fetch_resubmissions.py` (grading): Lists resubmissions that are waiting to be graded.
+- `grader_follow_share_url.py` (grading): Saves the chat transcripts behind shared AI chat links, so a submission that is only a link can be graded.
+- `grader_grade.py` (grading): Runs several AI grading passes on de-identified submissions.
+- `grader_gradebook_apply.py` (grading): Fills graded scores into a gradebook file for the instructor to import into Canvas.
+- `grader_import.py` (grading): Receives a grading bundle another instructor shared and sets it up in the course folder.
+- `grader_letter_comments.py` (grading): Sends comments the instructor wrote, with no grade, on an assignment for the students they name.
+- `grader_list_assignments.py` (grading): Lists the course's assignments so the right one can be picked for grading.
+- `grader_lowband_audit.py` (grading): Rechecks low grades for work the grader may have missed, before they reach students.
+- `grader_meta_summary.py` (grading): Shows each student's results across several assignments, by code, to spot patterns.
+- `grader_post_policy.py` (grading): Holds graded work hidden from students for review, then posts it when the instructor says so.
+- `grader_prep_answer_key.py` (grading): Turns the instructor's notebook answer key into a clean reference the grader can read, with secrets removed.
+- `grader_pull_ta_grades.py` (grading): Brings a TA's grades for an assignment into the course folder.
+- `grader_push.py` (grading): Updates grades and comments in Canvas from reviewed feedback, after the instructor confirms the review.
+- `grader_push_comments.py` (grading): Sends reviewed comments to students' submissions in Canvas.
+- `grader_quiz_clear_pending.py` (grading): Stops a quiz showing as waiting when the only thing holding it is a question worth zero points.
+- `grader_reconcile.py` (grading): Checks the grades students say they earned against the real gradebook, without names.
+- `grader_rubric.py` (grading): Reads an assignment's rubric in its grading folder and lists how each criterion can be checked.
+- `grader_rubric_fetch.py` (grading): Saves an assignment's Canvas rubric into its grading folder.
+- `grader_scaffold.py` (grading): Sets up the grading folder layout for one or more assignments.
+- `grader_setup.py` (grading): Gets the course folder ready to grade in one pass, and is safe to run again.
+- `grader_signals.py` (grading): Measures de-identified submissions for hints the grader can weigh, never as a score.
+- `grader_standing.py` (grading): Updates each student's standing in its own Canvas column from grades the instructor computed.
+- `grader_submission_health.py` (grading): Flags submissions that look broken rather than missing, so an upload failure isn't graded as missing work.
+- `grader_term_banks.py` (grading): Builds the words a student might use for each rubric criterion, so the grader doesn't miss work that's there.
+- `local_feedback_join.py` (grading): Adds student names to drafted feedback, local only, for a course with no Canvas connection.
+- `submission_history_fetch.py` (grading): Lists every attempt each student made on an assignment.
+- `sync_grading_protocol.py` (grading): Makes sure the course folder's rules point the AI to the grading protocol, so every grading session follows it.
+- `grader_print.py` (printing): Prints student work that needs a manual look, turning Word files into PDF first.
+- `grader_voice_samples.py` (voicing): Collects the instructor's own past feedback comments, names removed, for drafting a voicing profile.
+
 ## Student Support (`student-support`)
 
 Accommodations and Title IV engagement workflows involving individual students.
