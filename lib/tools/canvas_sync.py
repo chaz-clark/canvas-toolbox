@@ -52,7 +52,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import requests
 
@@ -152,8 +152,8 @@ _LAST_GET_ERROR = ""  # Canvas's text for the last refused GET (#646)
 
 def _get(endpoint: str, params: Optional[dict] = None) -> list | dict:
     """GET with automatic pagination."""
-    url = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
-    results = []
+    url: Optional[str] = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
+    results: list = []
     while url:
         resp = _http("GET", url, headers=_headers(), params=params, timeout=20)
         if resp.status_code >= 400:
@@ -252,12 +252,14 @@ def _canvas_text(kind: str, meta: dict) -> Optional[str]:
         return _pull_page(cid, meta.get("page_url"))
     if kind == "homepage":
         data = _get(f"/courses/{cid}/front_page")
-        ok = isinstance(data, dict) and not data.get("errors")
-        return (data.get("body") or "") if ok else None
+        if not isinstance(data, dict) or data.get("errors"):
+            return None
+        return data.get("body") or ""
     if kind == "syllabus":
         course = _get(f"/courses/{cid}?include[]=syllabus_body")
-        ok = isinstance(course, dict) and not course.get("errors")
-        return (course.get("syllabus_body") or "") if ok else None
+        if not isinstance(course, dict) or course.get("errors"):
+            return None
+        return course.get("syllabus_body") or ""
     if kind == "newquiz_sidecar":
         sidecar = _pull_new_quiz_sidecar(cid, meta.get("canvas_id"))
         return _item_text(kind, sidecar) if sidecar else None
@@ -265,8 +267,8 @@ def _canvas_text(kind: str, meta: dict) -> Optional[str]:
             "Discussion": _pull_discussion, "Quiz": _pull_quiz}.get(kind)
     if not pull or not meta.get("canvas_id"):
         return None
-    data = pull(cid, meta["canvas_id"])
-    return _item_text(kind, data) if data else None
+    pulled = pull(cid, meta["canvas_id"])
+    return _item_text(kind, pulled) if pulled else None
 
 
 def _version_checks(kind: str, meta: dict) -> list:
@@ -474,7 +476,8 @@ def _push_course_dates(meta: dict) -> tuple[bool, str]:
         return True, "no date fields in _course.json"
 
     _put(f"/courses/{CANVAS_COURSE_ID}", {"course": payload})
-    after = _get(f"/courses/{CANVAS_COURSE_ID}") or {}
+    after_raw = _get(f"/courses/{CANVAS_COURSE_ID}")
+    after = after_raw if isinstance(after_raw, dict) else {}  # single object; [] on error
     stuck = [f for f in payload if _norm_dt(after.get(f)) != _norm_dt(payload[f])]
     if not stuck:
         s, e = payload.get("start_at"), payload.get("end_at")
@@ -540,11 +543,12 @@ def _format_size(size_bytes: Optional[int]) -> str:
     """Human-readable byte count. Returns '?' if size_bytes is None."""
     if size_bytes is None:
         return "?"
+    size: float = size_bytes
     for unit in ("B", "KB", "MB", "GB"):
-        if size_bytes < 1024:
-            return f"{size_bytes:.1f} {unit}" if unit != "B" else f"{size_bytes} B"
-        size_bytes /= 1024
-    return f"{size_bytes:.1f} TB"
+        if size < 1024:
+            return f"{size:.1f} {unit}" if unit != "B" else f"{size} B"
+        size /= 1024
+    return f"{size:.1f} TB"
 
 
 def _parse_size(size_str: Optional[str]) -> Optional[int]:
@@ -649,7 +653,7 @@ def _local_path_for_file(file_meta: dict, folder_paths: dict) -> Path:
 # New Quizzes API helpers (separate base path: /api/quiz/v1/)
 # ---------------------------------------------------------------------------
 
-def _get_new_quiz(path: str) -> any:
+def _get_new_quiz(path: str) -> Any:
     """GET from the New Quizzes engine API (/api/quiz/v1/). Returns parsed JSON or None on error."""
     url = f"{CANVAS_BASE_URL}/api/quiz/v1{path}"
     try:
@@ -663,7 +667,7 @@ def _get_new_quiz(path: str) -> any:
         return {"error": str(e)}
 
 
-def _pull_new_quiz_sidecar(course_id: str, quiz_id: int) -> Optional[dict]:
+def _pull_new_quiz_sidecar(course_id: str, quiz_id: Optional[int]) -> Optional[dict]:
     """Pull New Quiz settings and items. Returns combined dict or None if inaccessible."""
     settings = _get_new_quiz(f"/courses/{course_id}/quizzes/{quiz_id}")
     if not settings or isinstance(settings, dict) and settings.get("error"):
@@ -841,7 +845,7 @@ def _discussion_json_to_md(discussion: dict) -> str:
 # Pull: Canvas → local files
 # ---------------------------------------------------------------------------
 
-def _pull_page(course_id: str, page_url: str) -> Optional[str]:
+def _pull_page(course_id: str, page_url: Optional[str]) -> Optional[str]:
     """Fetch page body HTML. Returns None on error."""
     data = _get(f"/courses/{course_id}/pages/{page_url}")
     if isinstance(data, list) or "body" not in data:
@@ -1584,7 +1588,7 @@ def _move_aside_stale_markdown(prior_md: set, new_md: set) -> list:
     return moved
 
 
-def _unindexed_markdown(index: dict, src_dir: Path = None) -> list:
+def _unindexed_markdown(index: dict, src_dir: Optional[Path] = None) -> list:
     """#672: Markdown files in course_src/ with no item in the index (made by hand,
     or left by an older refresh). Listed, never touched."""
     src_dir = src_dir or COURSE_SRC_DIR
@@ -1801,17 +1805,20 @@ def _read_all(url: str) -> tuple[list, str]:
     """(every item, "") from a Canvas list, or ([], why) when it couldn't be read.
     _get returns [] on an error; this checks each answer, so a failed read is never
     taken for an empty list."""
-    items, params, seen = [], {"per_page": 100}, set()
-    while url and url not in seen:
-        seen.add(url)
+    items: list = []
+    params: Optional[dict] = {"per_page": 100}
+    seen: set = set()
+    page_url: Optional[str] = url
+    while page_url and page_url not in seen:
+        seen.add(page_url)
         try:
-            resp = _http("GET", url, headers=_headers(), params=params, timeout=20)
+            resp = _http("GET", page_url, headers=_headers(), params=params, timeout=20)
             if resp.status_code >= 400:
                 return [], f"HTTP {resp.status_code}"
             items += resp.json() or []
         except _cr.requests.RequestException as exc:
             return [], f"Canvas didn't answer ({type(exc).__name__})"
-        url, params = resp.links.get("next", {}).get("url"), None
+        page_url, params = resp.links.get("next", {}).get("url"), None
     return items, ""
 
 
@@ -1918,7 +1925,8 @@ def cmd_migrate_from(source_course_id: str, new_course_id: str,
     while waited < timeout_s:
         time.sleep(5)
         waited += 5
-        st = _get(f"/courses/{new_course_id}/content_migrations/{mig_id}") or {}
+        st_raw = _get(f"/courses/{new_course_id}/content_migrations/{mig_id}")
+        st = st_raw if isinstance(st_raw, dict) else {}  # single object; [] on error
         state = st.get("workflow_state", "?")
         if state in ("completed", "failed"):
             print(f"  migration {state} after {waited}s")

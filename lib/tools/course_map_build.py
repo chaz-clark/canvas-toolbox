@@ -75,6 +75,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any
 
 import requests
 from dotenv import load_dotenv
@@ -244,7 +245,7 @@ def detect_class_cadence(assignments: list[dict],
     if override:
         return override
     DAY_LETTER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    dow_count = Counter()
+    dow_count: Counter[int] = Counter()
     for a in assignments:
         if not a.get("published"):
             continue
@@ -488,6 +489,8 @@ def build_local_data(course_dir: str) -> dict:
 def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
     """data=None → blank template. data=dict → Canvas-filled. Returns (md, gaps)."""
     BLANK = data is None
+    # Narrowed view for the Canvas-filled branches (only read when not BLANK).
+    filled: dict = data if data is not None else {}
     L = []
     def w(s=""): L.append(s)
     gaps = []
@@ -506,12 +509,12 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
           "— works for any institution running an AoL-style course-design track. Use the companion "
           "filler tool (`course_map_build.py`) to populate Canvas-derivable fields automatically.")
     else:
-        course = data["course"]
+        course = filled["course"]
         course_name = course.get("name", "Course")
         course_code = course.get("course_code", "[Course Code]")
         w(f"# {course_code} — {course_name} · Course Map & Schedule")
         w()
-        w(f"**Mode:** *[fill in]* · *Generated {now_iso}* · *Canvas course `{data['course_id']}`*")
+        w(f"**Mode:** *[fill in]* · *Generated {now_iso}* · *Canvas course `{filled['course_id']}`*")
         w()
         w("> Canvas-derivable sections are filled; **prose sections are write-in by design** "
           "(Architect's Analysis, Pacing Reflection, AI Opportunities/Vulnerabilities, Lesson Topics). "
@@ -534,7 +537,7 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
             w(f"| {i} | _[CLO text]_ | _[Cognitive / Affective / Psychomotor]_ | _[Bloom level]_ |")
         w("| *(add more rows as needed)* | | | |")
     else:
-        syl = data.get("syllabus_los") or []
+        syl = filled.get("syllabus_los") or []
         if syl:
             for i, lo in enumerate(syl, 1):
                 w(f"| {i} | {lo} | {classify_domain(lo)} | {classify_bloom(lo)} |")
@@ -574,8 +577,8 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
         for i in range(5):
             w(f"| _[name]_ | _[Performance / Summative / Recall / Formative]_ | _[CLOs e.g. 1,3]_ | _[e.g. Cognitive/Create]_ | _[paragraph: 2–3 sentences on AI co-pilot patterns]_ | _[paragraph: 2–3 sentences on ghost-writer risks]_ |")
     else:
-        clo_keys = clo_keywords_from_clos(data.get("syllabus_los") or [])
-        key_assess_raw = [a for a in data["assignments"]
+        clo_keys = clo_keywords_from_clos(filled.get("syllabus_los") or [])
+        key_assess_raw = [a for a in filled["assignments"]
                           if (a.get("points_possible") or 0) >= 50 and a.get("published")]
         family_groups = defaultdict(list)
         for a in key_assess_raw:
@@ -686,9 +689,9 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
         for wk in range(1, 15):
             w(f"| {wk} | _[Module / Sprint name]_ | _[verb-led: 'Apply X. Calculate Y.']_ | _[minor items]_ | _[key assessments]_ |")
     else:
-        start_dt = derive_start(data)
-        assigns_by_week = group_assignments_by_week(data["assignments"], start_dt)
-        modules = data["modules"]
+        start_dt = derive_start(filled)
+        assigns_by_week = group_assignments_by_week(filled["assignments"], start_dt)
+        modules = filled["modules"]
         module_week_map = {}
         for i, m in enumerate(modules):
             name = m.get("name") or ""
@@ -748,8 +751,8 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
         w("| *(repeat per module)* | | | | | | | |")
         w()
     else:
-        modules = data["modules"]
-        syl_los = data.get("syllabus_los") or []
+        modules = filled["modules"]
+        syl_los = filled.get("syllabus_los") or []
         clo_keys = clo_keywords_from_clos(syl_los)
         clo_count = max(len(syl_los), 5) if syl_los else 5
 
@@ -770,7 +773,7 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
                 (it.get("title") for it in items
                  if it.get("type") == "Page" and "overview" in (it.get("title") or "").lower()),
                 None)
-            mlos = extract_mlos(data["overview_bodies"].get(overview_title, "")) if overview_title else []
+            mlos = extract_mlos(filled["overview_bodies"].get(overview_title, "")) if overview_title else []
             clos_for_module = set()
             for mlo in mlos:
                 for n in clo_hits(mlo, clo_keys):
@@ -791,7 +794,7 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
         w("---")
         w()
 
-        assign_by_id = {a["id"]: a for a in data["assignments"]}
+        assign_by_id = {a["id"]: a for a in filled["assignments"]}
         module_bloom_levels = []
         EXCLUDE = ("do not publish", "teaching notes", "textbook information")
         for i, mname, _clos, mlos, items in module_data:
@@ -864,9 +867,9 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
         levels = [l for l, _ in BLOOM]
         w("| Module | " + " | ".join(levels) + " | Highest |")
         w("|" + "---|" * (len(levels) + 2))
-        for i, mname, blooms in module_bloom_levels:
-            row = ["✓" if l in blooms else "" for l in levels]
-            highest = blooms[-1] if blooms else "—"
+        for i, mname, ladder in module_bloom_levels:
+            row = ["✓" if l in ladder else "" for l in levels]
+            highest = ladder[-1] if ladder else "—"
             w(f"| M{i}: {mname[:35]} | " + " | ".join(row) + f" | **{highest}** |")
         w()
 
@@ -895,11 +898,11 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
             w("> *Holiday / special note this week:* _[write-in if any]_")
             w()
     else:
-        start_dt = derive_start(data)
-        assigns_by_week = group_assignments_by_week(data["assignments"], start_dt)
+        start_dt = derive_start(filled)
+        assigns_by_week = group_assignments_by_week(filled["assignments"], start_dt)
         cadence_override = os.environ.get("CLASS_DAYS", "").strip()
         cadence_override_list = [s.strip() for s in cadence_override.split(",") if s.strip()] if cadence_override else None
-        DAYS = detect_class_cadence(data["assignments"], cadence_override_list)
+        DAYS = detect_class_cadence(filled["assignments"], cadence_override_list)
         DAY_IDX = {"Mon": 0, "Tue": 1, "Wed": 2, "Thu": 3, "Fri": 4, "Sat": 5, "Sun": 6}
 
         def row_for_dow(dow_int):
@@ -931,7 +934,7 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
             w("|---|---|---|---|---|")
 
             wk_items = assigns_by_week.get(wk, [])
-            row_buckets = {d: {"prepare": [], "in_class": [], "assignment": [], "date": None}
+            row_buckets: dict[str, dict[str, Any]] = {d: {"prepare": [], "in_class": [], "assignment": [], "date": None}
                           for d in DAYS}
             for a in wk_items:
                 name = a.get("name", "?")
@@ -941,9 +944,9 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
                 date_label = "—"
                 if due_iso:
                     try:
-                        d = datetime.fromisoformat(due_iso.replace("Z", "+00:00"))
-                        dow = d.weekday()
-                        date_label = d.strftime("%b %d")
+                        due_dt = datetime.fromisoformat(due_iso.replace("Z", "+00:00"))
+                        dow = due_dt.weekday()
+                        date_label = due_dt.strftime("%b %d")
                     except Exception:
                         pass
                 row_key = row_for_dow(dow) if dow is not None else (DAYS[-1] if DAYS else "Sun")
@@ -996,8 +999,8 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
         w("Top 4 weeks are flagged ⚠️. Use this as the data backbone for your reflection prose.]_")
         w()
     else:
-        start_dt = derive_start(data)
-        assigns_by_week = group_assignments_by_week(data["assignments"], start_dt)
+        start_dt = derive_start(filled)
+        assigns_by_week = group_assignments_by_week(filled["assignments"], start_dt)
         max_pts = max((sum((a.get("points_possible") or 0) for a in assigns_by_week.get(wk, []))
                       for wk in range(1, 15)), default=1) or 1
         loads = sorted([(wk, sum((a.get('points_possible') or 0) for a in assigns_by_week.get(wk, [])),
@@ -1074,7 +1077,7 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
         w()
         w("### 6.3 Methodology")
         w()
-        w(f"- **Data source:** Canvas REST API against course `{data['course_id']}`.")
+        w(f"- **Data source:** Canvas REST API against course `{filled['course_id']}`.")
         w(f"- **Week mapping:** prefers `W##` prefix in assignment name; falls back to due-date relative to derived start (course `start_at` if set, else earliest published due-date walked back to Monday).")
         w(f"- **Bloom classification:** verb-matched, highest match wins (heuristic — verify).")
         w(f"- **CLO link heuristic:** keyword match against CLO terms (heuristic — verify).")
@@ -1095,7 +1098,7 @@ def emit_report(data: dict | None = None) -> tuple[str, list[dict]]:
 try:
     from _canvas_mode import is_offline_mode as _is_offline
 except ImportError:
-    def _is_offline() -> bool:
+    def _is_offline(env: Any = None) -> bool:
         return False
 
 
