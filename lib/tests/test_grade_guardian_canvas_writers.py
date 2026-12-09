@@ -25,7 +25,7 @@ def _always_tools():
     out = set()
     for f in (ROOT / "agent-packages").glob("*/manifest.yaml"):
         out |= {Path(t["command"]).name for t in yaml.safe_load(f.read_text())["tools"]
-                if t["approval"] == "always"}
+                if t["approval"] == "always" and t["effect"].startswith("canvas_")}
     return out
 
 
@@ -59,6 +59,8 @@ def test_every_listed_flag_is_one_the_tool_really_has(name):
     "uv run python lib/tools/canvas_quiz_questions.py --clear quiz.json",
     "uv run python lib/tools/canvas_sync.py --upload syllabus.pdf",
     "uv run python lib/tools/canvas_sync.py --set-todo-dates dates.json",
+    # It re-saves overrides on every run except a dry run.
+    "uv run python lib/tools/fix_group_override_recalc.py --course-id 1 --student-id 5",
 ])
 def test_a_write_run_asks(cmd):
     reason = gg.ask_reason("Bash", {"command": cmd})
@@ -75,6 +77,9 @@ def test_a_write_run_asks(cmd):
     "uv run python lib/tools/grader_post_policy.py --assignment-id 7 --release",
     "uv run python lib/tools/grader_quiz_mirror.py --spec s.json",
     "uv run python lib/tools/canvas_sync.py --pull-files",
+    "uv run python lib/tools/fix_group_override_recalc.py --course-id 1 --student-id 5 --dry-run",
+    "uv run python lib/tools/fix_group_override_recalc.py --course-id 1 --student-id 5 --dry",
+    "uv run python lib/tools/github_actions_setup.py --repo o/c",
 ])
 def test_a_preview_or_a_read_doesnt_ask(cmd):
     assert gg.ask_reason("Bash", {"command": cmd}) is None
@@ -92,3 +97,21 @@ def test_the_hook_emits_an_ask_for_a_write_run():
                        capture_output=True, text=True, timeout=30)
     out = json.loads(r.stdout)["hookSpecificOutput"]
     assert r.returncode == 0 and out["permissionDecision"] == "ask"
+
+
+@pytest.mark.parametrize("cmd", [
+    "uv run python lib/tools/github_actions_setup.py --repo o/c --apply --yes",
+    "uv run python lib/tools/github_actions_setup.py --repo o/c --app --yes",
+])
+def test_copying_settings_to_github_asks(cmd):
+    reason = gg.ask_reason("Bash", {"command": cmd})
+    assert reason and "GitHub" in reason and "token" in reason
+    assert "Allow" in reason and "Deny" in reason
+
+
+def test_every_outside_service_writer_in_the_packages_asks():
+    out = set()
+    for f in (ROOT / "agent-packages").glob("*/manifest.yaml"):
+        out |= {Path(t["command"]).name for t in yaml.safe_load(f.read_text())["tools"]
+                if t["effect"] == "external_write"}
+    assert out and out == set(gg.OUTSIDE_WRITERS)

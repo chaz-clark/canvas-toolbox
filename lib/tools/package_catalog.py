@@ -35,6 +35,7 @@ EFFECT_LABELS = {
     "canvas_content_write": "Canvas content write",
     "canvas_grade_comment_write": "Canvas grade/comment write",
     "canvas_student_intervention": "Canvas per-student intervention",
+    "external_write": "outside-service write",
 }
 
 

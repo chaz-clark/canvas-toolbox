@@ -78,6 +78,7 @@ NOT_A_WRITE_ON_ITS_OWN = {
     ("canvas_shell_create.py", "--draft"): "the item to create; created only with --apply",
     ("canvas_shell_create.py", "--publish"): "what to publish; published only with --apply",
     ("canvas_sync.py", "--overwrite"): "with --update: which files to send anyway",
+    ("fix_group_override_recalc.py", "--dry-run"): "the one run that doesn't write: it only lists the overrides",
     ("exempt_by_date.py", "--undo"): "takes excused status back only with --apply",
     ("grader_correct.py", "--post"): "posts only after --update sent grades",
     ("grader_standing.py", "--post"): "posts only after --update sent the standing",

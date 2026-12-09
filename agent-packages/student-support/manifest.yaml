@@ -36,6 +36,11 @@ tools:
   effect: canvas_student_intervention
   data_class: student_submission
   approval: always
+- id: fix-group-override-recalc
+  command: lib/tools/fix_group_override_recalc.py
+  effect: canvas_student_intervention
+  data_class: student_accommodation
+  approval: always
 - id: course-engagement-audit
   command: lib/tools/course_engagement_audit.py
   effect: read

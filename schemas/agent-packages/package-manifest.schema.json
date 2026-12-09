@@ -170,7 +170,8 @@
         "local_write",
         "canvas_content_write",
         "canvas_grade_comment_write",
-        "canvas_student_intervention"
+        "canvas_student_intervention",
+        "external_write"
       ]
     },
     "dataClass": {
