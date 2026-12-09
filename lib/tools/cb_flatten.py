@@ -778,7 +778,7 @@ def clone_constitution(clone: Path) -> str:
 def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
     """Decide what AGENTS.md needs, without writing anything. One of:
       no-clone-agents-md   the clone has no AGENTS.md — nothing to do
-      fresh                no course AGENTS.md yet — write the clone's directly
+      fresh                no course AGENTS.md yet — write the course copy directly
       up-to-date           toolkit half already matches the clone — no merge needed
       merge-pending        AGENTS.merge.md already exists from a prior, unfinished
                             merge — do NOT overwrite it with a second backup
@@ -847,7 +847,8 @@ def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
 # ---------------------------------------------------------------------------
 
 def verify_agents_md(course_root: Path, clone: Path) -> tuple[bool, str]:
-    """Toolkit half of the course's AGENTS.md is byte-identical to the clone's —
+    """Toolkit half of the course's AGENTS.md is byte-identical to the clone's course
+    copy (its AGENTS.md without the toolkit-only sections, #789) —
     the same contract `merge_cleanup.py` enforces right after a merge, checked
     here on every update so drift is caught even outside a merge cycle."""
     target = course_root / "AGENTS.md"
@@ -864,7 +865,7 @@ def verify_agents_md(course_root: Path, clone: Path) -> tuple[bool, str]:
                        "so the course copy wasn't checked")
     intact = toolkit_half.rstrip() == src_text.rstrip()
     return intact, (
-        "constitution is byte-identical to source" if intact
+        "constitution is byte-identical to the toolkit's course copy" if intact
         else "CONSTITUTION ALTERED — course AGENTS.md's toolkit half does not "
              "match the clone's"
     )
@@ -1143,8 +1144,8 @@ def main() -> int:
               "lib/tools/merge_cleanup.py` — it decides whether the merge may be "
               "kept, not you.")
     elif agents_status == "skip-bad-markers":
-        print("    ↳ left alone: the toolkit's AGENTS.md has an unmatched toolkit-only "
-              "marker. Report it with cb_report_bug.py; the course's rules are unchanged.")
+        print("    ↳ the course's rules are unchanged: the toolkit's AGENTS.md has an "
+              "unmatched toolkit-only marker. Report it (cb_report_bug.py).")
     elif agents_status == "merge-pending":
         print("    ↳ an earlier merge never finished. Resolve AGENTS.merge.md "
               "(same instructions as above) before this repo is considered current.")
