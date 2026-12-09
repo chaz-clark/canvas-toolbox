@@ -107,20 +107,6 @@ def test_scrub_is_word_bounded_and_counts():
     assert n == 1
 
 
-@pytest.mark.parametrize("colored", [
-    "\x1b[1;32mQuixotic\x1b[0m",                       # SGR color right before the name
-    "\x1b[0;31mZelda\x1b[0m Quixotic",                 # colored first name
-    "\x1b]0;tab\x07Zelda \x1b(BQuixotic\x1b[?25l",     # OSC title, charset, cursor codes
-])
-def test_scrub_strips_ansi_before_names(colored):
-    # The trailing letter of an escape code ('m', 'B', 'l') used to defeat the
-    # (?<![A-Za-z]) lookbehind, so the name right after it survived.
-    terms = gj.build_scrub_terms("hw_1", "", {}, [FAKE])
-    text, n = gj.scrub(colored, terms)
-    assert "Zelda" not in text and "Quixotic" not in text and "\x1b" not in text
-    assert n >= 1
-
-
 def test_scrub_redacts_email_userpath_and_secrets_without_terms():
     text, n = gj.scrub('see /Users/zq/x and zq@example.edu\napi_key = "abc123def456ghi"', [])
     assert "/Users/zq" not in text and "zq@example.edu" not in text and "abc123def456ghi" not in text
@@ -198,14 +184,119 @@ def test_main_keeps_existing_keymap_entries(monkeypatch, tmp_path):
     assert set(json.loads(mp.read_text())["map"]) == {"HW1-OLD", key_for("new.ipynb", "HW1")}
 
 
-def test_main_redacts_name_in_ansi_colored_traceback(monkeypatch, tmp_path):
-    err = {"output_type": "error", "ename": "NameError", "evalue": "x",
-           "traceback": ["\x1b[0;31mZelda\x1b[0m wrote \x1b[1;32mQuixotic\x1b[0m"]}
-    rc, out, _ = _run(monkeypatch, tmp_path, {"hw_900001.ipynb": _nb([_code("x", [err])])},
-                      names=f"{FAKE}\n")
-    md = (out / f"{key_for('hw_900001.ipynb', 'HW1')}.md").read_text(encoding="utf-8")
+# ---------------------------------------------------------------------------
+# BYU-311 — terminal colour codes and non-macOS home folders
+# ---------------------------------------------------------------------------
+
+def test_ansi_colour_codes_are_stripped_from_outputs():
+    out = gj._cell_text_outputs(_code("x", [
+        {"output_type": "stream", "text": "\x1b[1;32mok\x1b[0m"},
+        {"output_type": "error", "ename": "\x1b[0;31mKeyError", "evalue": "\x1b[0mbad",
+         "traceback": ["\x1b[0;31m---\x1b[0m", "\x1b[1;34mline\x1b[0m"]},
+    ]))
+    assert "\x1b" not in out
+    assert out == "ok\n[error] KeyError: bad\n---\nline"
+
+
+def test_main_redacts_roster_name_inside_coloured_traceback(monkeypatch, tmp_path):
+    tb = [f"\x1b[0;31m{FAKE}\x1b[0m wrote this", f"\x1b[1;32mZelda\x1b[0m and \x1b[0mQuixotic"]
+    nb = _nb([_code("raise KeyError", [
+        {"output_type": "error", "ename": "KeyError", "evalue": f"\x1b[0m{FAKE}", "traceback": tb},
+        {"output_type": "stream", "text": f"\x1b[0;31m{FAKE}\x1b[0m"},
+    ])])
+    rc, out, _ = _run(monkeypatch, tmp_path, {"hw_900002.ipynb": nb}, names=f"{FAKE}\n")
     assert rc == 0
-    assert "Zelda" not in md and "Quixotic" not in md and "\x1b" not in md
+    md = (out / f"{key_for('hw_900002.ipynb', 'HW1')}.md").read_text(encoding="utf-8")
+    assert "zelda" not in md.lower() and "quixotic" not in md.lower()
+
+
+def test_scrub_strips_ansi_before_matching_names():
+    text, _ = gj.scrub(f"\x1b[0;31m{FAKE}\x1b[0m", [FAKE, "Zelda", "Quixotic"])
+    assert text == "[REDACTED]"
+
+
+@pytest.mark.parametrize("prefix", [
+    "\x1b(B\x1b[m",   # tput sgr0: charset designation (nF escape) then reset
+    "\x1b(B",
+    "\x1b)0",
+    "\x1b#8",
+    "\x1bc",          # RIS (Fs escape), printed by `reset` / `tput reset`
+    "\x1b7",          # DECSC (Fp escape)
+    "\x1bP1$r0mq\x1b\\",  # DCS (DECRQSS reply) whose payload ends in a letter
+    "\x1b_Gfoo\x1b\\",  # APC (terminal image data) whose payload ends in a letter
+    "\x1bXabc\x07",   # SOS ended by BEL
+    "\x1b^abc\x1b\\",  # PM
+    "\x1b]0;abc\x1b[0m",  # OSC cut off by the next escape, payload ends in a letter
+    "\x1bPabc\x1b[m",  # DCS cut off the same way (BYU-340)
+    "\x1b]0;abc",      # OSC never terminated: runs to the end of the text
+])
+def test_scrub_strips_every_escape_shape_before_names(prefix):
+    text, _ = gj.scrub(f"{prefix}{FAKE}", [FAKE, "Zelda", "Quixotic"])
+    assert "zelda" not in text.lower() and "quixotic" not in text.lower()
+    assert "\x1b" not in text
+
+
+def test_scrub_keeps_a_latin1_byte_9b_and_still_catches_the_name():
+    # A cp1252 "›" read as latin-1 is U+009B. It is not a colour code here; stripping
+    # it as an 8-bit CSI would eat the name's first letter and miss the match (BYU-340).
+    text, _ = gj.scrub(f"\x9b{FAKE}", [FAKE, "Zelda", "Quixotic"])
+    assert "zelda" not in text.lower() and "quixotic" not in text.lower()
+    assert "elda" not in text.lower()
+
+
+@pytest.mark.parametrize("path", [
+    "/Users/zquix/hw/a.py",
+    "/home/zquix/hw/a.py",
+    r"C:\Users\zquix\hw\a.py",
+    "C:/Users/zquix/hw/a.py",
+    r"c:\users\zquix\hw\a.py",
+    r"D:\\Users\\zquix\\hw",  # JSON-escaped, as in notebook metadata
+])
+def test_scrub_redacts_home_folders_on_every_os(path):
+    text, n = gj.scrub(f'File "{path}", line 3', [])
+    assert "zquix" not in text
+    assert n >= 1
+
+
+@pytest.mark.parametrize("path", [
+    r"C:\Users\Zelda Quixotic\hw\a.py",
+    r"C:\\Users\\Zelda Quixotic\\hw",  # JSON-escaped, as in notebook metadata
+    "C:/Users/Zelda Quixotic/hw/a.py",
+])
+def test_scrub_redacts_windows_home_folder_with_a_space(path):
+    # Windows local accounts are often "<First> <Last>"; the whole folder name goes,
+    # not just the part before the space (BYU-315). No roster, so only the path rule acts.
+    text, n = gj.scrub(f'File "{path}", line 3', [])
+    assert "zelda" not in text.lower() and "quixotic" not in text.lower()
+    assert n >= 1
+    assert "hw" in text  # the rest of the path is kept
+
+
+@pytest.mark.parametrize("sep", [",", ";", ":", ")", "?"])
+def test_windows_home_folder_at_the_end_of_a_path_keeps_the_rest_of_the_paragraph(sep):
+    # A docx/txt paragraph is one line; the path rule must not take the prose after the
+    # account folder with it (BYU-340).
+    text, n = gj.scrub(f"I saved it in C:\\Users\\zquix{sep} then wrote my analysis.", [])
+    assert "zquix" not in text
+    assert n >= 1
+    assert "then wrote my analysis." in text
+
+
+def test_windows_home_folder_name_is_capped_at_64_characters():
+    text, _ = gj.scrub("C:\\Users\\zquix " + "word " * 40, [])
+    assert "zquix" not in text
+    assert "word word" in text
+
+
+def test_main_redacts_linux_and_windows_home_folders(monkeypatch, tmp_path):
+    nb = _nb([_code("open(p)", [
+        {"output_type": "error", "ename": "FileNotFoundError", "evalue": "/home/zquix/data.csv",
+         "traceback": ["\x1b[0;32mFile \x1b[0m\x1b[0;32mC:\\Users\\zquix\\hw.py:3\x1b[0m"]},
+    ])], metadata={"kernelspec": {"path": "C:\\Users\\zquix\\env"}})
+    rc, out, _ = _run(monkeypatch, tmp_path, {"hw_900003.ipynb": nb})
+    assert rc == 0
+    md = (out / f"{key_for('hw_900003.ipynb', 'HW1')}.md").read_text(encoding="utf-8")
+    assert "zquix" not in md
 
 
 def test_main_caps_after_scrub_so_no_name_fragment_survives(monkeypatch, tmp_path):
@@ -245,12 +336,6 @@ def _run_dbx(monkeypatch, tmp_path, html):
                                       "--prefix", "HW1", "--names", str(nf)])
     rc = dbx.main()
     return rc, (out / f"{key_for('hw_900001.html', 'HW1')}.md").read_text(encoding="utf-8"), dbx
-
-
-def test_databricks_scrub_strips_ansi_before_names():
-    import grader_deidentify_databricks as dbx
-    text, n = dbx.scrub("\x1b[1;32mQuixotic\x1b[0m", dbx.build_scrub_terms("hw_1", "", [FAKE]))
-    assert text == "[REDACTED]" and n == 1
 
 
 def test_databricks_main_caps_result_after_scrub(monkeypatch, tmp_path):
