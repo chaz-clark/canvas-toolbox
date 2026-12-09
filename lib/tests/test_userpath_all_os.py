@@ -3,9 +3,9 @@
 As an instructor, I want student file paths from any OS to have the username
 removed before AI grading, so that a student's login name never reaches the model.
 
-USERPATH_RE (grader_deidentify_databricks) was case-sensitive and Mac-only:
-lowercase /users (a real path on case-insensitive APFS), Windows C:\\Users and
-Linux /home paths passed through unchanged. A Windows account folder is often
+USERPATH_RE (grader_deidentify_databricks) matched /Users/ with a capital U only,
+so a lowercase /users path (real on case-insensitive APFS) passed through unchanged;
+Windows C:\\Users and Linux /home paths were already covered by #771. A Windows account folder is often
 "<First> <Last>"; the whole folder name goes, not just the part before the space
 (BYU-352). Every scrubber imports the one regex, so each is checked here.
 """
@@ -92,6 +92,7 @@ def test_windows_home_folder_mid_sentence_over_redacts_up_to_64_characters(scrub
     "/Users/",            # no username segment
     "my_users/list.txt",  # 'users' as an ordinary folder name, not a home root
     "homework/a.py",
+    "see /Home/Index view",  # a web route; Linux /home is case-sensitive
 ])
 def test_userpath_leaves_non_home_paths(scrub, text):
     assert scrub(text) == (text, 0)
