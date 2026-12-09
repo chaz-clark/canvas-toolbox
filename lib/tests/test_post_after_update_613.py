@@ -40,7 +40,7 @@ def _common(monkeypatch, mod, state):
     monkeypatch.setattr(mod.requests, "put", lambda *a, **k: _R(200, {}))
     monkeypatch.setattr(mod, "fetch_submissions", lambda *a, **k: [
         {"user_id": 1, "grade": None, "score": None, "posted_at": None}])
-    monkeypatch.setattr(mod, "guard_enforce", None, raising=False)
+    monkeypatch.setattr(mod, "guard_enforce", lambda *a, **k: None)
     monkeypatch.setattr(mod, "standing_push_decision", lambda *a: "go")
     monkeypatch.setattr(gp, "assignment_posts_manually", lambda *a: state["manual"])
     monkeypatch.setattr(gp, "post_assignment_grades",

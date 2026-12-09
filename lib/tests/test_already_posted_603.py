@@ -119,7 +119,7 @@ def correct(monkeypatch, tmp_path):
         {"user_id": 1, "grade": None, "score": None, "posted_at": POSTED},
         {"user_id": 2, "grade": None, "score": None, "posted_at": None}])
     monkeypatch.setattr(gc, "assignment_posts_manually", lambda *a: state["manual"])
-    monkeypatch.setattr(gc, "guard_enforce", None, raising=False)
+    monkeypatch.setattr(gc, "guard_enforce", lambda *a, **k: None)
     monkeypatch.setattr(gc, "standing_push_decision", lambda *a: "go")
 
     def put(url, data=None, **k):
@@ -176,7 +176,7 @@ def comments(monkeypatch, tmp_path):
         502: {"user_id": 502, "posted_at": None, "submission_comments": []}})
     monkeypatch.setattr(gpc, "fetch_assignment_lock_state", lambda *a: {"locked_now": False})
     monkeypatch.setattr(gpc, "assignment_posts_manually", lambda *a: state["manual"])
-    monkeypatch.setattr(gpc, "guard", None)
+    monkeypatch.setattr(gpc.guard, "enforce", lambda *a, **k: None)
 
     def put(url, data=None, **kw):
         state["puts"].append(url)

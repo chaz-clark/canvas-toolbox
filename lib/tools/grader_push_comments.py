@@ -96,10 +96,7 @@ try:
 except ImportError:
     pass
 
-try:
-    import canvas_course_guard as guard
-except ImportError:
-    guard = None
+import canvas_course_guard as guard
 
 # Reuse the existing write-path guards rather than reimplementing them
 # (issues #61 / #62 / #63 / #65).
@@ -404,12 +401,11 @@ def main() -> int:
         print("\nNothing to send to Canvas.")
         return 0
 
-    if guard is not None:
-        try:
-            guard.enforce(base, headers, cid, mode="write",
-                          allow_override=args.allow_enrolled, label="comment target course")
-        except SystemExit:
-            raise
+    try:
+        guard.enforce(base, headers, cid, mode="write",
+                      allow_override=args.allow_enrolled, label="comment target course")
+    except SystemExit:
+        raise
 
     # Gates (same vocabulary as grader_push).
     if locked_resubmit and not args.allow_locked_resubmit and not args.yes:

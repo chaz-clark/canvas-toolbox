@@ -62,10 +62,7 @@ try:
 except ImportError:
     __version__ = "0.0.0+unknown"
 
-try:
-    from canvas_course_guard import enforce as guard_enforce
-except ImportError:
-    guard_enforce = None
+from canvas_course_guard import enforce as guard_enforce
 
 from grader_push import _env_canvas
 from _quiz_kind import classify_assignment_shape
@@ -280,8 +277,7 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
         print("\nDry run — nothing written. Add --apply to clear the flag.")
         return 0
 
-    if guard_enforce:
-        guard_enforce(base, headers, cid, mode="write", allow_override=allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write", allow_override=allow_enrolled)
 
     cleared, failed = 0, 0
     for s in ready:
@@ -362,8 +358,7 @@ def main() -> int:
         print("\nDry run — nothing written. Add --apply to clear the flag.")
         return 0
 
-    if guard_enforce:
-        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
 
     cleared, failed = 0, 0
     for s in pending:

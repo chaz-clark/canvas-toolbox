@@ -44,7 +44,7 @@ def canvas(monkeypatch, tmp_path):
         "user_id": UID, "submission_comments": [{"comment": c} for c in state["existing"]]}})
     monkeypatch.setattr(gpc, "fetch_assignment_lock_state", lambda *a: {"locked_now": False})
     monkeypatch.setattr(gpc, "assignment_posts_manually", lambda *a: False)  # no Canvas here
-    monkeypatch.setattr(gpc, "guard", None)
+    monkeypatch.setattr(gpc.guard, "enforce", lambda *a, **k: None)
 
     def put(url, data=None, **kw):
         state["puts"].append(data["comment[text_comment]"])

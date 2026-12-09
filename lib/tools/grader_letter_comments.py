@@ -47,10 +47,7 @@ try:
 except ImportError:
     __version__ = "0.0.0+unknown"
 
-try:
-    from canvas_course_guard import enforce as guard_enforce
-except ImportError:
-    guard_enforce = None
+from canvas_course_guard import enforce as guard_enforce
 
 # Reuse the sibling standing tool's env, roster resolution, column picker, and the
 # --yes/TTY decision — one source of truth for the parts that must not drift.
@@ -192,8 +189,7 @@ def main() -> int:
         print("Aborted — re-run with --yes once the instructor confirms the comments.")
         return 1
 
-    if guard_enforce:
-        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
 
     if decision == "prompt":
         print(f"\nThis posts {len(plan)} instructor comment(s) to the LIVE course {cid}.")

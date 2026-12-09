@@ -233,7 +233,7 @@ def _retract(monkeypatch, tmp_path, answers):
     monkeypatch.setattr(gp, "resolve_challenge_dir", lambda *a, **k: tmp_path)
     monkeypatch.setattr(gp, "fetch_submissions", lambda *a, **k: [])
     monkeypatch.setattr(gp, "resolve_user_id", lambda fname, subs: {"f1": 1, "f2": 2}[fname])
-    monkeypatch.setattr(gp, "guard_enforce", None)
+    monkeypatch.setattr(gp, "guard_enforce", lambda *a, **k: None)
     seq = list(answers)
 
     def delete(url, **k):

@@ -86,10 +86,7 @@ try:
 except ImportError:
     __version__ = "0.0.0+unknown"
 
-try:
-    from canvas_course_guard import enforce as guard_enforce
-except ImportError:
-    guard_enforce = None
+from canvas_course_guard import enforce as guard_enforce
 
 try:
     from _env_loader import load_env
@@ -326,7 +323,7 @@ def main() -> int:
     headers = {"Authorization": f"Bearer {tok}"}
 
     write = args.create or args.rebuild
-    if guard_enforce and write:
+    if write:
         guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
 
     # SOURCE = only the New Quizzes (external_tool); never own Classic mirrors (online_quiz) — else duplicates

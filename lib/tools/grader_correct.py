@@ -76,10 +76,7 @@ try:
 except ImportError:
     __version__ = "0.0.0+unknown"
 
-try:
-    from canvas_course_guard import enforce as guard_enforce
-except ImportError:
-    guard_enforce = None
+from canvas_course_guard import enforce as guard_enforce
 
 # One source of truth for the parts that must not drift: env/auth, roster
 # resolution, the --yes/TTY decision, grade classification, the comment ledger,
@@ -465,8 +462,7 @@ def main() -> int:
         print("Nothing to write (all values already current).")
         return 0
 
-    if guard_enforce:
-        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
 
     decision = standing_push_decision(args.yes, sys.stdin.isatty())
     if decision == "needs-yes":

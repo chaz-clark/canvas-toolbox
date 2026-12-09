@@ -46,7 +46,7 @@ def test_with_no_score_as_entered_there_is_nothing_to_send():
 def canvas(monkeypatch):
     state = {"subs": [LATE, ON_TIME], "policy": POLICY, "sent": [], "after": {}}
     monkeypatch.setattr(gaw, "_canvas_env", lambda c: ("t", "42", "https://c.test"))
-    monkeypatch.setattr(gaw, "guard_enforce", None, raising=False)
+    monkeypatch.setattr(gaw, "guard_enforce", lambda *a, **k: None)
     monkeypatch.setattr(gaw, "fetch_submissions", lambda *a: state["subs"])
     monkeypatch.setattr(gaw, "fetch_assignment_meta",
                         lambda *a: {"points_possible": 10, "grading_type": "points"})
