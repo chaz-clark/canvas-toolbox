@@ -45,7 +45,8 @@ def test_audit_workload_basic():
     items = [_asgn(due=_week(2026, i)) for i in range(1, 8)]
     r = wa.audit_workload(items, None)
     assert r["gradable_items"] == 7
-    assert isinstance(r["flags"], list)
+    assert r["verdict"] == "balanced"
+    assert r["flags"] == []
 
 
 def test_audit_workload_uneven_distribution():
@@ -66,7 +67,49 @@ def test_audit_workload_volume_credits():
     items = [_asgn(due=_week(2026, i % 14 + 1)) for i in range(50)]
     r = wa.audit_workload(items, 3)
     # 50 items vs ~18-54 expected for 3 credits — in range
-    assert r["volume_note"] is not None
+    assert r["volume_note"].startswith("in range")
+    assert "low_volume" not in r["flags"]
+    assert "high_volume" not in r["flags"]
+
+
+def test_audit_workload_volume_low():
+    items = [_asgn(due=_week(2026, i)) for i in range(1, 4)]
+    r = wa.audit_workload(items, 3)
+    # 3 items vs ~18-54 expected for 3 credits
+    assert r["volume_note"].startswith("low")
+    assert "low_volume" in r["flags"]
+
+
+def test_audit_workload_volume_high():
+    items = [_asgn(due=_week(2026, i % 14 + 1)) for i in range(60)]
+    r = wa.audit_workload(items, 3)
+    # 60 items vs ~18-54 expected for 3 credits
+    assert r["volume_note"].startswith("high")
+    assert "high_volume" in r["flags"]
+
+
+def test_audit_workload_no_credits_no_volume_note():
+    items = [_asgn(due=_week(2026, i)) for i in range(1, 8)]
+    assert wa.audit_workload(items, None)["volume_note"] is None
+
+
+def test_audit_workload_front_loaded():
+    # 6 active weeks; first third (2 weeks) carries 4 items, last third 2.
+    counts = {1: 2, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1}
+    items = [_asgn(due=_week(2026, w)) for w, c in counts.items() for _ in range(c)]
+    r = wa.audit_workload(items, None)
+    assert "front_loaded" in r["flags"]
+    assert "back_loaded" not in r["flags"]
+    assert r["verdict"] == "uneven"
+
+
+def test_audit_workload_back_loaded():
+    counts = {1: 1, 2: 1, 3: 1, 4: 1, 5: 2, 6: 2}
+    items = [_asgn(due=_week(2026, w)) for w, c in counts.items() for _ in range(c)]
+    r = wa.audit_workload(items, None)
+    assert "back_loaded" in r["flags"]
+    assert "front_loaded" not in r["flags"]
+    assert r["verdict"] == "uneven"
 
 
 def test_audit_workload_sparse():
