@@ -398,7 +398,11 @@ def main() -> int:
         return 2
 
     merged = target.read_text(encoding="utf-8")
-    source = source_path.read_text(encoding="utf-8")
+    try:  # the course copy, without toolkit-only sections (#789)
+        source = course_constitution(source_path.read_text(encoding="utf-8"))
+    except ValueError as e:
+        print(f"🔴 merge_cleanup: {e}. Nothing was changed.", file=sys.stderr)
+        return 2
     backup = backup_path.read_text(encoding="utf-8") if backup_path.is_file() else None
 
     if backup is None:

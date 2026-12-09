@@ -1242,3 +1242,61 @@ def test_unrecognised_pull_failure_gets_no_hint():
     assert cf.explain_pull_failure("fatal: Could not resolve host") == ""
 
 
+
+
+# --- #789: a flat course folder gets the course copy, without toolkit-only sections ---
+
+_WITH_TOOLKIT_ONLY = ("RULES\n<!-- canvas-toolbox:toolkit-only (maintainers) -->\nGRILL THEN SPEC\n"
+                      "<!-- /canvas-toolbox:toolkit-only -->\nMORE RULES\n")
+
+
+def _clone_with(tmp_path, text):
+    clone = tmp_path / "clone"; clone.mkdir()
+    (clone / "AGENTS.md").write_text(text, encoding="utf-8")
+    return clone
+
+
+def test_a_fresh_flat_install_leaves_out_toolkit_only_sections(tmp_path):
+    clone = _clone_with(tmp_path, _WITH_TOOLKIT_ONLY)
+    assert apply_agents_md_step(tmp_path, clone, apply=True) == "fresh"
+    written = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "GRILL THEN SPEC" not in written and "toolkit-only" not in written
+    assert "RULES" in written and "MORE RULES" in written
+    assert verify_agents_md(tmp_path, clone)[0]
+    assert plan_agents_md_merge(tmp_path, clone) == "up-to-date"
+
+
+def test_a_flat_merge_writes_the_course_copy(tmp_path):
+    clone = _clone_with(tmp_path, _WITH_TOOLKIT_ONLY)
+    (tmp_path / "AGENTS.md").write_text("OLD", encoding="utf-8")
+    assert apply_agents_md_step(tmp_path, clone, apply=True) == "merge-needed"
+    assert "GRILL THEN SPEC" not in (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+
+
+def test_an_unmatched_marker_stops_the_flat_copy(tmp_path):
+    clone = _clone_with(tmp_path, "RULES\n<!-- canvas-toolbox:toolkit-only -->\nGRILL\n")
+    assert apply_agents_md_step(tmp_path, clone, apply=True) == "skip-bad-markers"
+    assert not (tmp_path / "AGENTS.md").exists()
+    (tmp_path / "AGENTS.md").write_text("RULES\n", encoding="utf-8")
+    ok, msg = verify_agents_md(tmp_path, clone)
+    assert not ok and "marker" in msg
+
+
+def test_maintainer_only_knowledge_isnt_shipped_to_course_folders():
+    import yaml
+    manifest = yaml.safe_load((_TOOLS_DIR.parents[1] / "distribution" / "manifest.yaml").read_text())
+    paths = {e["path"] for e in manifest["entries"]}
+    assert "knowledge" not in paths  # a tree entry would ship every file in it
+    assert not {"knowledge/ai-coding-loop.md", "knowledge/trunk-based-development.md"} & paths
+    assert {"knowledge/glossary.md", "knowledge/behavioral_discipline.md"} <= paths
+
+
+def test_every_course_facing_knowledge_file_is_shipped_or_named_maintainer_only():
+    import yaml
+    root = _TOOLS_DIR.parents[1]
+    manifest = yaml.safe_load((root / "distribution" / "manifest.yaml").read_text())
+    shipped = {e["path"] for e in manifest["entries"]}
+    maintainer_only = {"knowledge/ai-coding-loop.md", "knowledge/trunk-based-development.md"}
+    for f in (root / "knowledge").glob("*.md"):
+        rel = f"knowledge/{f.name}"
+        assert rel in shipped or rel in maintainer_only, f"{rel}: ship it or name it maintainer-only"

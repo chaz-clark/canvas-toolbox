@@ -50,8 +50,19 @@ entries:
   - path: scaffold
     kind: tree
     install: copy
-  - path: knowledge
-    kind: tree
+  # knowledge/ file by file (#789): ai-coding-loop.md and trunk-based-development.md
+  # are for changing the toolkit, not for a course folder.
+  - path: knowledge/behavioral_discipline.md
+    kind: file
+    install: copy
+  - path: knowledge/glossary.md
+    kind: file
+    install: copy
+  - path: knowledge/naming-conventions.md
+    kind: file
+    install: copy
+  - path: knowledge/source_docs_index.md
+    kind: file
     install: copy
   - path: schemas
     kind: tree
