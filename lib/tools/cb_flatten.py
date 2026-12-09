@@ -123,6 +123,7 @@ from merge_cleanup import (
     HARD_FLAG_LINES,
     RELOAD_NOTICE,
     SOFT_WARN_LINES,
+    course_constitution,
     default_course_content,
     split_merged,
 )
@@ -767,25 +768,38 @@ def ensure_guardian_hook(course_root: Path, apply: bool) -> str:
 #   agent grading its own homework was the earlier design's flaw).
 # ---------------------------------------------------------------------------
 
+def clone_constitution(clone: Path) -> str:
+    """The clone's AGENTS.md as a course folder gets it: without the toolkit-only
+    sections, the same copy the nested layout writes (#789). Raises ValueError on
+    an unmatched marker, so a mis-edited AGENTS.md stops the copy."""
+    return course_constitution((clone / "AGENTS.md").read_text(encoding="utf-8"))
+
+
 def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
     """Decide what AGENTS.md needs, without writing anything. One of:
       no-clone-agents-md   the clone has no AGENTS.md — nothing to do
-      fresh                no course AGENTS.md yet — write the clone's directly
+      fresh                no course AGENTS.md yet — write the course copy directly
       up-to-date           toolkit half already matches the clone — no merge needed
       merge-pending        AGENTS.merge.md already exists from a prior, unfinished
                             merge — do NOT overwrite it with a second backup
       merge-needed         course AGENTS.md exists and its toolkit half differs
+      skip-bad-markers     the clone's AGENTS.md has an unmatched toolkit-only
+                            marker — nothing is written (#789)
     """
     source = clone / "AGENTS.md"
     if not source.is_file():
         return "no-clone-agents-md"
+    try:
+        constitution = clone_constitution(clone)
+    except ValueError:
+        return "skip-bad-markers"
     if (course_root / "AGENTS.merge.md").is_file():
         return "merge-pending"
     target = course_root / "AGENTS.md"
     if not target.is_file():
         return "fresh"
     toolkit_half, _ = split_merged(target.read_text(encoding="utf-8"))
-    if toolkit_half.rstrip() == source.read_text(encoding="utf-8").rstrip():
+    if toolkit_half.rstrip() == constitution.rstrip():
         return "up-to-date"
     return "merge-needed"
 
@@ -796,11 +810,11 @@ def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
     "fresh" and "merge-needed" get a `would-` prefix in dry-run. Every other
     verdict needs no write either way, so it passes through unchanged."""
     status = plan_agents_md_merge(course_root, clone)
-    if status in ("no-clone-agents-md", "up-to-date", "merge-pending"):
+    if status in ("no-clone-agents-md", "up-to-date", "merge-pending", "skip-bad-markers"):
         return status
     if not apply:
         return f"would-{status}"
-    source_text = (clone / "AGENTS.md").read_text(encoding="utf-8")
+    source_text = clone_constitution(clone)
     target = course_root / "AGENTS.md"
     if status == "fresh":
         # No prior course AGENTS.md exists, so there is nothing to MERGE — but
@@ -833,7 +847,8 @@ def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
 # ---------------------------------------------------------------------------
 
 def verify_agents_md(course_root: Path, clone: Path) -> tuple[bool, str]:
-    """Toolkit half of the course's AGENTS.md is byte-identical to the clone's —
+    """Toolkit half of the course's AGENTS.md is byte-identical to the clone's course
+    copy (its AGENTS.md without the toolkit-only sections, #789) —
     the same contract `merge_cleanup.py` enforces right after a merge, checked
     here on every update so drift is caught even outside a merge cycle."""
     target = course_root / "AGENTS.md"
@@ -843,10 +858,14 @@ def verify_agents_md(course_root: Path, clone: Path) -> tuple[bool, str]:
     if not source.is_file():
         return False, "clone has no AGENTS.md to verify against"
     toolkit_half, _ = split_merged(target.read_text(encoding="utf-8"))
-    src_text = source.read_text(encoding="utf-8")
+    try:
+        src_text = clone_constitution(clone)
+    except ValueError:
+        return False, ("the toolkit's AGENTS.md has an unmatched toolkit-only marker, "
+                       "so the course copy wasn't checked")
     intact = toolkit_half.rstrip() == src_text.rstrip()
     return intact, (
-        "constitution is byte-identical to source" if intact
+        "constitution is byte-identical to the toolkit's course copy" if intact
         else "CONSTITUTION ALTERED — course AGENTS.md's toolkit half does not "
              "match the clone's"
     )
@@ -1124,6 +1143,9 @@ def main() -> int:
               "content is still true (the merge skill), then run `uv run python "
               "lib/tools/merge_cleanup.py` — it decides whether the merge may be "
               "kept, not you.")
+    elif agents_status == "skip-bad-markers":
+        print("    ↳ the course's rules are unchanged: the toolkit's AGENTS.md has an "
+              "unmatched toolkit-only marker. Report it (cb_report_bug.py).")
     elif agents_status == "merge-pending":
         print("    ↳ an earlier merge never finished. Resolve AGENTS.merge.md "
               "(same instructions as above) before this repo is considered current.")

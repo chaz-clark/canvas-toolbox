@@ -312,3 +312,22 @@ def test_default_course_content_is_valid_as_a_course_half():
     assert toolkit.rstrip() == SOURCE.rstrip()
     assert course is not None and course.strip()
     assert "HERMES Learning" in course
+
+
+# --- #789: the merge is checked against the course copy (no toolkit-only sections) ---
+
+_TOOLKIT_ONLY = "\n<!-- canvas-toolbox:toolkit-only -->\nMAINTAINERS ONLY\n<!-- /canvas-toolbox:toolkit-only -->\n"
+
+
+def test_a_merge_is_checked_against_the_course_copy(tmp_path, monkeypatch):
+    root = _repo(tmp_path, _merged("## Course\nkeep me"), SOURCE + "\n## Course\nkeep me\n")
+    (root / ".canvas-toolbox" / "AGENTS.md").write_text(SOURCE + _TOOLKIT_ONLY, encoding="utf-8")
+    assert _run(monkeypatch, root) == 0
+
+
+def test_an_unmatched_marker_stops_the_merge_check(tmp_path, monkeypatch):
+    root = _repo(tmp_path, _merged("## Course\nkeep"), SOURCE + "\n## Course\nkeep\n")
+    (root / ".canvas-toolbox" / "AGENTS.md").write_text(
+        SOURCE + "\n<!-- canvas-toolbox:toolkit-only -->\nx\n", encoding="utf-8")
+    assert _run(monkeypatch, root) == 2
+    assert (root / "AGENTS.merge.md").exists()
