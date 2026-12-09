@@ -69,8 +69,8 @@ def test_load_keymap_flat_format(tmp_path):
     p = tmp_path / ".keymap.json"
     p.write_text(json.dumps({"K2": "file_1002.pdf"}))
     km = gj.load_keymap(tmp_path)
-    # flat dict has no "map" key → load_keymap returns {} for the else branch
-    assert isinstance(km, dict)
+    # flat dict has no "map" key → load_keymap returns {}
+    assert km == {}
 
 
 def test_load_ta_grades(tmp_path):
@@ -90,7 +90,20 @@ def test_build_join_single_surface(tmp_path):
 
 
 def test_build_join_prefers_original_over_external(tmp_path):
-    """When both original and _external key exist for same uid, uid is in result once."""
+    """External key seen first, original second → the swap branch keeps the original."""
+    keymap = {
+        "K-EXT": "SURVEY_900001_external.md",
+        "K-ORIG": "SURVEY_900001.pdf",
+    }
+    (tmp_path / ".keymap.json").write_text(json.dumps({"map": keymap}))
+    rows = gj.build_join(tmp_path)
+    assert len(rows) == 1
+    assert rows[0]["user_id"] == 900001
+    assert rows[0]["keys"] == {tmp_path.name: "K-ORIG"}
+
+
+def test_build_join_keeps_original_when_external_comes_second(tmp_path):
+    """Original key seen first, external second → the external is ignored."""
     keymap = {
         "K-ORIG": "SURVEY_900001.pdf",
         "K-EXT": "SURVEY_900001_external.md",
@@ -98,6 +111,4 @@ def test_build_join_prefers_original_over_external(tmp_path):
     (tmp_path / ".keymap.json").write_text(json.dumps({"map": keymap}))
     rows = gj.build_join(tmp_path)
     assert len(rows) == 1
-    assert rows[0]["user_id"] == 900001
-    # Only one key kept for this surface
-    assert len(rows[0]["keys"]) == 1
+    assert rows[0]["keys"] == {tmp_path.name: "K-ORIG"}

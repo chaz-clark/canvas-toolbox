@@ -116,6 +116,7 @@ except ImportError:
 # Reusing `grader_deidentify_databricks` keeps every fix (issue #47 word-
 # boundary scrub, etc.) landing in one place.
 from grader_deidentify_databricks import (  # noqa: E402
+    strip_ansi,  # BYU-311 — colour codes hide names from the scrub
     EMAIL_RE,
     USERPATH_RE,
     redact_handle_urls,
@@ -240,6 +241,7 @@ def build_scrub_terms(body: str, extra_names: list[str]) -> list[str]:
 
 
 def scrub_comment(body: str, extra_names: list[str]) -> tuple[str, int]:
+    body = strip_ansi(body)  # BYU-311 — before the name match
     terms = build_scrub_terms(body, extra_names)
     n = 0
     for t in terms:
