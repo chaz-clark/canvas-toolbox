@@ -65,7 +65,7 @@ tools:
   effect: read
   data_class: student_engagement
   approval: none
-  summary: "Sorts a student's AI chat transcript into engagement tiers from a swappable taxonomy."
+  summary: "Sorts a student's AI chat transcript into engagement categories from a swappable taxonomy."
   skill: title-iv
 - id: update-title-iv-snapshot
   command: lib/tools/update_title_iv_snapshot.py

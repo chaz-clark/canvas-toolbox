@@ -89,7 +89,7 @@
             "description": "The id of the package skill that owns this tool (#781)."
           }
         },
-        "required": ["id", "command", "effect", "data_class", "approval"]
+        "required": ["id", "command", "effect", "data_class", "approval", "summary", "skill"]
       }
     },
     "data_access": {

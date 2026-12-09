@@ -60,3 +60,15 @@ The distance-education R2T4 final rules took effect **2026-07-01**. Re-verify th
 tool's classification rules against the then-current FSA Handbook (Vol. 5, Ch. 1) if
 you're reading this well after that date — federal definitions of "academic
 engagement" evolve.
+
+<!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
+## Tools for this kind of work
+
+What each tool does for the course, and whether it asks the instructor every time it runs (every tool that changes Canvas does).
+
+| Tool | What it does | Asks every time |
+|---|---|---|
+| `ai_engagement_classifier.py` | Sorts a student's AI chat transcript into engagement categories from a swappable taxonomy. | no |
+| `course_engagement_audit.py` | Finds each student's last date of academic engagement and reports who may be an unofficial withdrawal or unofficial fail. | no |
+| `update_title_iv_snapshot.py` | Saves the current federal Title IV sources the engagement audit cites. | no |
+<!-- /canvas-toolbox:tools -->

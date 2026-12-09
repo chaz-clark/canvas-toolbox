@@ -76,3 +76,25 @@ de-identified material to the LLM if you're unsure the scrub was complete.
 | "De-identify these submissions" | (usually automatic via `grader_fetch.py`) |
 | "Turn the keyed results back into names" | `grader_reidentify.py --challenge-dir grading/<name>` |
 | "Check nothing leaked a name" | `grader_name_leak_check.py …` |
+
+<!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
+## Tools for this kind of work
+
+What each tool does for the course, and whether it asks the instructor every time it runs (every tool that changes Canvas does).
+
+| Tool | What it does | Asks every time |
+|---|---|---|
+| `build_deid_master.py` | Builds the course's de-id master, the local-only file that pairs each student with a de-id code. | no |
+| `grader_deidentify_comments.py` | De-identifies the comment threads on submissions before the AI reads them. | no |
+| `grader_deidentify_databricks.py` | De-identifies Databricks notebook submissions and pulls out their content for grading. | no |
+| `grader_deidentify_docx.py` | De-identifies Word submissions before the AI reads them. | no |
+| `grader_deidentify_gradebook.py` | De-identifies a gradebook export so it can be shared or worked on offline. | no |
+| `grader_deidentify_jupyter.py` | De-identifies notebook submissions before the AI reads them. | no |
+| `grader_deidentify_pdf.py` | De-identifies PDF submissions before the AI reads them. | no |
+| `grader_deidentify_text.py` | De-identifies plain-text submissions before the AI reads them. | no |
+| `grader_deidentify_xlsx.py` | Describes each Excel submission's sheets, formulas and formatting, names removed, for the AI to grade against. | no |
+| `grader_join.py` | Joins the parts of a multi-part assignment by Canvas user ID, with any TA grades, into one AI-readable file with no names. | no |
+| `grader_name_leak_check.py` | Checks de-identified files for any student name that slipped through. | no |
+| `grader_reidentify.py` | Re-identifies grading results for the instructor's local-only review. | no |
+| `grader_reidentify_gradebook.py` | Re-identifies a de-identified gradebook file so the instructor can import it into Canvas. | no |
+<!-- /canvas-toolbox:tools -->

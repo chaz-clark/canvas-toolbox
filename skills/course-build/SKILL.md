@@ -205,3 +205,40 @@ byte-for-byte) for re-import via the Canvas UI.
 | "Update Canvas with my changes" | `canvas_sync.py --update` |
 | "Update the Blueprint from the Master" | `blueprint_sync.py` |
 | "Fix module prerequisites" | `module_settings_sync.py` |
+
+<!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
+## Tools for this kind of work
+
+What each tool does for the course, and whether it asks the instructor every time it runs (every tool that changes Canvas does).
+
+| Tool | What it does | Asks every time |
+|---|---|---|
+| `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | yes |
+| `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | no |
+| `blueprint_sync.py` | Updates the Blueprint so it matches the Master's course folder. | yes |
+| `canvas_pages.py` | Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page. | yes |
+| `canvas_quiz_questions.py` | Replaces or lists a Classic Quiz's questions from a questions file in the course folder. | yes |
+| `canvas_shell_create.py` | Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it. | yes |
+| `canvas_sync.py` | Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh. | yes |
+| `cb_snapshot.py` | Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from. | yes |
+| `clo_catalog_import.py` | Reads the course's learning outcomes from the institution's catalog and creates them as outcomes in Canvas. | yes |
+| `content_fetch.py` | Reads a page or module as a student would see it, with answer keys left out. | no |
+| `course_homepage_build.py` | Builds the course home page in Canvas from a schedule file. | yes |
+| `course_mirror.py` | Makes a second Canvas course match this course folder, matching items by title. | yes |
+| `export_imscc.py` | Exports the course from Canvas as a Common Cartridge file. | yes |
+| `grader_quiz_mirror.py` | Copies New Quizzes as unpublished Classic Quizzes so each student's answers can be read for grading. | yes |
+| `grading_scheme_setup.py` | Creates a grading scheme in Canvas and reads it back to confirm it. | yes |
+| `imscc_adjust_dates.py` | Moves every date in a Common Cartridge file by a number of days, for a new term. | no |
+| `imscc_record.py` | Writes the course folder's edits back into its Common Cartridge file. | no |
+| `module_settings_sync.py` | Sets module prerequisites and requirements, without touching any content. | yes |
+| `module_structure_diff.py` | Shows where the Blueprint's and the Master's module prerequisites and requirements differ. | no |
+| `new_quiz_crud_probe.py` | Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed. | yes |
+| `offline_import.py` | Brings a Common Cartridge export into the course folder for editing offline. | no |
+| `peer_review_assign.py` | Makes each group member a peer reviewer of their groupmates on an individual assignment. | yes |
+| `peer_review_setup.py` | Creates a peer-reviewed assignment with a rubric for the ratings. | yes |
+| `rubric_clone_without_criterion.py` | Changes a shared rubric for some assignments only, by giving them a copy without one criterion. | yes |
+| `sandbox_new_quiz_fixtures.py` | Adds or removes a sample New Quiz in a sandbox course for testing. | yes |
+| `sync_to_new.py` | Builds a new Canvas course from this course folder, for a new term or when the old course is gone. | yes |
+| `validate_blueprint_sync.py` | Checks that the Course Sections match the Blueprint after they were updated from it. | no |
+| `validate_imscc.py` | Checks a Common Cartridge file for problems Canvas would skip without saying so on import. | no |
+<!-- /canvas-toolbox:tools -->

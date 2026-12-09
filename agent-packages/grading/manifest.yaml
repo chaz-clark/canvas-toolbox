@@ -342,7 +342,7 @@ tools:
   effect: local_write
   data_class: deidentified_student_work
   approval: none
-  summary: "Gives each student the highest grade tier whose thresholds they all met, from the course's grading setup."
+  summary: "Gives each student the highest grade whose thresholds they all met, from the course's grading setup."
   skill: grading
 - id: grader-signals
   command: lib/tools/grader_signals.py

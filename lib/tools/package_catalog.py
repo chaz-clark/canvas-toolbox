@@ -2,7 +2,8 @@
 """Generate the agent-package registry and human-readable catalog from manifests.
 
 Read-only inputs (agent-packages/*/manifest.yaml), deterministic outputs
-(agent-packages/registry.yaml, agent-packages/CATALOG.md). Run after any manifest
+(agent-packages/registry.yaml, agent-packages/CATALOG.md, and each skill's tool
+table in skills/*/SKILL.md between the canvas-toolbox:tools markers, #787). Run after any manifest
 change and commit the regenerated files — this is not a runtime dependency, it is
 documentation generation, so CI checks the output is current rather than running
 this on every request.
@@ -44,6 +45,45 @@ def load_packages(repo_root: Path) -> list[dict]:
     for path in sorted(repo_root.glob(PACKAGE_GLOB)):
         packages.append(yaml.safe_load(path.read_text(encoding="utf-8")))
     return packages
+
+
+# #787: each skill lists its tools, between these markers, generated from the manifests.
+TOOLS_START = ("<!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by "
+               "package_catalog.py: edit the manifests, not this table) -->")
+TOOLS_END = "<!-- /canvas-toolbox:tools -->"
+
+
+def _skill_section(tools: list[dict]) -> str:
+    rows = "\n".join(
+        f"| `{t['command'].rsplit('/', 1)[-1]}` | {t['summary'].replace('|', '/')} | "
+        f"{'yes' if t['approval'] != 'none' else 'no'} |"
+        for t in sorted(tools, key=lambda t: t["command"]))
+    return (f"{TOOLS_START}\n## Tools for this kind of work\n\n"
+            "What each tool does for the course, and whether it asks the instructor every "
+            "time it runs (every tool that changes Canvas does).\n\n"
+            "| Tool | What it does | Asks every time |\n|---|---|---|\n"
+            f"{rows}\n{TOOLS_END}\n")
+
+
+def skill_tables(repo_root: Path, packages: list[dict]) -> dict[Path, str]:
+    """Each skill's SKILL.md with its generated tool table, replaced where it already
+    is, or added at the end. The hand-written prose is never touched. A skill with no
+    tools gets no table."""
+    out: dict[Path, str] = {}
+    for pkg in packages:
+        for skill in pkg["skills"]:
+            tools = [t for t in pkg["tools"] if t.get("skill") == skill["id"]]
+            path = repo_root / skill["path"] / "SKILL.md"
+            text = path.read_text(encoding="utf-8")
+            section = _skill_section(tools) if tools else ""
+            if TOOLS_START in text and TOOLS_END in text:
+                head, rest = text.split(TOOLS_START, 1)
+                tail = rest.split(TOOLS_END, 1)[1].lstrip("\n")
+                text = head + section + (("\n" + tail) if tail and section else tail)
+            elif section:
+                text = text.rstrip("\n") + "\n\n" + section
+            out[path] = text
+    return out
 
 
 def build_registry(packages: list[dict]) -> dict:
@@ -110,13 +150,15 @@ def main(argv: list[str] | None = None) -> int:
     registry_text = yaml.safe_dump(registry, sort_keys=False, default_flow_style=False, width=100)
     catalog_text = render_catalog(packages)
 
+    skills = skill_tables(args.repo_root, packages)
     registry_path = args.repo_root / "agent-packages" / "registry.yaml"
     catalog_path = args.repo_root / "agent-packages" / "CATALOG.md"
 
     if args.check:
         current_registry = registry_path.read_text(encoding="utf-8") if registry_path.is_file() else ""
         current_catalog = catalog_path.read_text(encoding="utf-8") if catalog_path.is_file() else ""
-        if current_registry != registry_text or current_catalog != catalog_text:
+        stale_skills = [p for p, t in skills.items() if p.read_text(encoding="utf-8") != t]
+        if current_registry != registry_text or current_catalog != catalog_text or stale_skills:
             print("package catalog: STALE — run `uv run python lib/tools/package_catalog.py`")
             return 1
         print("package catalog: up to date")
@@ -124,7 +166,10 @@ def main(argv: list[str] | None = None) -> int:
 
     registry_path.write_text(registry_text, encoding="utf-8")
     catalog_path.write_text(catalog_text, encoding="utf-8")
-    print(f"wrote {registry_path} and {catalog_path}")
+    for path, text in skills.items():
+        if path.read_text(encoding="utf-8") != text:
+            path.write_text(text, encoding="utf-8")
+    print(f"wrote {registry_path}, {catalog_path} and the skills' tool tables")
     return 0
 
 
