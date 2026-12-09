@@ -373,9 +373,10 @@ def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox") -
 
 def codex_writers() -> set[str]:
     """Every tool a run of which changes Canvas or something outside it, from the
-    safety hook's own tables (grader_push gates itself, so it isn't in them)."""
+    safety hook's own tables (grader_push gates itself, so it isn't in them), and the
+    automatic-mode switch, which is the instructor's decision (#783)."""
     from grade_guardian import CANVAS_WRITERS, OUTSIDE_WRITERS
-    return set(CANVAS_WRITERS) | set(OUTSIDE_WRITERS) | {"grader_push.py"}
+    return set(CANVAS_WRITERS) | set(OUTSIDE_WRITERS) | {"grader_push.py", "automatic_mode.py"}
 
 
 def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-toolbox") -> str:

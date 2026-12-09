@@ -1,0 +1,180 @@
+"""Tests: automatic mode in Claude Code (#783, spec #780 decision 3).
+
+When the instructor has turned it on for a course, a change to Canvas they authored
+runs without a click, one per instructor message. AI-drafted grades and comments,
+changes outside Canvas, turning it on, and anything the hook can't check still ask.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+TOOLS = Path(__file__).parent.parent / "tools"
+sys.path.insert(0, str(TOOLS))
+import automatic_mode as am  # noqa: E402
+import grade_guardian as gg  # noqa: E402
+
+SYNC = "uv run python lib/tools/canvas_sync.py --update"
+LATE = "uv run python lib/tools/student_late_accommodation.py --deid-code S-1 --assignment-id 3 --apply"
+
+
+def _course(tmp_path, on=True):
+    root = tmp_path / "course"
+    (root / ".git").mkdir(parents=True)
+    if on:
+        assert am.turn_on(root)
+    return root
+
+
+def _transcript(tmp_path, *calls, instructor="yes, make that change"):
+    path = tmp_path / "t.jsonl"
+    lines = [{"type": "user", "message": {"role": "user", "content": instructor}}]
+    for cmd in calls:
+        lines.append({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}]}})
+        lines.append({"type": "user", "message": {"content": [
+            {"type": "tool_result", "content": "ok"}]}})
+    path.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+    return str(path)
+
+
+def _allow(cmd, transcript, root):
+    return gg.automatic_allow("Bash", {"command": cmd}, transcript, root)
+
+
+# --- the switch -------------------------------------------------------------------
+
+def test_off_by_default_and_on_off_round_trip(tmp_path):
+    root = _course(tmp_path, on=False)
+    assert not am.is_on(root)
+    assert am.turn_on(root) and am.is_on(root)
+    am.turn_off(root)
+    assert not am.is_on(root)
+
+
+def test_no_git_folder_means_it_cant_be_turned_on(tmp_path):
+    assert not am.turn_on(tmp_path)
+    assert not am.is_on(tmp_path)
+
+
+def test_turning_it_on_is_a_permission_prompt_with_a_warning():
+    reason = gg.ask_reason("Bash", {"command": "uv run python lib/tools/automatic_mode.py --on"})
+    assert reason and "without" in reason and "AI-drafted" in reason
+    assert gg.ask_reason("Bash", {"command": "uv run python lib/tools/automatic_mode.py --off"}) is None
+
+
+def test_the_switch_file_cant_be_written_directly():
+    path = ".git/" + am.STATE_FILE
+    assert gg.evaluate("Write", {"file_path": f"/c/{path}", "content": "{}"})
+    assert gg.evaluate("Edit", {"file_path": f"/c/{path}", "old_string": "a", "new_string": "b"})
+    assert gg.evaluate("Bash", {"command": f"echo '{{\"on\": true}}' > {path}"})
+    assert gg.evaluate("Bash", {"command": "uv run python lib/tools/automatic_mode.py --on"}) is None
+
+
+def test_codex_asks_before_the_switch_too():
+    import allow_learning as al
+    assert "automatic_mode.py" in al.codex_writers()
+
+
+# --- what it allows ----------------------------------------------------------------
+
+def test_off_every_change_asks(tmp_path):
+    root = _course(tmp_path, on=False)
+    assert _allow(SYNC, _transcript(tmp_path), root) is None
+
+
+def test_on_the_first_change_after_an_instructor_message_runs(tmp_path):
+    root = _course(tmp_path)
+    assert _allow(SYNC, _transcript(tmp_path), root)
+    assert _allow(LATE, _transcript(tmp_path, "uv run python lib/tools/course_audit.py"), root)
+
+
+def test_the_current_call_already_in_the_transcript_doesnt_count(tmp_path):
+    root = _course(tmp_path)
+    assert _allow(SYNC, _transcript(tmp_path, SYNC), root)
+
+
+def test_a_second_change_in_the_same_turn_asks(tmp_path):
+    root = _course(tmp_path)
+    assert _allow(LATE, _transcript(tmp_path, SYNC), root) is None
+    assert _allow(SYNC, _transcript(tmp_path, SYNC, SYNC), root) is None
+
+
+def test_a_preview_earlier_in_the_turn_doesnt_count(tmp_path):
+    root = _course(tmp_path)
+    assert _allow(SYNC, _transcript(tmp_path, "uv run python lib/tools/canvas_sync.py"), root)
+
+
+def test_two_changes_in_one_command_ask(tmp_path):
+    root = _course(tmp_path)
+    assert _allow(f"{SYNC} && {LATE}", _transcript(tmp_path), root) is None
+
+
+def test_an_unreadable_transcript_asks(tmp_path):
+    root = _course(tmp_path)
+    assert _allow(SYNC, None, root) is None
+    assert _allow(SYNC, str(tmp_path / "missing.jsonl"), root) is None
+
+
+@pytest.mark.parametrize("cmd", [
+    "uv run python lib/tools/grader_push.py --assignment x --update",
+    "uv run python lib/tools/grader_push.py --assignment x --mark-reviewed",
+    "uv run python lib/tools/grader_push_comments.py --assignment x --update",
+    "uv run python lib/tools/github_actions_setup.py --apply",
+    "uv run python lib/tools/automatic_mode.py --on",
+])
+def test_ai_drafted_outside_canvas_and_the_switch_always_ask(tmp_path, cmd):
+    root = _course(tmp_path)
+    assert _allow(cmd, _transcript(tmp_path), root) is None
+
+
+@pytest.mark.parametrize("cmd", [
+    "uv run python lib/tools/grader_correct.py --assignment x --deid-code S-1 --update",
+    "uv run python lib/tools/grader_letter_comments.py --assignment x --update",
+    "uv run python lib/tools/grader_post_policy.py --assignment x --release --apply",
+    "uv run python lib/tools/grader_quiz_clear_pending.py --quiz 4 --apply",
+    "uv run python lib/tools/grader_standing.py --update",
+])
+def test_instructor_authored_grading_changes_are_covered(tmp_path, cmd):
+    root = _course(tmp_path)
+    assert gg.ask_reason("Bash", {"command": cmd})  # it would ask when off
+    assert _allow(cmd, _transcript(tmp_path), root)
+
+
+def test_a_command_that_changes_nothing_isnt_allowed_by_it(tmp_path):
+    root = _course(tmp_path)
+    assert _allow("uv run python lib/tools/course_audit.py", _transcript(tmp_path), root) is None
+
+
+# --- the hook, end to end ------------------------------------------------------------
+
+def _hook(tmp_path, root, cmd, transcript):
+    event = {"tool_name": "Bash", "tool_input": {"command": cmd}, "transcript_path": transcript}
+    out = subprocess.run([sys.executable, str(TOOLS / "grade_guardian.py")], input=json.dumps(event),
+                         capture_output=True, text=True, env={"CLAUDE_PROJECT_DIR": str(root),
+                                                              "PATH": "/usr/bin:/bin"})
+    return json.loads(out.stdout)["hookSpecificOutput"] if out.stdout.strip() else None
+
+
+def test_the_hook_allows_the_first_and_asks_for_the_second(tmp_path):
+    root = _course(tmp_path)
+    first = _hook(tmp_path, root, SYNC, _transcript(tmp_path))
+    assert first["permissionDecision"] == "allow" and "automatic mode" in first["permissionDecisionReason"]
+    second = _hook(tmp_path, root, LATE, _transcript(tmp_path, SYNC))
+    assert second["permissionDecision"] == "ask"
+
+
+def test_the_hook_asks_when_it_is_off(tmp_path):
+    root = _course(tmp_path, on=False)
+    assert _hook(tmp_path, root, SYNC, _transcript(tmp_path))["permissionDecision"] == "ask"
+
+
+# --- the notice ------------------------------------------------------------------------
+
+def test_a_tool_says_when_it_is_on(tmp_path):
+    root = _course(tmp_path)
+    assert "automatic mode is on" in am.notice(root)
+    am.turn_off(root)
+    assert am.notice(root) == ""

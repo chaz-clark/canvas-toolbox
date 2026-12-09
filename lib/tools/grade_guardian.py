@@ -1107,12 +1107,27 @@ _TOKEN_FILE_DENIAL = (
 )
 
 
+_AUTOMATIC_SWITCH = "canvas-toolbox-automatic"
+_AUTOMATIC_SWITCH_DENIAL = (
+    "Blocked: automatic mode is turned on or off only through its own tool, and turning "
+    "it on is the instructor's click. Ask them whether they want it on; if they do, run "
+    "automatic_mode.py --on (it asks them).")
+
+
 def evaluate(tool_name: str, tool_input: dict) -> str | None:
     """Return a denial reason if the tool call must be blocked, else None.
 
     Pure function — the whole decision, unit-testable without Claude Code.
     """
     tool_input = tool_input or {}
+
+    # #783: the automatic-mode switch is the instructor's click, never the agent's write.
+    touched = (tool_input.get("command") if tool_name == "Bash"
+               else tool_input.get("file_path") if tool_name in ("Write", "Edit", "MultiEdit",
+                                                                  "NotebookEdit")
+               else None)
+    if touched and _AUTOMATIC_SWITCH in str(touched):
+        return _AUTOMATIC_SWITCH_DENIAL
 
     if tool_name == "Bash":
         cmd = tool_input.get("command", "") or ""
@@ -1740,6 +1755,19 @@ def outside_write_ask(cmd: str) -> str | None:
     return None
 
 
+_AUTOMATIC_ON = re.compile(r"lib/tools/automatic_mode\.py\b.*--on\b")
+
+
+def automatic_on_ask(cmd: str) -> str | None:
+    """#783: turning automatic mode on is the instructor's click, with what it means."""
+    if not _AUTOMATIC_ON.search(cmd.replace("\\", "/")):
+        return None
+    return ("Turn on automatic mode for this course. Once you say yes in chat to a change "
+            "the AI describes, it reaches Canvas without this click, one change per "
+            "message. AI-drafted grades and comments still ask, and so does anything "
+            "outside Canvas.\nAllow turns it on; Deny keeps every change asking.")
+
+
 def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     """Return a permission-prompt reason if this call is an AI-drafted grade checkpoint
     (review attestation or push) the instructor must click, else None. Pure function —
@@ -1753,7 +1781,60 @@ def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     if kind:
         return _checkpoint_reason(kind, cmd)
     asks = [r for r in (canvas_write_ask(cmd), outside_write_ask(cmd)) if r]
-    return "\n\n".join(asks) if asks else remember_ask(cmd)
+    return "\n\n".join(asks) if asks else (remember_ask(cmd) or automatic_on_ask(cmd))
+
+
+# ---------------------------------------------------------------------------
+# Automatic mode (#783, ADR-002). When the instructor has turned it on for this course,
+# one change to Canvas they authored runs without a click per instructor message. It
+# never covers AI-drafted grades and comments, a change outside Canvas, the switch
+# itself, or anything the hook can't check: those keep their prompt.
+# ---------------------------------------------------------------------------
+
+_GRADER_PUSH = re.compile(r"grader_push(?![\w])")
+
+
+def _pieces(cmd: str) -> list[str]:
+    return [p for p in re.split(r"\|\||&&|[;|\n]", cmd) if p.strip()]
+
+
+def _canvas_changes(cmd: str) -> int:
+    """How many pieces of this command change Canvas (a preview doesn't)."""
+    return sum(1 for p in _pieces(cmd) if _grader_push_checkpoint(p) or canvas_write_ask(p))
+
+
+def _never_automatic(cmd: str) -> bool:
+    # grader_push's own checkpoints are the AI-drafted review and update steps; a
+    # correction or posting grades (the other checkpoints) is the instructor's own.
+    return any((_grader_push_checkpoint(p) and _GRADER_PUSH.search(p))
+               or (_COMMENT_SEND.search(p) and _WRITE_FLAG.search(p))
+               or outside_write_ask(p) or remember_ask(p) or automatic_on_ask(p)
+               for p in _pieces(cmd))
+
+
+def automatic_allow(tool_name: str, tool_input: dict, transcript_path: str | None,
+                    root: Path | None) -> str | None:
+    """The reason to allow this call without a click, or None to keep the prompt."""
+    if tool_name != "Bash":
+        return None
+    cmd = (tool_input or {}).get("command", "") or ""
+    if _canvas_changes(cmd) != 1 or _never_automatic(cmd):
+        return None
+    try:
+        from automatic_mode import is_on
+    except ImportError:
+        return None
+    if not is_on(root):
+        return None
+    calls = _turn_calls(transcript_path)
+    if calls is None:
+        return None  # can't tell what this turn already changed: ask
+    if calls and calls[-1] == ("Bash", {"command": cmd}):
+        calls = calls[:-1]  # this call, if Claude Code wrote it down before asking us
+    if any(n == "Bash" and _canvas_changes((i or {}).get("command", "") or "") for n, i in calls):
+        return None  # a second change since the instructor's last message: ask
+    return ("Allowed by automatic mode: the one change to Canvas since your last message. "
+            "Say \"turn off automatic mode\" to have every change ask again.")
 
 
 # ---------------------------------------------------------------------------
@@ -1974,6 +2055,15 @@ _CHECK_FAILED = ("Something went wrong while I was checking this step, so I'm as
                  "instead.\nAllow only if you know what this step does; Deny changes nothing.")
 
 
+def _emit_allow(reason: str) -> None:
+    """Automatic mode (#783): allow this call without the prompt, saying why."""
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "allow",
+        "permissionDecisionReason": reason,
+    }}))
+
+
 def _emit_ask(reason: str) -> None:
     """Print the PreToolUse JSON that forces Claude Code to prompt the instructor
     (permissionDecision 'ask'). Exit 0 accompanies it — stdout JSON drives the
@@ -2018,7 +2108,17 @@ def main() -> int:
     except Exception:  # noqa: BLE001 — a bug in the check asks, never passes (#648)
         ask = _CHECK_FAILED
     if ask:
-        _emit_ask(ask)
+        allow = None
+        if ask != _CHECK_FAILED:
+            try:
+                allow = automatic_allow(tool_name, tool_input, data.get("transcript_path"),
+                                        _course_root())
+            except Exception:  # noqa: BLE001 — a bug here keeps the prompt (#783)
+                allow = None
+        if allow:
+            _emit_allow(allow)
+        else:
+            _emit_ask(ask)
     return 0
 
 

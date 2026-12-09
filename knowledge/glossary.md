@@ -105,6 +105,10 @@ _Avoid_: Write gate
 What a run that changes Canvas, or changes something outside Canvas and this computer, waits on: in Claude Code, a prompt only the instructor can click; in Codex, a prompt the course's ask rules raise; in any other AI tool, a plain yes in chat after being told what will change. It says in plain words what will change, where, and when students see it. Two never come in the same turn.
 _Avoid_: Pop-up, guardian ask, grade update gate
 
+**Automatic mode**:
+A per-course switch the instructor turns on with a permission prompt: a change to Canvas they said yes to in chat then runs without the click, one per instructor message. AI-drafted grades and comments, changes outside Canvas, and a second change in the same message still ask.
+_Avoid_: Auto mode (that's Claude Code's own setting), auto-approve, YOLO mode
+
 **Ask rules**:
 The Codex rules a toolkit update writes into a course folder that uses Codex (`.codex/rules/canvas-toolbox-asks.rules`), one for every tool that changes Canvas or something outside it, so each run of one waits on a permission prompt even after an "always approve". Rewritten whole by each toolkit update; the opposite of allow rules.
 _Avoid_: Prompt rules, Codex guard

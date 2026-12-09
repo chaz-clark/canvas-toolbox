@@ -207,6 +207,12 @@ def load_env() -> Path | None:
     if loaded is not None:
         _check_toolkit_staleness(loaded.parent)
         _check_commit_hygiene(loaded.parent)
+        try:  # #783: every session hears that automatic mode is on
+            from automatic_mode import notice
+            if line := notice(loaded.parent):
+                print(line, file=sys.stderr)
+        except ImportError:
+            pass
 
     return loaded
 

@@ -195,6 +195,13 @@ Code, `grade_guardian` turns each run of a Canvas-writing tool with its write fl
 (`--apply`, `--update`, …) into a permission prompt only they can click. Tell them
 what the run will change before you start it. In Codex, the toolkit update's ask rules make
 every run of such a tool ask, even after an "always approve" (#782); tell them first there too.
+**Automatic mode** (#783, ADR-002): an instructor tired of clicking can turn it on for one
+course. Only on their request: run `automatic_mode.py --on`, and its permission prompt is
+their yes. Then a change they said yes to in chat runs without the click, **one per
+instructor message**. You still say in plain words what will change and wait for their
+plain yes first. AI-drafted grades and comments, changes outside Canvas, and a second
+change in the same message still ask. When a tool says it's on, tell them once that
+session. On "turn off automatic mode", run `automatic_mode.py --off` at once.
 **In any other AI tool** (no permission prompt), ask in chat instead: say in plain
 words what will change, then wait for a plain yes ("yes", "go", "approve", or any
 clear yes) before you run it with the write flag yourself. Never ask the instructor
