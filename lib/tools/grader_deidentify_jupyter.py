@@ -85,6 +85,9 @@ from grader_deidentify_databricks import (  # noqa: E402
     check_stale_prefix_files,
     expand_name_terms,  # issue #47 — decompose roster names into parts
     name_aware_subn,    # issue #47 — word-boundary scrub
+    strip_ansi,         # BYU-311 — colour codes hide names from the scrub
+    cap_output,         # cap only after the scrub, so a name can't straddle the cut
+    SCRUB_WINDOW_CHARS,
 )
 
 MAX_OUTPUT_CHARS = 1200  # per-cell output cap (small results kept; giant dumps trimmed)
@@ -98,7 +101,8 @@ def _cell_source(cell: dict) -> str:
 
 def _cell_text_outputs(cell: dict) -> str:
     """Extract readable text from code-cell outputs; drop images and base64 blobs.
-    Length-capped per cell so a giant table doesn't bloat the deid output."""
+    Kept up to SCRUB_WINDOW_CHARS; main() scrubs it, then caps it, so a name can't
+    straddle the final cut."""
     chunks: list[str] = []
     for o in cell.get("outputs", []):
         ot = o.get("output_type")
@@ -117,15 +121,15 @@ def _cell_text_outputs(cell: dict) -> str:
             ename = o.get("ename", "")
             evalue = o.get("evalue", "")
             chunks.append(f"[error] {ename}: {evalue}")
-            # traceback can carry /Users/... paths — but those get scrubbed
+            # traceback can carry home-folder paths — those get scrubbed
             # by the standard USERPATH_RE pass downstream.
             tb = o.get("traceback", [])
             if tb:
                 chunks.append("\n".join(str(t) for t in tb))
-    out = "\n".join(c for c in chunks if c).strip()
-    if len(out) > MAX_OUTPUT_CHARS:
-        return out[:MAX_OUTPUT_CHARS] + "\n…(truncated)"
-    return out
+    # ipykernel colours its tracebacks; the codes would hide a name from the
+    # scrub's word-boundary match (BYU-311), so they go before anything else.
+    # main() scrubs this, then applies cap_output(MAX_OUTPUT_CHARS).
+    return strip_ansi("\n".join(c for c in chunks if c)).strip()[:SCRUB_WINDOW_CHARS]
 
 
 def extract_cells(notebook: dict) -> list[dict]:
@@ -175,6 +179,7 @@ def build_scrub_terms(stem: str, body: str, notebook: dict, extra_names: list[st
 
 
 def scrub(text: str, terms: list[str]) -> tuple[str, int]:
+    text = strip_ansi(text)  # BYU-311 — before the name match
     n = 0
     for t in terms:
         # issue #47 — word-boundary lookarounds so 'Sam' doesn't match 'Samsung'
@@ -277,6 +282,7 @@ def main() -> int:
                 block = [f"### Cell {i} ({cell['type']})", fence, src_scrubbed, "```"]
                 if cell["output"]:
                     out_scrubbed, n2 = scrub(cell["output"], terms)
+                    out_scrubbed = cap_output(out_scrubbed, MAX_OUTPUT_CHARS)  # cap AFTER scrub
                     total_redactions += n2
                     block += ["", "_Output:_", "```", out_scrubbed, "```"]
                 blocks.append("\n".join(block))

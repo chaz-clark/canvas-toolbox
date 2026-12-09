@@ -60,7 +60,42 @@ except ImportError:
 
 MODEL_RE = re.compile(r"__DATABRICKS_NOTEBOOK_MODEL\s*=\s*(['\"])(.*?)\1", re.DOTALL)
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-USERPATH_RE = re.compile(r"/Users/[^/\s\"']+")
+# Home folders carry the account name, which is often the student's name: macOS
+# /Users/<u>, Linux/JupyterHub /home/<u>, Windows C:\Users\<u> (either slash, and
+# doubled backslashes as JSON-escaped notebook metadata writes them). Over-redacts a
+# /home/ segment inside a URL; that is the safe direction. BYU-311. A Windows account
+# folder is often "<First> <Last>", so that branch keeps spaces (BYU-315) but stops at a
+# slash, quote, line end or a character Windows forbids in a folder name or prose puts
+# after a path (, ; : ( ) < > | * ?), and at 64 characters, so a path at the end of a
+# sentence doesn't take the rest of the paragraph with it (BYU-340). macOS and Linux
+# account names have no spaces. The /Users/ root ignores case: APFS does, so
+# /users/<u> is a real Mac path (BYU-352). /home/ stays case-sensitive, as Linux is, so a
+# web route like /Home/Index in student code is left alone. That also takes the segment after a /users/
+# in a web address (".../api/v1/users/self"); over-redacting is the safe direction.
+USERPATH_RE = re.compile(
+    r"(?:(?i:/users/)|/home/)[^/\\\s\"']+"
+    r"|(?i:\b[A-Z]:(?:\\+|/)users(?:\\+|/))[^/\\\"'\r\n,;:()<>|*?]{1,64}")
+# Terminal colour codes (ipykernel tracebacks are full of "\x1b[0;31m"). Their final
+# letter defeats the name match's (?<![A-Za-z]) lookbehind, so a name right after a
+# code slips through. Strip them before any scrub (BYU-311). Covers the string codes
+# OSC, DCS, SOS, PM and APC (ESC ] / P / X / ^ / _ ... BEL or ST) whole, payload
+# included, since a payload ending in a letter hides a name the same way; a string cut
+# off by another ESC or by the end of the text goes too, up to that point (BYU-340); CSI
+# (ESC [; not the 8-bit \x9b, which kernels don't print and which a cp1252 "›" read
+# as latin-1 becomes, so stripping it would eat a name's first letter); nF escapes like the charset switch ESC ( B that `tput sgr0` prints; and
+# every remaining two-byte escape (Fp, Fe, and Fs such as ESC c, which `reset` prints).
+ANSI_RE = re.compile(
+    r"\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)?"
+    r"|\x1b\[[0-?]*[ -/]*[@-~]"
+    r"|\x1b[ -/]+[0-~]"
+    r"|\x1b[0-Z\\-~]")
+
+
+def strip_ansi(text: str) -> str:
+    """Remove terminal escape sequences (colour codes etc.) from `text`."""
+    return ANSI_RE.sub("", text)
+
+
 # GitHub/Gist/Colab/github.io URLs carry the author's handle, which is often a real
 # name and is not a roster entry (#396). The whole URL goes; trailing sentence
 # punctuation stays.
@@ -86,6 +121,15 @@ IDENTITY_KEYS = {"user", "userId", "userName", "displayName", "email", "tags",
                  "notebookPath", "orgId", "guid", "origId"}
 
 MAX_RESULT_CHARS = 1200  # cap per-cell output: keep small results (counts, tables), drop giant data dumps
+# Extraction keeps this much, far past the final cap, so the scrub stays fast on a giant
+# dump; a name this first cut splits lies past MAX_RESULT_CHARS and is thrown away.
+SCRUB_WINDOW_CHARS = 100_000
+
+
+def cap_output(text: str, limit: int) -> str:
+    """Trim scrubbed output to `limit` chars. Call only AFTER scrub(): capping
+    first can cut a name in half, and the fragment no longer matches the term."""
+    return text[:limit] + "\n…(truncated)" if len(text) > limit else text
 
 
 def decode_model(raw: str) -> dict | None:
@@ -130,7 +174,8 @@ def strip_identity(obj):
 
 
 def result_text(cmd: dict) -> str:
-    """Pull a readable, length-capped text rendering of a command's results, if any."""
+    """Pull a readable text rendering of a command's results, if any, up to
+    SCRUB_WINDOW_CHARS. The caller scrubs it first, then applies cap_output()."""
     res = cmd.get("results")
     if not isinstance(res, dict):
         return ""
@@ -149,7 +194,7 @@ def result_text(cmd: dict) -> str:
             else:
                 parts.append(str(row))
         out = "\n".join(parts)
-    return out[:MAX_RESULT_CHARS] + ("\n…(truncated)" if len(out) > MAX_RESULT_CHARS else "")
+    return out[:SCRUB_WINDOW_CHARS]
 
 
 def extract_cells(model: dict) -> list[dict]:
@@ -246,6 +291,7 @@ def build_scrub_terms(stem: str, decoded_blob: str, extra_names: list[str] = ())
 
 
 def scrub(text: str, terms: list[str]) -> tuple[str, int]:
+    text = strip_ansi(text)  # BYU-311 — before the name match
     n = 0
     for t in terms:
         # issue #47 — word-boundary lookarounds so 'Sam' doesn't match 'Samsung'
@@ -406,6 +452,7 @@ def main() -> int:
                 block = [f"### Cell {i}", "```", s_src, "```"]
                 if cell["result"]:
                     s_res, n2 = scrub(cell["result"], terms)
+                    s_res = cap_output(s_res, MAX_RESULT_CHARS)  # cap AFTER scrub
                     block += ["", "_Result:_", "```", s_res, "```"]
                     redactions += n2
                 redactions += n1
