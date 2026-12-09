@@ -395,7 +395,9 @@ def validate_package_document(
                 )
             )
 
-    skill_ids = {s.get("id") for s in document.get("skills", []) if isinstance(s, dict)}
+    skill_ids: set[str] = {
+        s["id"] for s in document.get("skills", []) if isinstance(s, dict) and isinstance(s.get("id"), str)
+    }
     for index, tool in enumerate(document.get("tools", [])):
         if not isinstance(tool, dict):
             continue
