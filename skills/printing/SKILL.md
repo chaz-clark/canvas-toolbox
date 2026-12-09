@@ -49,3 +49,13 @@ Notebooks, code, images and other types are reported as unsupported and skipped;
 those, ask the instructor how they want them printed.
 
 Details and troubleshooting: [`lib/agents/knowledge/print_manual_review_knowledge.md`](../../lib/agents/knowledge/print_manual_review_knowledge.md).
+
+<!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
+## Tools for this kind of work
+
+What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
+
+| Tool | What it does | Asks first, every time |
+|---|---|---|
+| `grader_print.py` | Prints student work that needs a manual look, turning Word files into PDF first. | yes |
+<!-- /canvas-toolbox:tools -->

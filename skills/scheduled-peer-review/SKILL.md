@@ -74,3 +74,14 @@ idempotent `peer_review_assign.py` tool.
   assignment fails the job with exit 2. **Not yet verified:** real pairing under the
   scheduler, which needs enrolled students (see `canvas_api_lessons_learned.md` L25).
   Do that preview on your own course before enabling the schedule.
+
+<!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
+## Tools for this kind of work
+
+What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
+
+| Tool | What it does | Asks first, every time |
+|---|---|---|
+| `github_actions_setup.py` | Copies the course's Canvas connection settings into its GitHub repository, so scheduled peer-review pairing can run there. | yes |
+| `peer_review_schedule.py` | Checks whether a scheduled peer-review pairing is due, and pairs reviewers when it is. | yes |
+<!-- /canvas-toolbox:tools -->

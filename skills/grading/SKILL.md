@@ -481,3 +481,49 @@ grade displays as a letter is refused with the reason, and nothing changes.
 
 Full grading knowledge: [`lib/agents/knowledge/grader_hybrid_architecture.md`](../../lib/agents/knowledge/grader_hybrid_architecture.md)
 and [`lib/agents/knowledge/toolkit_reuse_knowledge.md`](../../lib/agents/knowledge/toolkit_reuse_knowledge.md).
+
+<!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
+## Tools for this kind of work
+
+What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
+
+| Tool | What it does | Asks first, every time |
+|---|---|---|
+| `grader_audit_workflow.py` | Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value. | yes |
+| `grader_competency_grade.py` | Gives each student the highest grade whose thresholds they all met, from the course's grading setup. | no |
+| `grader_config_audit.py` | Shows which assignments a grading setup points at, for the instructor to check before grading starts. | no |
+| `grader_consensus.py` | Combines several grading passes into one score per student and flags the ones that disagree for review. | no |
+| `grader_correct.py` | Corrects a grade already given, with the reason recorded, when the instructor asks for it. | yes |
+| `grader_export.py` | Bundles the course's rubrics and grading setup to share with another instructor who teaches it. | no |
+| `grader_fetch.py` | Saves an assignment's submissions in its grading folder with no names in the file names, and gets the course's students for the name check. | no |
+| `grader_fetch_gradebook.py` | Saves a de-identified copy of the course's live gradebook in the course folder. | no |
+| `grader_fetch_nq_responses.py` | Saves each student's answers to a New Quiz in the grading folder. | no |
+| `grader_fetch_resubmissions.py` | Lists resubmissions that are waiting to be graded. | no |
+| `grader_follow_share_url.py` | Saves the chat transcripts behind shared AI chat links, so a submission that is only a link can be graded. | no |
+| `grader_grade.py` | Runs several AI grading passes on de-identified submissions. | no |
+| `grader_gradebook_apply.py` | Fills graded scores into a gradebook file for the instructor to import into Canvas. | no |
+| `grader_import.py` | Receives a grading bundle another instructor shared and sets it up in the course folder. | no |
+| `grader_letter_comments.py` | Sends comments the instructor wrote, with no grade, on an assignment for the students they name. | yes |
+| `grader_list_assignments.py` | Lists the course's assignments so the right one can be picked for grading. | no |
+| `grader_lowband_audit.py` | Rechecks low grades for work the grader may have missed, before they reach students. | no |
+| `grader_meta_summary.py` | Shows each student's results across several assignments, by code, to spot patterns. | no |
+| `grader_post_policy.py` | Holds graded work hidden from students for review, then posts it when the instructor says so. | yes |
+| `grader_prep_answer_key.py` | Turns the instructor's notebook answer key into a clean reference the grader can read, with secrets removed. | no |
+| `grader_pull_ta_grades.py` | Brings a TA's grades for an assignment into the course folder. | no |
+| `grader_push.py` | Updates grades and comments in Canvas from reviewed feedback, after the instructor confirms the review. | yes |
+| `grader_push_comments.py` | Sends reviewed comments to students' submissions in Canvas. | yes |
+| `grader_quiz_clear_pending.py` | Stops a quiz showing as waiting when the only thing holding it is a question worth zero points. | yes |
+| `grader_reconcile.py` | Checks the grades students say they earned against the real gradebook, without names. | no |
+| `grader_rubric.py` | Reads an assignment's rubric in its grading folder and lists how each criterion can be checked. | no |
+| `grader_rubric_fetch.py` | Saves an assignment's Canvas rubric into its grading folder. | no |
+| `grader_scaffold.py` | Sets up the grading folder layout for one or more assignments. | no |
+| `grader_setup.py` | Gets the course folder ready to grade in one pass, and is safe to run again. | no |
+| `grader_signals.py` | Measures de-identified submissions for hints the grader can weigh, never as a score. | no |
+| `grader_standing.py` | Updates each student's standing in its own Canvas column from grades the instructor computed. | yes |
+| `grader_submission_health.py` | Flags submissions that look broken rather than missing, so an upload failure isn't graded as missing work. | no |
+| `grader_term_banks.py` | Builds the words a student might use for each rubric criterion, so the grader doesn't miss work that's there. | no |
+| `local_feedback_join.py` | Adds student names to drafted feedback, local only, for a course with no Canvas connection. | no |
+| `peer_review_summary.py` | Shows the average points each student's peers gave them on a peer-review rubric, without changing Canvas. | no |
+| `submission_history_fetch.py` | Lists every attempt each student made on an assignment. | no |
+| `sync_grading_protocol.py` | Makes sure the course folder's rules point the AI to the grading protocol, so every grading session follows it. | yes |
+<!-- /canvas-toolbox:tools -->

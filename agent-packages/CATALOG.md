@@ -87,7 +87,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - `grader_reidentify.py` (ferpa-deid): Re-identifies grading results for the instructor's local-only review.
 - `grader_reidentify_gradebook.py` (ferpa-deid): Re-identifies a de-identified gradebook file so the instructor can import it into Canvas.
 - `grader_audit_workflow.py` (grading): Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value.
-- `grader_competency_grade.py` (grading): Gives each student the highest grade tier whose thresholds they all met, from the course's grading setup.
+- `grader_competency_grade.py` (grading): Gives each student the highest grade whose thresholds they all met, from the course's grading setup.
 - `grader_config_audit.py` (grading): Shows which assignments a grading setup points at, for the instructor to check before grading starts.
 - `grader_consensus.py` (grading): Combines several grading passes into one score per student and flags the ones that disagree for review.
 - `grader_correct.py` (grading): Corrects a grade already given, with the reason recorded, when the instructor asks for it.
@@ -143,6 +143,6 @@ Accommodations and Title IV engagement workflows involving individual students.
 - `student_late_accommodation.py` (accommodations): Lets one student submit late on the assignments the instructor chooses.
 - `student_quiz_time_extension.py` (accommodations): Gives one student a time extension on timed quizzes.
 - `submit_on_behalf.py` (accommodations): Submits files for a student who couldn't submit them.
-- `ai_engagement_classifier.py` (title-iv): Sorts a student's AI chat transcript into engagement tiers from a swappable taxonomy.
+- `ai_engagement_classifier.py` (title-iv): Sorts a student's AI chat transcript into engagement categories from a swappable taxonomy.
 - `course_engagement_audit.py` (title-iv): Finds each student's last date of academic engagement and reports who may be an unofficial withdrawal or unofficial fail.
 - `update_title_iv_snapshot.py` (title-iv): Saves the current federal Title IV sources the engagement audit cites.

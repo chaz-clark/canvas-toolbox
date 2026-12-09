@@ -49,6 +49,8 @@ def _write_valid_tree(root: Path) -> dict:
                 "effect": "read",
                 "data_class": "none",
                 "approval": "none",
+                "summary": "Reads a synthetic fixture.",
+                "skill": "fixture-skill",
             }
         ],
         "data_access": {
@@ -307,3 +309,12 @@ def test_peer_review_summary_is_declared_read_only():  # #786
     doc = yaml.safe_load((root / "agent-packages/grading/manifest.yaml").read_text(encoding="utf-8"))
     entry = next(t for t in doc["tools"] if t["command"] == "lib/tools/peer_review_summary.py")
     assert entry["effect"] == "read" and entry["approval"] == "none"
+
+
+def test_summary_and_skill_are_required(tmp_path):  # #787
+    document = _write_valid_tree(tmp_path)
+    del document["tools"][0]["summary"], document["tools"][0]["skill"]
+    issues = pv.validate_package_document(
+        document, source="manifest.yaml", repo_root=tmp_path, tracked=set(),
+        schema=_schema(pv.PACKAGE_SCHEMA))
+    assert any("summary" in i.message or "skill" in i.message for i in issues)
