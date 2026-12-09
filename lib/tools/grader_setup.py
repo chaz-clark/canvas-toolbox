@@ -56,11 +56,11 @@ def step_token() -> Line:
 
 def step_hook(root: Path, apply: bool) -> Line:
     if _is_nested(root):
-        from cb_update import ensure_guardian_hook
-        status = ensure_guardian_hook(root, NESTED_DIR, apply)
+        from cb_update import ensure_guardian_hook as ensure_nested_hook
+        status = ensure_nested_hook(root, NESTED_DIR, apply)
     else:
-        from cb_flatten import ensure_guardian_hook
-        status = ensure_guardian_hook(root, apply)
+        from cb_flatten import ensure_guardian_hook as ensure_flat_hook
+        status = ensure_flat_hook(root, apply)
     if status in ("present", "installed"):
         return ("Guardian hook", "ok", status)
     if status == "would-install":

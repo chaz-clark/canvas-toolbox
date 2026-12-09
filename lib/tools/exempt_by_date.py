@@ -106,8 +106,8 @@ try:
 except ImportError:
     def force_utf8_console() -> None:
         pass
-    def load_env() -> None:
-        pass
+    def load_env() -> Path | None:
+        return None
 
 _TIMEOUT = 60
 NO_ANSWER = "Canvas didn't answer"
@@ -509,6 +509,7 @@ def main() -> int:
         scope_desc = f"assignments {sorted(wanted)}"
     else:
         if args.before_week:
+            assert course_start  # --before-week without it returned 1 above
             cutoff_date = week_number_to_cutoff_date(args.before_week, course_start)
             print(f"Excusing assignments before Week {args.before_week} "
                   f"(before {cutoff_date})")

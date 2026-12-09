@@ -93,7 +93,9 @@ try:
     from _override_recalc_helper import force_recalc_for_student
 except ImportError:
     # If helper not available, define a no-op
-    def force_recalc_for_student(*args, **kwargs) -> int:
+    def force_recalc_for_student(base: str, headers: dict, course_id: int, student_id: int,
+                                 assignment_id: int | None = None, timeout: int = 30,
+                                 quiet: bool = False) -> int:
         return 0
 
 import csv
@@ -342,7 +344,7 @@ def fetch_new_quizzes(base_url: str, course_id: str, token: str) -> list[dict]:
     headers = {"Authorization": f"Bearer {token}"}
     out: list[dict] = []
     url = f"{base_url}/api/quiz/v1/courses/{course_id}/quizzes"
-    params = {"per_page": 100}
+    params: dict | None = {"per_page": 100}
     while url:
         r = _req("GET", url, headers=headers, params=params, timeout=_TIMEOUT)
         if r.status_code == 404 and not out:

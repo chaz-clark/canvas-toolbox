@@ -303,7 +303,7 @@ def correction_marks(cells: dict[str, str], assessment: dict | None,
     rating's points. `assessment` is the submission's rubric_assessment.
     Returns ({criterion key: (rating, points)}, problems), ready for canvas_marks."""
     assessment = assessment or {}
-    marks: dict[str, tuple[str, float]] = {}
+    marks: dict[str, tuple[str | None, float]] = {}
     problems: list[str] = []
     for c in canvas_rubric:
         key = _criterion_key(c.get("description"))

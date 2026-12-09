@@ -195,7 +195,7 @@ def fetch_thread(base: str, cid: str, headers: dict, aid: int) -> dict[int, dict
         r = requests.get(
             f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions",
             headers=headers,
-            params={"per_page": 100, "page": page, "include[]": "submission_comments"},
+            params={"per_page": 100, "page": page, "include[]": "submission_comments"},  # type: ignore[arg-type]  # mixed int/str values
             timeout=_TIMEOUT,
         )
         r.raise_for_status()
