@@ -68,9 +68,12 @@ EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 # slash, quote, line end or a character Windows forbids in a folder name or prose puts
 # after a path (, ; : ( ) < > | * ?), and at 64 characters, so a path at the end of a
 # sentence doesn't take the rest of the paragraph with it (BYU-340). macOS and Linux
-# account names have no spaces.
+# account names have no spaces. The /Users/ root ignores case: APFS does, so
+# /users/<u> is a real Mac path (BYU-352). /home/ stays case-sensitive, as Linux is, so a
+# web route like /Home/Index in student code is left alone. That also takes the segment after a /users/
+# in a web address (".../api/v1/users/self"); over-redacting is the safe direction.
 USERPATH_RE = re.compile(
-    r"(?:/Users/|/home/)[^/\\\s\"']+"
+    r"(?:(?i:/users/)|/home/)[^/\\\s\"']+"
     r"|(?i:\b[A-Z]:(?:\\+|/)users(?:\\+|/))[^/\\\"'\r\n,;:()<>|*?]{1,64}")
 # Terminal colour codes (ipykernel tracebacks are full of "\x1b[0;31m"). Their final
 # letter defeats the name match's (?<![A-Za-z]) lookbehind, so a name right after a
