@@ -85,10 +85,7 @@ try:
 except ImportError:
     pass
 
-try:
-    from canvas_course_guard import enforce as guard_enforce
-except ImportError:
-    guard_enforce = None
+from canvas_course_guard import enforce as guard_enforce
 
 
 _TIMEOUT = 30
@@ -556,9 +553,8 @@ def push_homepage_to_canvas(html: str, course_id: int, title: str | None = None,
         raise RuntimeError("Missing CANVAS_API_TOKEN or CANVAS_BASE_URL in .env")
     headers = {"Authorization": f"Bearer {tok}"}
 
-    if guard_enforce:
-        guard_enforce(base, headers, str(course_id), mode="write",
-                      allow_override=allow_enrolled)
+    guard_enforce(base, headers, str(course_id), mode="write",
+                  allow_override=allow_enrolled)
 
     url = f"{base}/api/v1/courses/{course_id}/front_page"
     data = {

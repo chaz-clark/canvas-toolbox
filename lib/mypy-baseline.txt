@@ -88,10 +88,8 @@ lib/tools/course_engagement_audit.py: [misc] Trying to read deleted variable "e"
 lib/tools/course_engagement_audit.py: [misc] Trying to read deleted variable "e"
 lib/tools/course_engagement_audit.py: [misc] Trying to read deleted variable "e"
 lib/tools/course_engagement_audit.py: [misc] Trying to read deleted variable "e"
-lib/tools/course_homepage_build.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
 lib/tools/course_homepage_build.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[str, int]")
 lib/tools/course_homepage_build.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
-lib/tools/course_homepage_build.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/course_quality_check.py: [assignment] Incompatible default for parameter "params" (default has type "None", parameter has type "dict[Any, Any]")
 lib/tools/course_quality_check.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "str")
 lib/tools/course_quality_check.py: [var-annotated] Need type annotation for "results" (hint: "results: list[<type>] = ...")
@@ -114,20 +112,14 @@ lib/tools/grade_guardian.py: [assignment] Incompatible types in assignment (expr
 lib/tools/grade_guardian.py: [misc] Cannot infer type of lambda
 lib/tools/grade_guardian.py: [var-annotated] Need type annotation for "invalid" (hint: "invalid: list[<type>] = ...")
 lib/tools/grader_audit_workflow.py: [arg-type] Argument 6 to "repost_grade" has incompatible type "str | None"; expected "str"
-lib/tools/grader_audit_workflow.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
 lib/tools/grader_audit_workflow.py: [misc] All conditional function variants must have identical signatures
-lib/tools/grader_audit_workflow.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/grader_config_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/grader_config_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_config_audit.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
-lib/tools/grader_correct.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
-lib/tools/grader_correct.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/grader_deidentify_comments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/grader_deidentify_comments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_deidentify_comments.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
 lib/tools/grader_deidentify_comments.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
-lib/tools/grader_letter_comments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
-lib/tools/grader_letter_comments.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/grader_list_assignments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/grader_list_assignments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_list_assignments.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
@@ -137,14 +129,8 @@ lib/tools/grader_lowband_audit.py: [truthy-function] Function "resolve_challenge
 lib/tools/grader_pull_ta_grades.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/grader_pull_ta_grades.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_pull_ta_grades.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
-lib/tools/grader_push_comments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_quiz_clear_pending.py: [arg-type] Argument 1 to "get" of "dict" has incompatible type "Any | None"; expected "str"
-lib/tools/grader_quiz_clear_pending.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
-lib/tools/grader_quiz_clear_pending.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
-lib/tools/grader_quiz_clear_pending.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
-lib/tools/grader_quiz_mirror.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
 lib/tools/grader_quiz_mirror.py: [index] Value of type "object" is not indexable
-lib/tools/grader_quiz_mirror.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/grader_reconcile.py: [arg-type] Argument "params" to "get" has incompatible type "dict[str, object]"; expected "SupportsItems[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None] | tuple[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None], ...] | Iterable[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None]] | str | bytes | None"
 lib/tools/grader_reconcile.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
 lib/tools/grader_reconcile.py: [assignment] Incompatible types in assignment (expression has type "int | None", variable has type "int")
@@ -152,8 +138,6 @@ lib/tools/grader_reconcile.py: [truthy-function] Function "guard_enforce" could 
 lib/tools/grader_reidentify.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str | None, str | None], tuple[str, str]]")
 lib/tools/grader_reidentify.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
 lib/tools/grader_reidentify.py: [truthy-function] Function "validate_grade_for_grading_type" could always be true in boolean context
-lib/tools/grader_standing.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
-lib/tools/grader_standing.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/grader_standing.py: [var-annotated] Need type annotation for "meta" (hint: "meta: dict[<type>, <type>] = ...")
 lib/tools/grader_submission_health.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "list[Any]")
 lib/tools/grader_submission_health.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)

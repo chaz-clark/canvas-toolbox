@@ -139,7 +139,7 @@ def run(monkeypatch, tmp_path):
                  "rubric_assessment": state["before"]}]
     monkeypatch.setattr(gc, "fetch_submissions", subs)
     monkeypatch.setattr(gc, "assignment_posts_manually", lambda *a: False)
-    monkeypatch.setattr(gc, "guard_enforce", None, raising=False)
+    monkeypatch.setattr(gc, "guard_enforce", lambda *a, **k: None)
     monkeypatch.setattr(gc, "standing_push_decision", lambda *a: "go")
 
     def put(url, data=None, **k):

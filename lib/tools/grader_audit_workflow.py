@@ -52,10 +52,7 @@ except ImportError:
     def load_env() -> None:
         pass
 
-try:
-    from canvas_course_guard import enforce as guard_enforce
-except ImportError:
-    guard_enforce = None
+from canvas_course_guard import enforce as guard_enforce
 
 _TIMEOUT = 20
 
@@ -185,7 +182,7 @@ def main() -> int:
         print("Pass --assignment-id <id> (repeatable) or --all-assignments.", file=sys.stderr)
         return 1
 
-    if args.fix and guard_enforce:
+    if args.fix:
         guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
 
     aids = args.assignment_id or fetch_assignment_ids(base, cid, headers)

@@ -147,7 +147,7 @@ from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 
 import requests
-from typing import Any, Callable, cast
+from typing import Any, cast
 
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 import _canvas_retry as _cr  # retry through a dropped connection; never send a comment twice (#445, #605)
@@ -163,11 +163,7 @@ try:
 except ImportError:
     __version__ = "0.0.0+unknown"
 
-guard_enforce: Callable[..., None] | None
-try:
-    from canvas_course_guard import enforce as guard_enforce
-except ImportError:
-    guard_enforce = None
+from canvas_course_guard import enforce as guard_enforce
 
 try:
     from _env_loader import load_env
@@ -1608,7 +1604,7 @@ def _retract_main(base: str, cid: str, headers: dict, args,
     }
 
     # canvas_course_guard: retract IS a write — gate it.
-    if guard_enforce and args.update:
+    if args.update:
         guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
 
     print(f"Retract plan for assignment {args.assignment_id} "
@@ -2269,7 +2265,7 @@ def _main() -> int:
         return 1
 
     # canvas_course_guard: refuse enrolled-course writes unless --allow-enrolled
-    if guard_enforce and (args.update or args.test_user is not None):
+    if args.update or args.test_user is not None:
         guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
 
     # Review-first draft is the default: hold the assignment on MANUAL posting so what

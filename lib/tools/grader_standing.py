@@ -71,10 +71,7 @@ try:
 except ImportError:
     __version__ = "0.0.0+unknown"
 
-try:
-    from canvas_course_guard import enforce as guard_enforce
-except ImportError:
-    guard_enforce = None
+from canvas_course_guard import enforce as guard_enforce
 
 # Reuse grader_push's env, roster/submission fetch, post-policy release, and the
 # TTY-safe confirmation — one source of truth for the parts that must not drift.
@@ -327,8 +324,7 @@ def main() -> int:
         return 0
 
     # canvas_course_guard: refuse a live enrolled-course write unless --allow-enrolled.
-    if guard_enforce:
-        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
 
     decision = standing_push_decision(args.yes, sys.stdin.isatty())
     if decision == "needs-yes":
