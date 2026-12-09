@@ -112,12 +112,8 @@ def test_userpath_replaced_exactly(scrub, text, expected):
     assert scrub(text) == (expected, 1)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a lowercase /users/<name> path without a drive letter (macOS is "
-    "case-insensitive) still leaks the username (follow-up BYU-254)",
-)
 def test_userpath_lowercase_users_redacted(scrub):
+    # macOS is case-insensitive, so /users/<name> is a real home folder (#773).
     out, count = scrub("/users/jdoe123/x")
     assert "jdoe123" not in out and count >= 1
 
