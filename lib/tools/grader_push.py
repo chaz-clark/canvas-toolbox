@@ -147,6 +147,7 @@ from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 
 import requests
+from typing import Any, Callable, cast
 
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 import _canvas_retry as _cr  # retry through a dropped connection; never send a comment twice (#445, #605)
@@ -162,6 +163,7 @@ try:
 except ImportError:
     __version__ = "0.0.0+unknown"
 
+guard_enforce: Callable[..., None] | None
 try:
     from canvas_course_guard import enforce as guard_enforce
 except ImportError:
@@ -799,10 +801,11 @@ def direction_check(existing_grade: object, existing_score: object, new: object,
         return rc, None
     ec, _ = normalize_grade(existing_grade)
     nc, nr = normalize_grade(new)
-    if ec not in ("unknown", "letter") or nc != "numeric" or not math.isfinite(nr):
+    if ec not in ("unknown", "letter") or nc != "numeric" or nr is None or not math.isfinite(nr):
         return rc, None
+    raw: Any = entered_score if entered_score is not None else existing_score
     try:
-        points = float(entered_score if entered_score is not None else existing_score)
+        points = float(raw)
     except (TypeError, ValueError):
         return rc, None
     if not math.isfinite(points):
@@ -915,8 +918,11 @@ def rubric_disagreement(meta: dict) -> str | None:
     assignment's points; otherwise which one dictates the grade is unclear."""
     if not meta.get("use_rubric_for_grading") or meta.get("rubric_points") is None:
         return None
+    pp = meta.get("points_possible")
+    if pp is None:
+        return None
     try:
-        a, r_ = float(meta.get("points_possible")), float(meta["rubric_points"])
+        a, r_ = float(pp), float(meta["rubric_points"])
     except (TypeError, ValueError):
         return None
     if a == r_:
@@ -1107,7 +1113,7 @@ def fetch_active_filter(
     # last — `/enrollments` is one. Cohorts <= per_page hit this every
     # call.
     url: str | None = f"{base}/api/v1/courses/{cid}/enrollments"
-    initial_params = [
+    initial_params: list[tuple[str, object]] | None = [
         ("per_page", 100),
         ("type[]", "StudentEnrollment"),
         ("state[]", "active"), ("state[]", "invited"),
@@ -1474,7 +1480,8 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
                                                 body, before=before)
             if outcome in ("refused", "busy", "no answer"):
                 _HOLD["sent"] = was_sent  # Canvas didn't take it: nothing landed
-            resp = info if outcome in ("sent", "refused", "busy") else None
+            resp = (cast(requests.Response, info)
+                    if outcome in ("sent", "refused", "busy") else None)
             why = f"HTTP {resp.status_code}" if resp is not None else str(info)
             outcomes.record(f"user_id={uid}", outcome, why, answered=answered)
             if outcome in ("sent", "confirmed"):
@@ -1483,6 +1490,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
                     print(f"  user_id={uid}: Canvas didn't answer; confirmed by reading it back")
                 else:
                     try:
+                        assert resp is not None  # outcome "sent" carries the response
                         sc = (resp.json() or {}).get("submission_comments") or []
                         new_id = (sc[-1] if sc else {}).get("id")
                     except (ValueError, TypeError):
@@ -1494,7 +1502,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
                 sent_uids.append(uid)
             else:
                 say_outcome(f"user_id={uid}", outcome,
-                            f"{why}: {resp.text[:120]}" if outcome == "refused" else why)
+                            f"{why}: {resp.text[:120]}" if outcome == "refused" and resp is not None else why)
                 if outcome == "refused":
                     print(f"\n⛔ Canvas refused user_id={uid}. STOP (P-003). Investigate "
                           "before running it again.")
@@ -2218,8 +2226,8 @@ def _main() -> int:
             print(f"You are confirming you reviewed the value-only grades to send for {fbdir.parent.name}:")
             # Issue #74: don't rebind the loop var as `csv` — that shadows
             # the module import and crashes the main push path further down.
-            for rc in review_csvs:
-                print(f"  • {rc.name}  ({rc.stat().st_size} bytes)")
+            for rcsv in review_csvs:
+                print(f"  • {rcsv.name}  ({rcsv.stat().st_size} bytes)")
             if actuals.exists():
                 print(f"  • {actuals.relative_to(challenge)}  (reconcile evidence)")
             print("\n  (No per-student comment files in this run — this is the "
@@ -2317,7 +2325,7 @@ def _main() -> int:
                     "update canvas"):
                 print("Aborted.")
                 return 1
-        data = {"submission[posted_grade]": grade}
+        data: dict[str, str] = {"submission[posted_grade]": grade}
         if comment:
             data["comment[text_comment]"] = comment
         # Sent once, like every grade-and-comment write (#605): no before-count here,
@@ -2326,13 +2334,15 @@ def _main() -> int:
                                              args.test_user, data,
                                              before=None if comment else 0)
         if outcome == "sent":
-            j = info.json()
-            print(f"  OK — status {info.status_code}; submission.grade now = {j.get('grade')}")
+            sent = cast(requests.Response, info)
+            j = sent.json()
+            print(f"  OK — status {sent.status_code}; submission.grade now = {j.get('grade')}")
             return 0
         if outcome == "confirmed":
             print("  OK — Canvas didn't answer; confirmed by reading it back")
             return 0
-        why = f"HTTP {info.status_code}" if outcome in ("refused", "busy") else info
+        why = (f"HTTP {cast(requests.Response, info).status_code}"
+               if outcome in ("refused", "busy") else info)
         say_outcome(f"user {args.test_user}", outcome, why)
         return 2
 
@@ -2413,18 +2423,18 @@ def _main() -> int:
         active_set, inactive_map, test_id = fetch_active_filter(base, cid, headers)
         kept: list[dict] = []
         for s in subs:
-            uid = int(s["user_id"])
-            if test_id is not None and uid == test_id:
-                excluded_test.append(uid)
+            sid = int(s["user_id"])
+            if test_id is not None and sid == test_id:
+                excluded_test.append(sid)
                 continue
-            if uid in inactive_map:
-                excluded_inactive.append((uid, inactive_map[uid]))
+            if sid in inactive_map:
+                excluded_inactive.append((sid, inactive_map[sid]))
                 continue
-            if uid not in active_set:
+            if sid not in active_set:
                 # Not Test Student, not currently inactive — but also not an
                 # active StudentEnrollment (could be observer / designer / a
                 # dropped enrollment not yet propagated). Skip and report.
-                excluded_inactive.append((uid, "no_active_student_enrollment"))
+                excluded_inactive.append((sid, "no_active_student_enrollment"))
                 continue
             kept.append(s)
         subs = kept
@@ -2457,8 +2467,8 @@ def _main() -> int:
             print(f"    Test Student:           user_id={excluded_test[0]} (1 row)")
         if excluded_inactive:
             by_state: dict[str, list[int]] = {}
-            for uid, state in excluded_inactive:
-                by_state.setdefault(state, []).append(uid)
+            for xuid, state in excluded_inactive:
+                by_state.setdefault(state, []).append(xuid)
             for state in sorted(by_state):
                 ids = by_state[state]
                 preview = ", ".join(str(u) for u in ids[:5])
@@ -2475,9 +2485,9 @@ def _main() -> int:
             ff = resolve_feedback_file(challenge, r.get("feedback_file", "") or "")  # #228
             if not ff:
                 continue
-            tok = extract_hold_token(ff)
-            if tok:
-                hold_by_key[r.get("key", "")] = tok
+            hold_tok = extract_hold_token(ff)
+            if hold_tok:
+                hold_by_key[r.get("key", "")] = hold_tok
 
     plan = []
     regrade_skipped = 0
@@ -2638,8 +2648,8 @@ def _main() -> int:
                           "(clear the grade typed in the review sheet, or make it the marks' sum).",
                           file=sys.stderr)
                 return 2
-            for n in marks_notes:
-                print(f"  [MARKS] {n}")
+            for note in marks_notes:
+                print(f"  [MARKS] {note}")
             for k in sorted(marks_by_key):
                 print(f"  [MARKS] {k}: {marks_by_key[k]['shown']}")
 
@@ -3032,7 +3042,7 @@ def _main() -> int:
                     print(f"  ⚠️  --allow-lower: {key}: uid={uid}: {before_shown} → {grade}  "
                           f"(intentional regression)")
 
-            data: dict[str, object] = {}
+            data = {}
             if comment_only_row:
                 if not comment:
                     # Comment-only with no comment is nonsensical — the whole
@@ -3072,13 +3082,15 @@ def _main() -> int:
             text = data.get("comment[text_comment]")
             # A shared-grade group comment lands on every member's submission, so counting
             # copies can't tell whose landed: never confirm one that way (#605).
+            assert uid is not None  # pushable rows need a uid (`ok` in the plan)
             before = (0 if text is None else None if is_shared_group_mode
                       else copies_before(comments_before, int(uid), text))
             outcome, info, answered = send_once(base, cid, headers, args.assignment_id, uid,
                                                 data, before=before)
             if outcome in ("refused", "busy", "no answer"):
                 _HOLD["sent"] = was_sent  # Canvas didn't take it: nothing landed
-            resp = info if outcome in ("sent", "refused", "busy") else None
+            resp = (cast(requests.Response, info)
+                    if outcome in ("sent", "refused", "busy") else None)
             why = (f"HTTP {resp.status_code}" if resp is not None else str(info))
             outcomes.record(key, outcome, why, answered=answered)
             if outcome == "confirmed":
@@ -3115,8 +3127,8 @@ def _main() -> int:
                             # Canvas sets the grade to the rubric's sum, so marks that landed
                             # partly can change the grade: check it too.
                             if not grade_landed(back, grade):
-                                now = back.get("entered_score", back.get("score"))
-                                off.append(f"the grade in Canvas is {'—' if now is None else now}, "
+                                now_score = back.get("entered_score", back.get("score"))
+                                off.append(f"the grade in Canvas is {'—' if now_score is None else now_score}, "
                                            f"not {grade} (Canvas sets it from the rubric)")
                             unread = None
                         except requests.RequestException as e:
@@ -3142,6 +3154,7 @@ def _main() -> int:
                         new_id = info  # the comment found by reading it back (#605)
                     else:
                         try:
+                            assert resp is not None  # outcome "sent" carries the response
                             sc_list = (resp.json() or {}).get("submission_comments") or []
                             new_comment = sc_list[-1] if sc_list else None
                             new_id = (new_comment or {}).get("id")
@@ -3152,7 +3165,7 @@ def _main() -> int:
                                  f"{args.assignment_id}\n")
             else:
                 say_outcome(key, outcome,
-                            f"{why}: {resp.text[:120]}" if outcome == "refused" else why)
+                            f"{why}: {resp.text[:120]}" if outcome == "refused" and resp is not None else why)
                 if outcome == "refused":
                     # P-003 stop on a refusal — surface and stop rather than retry blindly
                     print(f"\n⛔ Canvas refused {key}. STOP (P-003). Don't retry blindly. "
@@ -3203,9 +3216,13 @@ def _main() -> int:
                     # #627: only on-time ones here; a late one is checked against the
                     # current late policy by grader_audit_workflow before anything is sent.
                     on_time = [s for s in stuck if not s.get("late") and grade_to_resend(s)]
-                    fixed = sum(1 for s in on_time
-                                if repost_grade(base, cid, headers, args.assignment_id,
-                                                s["user_id"], grade_to_resend(s)))
+                    fixed = 0
+                    for s in on_time:
+                        resend = grade_to_resend(s)  # never None: on_time filtered on it
+                        if resend is not None and repost_grade(base, cid, headers,
+                                                               args.assignment_id,
+                                                               s["user_id"], resend):
+                            fixed += 1
                     print(f"   ✓ sent the existing grade again for {fixed}/{len(stuck)} to force "
                           "the transition.")
                     if len(on_time) < len(stuck):
