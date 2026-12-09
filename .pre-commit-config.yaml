@@ -74,7 +74,7 @@ repos:
         entry: uv run python lib/tools/package_catalog.py --check
         language: system
         pass_filenames: false
-        files: '^agent-packages/.*/manifest\.yaml$|^skills/.*/SKILL\.md$'
+        files: '^agent-packages/.*/manifest\.yaml$|^skills/.*/SKILL\.md$|^lib/tools/package_catalog\.py$'
 
       - id: generate-adapters
         name: generate-adapters (skill adapter freshness)

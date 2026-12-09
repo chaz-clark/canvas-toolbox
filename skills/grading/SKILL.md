@@ -485,9 +485,9 @@ and [`lib/agents/knowledge/toolkit_reuse_knowledge.md`](../../lib/agents/knowled
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
 
-What each tool does for the course, and whether it asks the instructor every time it runs (every tool that changes Canvas does).
+What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
 
-| Tool | What it does | Asks every time |
+| Tool | What it does | Asks first, every time |
 |---|---|---|
 | `grader_audit_workflow.py` | Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value. | yes |
 | `grader_competency_grade.py` | Gives each student the highest grade whose thresholds they all met, from the course's grading setup. | no |
@@ -525,5 +525,5 @@ What each tool does for the course, and whether it asks the instructor every tim
 | `local_feedback_join.py` | Adds student names to drafted feedback, local only, for a course with no Canvas connection. | no |
 | `peer_review_summary.py` | Shows the average points each student's peers gave them on a peer-review rubric, without changing Canvas. | no |
 | `submission_history_fetch.py` | Lists every attempt each student made on an assignment. | no |
-| `sync_grading_protocol.py` | Makes sure the course folder's rules point the AI to the grading protocol, so every grading session follows it. | no |
+| `sync_grading_protocol.py` | Makes sure the course folder's rules point the AI to the grading protocol, so every grading session follows it. | yes |
 <!-- /canvas-toolbox:tools -->

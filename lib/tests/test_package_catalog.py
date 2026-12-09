@@ -2,6 +2,8 @@
 Source: lib/tools/package_catalog.py
 """
 import sys
+
+import pytest
 from pathlib import Path
 
 _TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
@@ -144,3 +146,20 @@ def test_every_declared_tool_is_in_its_skills_table():
             section = text.split(pc.TOOLS_START, 1)[-1].split(pc.TOOLS_END, 1)[0]
             name = tool["command"].rsplit("/", 1)[-1]
             assert f"| `{name}` |" in section, f"{name} missing from skills/{tool['skill']}"
+
+
+def test_a_tool_never_offered_to_be_remembered_asks_every_time():  # #787 review
+    root = Path(__file__).resolve().parents[2]
+    text = (root / "skills/printing/SKILL.md").read_text(encoding="utf-8")
+    assert "| `grader_print.py` |" in text and text.split("| `grader_print.py` |", 1)[1].split("\n")[0].endswith("| yes |")
+
+
+@pytest.mark.parametrize("body", [
+    "# S\n" + pc.TOOLS_START + "\nA prose kept.\n",
+    "# S\n" + pc.TOOLS_END + "\nprose\n" + pc.TOOLS_START + "\n",
+    "# S\n" + pc.TOOLS_START + "\nx\n" + pc.TOOLS_END + "\n" + pc.TOOLS_START + "\ny\n" + pc.TOOLS_END + "\n",
+])
+def test_broken_markers_stop_instead_of_losing_guidance(tmp_path, body):  # #787 review
+    pkg = _pkg(tmp_path, body)
+    with pytest.raises(ValueError):
+        pc.skill_tables(tmp_path, [pkg])

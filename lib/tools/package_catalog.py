@@ -53,15 +53,22 @@ TOOLS_START = ("<!-- canvas-toolbox:tools (generated from agent-packages/*/manif
 TOOLS_END = "<!-- /canvas-toolbox:tools -->"
 
 
+def _asks_every_time(tool: dict) -> bool:
+    """Approval in the manifest, or one of the tools the course is never offered to
+    remember (printing, writing into other course folders): those ask every run too."""
+    from allow_learning import _ALWAYS_ASK
+    return tool["approval"] != "none" or tool["command"].rsplit("/", 1)[-1] in _ALWAYS_ASK
+
+
 def _skill_section(tools: list[dict]) -> str:
     rows = "\n".join(
         f"| `{t['command'].rsplit('/', 1)[-1]}` | {t['summary'].replace('|', '/')} | "
-        f"{'yes' if t['approval'] != 'none' else 'no'} |"
+        f"{'yes' if _asks_every_time(t) else 'no'} |"
         for t in sorted(tools, key=lambda t: t["command"]))
     return (f"{TOOLS_START}\n## Tools for this kind of work\n\n"
-            "What each tool does for the course, and whether it asks the instructor every "
-            "time it runs (every tool that changes Canvas does).\n\n"
-            "| Tool | What it does | Asks every time |\n|---|---|---|\n"
+            "What each tool does for the course, and whether it asks the instructor first "
+            "every time (a tool that changes Canvas asks before each change).\n\n"
+            "| Tool | What it does | Asks first, every time |\n|---|---|---|\n"
             f"{rows}\n{TOOLS_END}\n")
 
 
@@ -75,8 +82,14 @@ def skill_tables(repo_root: Path, packages: list[dict]) -> dict[Path, str]:
             tools = [t for t in pkg["tools"] if t.get("skill") == skill["id"]]
             path = repo_root / skill["path"] / "SKILL.md"
             text = path.read_text(encoding="utf-8")
+            starts, ends = text.count(TOOLS_START), text.count(TOOLS_END)
+            if (starts, ends) not in ((0, 0), (1, 1)) or (
+                    starts and text.index(TOOLS_END) < text.index(TOOLS_START)):
+                raise ValueError(f"{skill['path']}/SKILL.md: the generated tool table's markers "
+                                 "are missing one half, doubled or out of order; fix them by hand "
+                                 "so no guidance is lost")
             section = _skill_section(tools) if tools else ""
-            if TOOLS_START in text and TOOLS_END in text:
+            if starts:
                 head, rest = text.split(TOOLS_START, 1)
                 tail = rest.split(TOOLS_END, 1)[1].lstrip("\n")
                 text = head + section + (("\n" + tail) if tail and section else tail)

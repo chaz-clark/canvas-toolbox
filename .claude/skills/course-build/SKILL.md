@@ -209,9 +209,9 @@ byte-for-byte) for re-import via the Canvas UI.
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
 
-What each tool does for the course, and whether it asks the instructor every time it runs (every tool that changes Canvas does).
+What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
 
-| Tool | What it does | Asks every time |
+| Tool | What it does | Asks first, every time |
 |---|---|---|
 | `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | yes |
 | `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | no |

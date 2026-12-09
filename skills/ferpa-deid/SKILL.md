@@ -80,9 +80,9 @@ de-identified material to the LLM if you're unsure the scrub was complete.
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
 
-What each tool does for the course, and whether it asks the instructor every time it runs (every tool that changes Canvas does).
+What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
 
-| Tool | What it does | Asks every time |
+| Tool | What it does | Asks first, every time |
 |---|---|---|
 | `build_deid_master.py` | Builds the course's de-id master, the local-only file that pairs each student with a de-id code. | no |
 | `grader_deidentify_comments.py` | De-identifies the comment threads on submissions before the AI reads them. | no |

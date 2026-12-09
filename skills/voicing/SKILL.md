@@ -161,9 +161,9 @@ never reach the next comment.
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
 
-What each tool does for the course, and whether it asks the instructor every time it runs (every tool that changes Canvas does).
+What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
 
-| Tool | What it does | Asks every time |
+| Tool | What it does | Asks first, every time |
 |---|---|---|
 | `grader_voice_samples.py` | Collects the instructor's own past feedback comments, names removed, for drafting a voicing profile. | no |
 <!-- /canvas-toolbox:tools -->

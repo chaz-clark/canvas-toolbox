@@ -117,9 +117,9 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
 
-What each tool does for the course, and whether it asks the instructor every time it runs (every tool that changes Canvas does).
+What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
 
-| Tool | What it does | Asks every time |
+| Tool | What it does | Asks first, every time |
 |---|---|---|
 | `apply_sas_accommodations.py` | Applies the accommodations in a student's accessibility letter to the course's quizzes and assignments. | yes |
 | `exempt_by_date.py` | Excuses one student from the assignments due before a date, or from the ones named. | yes |

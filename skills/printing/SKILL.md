@@ -53,9 +53,9 @@ Details and troubleshooting: [`lib/agents/knowledge/print_manual_review_knowledg
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
 
-What each tool does for the course, and whether it asks the instructor every time it runs (every tool that changes Canvas does).
+What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
 
-| Tool | What it does | Asks every time |
+| Tool | What it does | Asks first, every time |
 |---|---|---|
-| `grader_print.py` | Prints student work that needs a manual look, turning Word files into PDF first. | no |
+| `grader_print.py` | Prints student work that needs a manual look, turning Word files into PDF first. | yes |
 <!-- /canvas-toolbox:tools -->
