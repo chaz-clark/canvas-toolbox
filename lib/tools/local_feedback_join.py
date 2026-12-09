@@ -100,7 +100,7 @@ def _read_csv_rows(path: Path, required: list[str]) -> tuple[list[dict], list[st
     --id-column is obvious, never a silent KeyError deep in the join."""
     with path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
-        header = reader.fieldnames or []
+        header = list(reader.fieldnames or [])
         missing = [c for c in required if c not in header]
         if missing:
             raise ValueError(

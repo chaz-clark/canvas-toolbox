@@ -158,7 +158,7 @@ def filter_solution_markers(html: str) -> tuple[str, list[str]]:
         soup = BeautifulSoup(html, "html.parser")
 
     # 2. Remove elements with data-solution attribute
-    solution_elements = soup.find_all(attrs={"data-solution": True})
+    solution_elements = soup.find_all(True, attrs={"data-solution": True})
     for elem in solution_elements:
         removed_sections.append(f"data-solution element: <{elem.name}>")
         elem.decompose()

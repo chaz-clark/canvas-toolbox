@@ -475,7 +475,7 @@ def _resolve_course_id(target_env: str, literal: str | None) -> tuple[str, str]:
 try:
     from _canvas_mode import is_offline_mode as _is_offline
 except ImportError:
-    def _is_offline() -> bool:
+    def _is_offline(env=None) -> bool:
         return False
 
 

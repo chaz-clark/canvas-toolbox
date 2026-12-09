@@ -31,7 +31,7 @@ except ImportError:
     def force_utf8_console() -> None:
         pass
 
-    def load_env():
+    def load_env() -> Path | None:
         return None
 
 from _imscc import adjust_dates_in_imscc, validate_imscc

@@ -107,7 +107,7 @@ def _load_file(path: str) -> dict:
 
 
 def _get_questions(course_id: str, quiz_id: int) -> list:
-    url = f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/quizzes/{quiz_id}/questions"
+    url: str | None = f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/quizzes/{quiz_id}/questions"
     results = []
     while url:
         r = requests.get(url, headers=_h(), params={"per_page": 50}, timeout=20)

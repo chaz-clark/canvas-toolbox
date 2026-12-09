@@ -47,7 +47,7 @@ class CanvasClient:
         # Follow the Link header; never count pages. The overrides list ignores
         # ?page= and returns the same overrides every time, so waiting for an
         # empty page looped forever (#506, lesson L36).
-        all_items = []
+        all_items: list = []
         url: str | None = f"{self.base_url}/api/v1/{endpoint}"
         params: dict | None = {"per_page": 100}
         seen: set = set()

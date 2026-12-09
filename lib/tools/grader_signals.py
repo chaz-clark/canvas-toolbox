@@ -67,7 +67,7 @@ try:
     # #192 Sprint 1b — map evidence to the checkability-tagged rubric rows.
     from grader_rubric import parse_checkability
 except ImportError:
-    parse_checkability = None
+    parse_checkability = None  # type: ignore[assignment]
 
 # Language idiom catalogs — extend per course by passing --language or by adding entries here.
 # Each entry maps a language label to (primary_regex, optional_topandas_regex) where the primary

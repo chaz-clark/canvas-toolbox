@@ -86,7 +86,7 @@ def _request_with_backoff(method: str, url: str, **kwargs) -> requests.Response:
     raise RuntimeError("Exhausted retries (should have raised HTTPError)")
 
 
-def _get_all(url: str, headers: dict, timeout: int) -> list:
+def _get_all(url: str | None, headers: dict, timeout: int) -> list:
     """GET every page of a Canvas list by following the `Link: rel="next"` header.
 
     Never count pages: the overrides list ignores `?page=` and returns the same
