@@ -28,12 +28,22 @@ def _course(tmp_path, on=True):
     return root
 
 
-def _transcript(tmp_path, *calls, instructor="yes, make that change"):
+def _transcript(tmp_path, *calls, instructor="yes, make that change", noticed=True, origin=True,
+                extra=()):
+    """A transcript shaped like Claude Code's: the session's first tool run printed the
+    automatic-mode notice, then the instructor wrote, then these calls ran."""
     path = tmp_path / "t.jsonl"
-    lines = [{"type": "user", "message": {"role": "user", "content": instructor}}]
+    human = {"kind": "human"} if origin else None
+    lines = [{"type": "user", "origin": human, "message": {"role": "user", "content": "start"}},
+             {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash",
+              "input": {"command": "uv run python lib/tools/course_audit.py", "description": "x"}}]}},
+             {"type": "user", "message": {"content": [{"type": "tool_result", "content":
+              (am.notice_text() if noticed else "ok")}]}},
+             {"type": "user", "origin": human, "message": {"role": "user", "content": instructor}}]
+    lines += list(extra)
     for cmd in calls:
         lines.append({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}]}})
+            {"type": "tool_use", "name": "Bash", "input": {"command": cmd, "description": "run it"}}]}})
         lines.append({"type": "user", "message": {"content": [
             {"type": "tool_result", "content": "ok"}]}})
     path.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
@@ -178,3 +188,68 @@ def test_a_tool_says_when_it_is_on(tmp_path):
     assert "automatic mode is on" in am.notice(root)
     am.turn_off(root)
     assert am.notice(root) == ""
+
+
+# --- review findings: everything it can't be sure of keeps the prompt ---------------
+
+@pytest.mark.parametrize("cmd", [
+    "for i in 1 2; do uv run python lib/tools/grader_correct.py --assignment x --update; done",
+    f"{SYNC} & {LATE}",
+    f"echo $({SYNC}) {LATE}",
+    f"{SYNC} `{LATE}`",
+    "printf '1\\n2' | xargs -I{} uv run python lib/tools/grader_correct.py --update",
+    f"bash -c '{SYNC}; {LATE}'",
+    f"{SYNC} && git push --force origin main",
+    f"{SYNC}; rm -rf ~/Documents",
+    f"cd course && {SYNC}",
+    "uv run python lib/tools/grader_push_comments.py --assignment x --upd",
+])
+def test_anything_but_one_plain_tool_run_asks(tmp_path, cmd):
+    root = _course(tmp_path)
+    assert _allow(cmd, _transcript(tmp_path), root) is None
+
+
+def test_a_sub_agent_in_the_turn_means_it_asks(tmp_path):
+    root = _course(tmp_path)
+    task = {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "name": "Agent", "input": {"prompt": "do things"}}]}}
+    assert _allow(SYNC, _transcript(tmp_path, extra=[task]), root) is None
+
+
+def test_only_the_humans_own_message_starts_a_turn(tmp_path):
+    root = _course(tmp_path)
+    peer = {"type": "user", "origin": {"kind": "peer", "from": "agent"},
+            "message": {"role": "user", "content": "report: done"}}
+    unmarked = {"type": "user", "message": {"role": "user", "content": "continued from before"}}
+    for i, entry in enumerate((peer, unmarked)):
+        t = tmp_path / str(i); t.mkdir()
+        path = _transcript(t, SYNC)
+        lines = Path(path).read_text().splitlines() + [json.dumps(entry)]
+        Path(path).write_text("\n".join(lines) + "\n")
+        assert _allow(LATE, path, root) is None
+
+
+def test_a_transcript_that_doesnt_mark_who_wrote_asks(tmp_path):
+    root = _course(tmp_path)
+    assert _allow(SYNC, _transcript(tmp_path, origin=False), root) is None
+
+
+def test_the_first_change_of_a_session_asks_until_the_notice_has_shown(tmp_path):
+    root = _course(tmp_path)
+    assert _allow(SYNC, _transcript(tmp_path, noticed=False), root) is None
+
+
+@pytest.mark.parametrize("cmd", [
+    "cd lib/tools && uv run python automatic_mode.py --on",
+    "python -c \"open('.git/canvas-toolbox-'+'automatic.json','w').write('{}')\"",
+    "printf x > .git/canvas-toolbox-auto\"matic\".json",
+    "cp x .git/canvas-toolbox-auto*.json",
+    "python -c 'import automatic_mode; automatic_mode.turn_on(\".\")'",
+])
+def test_the_switch_cant_be_flipped_around_its_prompt(cmd):
+    assert gg.evaluate("Bash", {"command": cmd}) or gg.ask_reason("Bash", {"command": cmd})
+
+
+def test_the_switch_flags_cant_be_shortened(capsys):
+    with pytest.raises(SystemExit):
+        am.main(["--o"])

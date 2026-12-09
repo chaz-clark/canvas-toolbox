@@ -1114,6 +1114,20 @@ _AUTOMATIC_SWITCH_DENIAL = (
     "automatic_mode.py --on (it asks them).")
 
 
+def _touches_switch(text: str, tool_name: str) -> bool:
+    """A write aimed at the automatic-mode switch other than the tool's own run (#783):
+    its file named outright or in pieces, a file in .git/ about it, or its functions
+    called from improvised code."""
+    low = text.lower()
+    if _AUTOMATIC_SWITCH in low or "automatic.json" in low or "canvas-toolbox-auto" in low:
+        return True
+    if tool_name != "Bash":
+        return ".git" in low and "automatic" in low
+    if "automatic_mode" in low:
+        return not re.fullmatch(r"[^;&|<>()$`\n]*automatic_mode\.py\s+--(?:on|off|status)\s*", text)
+    return ".git" in low and "automatic" in low
+
+
 def evaluate(tool_name: str, tool_input: dict) -> str | None:
     """Return a denial reason if the tool call must be blocked, else None.
 
@@ -1126,7 +1140,7 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
                else tool_input.get("file_path") if tool_name in ("Write", "Edit", "MultiEdit",
                                                                   "NotebookEdit")
                else None)
-    if touched and _AUTOMATIC_SWITCH in str(touched):
+    if touched and _touches_switch(str(touched), tool_name):
         return _AUTOMATIC_SWITCH_DENIAL
 
     if tool_name == "Bash":
@@ -1755,7 +1769,7 @@ def outside_write_ask(cmd: str) -> str | None:
     return None
 
 
-_AUTOMATIC_ON = re.compile(r"lib/tools/automatic_mode\.py\b.*--on\b")
+_AUTOMATIC_ON = re.compile(r"automatic_mode(?:\.py)?\b.*--on\b")
 
 
 def automatic_on_ask(cmd: str) -> str | None:
@@ -1803,22 +1817,83 @@ def _canvas_changes(cmd: str) -> int:
     return sum(1 for p in _pieces(cmd) if _grader_push_checkpoint(p) or canvas_write_ask(p))
 
 
-def _never_automatic(cmd: str) -> bool:
-    # grader_push's own checkpoints are the AI-drafted review and update steps; a
-    # correction or posting grades (the other checkpoints) is the instructor's own.
-    return any((_grader_push_checkpoint(p) and _GRADER_PUSH.search(p))
-               or (_COMMENT_SEND.search(p) and _WRITE_FLAG.search(p))
-               or outside_write_ask(p) or remember_ask(p) or automatic_on_ask(p)
-               for p in _pieces(cmd))
+# Only one plain run of one tool can be allowed: nothing the shell could turn into a
+# second command or a loop, anywhere in it (even inside quotes).
+_SHELL_ANYTHING = re.compile(r"[;&|<>()$`\n\r\\]")
+_LEAD_WORDS = {"uv", "run", "python", "python3", "py", "--no-sync", "--frozen",
+               "--locked", "--offline", "-q", "--quiet", "--project"}
+# Never allowed without the click: AI-drafted grades and comments, a change outside
+# Canvas, and the switches the instructor decides.
+_NEVER_AUTOMATIC = {"grader_push.py", "grader_push_comments.py", "github_actions_setup.py",
+                    "automatic_mode.py", "allow_learning.py"}
+
+
+def _single_tool_run(cmd: str) -> str | None:
+    """The tool's file name when the command is exactly one plain run of one toolkit
+    tool (`[uv run [options]] python <path>/lib/tools/<tool>.py args`), else None."""
+    if _SHELL_ANYTHING.search(cmd) or cmd.count("lib/tools/") != 1:
+        return None
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return None
+    for i, w in enumerate(words):
+        m = re.fullmatch(r"(?:[\w.-]+/)*lib/tools/([\w-]+\.py)", w)
+        if m:
+            lead = words[:i]
+            if any(x not in _LEAD_WORDS and not x.startswith("--project=")
+                   and not (j and lead[j - 1] == "--project") for j, x in enumerate(lead)):
+                return None
+            return m.group(1)
+    return None
+
+
+def _human_turn(transcript_path: str | None) -> tuple[list, bool] | None:
+    """(tool calls since the instructor's last own message, whether the automatic-mode
+    notice has shown up in a tool result this session), or None when the transcript
+    can't be read or doesn't mark who wrote each message. Only an entry Claude Code
+    marks as the human's starts a turn: a sub-agent's report, a reminder or a summary
+    never does (#783)."""
+    if not transcript_path:
+        return None
+    calls: list = []
+    marked = noticed = False
+    try:
+        with open(transcript_path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                origin = entry.get("origin")
+                if isinstance(origin, dict) and origin.get("kind"):
+                    marked = True
+                if entry.get("type") == "user":
+                    if (isinstance(origin, dict) and origin.get("kind") == "human"
+                            and _is_instructor_message(entry)):
+                        calls = []
+                    elif "automatic mode is on for this course" in line:
+                        noticed = True
+                elif entry.get("type") == "assistant":
+                    for b in (entry.get("message") or {}).get("content") or []:
+                        if isinstance(b, dict) and b.get("type") == "tool_use":
+                            calls.append((b.get("name"), b.get("input") or {}))
+    except OSError:
+        return None
+    return (calls, noticed) if marked else None
 
 
 def automatic_allow(tool_name: str, tool_input: dict, transcript_path: str | None,
                     root: Path | None) -> str | None:
-    """The reason to allow this call without a click, or None to keep the prompt."""
+    """The reason to allow this call without a click, or None to keep the prompt.
+    Fails closed: anything it can't be sure of keeps the prompt."""
     if tool_name != "Bash":
         return None
     cmd = (tool_input or {}).get("command", "") or ""
-    if _canvas_changes(cmd) != 1 or _never_automatic(cmd):
+    tool = _single_tool_run(cmd)
+    if not tool or tool in _NEVER_AUTOMATIC or _canvas_changes(cmd) != 1:
         return None
     try:
         from automatic_mode import is_on
@@ -1826,13 +1901,19 @@ def automatic_allow(tool_name: str, tool_input: dict, transcript_path: str | Non
         return None
     if not is_on(root):
         return None
-    calls = _turn_calls(transcript_path)
-    if calls is None:
-        return None  # can't tell what this turn already changed: ask
-    if calls and calls[-1] == ("Bash", {"command": cmd}):
+    turn = _human_turn(transcript_path)
+    if turn is None:
+        return None
+    calls, noticed = turn
+    if not noticed:
+        return None  # the session hasn't heard automatic mode is on yet: this one asks
+    if calls and calls[-1][0] == "Bash" and (calls[-1][1] or {}).get("command") == cmd:
         calls = calls[:-1]  # this call, if Claude Code wrote it down before asking us
-    if any(n == "Bash" and _canvas_changes((i or {}).get("command", "") or "") for n, i in calls):
-        return None  # a second change since the instructor's last message: ask
+    for name, given in calls:
+        if name not in ("Bash", "Read", "Grep", "Glob", "Write", "Edit", "TodoWrite"):
+            return None  # a sub-agent or other tool could have changed Canvas: ask
+        if name == "Bash" and _canvas_changes((given or {}).get("command", "") or ""):
+            return None  # a second change since the instructor's last message: ask
     return ("Allowed by automatic mode: the one change to Canvas since your last message. "
             "Say \"turn off automatic mode\" to have every change ask again.")
 

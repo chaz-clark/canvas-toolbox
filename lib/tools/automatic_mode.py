@@ -64,13 +64,16 @@ def turn_off(root: Path) -> None:
         path.unlink()
 
 
-def notice(root: Path | None) -> str:
-    """The line a tool prints when automatic mode is on, so every session hears it."""
-    if not is_on(root):
-        return ""
+def notice_text() -> str:
     return ("canvas-toolbox: automatic mode is on for this course: a change the instructor "
             "says yes to in chat reaches Canvas without a click, one per message. AGENT: "
             "tell the instructor once this session; \"turn off automatic mode\" turns it off.")
+
+
+def notice(root: Path | None) -> str:
+    """The line a tool prints when automatic mode is on, so every session hears it. The
+    safety hook keeps asking until it has shown up once in the session (#783)."""
+    return notice_text() if is_on(root) else ""
 
 
 def _root() -> Path:
@@ -84,7 +87,8 @@ def _root() -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="automatic_mode.py", description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser(prog="automatic_mode.py", description=__doc__.split("\n\n")[0],
+                                 allow_abbrev=False)  # the switch's flags are never guessed
     try:
         from __toolbox_version__ import __version__
     except ImportError:
