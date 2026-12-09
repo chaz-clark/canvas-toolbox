@@ -59,7 +59,7 @@ def test_every_listed_flag_is_one_the_tool_really_has(name):
     "uv run python lib/tools/canvas_quiz_questions.py --clear quiz.json",
     "uv run python lib/tools/canvas_sync.py --upload syllabus.pdf",
     "uv run python lib/tools/canvas_sync.py --set-todo-dates dates.json",
-    # It re-saves overrides on every run except a dry run.
+    # It re-saves overrides on every run except a preview (--dry-run).
     "uv run python lib/tools/fix_group_override_recalc.py --course-id 1 --student-id 5",
 ])
 def test_a_write_run_asks(cmd):
@@ -102,6 +102,7 @@ def test_the_hook_emits_an_ask_for_a_write_run():
 @pytest.mark.parametrize("cmd", [
     "uv run python lib/tools/github_actions_setup.py --repo o/c --apply --yes",
     "uv run python lib/tools/github_actions_setup.py --repo o/c --app --yes",
+    "uv run python lib/tools/github_actions_setup.py --repo o/c --a --y",
 ])
 def test_copying_settings_to_github_asks(cmd):
     reason = gg.ask_reason("Bash", {"command": cmd})
@@ -115,3 +116,20 @@ def test_every_outside_service_writer_in_the_packages_asks():
         out |= {Path(t["command"]).name for t in yaml.safe_load(f.read_text())["tools"]
                 if t["effect"] == "external_write"}
     assert out and out == set(gg.OUTSIDE_WRITERS)
+
+
+@pytest.mark.parametrize("cmd", [
+    # The shell drops the comment / runs the tool before the &: no preview reaches it.
+    "uv run python lib/tools/fix_group_override_recalc.py --course-id 1 --student-id 5 # --dry-run",
+    "uv run python lib/tools/fix_group_override_recalc.py --course-id 1 --student-id 5 & echo --dry-run",
+    "uv run python lib/tools/fix_group_override_recalc.py --course-id 1 --student-id 5 $(echo --dry-run)",
+])
+def test_a_preview_flag_the_tool_may_not_get_still_asks(cmd):
+    assert gg.ask_reason("Bash", {"command": cmd})
+
+
+def test_a_chained_canvas_and_github_change_names_both():
+    reason = gg.ask_reason("Bash", {"command":
+        "uv run python lib/tools/canvas_sync.py --update && "
+        "uv run python lib/tools/github_actions_setup.py --repo o/c --apply --yes"})
+    assert "GitHub" in reason and "Canvas" in reason.split("\n\n")[0]

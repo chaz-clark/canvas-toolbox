@@ -1429,6 +1429,16 @@ CANVAS_WRITERS = {
 # previews, so it doesn't ask.
 PREVIEW_FLAGS = {"fix_group_override_recalc.py": ("--dry-run",)}
 
+# A preview flag turns the prompt OFF, so it counts only where the shell surely
+# passes it to the tool: not after a comment (#), a background & or a substitution.
+_NOT_SURELY_PASSED = re.compile(r"[#&`]|\$\(")
+
+
+def _is_preview(name: str, seg: str) -> bool:
+    return (not _NOT_SURELY_PASSED.search(seg)
+            and any(_flag(seg, f)[0] for f in PREVIEW_FLAGS.get(name, ())))
+
+
 # Tools that change something outside Canvas and this computer (effect:
 # external_write in the agent packages), with the flags that make them do it.
 OUTSIDE_WRITERS = {"github_actions_setup.py": ("--apply",)}
@@ -1436,12 +1446,13 @@ _TOOL_RUN = re.compile(r"(?:^|[\s\"'/])lib/tools/([\w-]+\.py)\b")
 
 
 def _flag(seg: str, flag: str) -> tuple[bool, str | None]:
-    """(given, value) for a flag the way argparse takes it: the full name, a prefix of
-    4+ characters (`--und` for `--undo`), or `--flag=value` (#610 review)."""
+    """(given, value) for a flag the way argparse takes it: the full name, any prefix
+    (`--und` for `--undo`, `--a` for `--apply`: argparse takes a prefix that names one
+    flag and refuses one that could name two), or `--flag=value` (#610 review)."""
     toks = seg.split()
     for i, t in enumerate(toks):
         name, _, val = t.partition("=")
-        if name.startswith("--") and len(name) >= 4 and flag.startswith(name):
+        if name.startswith("--") and len(name) >= 3 and flag.startswith(name):
             if not val and i + 1 < len(toks) and not toks[i + 1].startswith("--"):
                 val = toks[i + 1]
             return True, val or None
@@ -1694,10 +1705,10 @@ def canvas_write_ask(cmd: str) -> str | None:
         name, flags = m.group(1), CANVAS_WRITERS[m.group(1)]
         used = [t.split("=", 1)[0] for t in seg.split() if t.startswith("--")]
         hit = next((f for f in flags for t in used
-                    if t == f or (len(t) >= 4 and f.startswith(t))), None)
+                    if t == f or (len(t) >= 3 and f.startswith(t))), None)
         if flags and not hit:
             continue
-        if any(_flag(seg, f)[0] for f in PREVIEW_FLAGS.get(name, ())):
+        if _is_preview(name, seg):
             continue
         parts.append(_write_part(name, seg))
     if not parts:

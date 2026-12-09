@@ -221,3 +221,12 @@ def test_record_approval_overwrites_only_the_named_package(tmp_path):
     approvals = cc.load_approvals(tmp_path)
     assert len(approvals) == 1
     assert approvals["grading"]["fingerprint"] == fp2
+
+
+def test_summary_names_a_tool_that_changes_something_outside_canvas():
+    pkg = _package(tools=[
+        {"id": "github-actions-setup", "command": "lib/tools/github_actions_setup.py",
+         "effect": "external_write", "data_class": "none", "approval": "always"},
+    ])
+    assert "github-actions-setup" in cc.compute_fingerprint(pkg)["canvas_writers"]
+    assert "github-actions-setup" in cc.render_install_summary(pkg)

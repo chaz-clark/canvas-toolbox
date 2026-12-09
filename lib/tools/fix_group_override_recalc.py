@@ -96,7 +96,7 @@ from pathlib import Path
 from canvas_course_guard import enforce as _course_guard  # set for an intervention (#502)
 
 # It re-saves overrides on every run; --dry-run only lists them (grade_guardian
-# doesn't ask for a dry run, see PREVIEW_FLAGS there).
+# doesn't ask for that preview, see PREVIEW_FLAGS there).
 WRITES_ON_EVERY_RUN = True
 
 try:

@@ -15,7 +15,8 @@ package's tools cause an agent to write.
 `canvas_student_intervention` with `approval: always` and per-student confirmation:
 `apply_sas_accommodations.py` (dispatches the two tools below across a roster),
 `student_late_accommodation.py`, `student_quiz_time_extension.py`, `exempt_by_date.py`,
-and `submit_on_behalf.py`.
+`submit_on_behalf.py`, and `fix_group_override_recalc.py` (re-saves overrides so Canvas
+applies them; every run but a `--dry-run` preview writes).
 
 **Supersedes:** no dedicated `lib/agents/*.md` predates this package —
 `.claude/skills/accommodations,title-iv/SKILL.md` are the only prior specification.
