@@ -27,14 +27,14 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `learning_model_audit.py` (audit): Checks that each module includes every phase of the course's learning model.
 - `rubric_coverage_audit.py` (audit): Finds assignments that have no rubric or a rubric that doesn't fit them.
 - `rubric_quality_audit.py` (audit): Checks how well each rubric's criteria and ratings are written.
-- `rubric_recommender.py` (audit): Suggests a rubric built from the course's learning outcomes for each assignment that has none.
+- `rubric_recommender.py` (audit): Suggests a rubric built from the course's learning outcomes for each assignment that has none, and can create it in Canvas.
 - `sandbox_rubric_fixtures.py` (audit): Fills a sandbox course with known rubric examples to check the rubric audits against.
 - `syllabus_audit.py` (audit): Checks the syllabus for the parts it should have.
 - `workload_audit.py` (audit): Shows how student workload is spread across the weeks of the term.
 - `blueprint_orphan_pages.py` (course-build): Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them.
 - `blueprint_presync_check.py` (course-build): Checks that the Blueprint's items are locked as expected before Course Sections are updated from it.
 - `blueprint_sync.py` (course-build): Updates the Blueprint so it matches the Master's course folder.
-- `canvas_pages.py` (course-build): Keeps an update of the Blueprint or a mirror course from creating a duplicate page.
+- `canvas_pages.py` (course-build): Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page.
 - `canvas_quiz_questions.py` (course-build): Replaces or lists a Classic Quiz's questions from a questions file in the course folder.
 - `canvas_shell_create.py` (course-build): Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it.
 - `canvas_sync.py` (course-build): Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh.
@@ -48,8 +48,8 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `grading_scheme_setup.py` (course-build): Creates a grading scheme in Canvas and reads it back to confirm it.
 - `imscc_adjust_dates.py` (course-build): Moves every date in a Common Cartridge file by a number of days, for a new term.
 - `imscc_record.py` (course-build): Writes the course folder's edits back into its Common Cartridge file.
-- `module_settings_sync.py` (course-build): Sets module prerequisites and completion requirements, without touching any content.
-- `module_structure_diff.py` (course-build): Shows where the Blueprint's and the Master's module prerequisites and completion requirements differ.
+- `module_settings_sync.py` (course-build): Sets module prerequisites and requirements, without touching any content.
+- `module_structure_diff.py` (course-build): Shows where the Blueprint's and the Master's module prerequisites and requirements differ.
 - `new_quiz_crud_probe.py` (course-build): Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed.
 - `offline_import.py` (course-build): Brings a Common Cartridge export into the course folder for editing offline.
 - `peer_review_assign.py` (course-build): Makes each group member a peer reviewer of their groupmates on an individual assignment.
@@ -120,7 +120,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - `grader_submission_health.py` (grading): Flags submissions that look broken rather than missing, so an upload failure isn't graded as missing work.
 - `grader_term_banks.py` (grading): Builds the words a student might use for each rubric criterion, so the grader doesn't miss work that's there.
 - `local_feedback_join.py` (grading): Adds student names to drafted feedback, local only, for a course with no Canvas connection.
-- `peer_review_summary.py` (grading): Shows each student's average peer rating from a peer-review rubric, without changing Canvas.
+- `peer_review_summary.py` (grading): Shows the average points each student's peers gave them on a peer-review rubric, without changing Canvas.
 - `submission_history_fetch.py` (grading): Lists every attempt each student made on an assignment.
 - `sync_grading_protocol.py` (grading): Makes sure the course folder's rules point the AI to the grading protocol, so every grading session follows it.
 - `grader_print.py` (printing): Prints student work that needs a manual look, turning Word files into PDF first.
@@ -141,7 +141,7 @@ Accommodations and Title IV engagement workflows involving individual students.
 - `exempt_by_date.py` (accommodations): Excuses one student from the assignments due before a date, or from the ones named.
 - `fix_group_override_recalc.py` (accommodations): Makes Canvas recalculate due date overrides that aren't reaching students.
 - `student_late_accommodation.py` (accommodations): Lets one student submit late on the assignments the instructor chooses.
-- `student_quiz_time_extension.py` (accommodations): Gives one student extra time on timed quizzes.
+- `student_quiz_time_extension.py` (accommodations): Gives one student a time extension on timed quizzes.
 - `submit_on_behalf.py` (accommodations): Submits files for a student who couldn't submit them.
 - `ai_engagement_classifier.py` (title-iv): Sorts a student's AI chat transcript into engagement tiers from a swappable taxonomy.
 - `course_engagement_audit.py` (title-iv): Finds each student's last date of academic engagement and reports who may be an unofficial withdrawal or unofficial fail.

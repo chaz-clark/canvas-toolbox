@@ -174,7 +174,7 @@ tools:
   effect: read
   data_class: student_evaluation
   approval: none
-  summary: "Shows each student's average peer rating from a peer-review rubric, without changing Canvas."
+  summary: "Shows the average points each student's peers gave them on a peer-review rubric, without changing Canvas."
   skill: grading
 - id: grader-rubric-fetch
   command: lib/tools/grader_rubric_fetch.py

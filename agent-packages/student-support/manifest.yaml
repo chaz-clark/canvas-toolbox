@@ -30,7 +30,7 @@ tools:
   effect: canvas_student_intervention
   data_class: student_accommodation
   approval: always
-  summary: "Gives one student extra time on timed quizzes."
+  summary: "Gives one student a time extension on timed quizzes."
   skill: accommodations
 - id: exempt-by-date
   command: lib/tools/exempt_by_date.py

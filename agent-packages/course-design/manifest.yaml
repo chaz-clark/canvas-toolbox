@@ -56,7 +56,7 @@ tools:
   effect: canvas_content_write
   data_class: course_content
   approval: always
-  summary: "Keeps an update of the Blueprint or a mirror course from creating a duplicate page."
+  summary: "Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page."
   skill: course-build
 - id: canvas-quiz-questions
   command: lib/tools/canvas_quiz_questions.py
@@ -84,7 +84,7 @@ tools:
   effect: canvas_content_write
   data_class: course_content
   approval: always
-  summary: "Suggests a rubric built from the course's learning outcomes for each assignment that has none."
+  summary: "Suggests a rubric built from the course's learning outcomes for each assignment that has none, and can create it in Canvas."
   skill: audit
 - id: rubric-clone-without-criterion
   command: lib/tools/rubric_clone_without_criterion.py
@@ -175,7 +175,7 @@ tools:
   effect: canvas_content_write
   data_class: course_configuration
   approval: always
-  summary: "Sets module prerequisites and completion requirements, without touching any content."
+  summary: "Sets module prerequisites and requirements, without touching any content."
   skill: course-build
 - id: grading-scheme-setup
   command: lib/tools/grading_scheme_setup.py
@@ -315,7 +315,7 @@ tools:
   effect: read
   data_class: course_configuration
   approval: none
-  summary: "Shows where the Blueprint's and the Master's module prerequisites and completion requirements differ."
+  summary: "Shows where the Blueprint's and the Master's module prerequisites and requirements differ."
   skill: course-build
 - id: offline-import
   command: lib/tools/offline_import.py
