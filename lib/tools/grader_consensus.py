@@ -84,6 +84,7 @@ import shutil
 import statistics
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 import _rubric_marks as rmarks  # rubric marks per criterion (#666)
@@ -274,7 +275,7 @@ def _extract_comment(per_student_md: str) -> str:
 
 def compile_all_comments(
     fb: Path,
-    score_by_key: dict[str, object],
+    score_by_key: Mapping[str, object],
     score_max: str | None,
     prefix: str | None,
     marks_rows: list[dict] | None = None,
@@ -560,7 +561,7 @@ def main() -> int:
                                      args.rebuild_marks)
         if rc:
             return rc
-        summary_rows = [{"key": k, "score": score_by_key[k],
+        summary_rows: list[dict] = [{"key": k, "score": score_by_key[k],
                          "one_line_reason": only[k]["one_line_reason"]}
                         for k in sorted(only)]
         summary_path = fb / "_summary.csv"
@@ -636,7 +637,7 @@ def main() -> int:
         return 1
 
     rows: list[dict] = []
-    summary_rows: list[dict] = []
+    summary_rows = []
     winners: dict[str, int] = {}  # key → which pass was the winner (for per-student copy)
     flagged: list[tuple[str, list[float], float, float]] = []
     exact = within25 = within50 = 0

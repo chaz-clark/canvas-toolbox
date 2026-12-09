@@ -26,7 +26,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -44,8 +44,8 @@ from __toolbox_version__ import __version__
 @dataclass(frozen=True)
 class Schedule:
     timezone: str
-    start_date: datetime.date
-    end_date: datetime.date
+    start_date: date
+    end_date: date
     lock_at: time
     assignment_id: int | None
     assignment_title: str | None

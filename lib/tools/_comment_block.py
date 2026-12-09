@@ -53,8 +53,8 @@ def _split(md: str, is_heading: Callable[[str], bool] = _is_comment_heading
         s = ln.strip()
         if fence:
             run = _FENCE.match(s)
-            same = bool(run) and run.group(0)[0] == fence[0] and len(run.group(0)) >= len(fence)
-            if same and s == run.group(0):
+            same = run is not None and run.group(0)[0] == fence[0] and len(run.group(0)) >= len(fence)
+            if run is not None and same and s == run.group(0):
                 fence, suspect = "", False
             elif same:
                 suspect = True  # ```python where the block's closing fence was meant?

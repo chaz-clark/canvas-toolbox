@@ -16,6 +16,7 @@ from _write_flag import add_write_flag  # #585: flags that change Canvas
 import os
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
@@ -29,8 +30,9 @@ except ImportError:  # pragma: no cover - standalone fallback
     def force_utf8_console() -> None:
         pass
 
-    def load_env():
+    def load_env() -> Path | None:
         load_dotenv()
+        return None
 
 load_env()
 
@@ -143,7 +145,7 @@ def run_probe(course_id: str) -> int:
             raise RuntimeError("quiz read-back title did not match")
         print("✓ quiz read-back matched")
 
-        item_body = {
+        item_body: dict = {
             "item": {
                 "entry_type": "Item",
                 "points_possible": 1,

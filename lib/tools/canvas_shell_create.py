@@ -765,8 +765,8 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
     errors = validate_draft(draft)
     if errors:
         print("ERROR: draft is invalid:")
-        for e in errors:
-            print(f"  - {e}")
+        for err in errors:
+            print(f"  - {err}")
         return 2
     kind = draft["kind"]
     id_field = _KIND_ID_FIELD.get(kind, "id")

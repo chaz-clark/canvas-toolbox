@@ -104,7 +104,7 @@ def _headers() -> dict:
 
 
 def _get(endpoint: str, params: dict | None = None) -> list | dict | None:
-    url = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
+    url: str | None = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
     results: list = []
     p: dict = {**(params or {}), "per_page": 100}
     while url:
@@ -299,7 +299,7 @@ def _resolve_course_id(target_env: str, literal: str | None) -> tuple[str, str]:
 try:
     from _canvas_mode import is_offline_mode as _is_offline
 except ImportError:
-    def _is_offline() -> bool:
+    def _is_offline(env=None) -> bool:
         return False
 
 

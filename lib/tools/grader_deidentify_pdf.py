@@ -283,8 +283,8 @@ def main() -> int:
             for i, page_text in enumerate(pages, 1):
                 if not page_text.strip():
                     continue
-                scrubbed, n = scrub(page_text, terms)
-                total_redactions += n
+                scrubbed, count = scrub(page_text, terms)
+                total_redactions += count
                 page_blocks.append(f"## Page {i}\n\n{scrubbed}")
 
             if structural or not weak:

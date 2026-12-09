@@ -829,7 +829,7 @@ def _resolve_course_id(target_env: str, literal: str | None) -> tuple[str, str]:
 try:
     from _canvas_mode import is_offline_mode as _is_offline
 except ImportError:
-    def _is_offline() -> bool:
+    def _is_offline(env=None) -> bool:
         return False
 
 
@@ -911,11 +911,12 @@ def main() -> None:
             mode="read", allow_override=args.allow_enrolled, label="audit target",
         )
 
-        course_name, body = fetch_syllabus(course_id)
-        if body is None:
+        course_name, fetched = fetch_syllabus(course_id)
+        if fetched is None:
             print(f"\nCould not fetch course {course_id} (or the request failed).",
                   file=sys.stderr)
             sys.exit(2)
+        body = fetched
 
     text = html_to_text(body)
     body_words = word_count(text)

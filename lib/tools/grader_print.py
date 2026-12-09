@@ -84,7 +84,9 @@ def collect(paths: list[Path]) -> list[Path]:
 
 def classify(files: list[Path]) -> tuple[list[Path], list[Path], dict[str, int]]:
     """(pdfs, office files, {extension: count} of unsupported)."""
-    pdfs, office, skipped = [], [], {}
+    pdfs: list[Path] = []
+    office: list[Path] = []
+    skipped: dict[str, int] = {}
     for f in files:
         ext = f.suffix.lower()
         if ext in PDF_EXT:
@@ -215,11 +217,12 @@ def run(paths: list[Path], printer: str | None, apply: bool) -> int:
                 # would print the first student's work in its place.
                 outdir = Path(tmp) / str(i)
                 outdir.mkdir()
-                pdf, how = convert_to_pdf(f, outdir)
-                if pdf is None:
+                converted, how = convert_to_pdf(f, outdir)
+                if converted is None:
                     print(f"  [{i}] {f.suffix.lower()} NOT converted: {how}")
                     failed += 1
                     continue
+                pdf = converted
             ok, msg = print_pdf(pdf, printer)
             print(f"  [{i}] {f.suffix.lower()} {'sent' if ok else 'FAILED: ' + msg}")
             done += ok

@@ -82,7 +82,7 @@ def _headers() -> dict:
 def _get_all(endpoint: str, params: dict | list | None = None) -> list | dict | None:
     """GET following `Link: rel="next"`; None on any failure so a partial read is never
     reported as a complete one."""
-    url = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
+    url: str | None = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
     if isinstance(params, list):
         query: dict | list | None = [("per_page", "100"), *params]
     else:
@@ -132,7 +132,7 @@ def summarize(assessments: list, criteria: list[dict],
     for a in assessments:
         if not isinstance(a, dict) or a.get("assessment_type") != "peer_review":
             continue
-        user = submission_to_user.get(a.get("artifact_id"))
+        user = submission_to_user.get(a.get("artifact_id"))  # type: ignore[arg-type]
         if user is None:
             continue
         is_self = a.get("assessor_id") == user

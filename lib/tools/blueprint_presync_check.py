@@ -112,7 +112,7 @@ def _headers() -> dict:
 
 
 def _get(endpoint: str, params: dict | None = None) -> list | dict | None:
-    url = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
+    url: str | None = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
     results: list = []
     p: dict = {**(params or {}), "per_page": 100}
     while url:
@@ -138,7 +138,7 @@ def _get(endpoint: str, params: dict | None = None) -> list | dict | None:
     return results
 
 
-def get_unsynced_changes(bp_id: str) -> list | None:
+def get_unsynced_changes(bp_id: str) -> list | dict | None:
     return _get(f"/courses/{bp_id}/blueprint_templates/default/unsynced_changes")
 
 

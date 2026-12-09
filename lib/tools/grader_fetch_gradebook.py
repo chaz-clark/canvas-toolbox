@@ -50,7 +50,7 @@ def _get_paged(base: str, headers: dict, path: str, params: dict | None = None) 
     """GET a Canvas collection, following the `Link: rel="next"` header (NOT blind
     page++ — several endpoints 400 past the last page; issue #67)."""
     out: list = []
-    p = {**(params or {}), "per_page": 100}
+    p: dict | None = {**(params or {}), "per_page": 100}
     url: str | None = f"{base}{path}"
     while url:
         r = requests.get(url, headers=headers, params=p if "?" not in url else None,
@@ -96,7 +96,7 @@ def test_student_id(base: str, cid: str, headers: dict) -> int | None:
         r = requests.get(f"{base}/api/v1/courses/{cid}/student_view_student",
                          headers=headers, timeout=_TIMEOUT)
         if r.status_code < 400:
-            return int((r.json() or {}).get("id"))
+            return int((r.json() or {}).get("id"))  # type: ignore[arg-type]  # None -> TypeError, caught below
     except (requests.RequestException, TypeError, ValueError):
         pass
     return None

@@ -1,10 +1,6 @@
-lib/tools/_comment_block.py: [union-attr] Item "None" of "Match[str] | None" has no attribute "group"
-lib/tools/_comment_block.py: [union-attr] Item "None" of "Match[str] | None" has no attribute "group"
 lib/tools/_course_rebind.py: [var-annotated] Need type annotation for "by_how" (hint: "by_how: dict[<type>, <type>] = ...")
 lib/tools/_course_rebind.py: [var-annotated] Need type annotation for "dupe" (hint: "dupe: set[<type>] = ...")
 lib/tools/_course_rebind.py: [var-annotated] Need type annotation for "seen" (hint: "seen: set[<type>] = ...")
-lib/tools/_rubric_marks.py: [assignment] Incompatible types in assignment (expression has type "tuple[Any | None, float]", target has type "tuple[str, float]")
-lib/tools/_rubric_marks.py: [assignment] Incompatible types in assignment (expression has type "tuple[Any | None, float]", target has type "tuple[str, float]")
 lib/tools/accessibility_audit.py: [arg-type] Argument 1 to "search" of "Pattern" has incompatible type "str | AttributeValueList | None"; expected "str"
 lib/tools/accessibility_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/accessibility_audit.py: [assignment] Incompatible types in assignment (expression has type "object", variable has type "dict[Any, Any]")
@@ -21,8 +17,6 @@ lib/tools/accessibility_audit.py: [union-attr] Item "None" of "str | AttributeVa
 lib/tools/accessibility_audit.py: [union-attr] Item "None" of "str | AttributeValueList | None" has no attribute "lower"
 lib/tools/accessibility_audit.py: [var-annotated] Need type annotation for "course" (hint: "course: dict[<type>, <type>] = ...")
 lib/tools/accessibility_audit.py: [var-annotated] Need type annotation for "findings" (hint: "findings: list[<type>] = ...")
-lib/tools/apply_sas_accommodations.py: [arg-type] Argument 1 to "join" of "str" has incompatible type "list[str] | None"; expected "Iterable[str]"
-lib/tools/apply_sas_accommodations.py: [arg-type] Argument 1 to "run" has incompatible type "list[str] | None"; expected "str | bytes | PathLike[str] | PathLike[bytes] | Sequence[str | bytes | PathLike[str] | PathLike[bytes]]"
 lib/tools/blueprint_exception_report.py: [arg-type] Argument 2 to "get_migration_details" has incompatible type "int | None"; expected "int"
 lib/tools/blueprint_exception_report.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "str")
 lib/tools/blueprint_exception_report.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
@@ -35,8 +29,6 @@ lib/tools/blueprint_orphan_pages.py: [union-attr] Item "None" of "Response | Non
 lib/tools/blueprint_orphan_pages.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
 lib/tools/blueprint_orphan_pages.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
 lib/tools/blueprint_orphan_pages.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
-lib/tools/blueprint_presync_check.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "str")
-lib/tools/blueprint_presync_check.py: [return-value] Incompatible return value type (got "list[Any] | dict[Any, Any] | None", expected "list[Any] | None")
 lib/tools/blueprint_sync.py: [assignment] Incompatible default for parameter "form" (default has type "None", parameter has type "dict[Any, Any]")
 lib/tools/blueprint_sync.py: [assignment] Incompatible default for parameter "params" (default has type "None", parameter has type "dict[Any, Any]")
 lib/tools/blueprint_sync.py: [assignment] Incompatible default for parameter "payload" (default has type "None", parameter has type "dict[Any, Any]")
@@ -56,8 +48,6 @@ lib/tools/canvas_api_tool.py: [var-annotated] Need type annotation for "pages" (
 lib/tools/canvas_pages.py: [assignment] Incompatible default for parameter "params" (default has type "None", parameter has type "dict[Any, Any]")
 lib/tools/canvas_pages.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/canvas_pages.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "str")
-lib/tools/canvas_shell_create.py: [misc] Assignment to variable "e" outside except: block
-lib/tools/canvas_shell_create.py: [misc] Trying to read deleted variable "e"
 lib/tools/cb_flatten.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[Path, str, bool], str]")
 lib/tools/cb_flatten.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[], tuple[dict[Any, Any], list[str]]]")
 lib/tools/cb_flatten.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[dict[Any, Any], str], tuple[Any, ...]]")
@@ -81,8 +71,6 @@ lib/tools/cb_update.py: [assignment] Incompatible types in assignment (expressio
 lib/tools/clo_catalog_import.py: [arg-type] Argument "params" to "get" has incompatible type "dict[str, object]"; expected "SupportsItems[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None] | tuple[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None], ...] | Iterable[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None]] | str | bytes | None"
 lib/tools/clo_catalog_import.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[str, object]")
 lib/tools/clo_catalog_import.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
-lib/tools/content_representation_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "str")
-lib/tools/content_representation_audit.py: [misc] All conditional function variants must have identical signatures
 lib/tools/course_alignment_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/course_alignment_audit.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
 lib/tools/course_alignment_audit.py: [attr-defined] "object" has no attribute "get"
@@ -107,8 +95,6 @@ lib/tools/course_homepage_build.py: [truthy-function] Function "guard_enforce" c
 lib/tools/course_quality_check.py: [assignment] Incompatible default for parameter "params" (default has type "None", parameter has type "dict[Any, Any]")
 lib/tools/course_quality_check.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "str")
 lib/tools/course_quality_check.py: [var-annotated] Need type annotation for "results" (hint: "results: list[<type>] = ...")
-lib/tools/exempt_by_date.py: [arg-type] Argument 2 to "week_number_to_cutoff_date" has incompatible type "str | None"; expected "str"
-lib/tools/exempt_by_date.py: [misc] All conditional function variants must have identical signatures
 lib/tools/ferpa_pre_push.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[Path | None], list[str]]")
 lib/tools/ferpa_pre_push.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[Path | None], tuple[list[tuple[str, bool]], list[str]]]")
 lib/tools/ferpa_pre_push.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[], Pattern[Any]]")
@@ -134,18 +120,12 @@ lib/tools/grader_audit_workflow.py: [truthy-function] Function "guard_enforce" c
 lib/tools/grader_config_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/grader_config_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_config_audit.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
-lib/tools/grader_consensus.py: [arg-type] Argument 2 to "compile_all_comments" has incompatible type "dict[str, float]"; expected "dict[str, object]"
-lib/tools/grader_consensus.py: [no-redef] Name "summary_rows" already defined on line 563
 lib/tools/grader_correct.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
 lib/tools/grader_correct.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/grader_deidentify_comments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/grader_deidentify_comments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_deidentify_comments.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
 lib/tools/grader_deidentify_comments.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
-lib/tools/grader_deidentify_pdf.py: [assignment] Incompatible types in assignment (expression has type "int", variable has type "str")
-lib/tools/grader_deidentify_pdf.py: [operator] Unsupported operand types for + ("int" and "str")
-lib/tools/grader_fetch_gradebook.py: [arg-type] Argument 1 to "int" has incompatible type "Any | None"; expected "str | Buffer | SupportsInt | SupportsIndex"
-lib/tools/grader_fetch_gradebook.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/grader_letter_comments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
 lib/tools/grader_letter_comments.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/grader_list_assignments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
@@ -154,12 +134,9 @@ lib/tools/grader_list_assignments.py: [assignment] Incompatible types in assignm
 lib/tools/grader_lowband_audit.py: [arg-type] Argument 1 to "float" has incompatible type "Any | None"; expected "str | Buffer | SupportsFloat | SupportsIndex"
 lib/tools/grader_lowband_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "def resolve_challenge_dir(arg: str, *, verb: str = ...) -> Path")
 lib/tools/grader_lowband_audit.py: [truthy-function] Function "resolve_challenge_dir" could always be true in boolean context
-lib/tools/grader_print.py: [assignment] Incompatible types in assignment (expression has type "Path | None", variable has type "Path")
-lib/tools/grader_print.py: [var-annotated] Need type annotation for "skipped" (hint: "skipped: dict[<type>, <type>] = ...")
 lib/tools/grader_pull_ta_grades.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/grader_pull_ta_grades.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_pull_ta_grades.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
-lib/tools/grader_push_comments.py: [arg-type] Argument "params" to "get" has incompatible type "dict[str, object]"; expected "SupportsItems[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None] | tuple[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None], ...] | Iterable[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None]] | str | bytes | None"
 lib/tools/grader_push_comments.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type Module)
 lib/tools/grader_quiz_clear_pending.py: [arg-type] Argument 1 to "get" of "dict" has incompatible type "Any | None"; expected "str"
 lib/tools/grader_quiz_clear_pending.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
@@ -175,8 +152,6 @@ lib/tools/grader_reconcile.py: [truthy-function] Function "guard_enforce" could 
 lib/tools/grader_reidentify.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str | None, str | None], tuple[str, str]]")
 lib/tools/grader_reidentify.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
 lib/tools/grader_reidentify.py: [truthy-function] Function "validate_grade_for_grading_type" could always be true in boolean context
-lib/tools/grader_setup.py: [assignment] Incompatible import of "ensure_guardian_hook" (imported name has type "Callable[[Path, bool], str]", local name has type "Callable[[Path, str, bool], str]")
-lib/tools/grader_setup.py: [call-arg] Missing positional argument "toolkit_subdir" in call to "ensure_guardian_hook"
 lib/tools/grader_standing.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool], None]")
 lib/tools/grader_standing.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/grader_standing.py: [var-annotated] Need type annotation for "meta" (hint: "meta: dict[<type>, <type>] = ...")
@@ -212,17 +187,11 @@ lib/tools/module_settings_sync.py: [assignment] Incompatible types in assignment
 lib/tools/module_structure_diff.py: [assignment] Incompatible default for parameter "params" (default has type "None", parameter has type "dict[Any, Any]")
 lib/tools/module_structure_diff.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/module_structure_diff.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "str")
-lib/tools/new_quiz_crud_probe.py: [arg-type] Argument "json" to "post" has incompatible type "dict[str, dict[str, object]]"; expected "JsonType"
-lib/tools/new_quiz_crud_probe.py: [misc] All conditional function variants must have identical signatures
 lib/tools/peer_review_assign.py: [arg-type] Argument 1 to "existing_pairs" has incompatible type "list[Any] | dict[Any, Any] | None"; expected "list[Any]"
 lib/tools/peer_review_assign.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
 lib/tools/peer_review_assign.py: [union-attr] Item "None" of "list[Any] | dict[Any, Any] | None" has no attribute "__iter__" (not iterable)
 lib/tools/peer_review_assign.py: [union-attr] Item "None" of "list[Any] | dict[Any, Any] | None" has no attribute "__iter__" (not iterable)
 lib/tools/peer_review_assign.py: [union-attr] Item "None" of "list[Any] | dict[Any, Any] | None" has no attribute "__iter__" (not iterable)
-lib/tools/peer_review_schedule.py: [valid-type] Function "datetime.datetime.date" is not valid as a type
-lib/tools/peer_review_schedule.py: [valid-type] Function "datetime.datetime.date" is not valid as a type
-lib/tools/peer_review_summary.py: [arg-type] Argument 1 to "get" of "dict" has incompatible type "Any | None"; expected "int"
-lib/tools/peer_review_summary.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")
 lib/tools/rubric_clone_without_criterion.py: [arg-type] Argument 1 to "_num" has incompatible type "Decimal | Literal[0]"; expected "Decimal"
 lib/tools/rubric_clone_without_criterion.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[str, int]")
 lib/tools/rubric_clone_without_criterion.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[str, object]")
@@ -264,10 +233,6 @@ lib/tools/student_late_accommodation.py: [assignment] Incompatible types in assi
 lib/tools/student_late_accommodation.py: [index] Invalid index type "dict[Any | None, Any | None]" for "dict[str, str]"; expected type "str"
 lib/tools/student_late_accommodation.py: [misc] All conditional function variants must have identical signatures
 lib/tools/student_late_accommodation.py: [type-var] Value of type variable "SupportsRichComparisonT" of "sorted" cannot be "Any | None"
-lib/tools/student_quiz_time_extension.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[str, int]")
-lib/tools/student_quiz_time_extension.py: [misc] All conditional function variants must have identical signatures
-lib/tools/syllabus_audit.py: [assignment] Incompatible types in assignment (expression has type "str | None", variable has type "str")
-lib/tools/syllabus_audit.py: [misc] All conditional function variants must have identical signatures
 lib/tools/sync_to_new.py: [arg-type] Argument 6 to "request" has incompatible type "**dict[str, dict[Any, Any]]"; expected "bool | None"
 lib/tools/sync_to_new.py: [arg-type] Argument 6 to "request" has incompatible type "**dict[str, dict[Any, Any]]"; expected "bool | None"
 lib/tools/sync_to_new.py: [assignment] Incompatible default for parameter "file_mapping" (default has type "None", parameter has type "dict[Any, Any]")

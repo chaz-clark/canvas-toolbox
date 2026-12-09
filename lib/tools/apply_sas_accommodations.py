@@ -338,6 +338,7 @@ def main() -> int:
             continue
 
         # canvas tier
+        assert plan.command is not None  # set for every canvas-tier plan
         print(f"{prefix} {plan.note}")
         print(f"    cmd: {' '.join(plan.command)}")
 
