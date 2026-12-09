@@ -1142,6 +1142,9 @@ def _install_allow_learning_hook(*, course_root: Path, check_only: bool) -> None
         return
     from allow_learning import describe_hooks, ensure_hooks
     print(f"  {describe_hooks(ensure_hooks(course_root, 'canvas-toolbox', apply=not check_only))}")
+    from allow_learning import describe_codex_asks, ensure_codex_asks  # #782
+    if line := describe_codex_asks(ensure_codex_asks(course_root, apply=not check_only)):
+        print(f"  {line}")
 
 
 def _install_guardian_hook(*, course_root: Path, check_only: bool) -> None:

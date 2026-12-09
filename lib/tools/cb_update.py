@@ -876,6 +876,9 @@ def main() -> int:
               "Canvas writes / bypass gates. Now enforced at create/edit/run.")
     from allow_learning import describe_hooks, ensure_hooks  # #559
     print(describe_hooks(ensure_hooks(course_root, toolkit_subdir, args.apply)))
+    from allow_learning import describe_codex_asks, ensure_codex_asks  # #782
+    if line := describe_codex_asks(ensure_codex_asks(course_root, args.apply)):
+        print(line)
     if ensure_allow_rules is None:
         print("recommended allow rules (.claude/settings.json): skipped"
               f"{' (nothing was added)' if args.allow_rules else ''}")

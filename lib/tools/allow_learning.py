@@ -41,6 +41,11 @@ OFFER_AT = 3
 ASKED_FOR = 30 * 60  # seconds a prompt's note waits for its run to complete
 STATE_FILE = "canvas-toolbox-allow.json"
 CODEX_RULES = Path(".codex") / "rules" / "canvas-toolbox.rules"
+# #782: Codex has no hook that can make it ask, so a "prompt" rule for every tool
+# that changes Canvas (or something outside it) does. The strictest matching rule
+# wins, so it beats an "always approve" the instructor gave earlier, which Codex
+# saves for every folder. Its own file, rewritten whole by each update.
+CODEX_ASKS = Path(".codex") / "rules" / "canvas-toolbox-asks.rules"
 # The update tools download and run new code, sync_grading_protocol writes into
 # other course folders, and grader_print prints student work (it can't be undone):
 # they always ask (same list as _allow_rules.NEVER_ALLOWED, whose other names are
@@ -332,6 +337,60 @@ def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
     if not changed:
         return "present" + tail
     return ("added for " if apply else "would add for ") + " and ".join(changed) + tail
+
+
+def codex_ask_rules(writers: set[str]) -> str:
+    """The Codex rules that make every run of these tools ask, in each way the
+    toolkit is run: flat (`lib/tools/`), nested (`canvas-toolbox/lib/tools/`), with
+    or without `uv run`, and nested with its own pyproject (`--project`)."""
+    flat = [f"lib/tools/{t}" for t in sorted(writers)]
+    nested = [f"canvas-toolbox/lib/tools/{t}" for t in sorted(writers)]
+    py = ["python", "python3"]
+    patterns = [
+        [["uv"], ["run"], py, flat + nested],
+        [["uv"], ["run"], ["--project"], ["canvas-toolbox"], py, nested],
+        [py + ["py"], flat + nested],
+    ]
+    why = ("This changes Canvas, or copies settings outside it: the instructor "
+           "decides each time (canvas-toolbox).")
+    head = ("# Written by canvas-toolbox's update (#782) and rewritten by each one: "
+            "edits here are replaced.\n# Every tool that changes Canvas asks in Codex, "
+            "even after an \"always approve\".\n")
+    return head + "".join(
+        f"prefix_rule(pattern = {json.dumps(pat)}, decision = \"prompt\", "
+        f"justification = {json.dumps(why)})\n" for pat in patterns)
+
+
+def ensure_codex_asks(root: Path, apply: bool) -> str:
+    """Write CODEX_ASKS from the safety hook's tables when the course uses Codex.
+    Returns a status: "not used", "present", "added", "updated", or "would …"."""
+    if not uses_codex(root):
+        return "not used"
+    from grade_guardian import CANVAS_WRITERS, OUTSIDE_WRITERS
+    text = codex_ask_rules(set(CANVAS_WRITERS) | set(OUTSIDE_WRITERS) | {"grader_push.py"})
+    path = Path(root, CODEX_ASKS)
+    try:
+        current = path.read_text(encoding="utf-8") if path.is_file() else None
+    except OSError:
+        current = None
+    if current == text:
+        return "present"
+    status = "added" if current is None else "updated"
+    if not apply:
+        return f"would be {status}"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return status
+
+
+def describe_codex_asks(status: str) -> str:
+    if status == "not used":
+        return ""
+    line = "Codex: asks before every change to Canvas, even after an \"always approve\""
+    if status == "present":
+        return f"{line} (ready)"
+    return (f"{line} ({status}). It applies once Codex trusts this course folder, "
+            "and after Codex restarts.")
 
 
 def describe_hooks(status: str) -> str:
