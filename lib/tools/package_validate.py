@@ -321,8 +321,10 @@ def _skill_frontmatter_issues(
     return issues
 
 
-_TOOL_OR_FLAG = re.compile(r"\w\.py\b|(?:^|\s)--?[a-z]")
-_SECOND_SENTENCE = re.compile(r"[.!?]\s+\S")
+# A file name, a flag (after a space or punctuation), or a snake_case tool name.
+_TOOL_OR_FLAG = re.compile(r"\w\.py\b|(?<![\w-])--?[a-z]|\b[a-z]+_[a-z0-9_]+\b")
+# A sentence break is an end mark then a capital, so "e.g. quizzes" stays one sentence.
+_SECOND_SENTENCE = re.compile(r"[.!?]\s+[A-Z]")
 
 
 def _summary_problem(summary: str) -> str | None:

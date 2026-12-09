@@ -280,5 +280,12 @@ def test_a_tool_skill_must_be_one_of_the_package_skills(tmp_path):  # #785
 
 def test_a_summary_names_no_tool_or_flag(tmp_path):  # #785
     for i, bad in enumerate(("Runs grader_fetch.py first.", "Shows the changes; --apply makes them.",
-                             "Reads the gradebook. Then it writes a file.")):
+                             "Reads the gradebook. Then it writes a file.", "Runs grader_fetch first.",
+                             "Shows changes (--apply writes them).", "Shows changes (`--update`).")):
         assert "summary-wording" in _codes(_tool_issues(tmp_path / str(i), summary=bad)), bad
+
+
+def test_a_good_sentence_passes_the_wording_check():  # #785
+    for good in ("Lists items, e.g. quizzes and pages.", "Re-identifies a gradebook file.",
+                 "Checks Word files (.docx, .pdf) for the course's students."):
+        assert pv._summary_problem(good) is None, good

@@ -48,21 +48,21 @@ tools:
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
-  summary: "Posts comments the instructor wrote, with no grade, on an assignment for the students they name."
+  summary: "Sends comments the instructor wrote, with no grade, on an assignment for the students they name."
   skill: grading
 - id: grader-audit-workflow
   command: lib/tools/grader_audit_workflow.py
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
-  summary: "Checks that grades already updated in Canvas show as graded, and posts again any that don't, never with a new value."
+  summary: "Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value."
   skill: grading
 - id: grader-quiz-clear-pending
   command: lib/tools/grader_quiz_clear_pending.py
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
-  summary: "Clears the needs-grading flag on a quiz held up only by a question worth zero points."
+  summary: "Stops a quiz showing as waiting when the only thing holding it is a question worth zero points."
   skill: grading
 - id: grader-post-policy
   command: lib/tools/grader_post_policy.py
@@ -83,7 +83,7 @@ tools:
   effect: read
   data_class: student_submission
   approval: none
-  summary: "Downloads an assignment's submissions with no names in the file names, and gets the course's students for the name check."
+  summary: "Saves an assignment's submissions in its grading folder with no names in the file names, and gets the course's students for the name check."
   skill: grading
 - id: grader-fetch-gradebook
   command: lib/tools/grader_fetch_gradebook.py
@@ -97,21 +97,21 @@ tools:
   effect: read
   data_class: student_submission
   approval: none
-  summary: "Downloads each student's answers to a New Quiz."
+  summary: "Saves each student's answers to a New Quiz in the grading folder."
   skill: grading
 - id: grader-fetch-resubmissions
   command: lib/tools/grader_fetch_resubmissions.py
   effect: read
   data_class: student_submission
   approval: none
-  summary: "Lists resubmissions that still need grading."
+  summary: "Lists resubmissions that are waiting to be graded."
   skill: grading
 - id: grader-follow-share-url
   command: lib/tools/grader_follow_share_url.py
   effect: read
   data_class: student_submission
   approval: none
-  summary: "Fetches the chat transcripts behind shared AI chat links, so a submission that is only a link can be graded."
+  summary: "Saves the chat transcripts behind shared AI chat links, so a submission that is only a link can be graded."
   skill: grading
 - id: grader-list-assignments
   command: lib/tools/grader_list_assignments.py
@@ -188,7 +188,7 @@ tools:
   effect: local_write
   data_class: student_roster
   approval: none
-  summary: "Builds the course's de-id master, the local-only list that pairs each student with a code."
+  summary: "Builds the course's de-id master, the local-only file that pairs each student with a de-id code."
   skill: ferpa-deid
 - id: grader-deidentify-docx
   command: lib/tools/grader_deidentify_docx.py
@@ -209,7 +209,7 @@ tools:
   effect: local_write
   data_class: student_submission
   approval: none
-  summary: "Checks Excel submissions for student names before the AI reads them."
+  summary: "Describes each Excel submission's sheets, formulas and formatting, names removed, for the AI to grade against."
   skill: ferpa-deid
 - id: grader-deidentify-text
   command: lib/tools/grader_deidentify_text.py
@@ -251,7 +251,7 @@ tools:
   effect: local_write
   data_class: student_submission
   approval: none
-  summary: "Joins the parts of a multi-part assignment by student code, with any TA grades, into one local-only file."
+  summary: "Joins the parts of a multi-part assignment by Canvas user ID, with any TA grades, into one AI-readable file with no names."
   skill: ferpa-deid
 - id: grader-deidentify-gradebook
   command: lib/tools/grader_deidentify_gradebook.py
@@ -272,7 +272,7 @@ tools:
   effect: local_write
   data_class: student_evaluation
   approval: none
-  summary: "Re-identifies a de-identified gradebook file so it can be uploaded to Canvas."
+  summary: "Re-identifies a de-identified gradebook file so the instructor can import it into Canvas."
   skill: ferpa-deid
 - id: local-feedback-join
   command: lib/tools/local_feedback_join.py
@@ -280,7 +280,7 @@ tools:
   data_class: student_evaluation
   approval: none
   summary: "Adds student names to drafted feedback, local only, for a course with no Canvas connection."
-  skill: ferpa-deid
+  skill: grading
 - id: grader-reconcile
   command: lib/tools/grader_reconcile.py
   effect: local_write
@@ -293,7 +293,7 @@ tools:
   effect: local_write
   data_class: student_evaluation
   approval: none
-  summary: "Fills graded scores into a gradebook file for the instructor to upload to Canvas."
+  summary: "Fills graded scores into a gradebook file for the instructor to import into Canvas."
   skill: grading
 - id: grader-export
   command: lib/tools/grader_export.py
@@ -335,7 +335,7 @@ tools:
   effect: local_write
   data_class: deidentified_student_work
   approval: none
-  summary: "Gives each student the highest competency level whose requirements they all met."
+  summary: "Gives each student the highest grade tier whose thresholds they all met, from the course's grading setup."
   skill: grading
 - id: grader-signals
   command: lib/tools/grader_signals.py
@@ -370,7 +370,7 @@ tools:
   effect: local_write
   data_class: none
   approval: none
-  summary: "Makes sure a course folder's rules point to the grading protocol."
+  summary: "Makes sure the course folder's rules point the AI to the grading protocol, so every grading session follows it."
   skill: grading
 data_access:
   classes:

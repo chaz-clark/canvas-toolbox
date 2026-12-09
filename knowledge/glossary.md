@@ -429,7 +429,7 @@ A named bundle of toolkit capability (course design, grading, student support) w
 _Avoid_: Plugin, module
 
 **Tool summary**:
-One plain sentence, in an agent package, about what a tool does for the course, with no tool or flag names. With the skill that owns the tool, it's what an agent picks a tool by, what the catalog shows, and what the desktop app shows. Kept in the package manifest, the one place a tool is described.
+One plain sentence about what a tool does for the course, with no tool or flag names, kept in the tool's agent package entry. With the skill that owns the tool, it's what an agent picks a tool by and what the catalog and the desktop app show.
 _Avoid_: Tool description (for this field), docstring
 
 **Capability notice**:
