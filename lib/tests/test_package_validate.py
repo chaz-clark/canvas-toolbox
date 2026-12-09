@@ -289,3 +289,21 @@ def test_a_good_sentence_passes_the_wording_check():  # #785
     for good in ("Lists items, e.g. quizzes and pages.", "Re-identifies a gradebook file.",
                  "Checks Word files (.docx, .pdf) for the course's students."):
         assert pv._summary_problem(good) is None, good
+
+
+def test_every_declared_tool_has_a_summary_and_its_skill():  # #786
+    import yaml
+    root = Path(__file__).resolve().parents[2]
+    missing = []
+    for manifest in sorted((root / "agent-packages").glob("*/manifest.yaml")):
+        doc = yaml.safe_load(manifest.read_text(encoding="utf-8"))
+        missing += [f"{doc['id']}:{t['id']}" for t in doc["tools"] if not t.get("summary") or not t.get("skill")]
+    assert missing == []
+
+
+def test_peer_review_summary_is_declared_read_only():  # #786
+    import yaml
+    root = Path(__file__).resolve().parents[2]
+    doc = yaml.safe_load((root / "agent-packages/grading/manifest.yaml").read_text(encoding="utf-8"))
+    entry = next(t for t in doc["tools"] if t["command"] == "lib/tools/peer_review_summary.py")
+    assert entry["effect"] == "read" and entry["approval"] == "none"

@@ -21,241 +21,337 @@ tools:
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Updates the Blueprint so it matches the Master's course folder."
+  skill: course-build
 - id: canvas-sync
   command: lib/tools/canvas_sync.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh."
+  skill: course-build
 - id: canvas-shell-create
   command: lib/tools/canvas_shell_create.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it."
+  skill: course-build
 - id: course-mirror
   command: lib/tools/course_mirror.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Makes a second Canvas course match this course folder, matching items by title."
+  skill: course-build
 - id: course-homepage-build
   command: lib/tools/course_homepage_build.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Builds the course home page in Canvas from a schedule file."
+  skill: course-build
 - id: canvas-pages
   command: lib/tools/canvas_pages.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Keeps an update of the Blueprint or a mirror course from creating a duplicate page."
+  skill: course-build
 - id: canvas-quiz-questions
   command: lib/tools/canvas_quiz_questions.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Replaces or lists a Classic Quiz's questions from a questions file in the course folder."
+  skill: course-build
 - id: clo-catalog-import
   command: lib/tools/clo_catalog_import.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Reads the course's learning outcomes from the institution's catalog and creates them as outcomes in Canvas."
+  skill: course-build
 - id: blueprint-orphan-pages
   command: lib/tools/blueprint_orphan_pages.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them."
+  skill: course-build
 - id: rubric-recommender
   command: lib/tools/rubric_recommender.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Suggests a rubric built from the course's learning outcomes for each assignment that has none."
+  skill: audit
 - id: rubric-clone-without-criterion
   command: lib/tools/rubric_clone_without_criterion.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Changes a shared rubric for some assignments only, by giving them a copy without one criterion."
+  skill: course-build
 - id: sandbox-rubric-fixtures
   command: lib/tools/sandbox_rubric_fixtures.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Fills a sandbox course with known rubric examples to check the rubric audits against."
+  skill: audit
 - id: new-quiz-crud-probe
   command: lib/tools/new_quiz_crud_probe.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed."
+  skill: course-build
 - id: sandbox-new-quiz-fixtures
   command: lib/tools/sandbox_new_quiz_fixtures.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Adds or removes a sample New Quiz in a sandbox course for testing."
+  skill: course-build
 - id: export-imscc
   command: lib/tools/export_imscc.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Exports the course from Canvas as a Common Cartridge file."
+  skill: course-build
 - id: sync-to-new
   command: lib/tools/sync_to_new.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Builds a new Canvas course from this course folder, for a new term or when the old course is gone."
+  skill: course-build
 - id: grader-quiz-mirror
   command: lib/tools/grader_quiz_mirror.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Copies New Quizzes as unpublished Classic Quizzes so each student's answers can be read for grading."
+  skill: course-build
 - id: course-quality-check
   command: lib/tools/course_quality_check.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Checks the course for duplicate items and dates outside the term after Canvas is updated, and fixes the safe ones."
+  skill: audit
 - id: peer-review-schedule
   command: lib/tools/peer_review_schedule.py
   effect: canvas_content_write
   data_class: course_configuration
   approval: always
+  summary: "Checks whether a scheduled peer-review pairing is due, and pairs reviewers when it is."
+  skill: scheduled-peer-review
 - id: github-actions-setup
   command: lib/tools/github_actions_setup.py
   effect: external_write
   data_class: none
   approval: always
+  summary: "Copies the course's Canvas connection settings into its GitHub repository, so scheduled peer-review pairing can run there."
+  skill: scheduled-peer-review
 - id: peer-review-assign
   command: lib/tools/peer_review_assign.py
   effect: canvas_content_write
   data_class: course_configuration
   approval: always
+  summary: "Makes each group member a peer reviewer of their groupmates on an individual assignment."
+  skill: course-build
 - id: peer-review-setup
   command: lib/tools/peer_review_setup.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Creates a peer-reviewed assignment with a rubric for the ratings."
+  skill: course-build
 - id: module-settings-sync
   command: lib/tools/module_settings_sync.py
   effect: canvas_content_write
   data_class: course_configuration
   approval: always
+  summary: "Sets module prerequisites and completion requirements, without touching any content."
+  skill: course-build
 - id: grading-scheme-setup
   command: lib/tools/grading_scheme_setup.py
   effect: canvas_content_write
   data_class: course_configuration
   approval: always
+  summary: "Creates a grading scheme in Canvas and reads it back to confirm it."
+  skill: course-build
 - id: course-audit
   command: lib/tools/course_audit.py
   effect: read
   data_class: course_metadata
   approval: none
+  summary: "Runs the course health checks in one pass and reports what to look at."
+  skill: audit
 - id: workload-audit
   command: lib/tools/workload_audit.py
   effect: read
   data_class: course_metadata
   approval: none
+  summary: "Shows how student workload is spread across the weeks of the term."
+  skill: audit
 - id: syllabus-audit
   command: lib/tools/syllabus_audit.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Checks the syllabus for the parts it should have."
+  skill: audit
 - id: clo-quality-audit
   command: lib/tools/clo_quality_audit.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Checks how well the course's learning outcomes are written."
+  skill: audit
 - id: rubric-coverage-audit
   command: lib/tools/rubric_coverage_audit.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Finds assignments that have no rubric or a rubric that doesn't fit them."
+  skill: audit
 - id: rubric-quality-audit
   command: lib/tools/rubric_quality_audit.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Checks how well each rubric's criteria and ratings are written."
+  skill: audit
 - id: accessibility-audit
   command: lib/tools/accessibility_audit.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Checks the course's content for accessibility problems against WCAG 2.1 AA."
+  skill: audit
 - id: content-representation-audit
   command: lib/tools/content_representation_audit.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Lists whose sources the course content draws on, for the instructor to review, without scoring them."
+  skill: audit
 - id: course-alignment-audit
   command: lib/tools/course_alignment_audit.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Checks that outcomes, rubric criteria and activities line up."
+  skill: audit
 - id: formative-variety-audit
   command: lib/tools/formative_variety_audit.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Shows the balance of formative and summative assignments across the course."
+  skill: audit
 - id: learning-model-audit
   command: lib/tools/learning_model_audit.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Checks that each module includes every phase of the course's learning model."
+  skill: audit
 - id: blueprint-exception-report
   command: lib/tools/blueprint_exception_report.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Lists each Course Section's Blueprint exceptions."
+  skill: audit
 - id: blueprint-presync-check
   command: lib/tools/blueprint_presync_check.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Checks that the Blueprint's items are locked as expected before Course Sections are updated from it."
+  skill: course-build
 - id: validate-blueprint-sync
   command: lib/tools/validate_blueprint_sync.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Checks that the Course Sections match the Blueprint after they were updated from it."
+  skill: course-build
 - id: content-fetch
   command: lib/tools/content_fetch.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Reads a page or module as a student would see it, with answer keys left out."
+  skill: course-build
 - id: validate-imscc
   command: lib/tools/validate_imscc.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Checks a Common Cartridge file for problems Canvas would skip without saying so on import."
+  skill: course-build
 - id: grading-load-audit
   command: lib/tools/grading_load_audit.py
   effect: read
   data_class: course_configuration
   approval: none
+  summary: "Estimates whether grading takes more than three quarters of the instructor's time on the course."
+  skill: audit
 - id: grading-structure-audit
   command: lib/tools/grading_structure_audit.py
   effect: read
   data_class: course_configuration
   approval: none
+  summary: "Checks that the course's assignment groups, weights and points add up."
+  skill: audit
 - id: module-structure-diff
   command: lib/tools/module_structure_diff.py
   effect: read
   data_class: course_configuration
   approval: none
+  summary: "Shows where the Blueprint's and the Master's module prerequisites and completion requirements differ."
+  skill: course-build
 - id: offline-import
   command: lib/tools/offline_import.py
   effect: local_write
   data_class: course_content
   approval: none
+  summary: "Brings a Common Cartridge export into the course folder for editing offline."
+  skill: course-build
 - id: imscc-record
   command: lib/tools/imscc_record.py
   effect: local_write
   data_class: course_content
   approval: none
+  summary: "Writes the course folder's edits back into its Common Cartridge file."
+  skill: course-build
 - id: imscc-adjust-dates
   command: lib/tools/imscc_adjust_dates.py
   effect: local_write
   data_class: course_content
   approval: none
+  summary: "Moves every date in a Common Cartridge file by a number of days, for a new term."
+  skill: course-build
 - id: cb-snapshot
   command: lib/tools/cb_snapshot.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
+  summary: "Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from."
+  skill: course-build
 - id: course-map-build
   command: lib/tools/course_map_build.py
   effect: local_write
   data_class: course_content
   approval: none
+  summary: "Builds a course map and schedule document from the course in Canvas."
+  skill: audit
 data_access:
   classes:
   - course_configuration

@@ -16,46 +16,64 @@ tools:
   effect: canvas_student_intervention
   data_class: student_accommodation
   approval: always
+  summary: "Applies the accommodations in a student's accessibility letter to the course's quizzes and assignments."
+  skill: accommodations
 - id: student-late-accommodation
   command: lib/tools/student_late_accommodation.py
   effect: canvas_student_intervention
   data_class: student_accommodation
   approval: always
+  summary: "Lets one student submit late on the assignments the instructor chooses."
+  skill: accommodations
 - id: student-quiz-time-extension
   command: lib/tools/student_quiz_time_extension.py
   effect: canvas_student_intervention
   data_class: student_accommodation
   approval: always
+  summary: "Gives one student extra time on timed quizzes."
+  skill: accommodations
 - id: exempt-by-date
   command: lib/tools/exempt_by_date.py
   effect: canvas_student_intervention
   data_class: student_accommodation
   approval: always
+  summary: "Excuses one student from the assignments due before a date, or from the ones named."
+  skill: accommodations
 - id: submit-on-behalf
   command: lib/tools/submit_on_behalf.py
   effect: canvas_student_intervention
   data_class: student_submission
   approval: always
+  summary: "Submits files for a student who couldn't submit them."
+  skill: accommodations
 - id: fix-group-override-recalc
   command: lib/tools/fix_group_override_recalc.py
   effect: canvas_student_intervention
   data_class: student_accommodation
   approval: always
+  summary: "Makes Canvas recalculate due date overrides that aren't reaching students."
+  skill: accommodations
 - id: course-engagement-audit
   command: lib/tools/course_engagement_audit.py
   effect: read
   data_class: student_engagement
   approval: none
+  summary: "Finds each student's last date of academic engagement and reports who may be an unofficial withdrawal or unofficial fail."
+  skill: title-iv
 - id: ai-engagement-classifier
   command: lib/tools/ai_engagement_classifier.py
   effect: read
   data_class: student_engagement
   approval: none
+  summary: "Sorts a student's AI chat transcript into engagement tiers from a swappable taxonomy."
+  skill: title-iv
 - id: update-title-iv-snapshot
   command: lib/tools/update_title_iv_snapshot.py
   effect: local_write
   data_class: student_engagement
   approval: none
+  summary: "Saves the current federal Title IV sources the engagement audit cites."
+  skill: title-iv
 data_access:
   classes:
   - student_accommodation

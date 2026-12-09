@@ -169,6 +169,13 @@ tools:
   approval: none
   summary: "Reads an assignment's rubric in its grading folder and lists how each criterion can be checked."
   skill: grading
+- id: peer-review-summary
+  command: lib/tools/peer_review_summary.py
+  effect: read
+  data_class: student_evaluation
+  approval: none
+  summary: "Shows each student's average peer rating from a peer-review rubric, without changing Canvas."
+  skill: grading
 - id: grader-rubric-fetch
   command: lib/tools/grader_rubric_fetch.py
   effect: local_write

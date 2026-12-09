@@ -20,7 +20,7 @@ packages:
   - ferpa-deid
   - voicing
   - printing
-  tool_count: 51
+  tool_count: 52
 - id: student-support
   version: 2.0.0
   name: Student Support
