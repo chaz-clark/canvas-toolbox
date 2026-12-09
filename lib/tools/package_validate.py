@@ -321,6 +321,20 @@ def _skill_frontmatter_issues(
     return issues
 
 
+_TOOL_OR_FLAG = re.compile(r"\w\.py\b|(?:^|\s)--?[a-z]")
+_SECOND_SENTENCE = re.compile(r"[.!?]\s+\S")
+
+
+def _summary_problem(summary: str) -> str | None:
+    """A tool summary is one plain sentence about the course (#781): it is what an
+    instructor reads and what an agent picks a tool by, so no tool or flag names."""
+    if _TOOL_OR_FLAG.search(summary):
+        return "summary must not name a tool or a flag"
+    if _SECOND_SENTENCE.search(summary.strip()):
+        return "summary must be one sentence"
+    return None
+
+
 def validate_package_document(
     document: Any,
     *,
@@ -379,6 +393,7 @@ def validate_package_document(
                 )
             )
 
+    skill_ids = {s.get("id") for s in document.get("skills", []) if isinstance(s, dict)}
     for index, tool in enumerate(document.get("tools", [])):
         if not isinstance(tool, dict):
             continue
@@ -418,6 +433,15 @@ def validate_package_document(
                     "Canvas writers require approval: always",
                 )
             )
+        skill = tool.get("skill")
+        if isinstance(skill, str) and skill not in skill_ids:
+            issues.append(
+                Issue(source, "unknown-skill", f"{location}.skill",
+                      f"skill must be one of this package's skills: {', '.join(sorted(skill_ids))}")
+            )
+        summary = tool.get("summary")
+        if isinstance(summary, str) and (problem := _summary_problem(summary)):
+            issues.append(Issue(source, "summary-wording", f"{location}.summary", problem))
         required_effect = CONSTITUTIONAL_WRITERS.get(command) if isinstance(command, str) else None
         if required_effect and effect != required_effect:
             issues.append(

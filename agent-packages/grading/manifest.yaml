@@ -20,256 +20,358 @@ tools:
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
+  summary: "Updates grades and comments in Canvas from reviewed feedback, after the instructor confirms the review."
+  skill: grading
 - id: grader-standing
   command: lib/tools/grader_standing.py
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
+  summary: "Updates each student's standing in its own Canvas column from grades the instructor computed."
+  skill: grading
 - id: grader-correct
   command: lib/tools/grader_correct.py
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
+  summary: "Corrects a grade already given, with the reason recorded, when the instructor asks for it."
+  skill: grading
 - id: grader-push-comments
   command: lib/tools/grader_push_comments.py
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
+  summary: "Sends reviewed comments to students' submissions in Canvas."
+  skill: grading
 - id: grader-letter-comments
   command: lib/tools/grader_letter_comments.py
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
+  summary: "Posts comments the instructor wrote, with no grade, on an assignment for the students they name."
+  skill: grading
 - id: grader-audit-workflow
   command: lib/tools/grader_audit_workflow.py
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
+  summary: "Checks that grades already updated in Canvas show as graded, and posts again any that don't, never with a new value."
+  skill: grading
 - id: grader-quiz-clear-pending
   command: lib/tools/grader_quiz_clear_pending.py
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
+  summary: "Clears the needs-grading flag on a quiz held up only by a question worth zero points."
+  skill: grading
 - id: grader-post-policy
   command: lib/tools/grader_post_policy.py
   effect: canvas_content_write
   data_class: student_evaluation
   approval: always
+  summary: "Holds graded work hidden from students for review, then posts it when the instructor says so."
+  skill: grading
 - id: grader-print
   command: lib/tools/grader_print.py
   effect: local_write
   data_class: student_submission
   approval: none
+  summary: "Prints student work that needs a manual look, turning Word files into PDF first."
+  skill: printing
 - id: grader-fetch
   command: lib/tools/grader_fetch.py
   effect: read
   data_class: student_submission
   approval: none
+  summary: "Downloads an assignment's submissions with no names in the file names, and gets the course's students for the name check."
+  skill: grading
 - id: grader-fetch-gradebook
   command: lib/tools/grader_fetch_gradebook.py
   effect: read
   data_class: student_evaluation
   approval: none
+  summary: "Saves a de-identified copy of the course's live gradebook in the course folder."
+  skill: grading
 - id: grader-fetch-nq-responses
   command: lib/tools/grader_fetch_nq_responses.py
   effect: read
   data_class: student_submission
   approval: none
+  summary: "Downloads each student's answers to a New Quiz."
+  skill: grading
 - id: grader-fetch-resubmissions
   command: lib/tools/grader_fetch_resubmissions.py
   effect: read
   data_class: student_submission
   approval: none
+  summary: "Lists resubmissions that still need grading."
+  skill: grading
 - id: grader-follow-share-url
   command: lib/tools/grader_follow_share_url.py
   effect: read
   data_class: student_submission
   approval: none
+  summary: "Fetches the chat transcripts behind shared AI chat links, so a submission that is only a link can be graded."
+  skill: grading
 - id: grader-list-assignments
   command: lib/tools/grader_list_assignments.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Lists the course's assignments so the right one can be picked for grading."
+  skill: grading
 - id: grader-pull-ta-grades
   command: lib/tools/grader_pull_ta_grades.py
   effect: read
   data_class: student_evaluation
   approval: none
+  summary: "Brings a TA's grades for an assignment into the course folder."
+  skill: grading
 - id: submission-history-fetch
   command: lib/tools/submission_history_fetch.py
   effect: read
   data_class: student_submission
   approval: none
+  summary: "Lists every attempt each student made on an assignment."
+  skill: grading
 - id: grader-submission-health
   command: lib/tools/grader_submission_health.py
   effect: read
   data_class: student_submission
   approval: none
+  summary: "Flags submissions that look broken rather than missing, so an upload failure isn't graded as missing work."
+  skill: grading
 - id: grader-lowband-audit
   command: lib/tools/grader_lowband_audit.py
   effect: read
   data_class: student_evaluation
   approval: none
+  summary: "Rechecks low grades for work the grader may have missed, before they reach students."
+  skill: grading
 - id: grader-config-audit
   command: lib/tools/grader_config_audit.py
   effect: read
   data_class: none
   approval: none
+  summary: "Shows which assignments a grading setup points at, for the instructor to check before grading starts."
+  skill: grading
 - id: grader-name-leak-check
   command: lib/tools/grader_name_leak_check.py
   effect: read
   data_class: deidentified_student_work
   approval: none
+  summary: "Checks de-identified files for any student name that slipped through."
+  skill: ferpa-deid
 - id: grader-rubric
   command: lib/tools/grader_rubric.py
   effect: read
   data_class: course_content
   approval: none
+  summary: "Reads an assignment's rubric in its grading folder and lists how each criterion can be checked."
+  skill: grading
 - id: grader-rubric-fetch
   command: lib/tools/grader_rubric_fetch.py
   effect: local_write
   data_class: course_content
   approval: none
+  summary: "Saves an assignment's Canvas rubric into its grading folder."
+  skill: grading
 - id: grader-setup
   command: lib/tools/grader_setup.py
   effect: local_write
   data_class: student_roster
   approval: none
+  summary: "Gets the course folder ready to grade in one pass, and is safe to run again."
+  skill: grading
 - id: build-deid-master
   command: lib/tools/build_deid_master.py
   effect: local_write
   data_class: student_roster
   approval: none
+  summary: "Builds the course's de-id master, the local-only list that pairs each student with a code."
+  skill: ferpa-deid
 - id: grader-deidentify-docx
   command: lib/tools/grader_deidentify_docx.py
   effect: local_write
   data_class: student_submission
   approval: none
+  summary: "De-identifies Word submissions before the AI reads them."
+  skill: ferpa-deid
 - id: grader-deidentify-pdf
   command: lib/tools/grader_deidentify_pdf.py
   effect: local_write
   data_class: student_submission
   approval: none
+  summary: "De-identifies PDF submissions before the AI reads them."
+  skill: ferpa-deid
 - id: grader-deidentify-xlsx
   command: lib/tools/grader_deidentify_xlsx.py
   effect: local_write
   data_class: student_submission
   approval: none
+  summary: "Checks Excel submissions for student names before the AI reads them."
+  skill: ferpa-deid
 - id: grader-deidentify-text
   command: lib/tools/grader_deidentify_text.py
   effect: local_write
   data_class: student_submission
   approval: none
+  summary: "De-identifies plain-text submissions before the AI reads them."
+  skill: ferpa-deid
 - id: grader-deidentify-jupyter
   command: lib/tools/grader_deidentify_jupyter.py
   effect: local_write
   data_class: student_submission
   approval: none
+  summary: "De-identifies notebook submissions before the AI reads them."
+  skill: ferpa-deid
 - id: grader-deidentify-comments
   command: lib/tools/grader_deidentify_comments.py
   effect: local_write
   data_class: student_submission
   approval: none
+  summary: "De-identifies the comment threads on submissions before the AI reads them."
+  skill: ferpa-deid
 - id: grader-voice-samples
   command: lib/tools/grader_voice_samples.py
   effect: local_write
   data_class: student_submission
   approval: none
+  summary: "Collects the instructor's own past feedback comments, names removed, for drafting a voicing profile."
+  skill: voicing
 - id: grader-deidentify-databricks
   command: lib/tools/grader_deidentify_databricks.py
   effect: local_write
   data_class: student_submission
   approval: none
+  summary: "De-identifies Databricks notebook submissions and pulls out their content for grading."
+  skill: ferpa-deid
 - id: grader-join
   command: lib/tools/grader_join.py
   effect: local_write
   data_class: student_submission
   approval: none
+  summary: "Joins the parts of a multi-part assignment by student code, with any TA grades, into one local-only file."
+  skill: ferpa-deid
 - id: grader-deidentify-gradebook
   command: lib/tools/grader_deidentify_gradebook.py
   effect: local_write
   data_class: student_evaluation
   approval: none
+  summary: "De-identifies a gradebook export so it can be shared or worked on offline."
+  skill: ferpa-deid
 - id: grader-reidentify
   command: lib/tools/grader_reidentify.py
   effect: local_write
   data_class: student_evaluation
   approval: none
+  summary: "Re-identifies grading results for the instructor's local-only review."
+  skill: ferpa-deid
 - id: grader-reidentify-gradebook
   command: lib/tools/grader_reidentify_gradebook.py
   effect: local_write
   data_class: student_evaluation
   approval: none
+  summary: "Re-identifies a de-identified gradebook file so it can be uploaded to Canvas."
+  skill: ferpa-deid
 - id: local-feedback-join
   command: lib/tools/local_feedback_join.py
   effect: local_write
   data_class: student_evaluation
   approval: none
+  summary: "Adds student names to drafted feedback, local only, for a course with no Canvas connection."
+  skill: ferpa-deid
 - id: grader-reconcile
   command: lib/tools/grader_reconcile.py
   effect: local_write
   data_class: student_evaluation
   approval: none
+  summary: "Checks the grades students say they earned against the real gradebook, without names."
+  skill: grading
 - id: grader-gradebook-apply
   command: lib/tools/grader_gradebook_apply.py
   effect: local_write
   data_class: student_evaluation
   approval: none
+  summary: "Fills graded scores into a gradebook file for the instructor to upload to Canvas."
+  skill: grading
 - id: grader-export
   command: lib/tools/grader_export.py
   effect: local_write
   data_class: student_evaluation
   approval: none
+  summary: "Bundles the course's rubrics and grading setup to share with another instructor who teaches it."
+  skill: grading
 - id: grader-import
   command: lib/tools/grader_import.py
   effect: local_write
   data_class: student_evaluation
   approval: none
+  summary: "Receives a grading bundle another instructor shared and sets it up in the course folder."
+  skill: grading
 - id: grader-meta-summary
   command: lib/tools/grader_meta_summary.py
   effect: local_write
   data_class: student_evaluation
   approval: none
+  summary: "Shows each student's results across several assignments, by code, to spot patterns."
+  skill: grading
 - id: grader-consensus
   command: lib/tools/grader_consensus.py
   effect: local_write
   data_class: deidentified_student_work
   approval: none
+  summary: "Combines several grading passes into one score per student and flags the ones that disagree for review."
+  skill: grading
 - id: grader-grade
   command: lib/tools/grader_grade.py
   effect: local_write
   data_class: deidentified_student_work
   approval: none
+  summary: "Runs several AI grading passes on de-identified submissions."
+  skill: grading
 - id: grader-competency-grade
   command: lib/tools/grader_competency_grade.py
   effect: local_write
   data_class: deidentified_student_work
   approval: none
+  summary: "Gives each student the highest competency level whose requirements they all met."
+  skill: grading
 - id: grader-signals
   command: lib/tools/grader_signals.py
   effect: local_write
   data_class: deidentified_student_work
   approval: none
+  summary: "Measures de-identified submissions for hints the grader can weigh, never as a score."
+  skill: grading
 - id: grader-prep-answer-key
   command: lib/tools/grader_prep_answer_key.py
   effect: local_write
   data_class: course_content
   approval: none
+  summary: "Turns the instructor's notebook answer key into a clean reference the grader can read, with secrets removed."
+  skill: grading
 - id: grader-scaffold
   command: lib/tools/grader_scaffold.py
   effect: local_write
   data_class: none
   approval: none
+  summary: "Sets up the grading folder layout for one or more assignments."
+  skill: grading
 - id: grader-term-banks
   command: lib/tools/grader_term_banks.py
   effect: local_write
   data_class: none
   approval: none
+  summary: "Builds the words a student might use for each rubric criterion, so the grader doesn't miss work that's there."
+  skill: grading
 - id: sync-grading-protocol
   command: lib/tools/sync_grading_protocol.py
   effect: local_write
   data_class: none
   approval: none
+  summary: "Makes sure a course folder's rules point to the grading protocol."
+  skill: grading
 data_access:
   classes:
   - course_content

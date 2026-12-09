@@ -255,3 +255,30 @@ def test_json_report_is_stable_and_contains_no_document_content():
 def test_current_phase_two_repository_validates_with_allow_empty():
     result = pv.validate_repository(pv.REPO_ROOT, allow_empty=True)
     assert result.ok, pv.render_human(result)
+
+
+def _tool_issues(tmp_path, **fields):
+    document = _write_valid_tree(tmp_path)
+    document["tools"][0].update(fields)
+    return pv.validate_package_document(
+        document,
+        source="manifest.yaml",
+        repo_root=tmp_path,
+        tracked=set(),
+        schema=_schema(pv.PACKAGE_SCHEMA),
+    )
+
+
+def test_a_tool_may_carry_a_summary_and_its_skill(tmp_path):  # #785
+    assert _tool_issues(tmp_path, summary="Lists the course's assignments.",
+                        skill="fixture-skill") == []
+
+
+def test_a_tool_skill_must_be_one_of_the_package_skills(tmp_path):  # #785
+    assert "unknown-skill" in _codes(_tool_issues(tmp_path, skill="grading"))
+
+
+def test_a_summary_names_no_tool_or_flag(tmp_path):  # #785
+    for i, bad in enumerate(("Runs grader_fetch.py first.", "Shows the changes; --apply makes them.",
+                             "Reads the gradebook. Then it writes a file.")):
+        assert "summary-wording" in _codes(_tool_issues(tmp_path / str(i), summary=bad)), bad
