@@ -132,7 +132,7 @@ def summarize(assessments: list, criteria: list[dict],
     for a in assessments:
         if not isinstance(a, dict) or a.get("assessment_type") != "peer_review":
             continue
-        user = submission_to_user.get(a.get("artifact_id"))  # type: ignore[arg-type]
+        user = submission_to_user.get(a.get("artifact_id"))  # type: ignore[arg-type]  # a missing id gets None, handled below
         if user is None:
             continue
         is_self = a.get("assessor_id") == user
