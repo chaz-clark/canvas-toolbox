@@ -1992,6 +1992,22 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
     return changes
 
 
+def pending_changes(index: Optional[dict] = None) -> dict:
+    """What an update would send: {"changed": [(filepath, meta)], "missing": [filepath],
+    "special": [(label, filepath)]}, from the hashes recorded at the last update or
+    refresh. Local only, no Canvas call. The status check prints it; the update
+    reminder (#805) asks about it."""
+    index = _load_index() if index is None else index
+    changed, missing = [], []
+    for filepath_str, meta in index.get("files", {}).items():
+        path = Path(filepath_str)
+        if not path.exists():
+            missing.append(filepath_str)
+        elif _file_hash(path) != meta.get("hash"):
+            changed.append((filepath_str, meta))
+    return {"changed": changed, "missing": missing, "special": _special_file_changes(index)}
+
+
 def cmd_status():
     """Show which local files differ from what was last synced to Canvas."""
     index = _load_index()
@@ -2001,19 +2017,8 @@ def cmd_status():
         print("No tracked files. Run --init first.")
         return
 
-    changed = []
-    missing = []
-
-    for filepath_str, meta in files.items():
-        path = Path(filepath_str)
-        if not path.exists():
-            missing.append(filepath_str)
-            continue
-        current_hash = _file_hash(path)
-        if current_hash != meta.get("hash"):
-            changed.append((filepath_str, meta))
-
-    special = _special_file_changes(index)
+    pending = pending_changes(index)
+    changed, missing, special = pending["changed"], pending["missing"], pending["special"]
     unindexed_md = _unindexed_markdown(index)
 
     if not changed and not missing and not special:

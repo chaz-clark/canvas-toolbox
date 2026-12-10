@@ -11,7 +11,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - **Entry prompt:** `agent-packages/course-design/AGENT.md`
 - **Data classes:** course_configuration, course_content, course_metadata
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID, MASTER_COURSE_ID, BLUEPRINT_COURSE_ID, S1_COURSE_ID, S2_COURSE_ID, S3_COURSE_ID, CANVAS_SANDBOX_ID
-- **Tools (48):** 19 read, 4 local write, 24 Canvas content write, 1 change outside Canvas
+- **Tools (49):** 19 read, 5 local write, 24 Canvas content write, 1 change outside Canvas
 
 - `accessibility_audit.py` (audit): Checks the course's content for accessibility problems against WCAG 2.1 AA.
 - `blueprint_exception_report.py` (audit): Lists each Course Section's Blueprint exceptions.
@@ -57,6 +57,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `rubric_clone_without_criterion.py` (course-build): Changes a shared rubric for some assignments only, by giving them a copy without one criterion.
 - `sandbox_new_quiz_fixtures.py` (course-build): Adds or removes a sample New Quiz in a sandbox course for testing.
 - `sync_to_new.py` (course-build): Builds a new Canvas course from this course folder, for a new term or when the old course is gone.
+- `update_reminder.py` (course-build): Asks whether to update Canvas when course changes are waiting in the course folder.
 - `validate_blueprint_sync.py` (course-build): Checks that the Course Sections match the Blueprint after they were updated from it.
 - `validate_imscc.py` (course-build): Checks a Common Cartridge file for problems Canvas would skip without saying so on import.
 - `github_actions_setup.py` (scheduled-peer-review): Copies the course's Canvas connection settings into its GitHub repository, so scheduled peer-review pairing can run there.
