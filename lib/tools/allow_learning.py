@@ -406,6 +406,10 @@ def codex_writers() -> set[str]:
     return set(CANVAS_WRITERS) | set(OUTSIDE_WRITERS) | {"grader_push.py", "automatic_mode.py"}
 
 
+AUTOMATIC_MARK = ("# Automatic mode is on for this course (#784): the tools it covers aren't "
+                  "listed; a hook allows one change per instructor message.\n")
+
+
 def automatic_covered() -> set[str]:
     """The tools whose changes automatic mode lets through without a click: every
     Canvas writer except AI-drafted grades and comments and the instructor's switches."""
@@ -419,13 +423,16 @@ def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-too
     if not uses_codex(root):
         return "not used"
     writers = codex_writers()
+    from automatic_codex import hook_live
     from automatic_mode import is_on
-    if is_on(root):  # #784: the changes automatic mode covers stop asking
+    # #784: the changes automatic mode covers stop asking, but only once Codex is running
+    # its hook here; until then they keep asking (nothing runs unchecked).
+    dropped = is_on(root) and hook_live(root)
+    if dropped:
         writers -= automatic_covered()
     text = codex_ask_rules(writers, toolkit_subdir)
-    if is_on(root):
-        text += ("# Automatic mode is on for this course (#784): the tools it covers aren't "
-                 "listed; a hook allows one change per instructor message.\n")
+    if dropped:
+        text += AUTOMATIC_MARK
     path = Path(root, CODEX_ASKS)
     try:
         current = path.read_text(encoding="utf-8") if path.is_file() else None

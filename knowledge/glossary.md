@@ -110,7 +110,7 @@ A per-course switch the instructor turns on with a permission prompt: a change t
 _Avoid_: Auto mode (that's Claude Code's own setting), auto-approve, YOLO mode
 
 **Ask rules**:
-The Codex rules a toolkit update writes into a course folder that uses Codex (`.codex/rules/canvas-toolbox-asks.rules`), one for every tool that changes Canvas or something outside it, so each run of one waits on a permission prompt even after an "always approve". Rewritten whole by each toolkit update; the opposite of allow rules.
+The Codex rules a toolkit update writes into a course folder that uses Codex (`.codex/rules/canvas-toolbox-asks.rules`), one for every tool that changes Canvas or something outside it, so each run of one waits on a permission prompt even after an "always approve". Rewritten whole by each toolkit update and by turning automatic mode on or off; while it's on (and Codex runs its hook), they leave out the tools it covers. The opposite of allow rules.
 _Avoid_: Prompt rules, Codex guard
 
 **Change outside Canvas**:

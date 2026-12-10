@@ -55,9 +55,15 @@ def _denied(out):
     return isinstance(out, dict) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+def _live(root):
+    """Codex runs the hook here: the course's hooks name it, and it has run since."""
+    (root / ".codex" / "hooks.json").write_text('{"hooks": {"x": "automatic_codex.py"}}')
+    _run(root, "SessionStart", source="startup")
+
+
 def _on(root):
     assert am.turn_on(root)
-    _run(root, "SessionStart", source="startup")
+    _live(root)
     _run(root, "UserPromptSubmit", turn_id="t1", prompt="yes, do it")
 
 
@@ -67,6 +73,7 @@ def test_with_automatic_mode_on_the_covered_tools_stop_asking_and_the_rest_keep_
     al.ensure_codex_asks(course, apply=True)
     assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()
     am.turn_on(course)
+    _live(course)
     al.ensure_codex_asks(course, apply=True)
     text = (course / al.CODEX_ASKS).read_text()
     assert "canvas_sync.py" not in text and "student_late_accommodation.py" not in text
@@ -79,6 +86,7 @@ def test_with_automatic_mode_on_the_covered_tools_stop_asking_and_the_rest_keep_
 def test_turning_it_on_and_off_rewrites_the_codex_rules_at_once(course, monkeypatch, capsys):
     monkeypatch.setattr(am, "_root", lambda: course)
     monkeypatch.setattr(am, "_toolkit_subdir", lambda: "")
+    _live(course)
     assert am.main(["--on"]) == 0
     assert "canvas_sync.py" not in (course / al.CODEX_ASKS).read_text()
     assert "restart" in capsys.readouterr().out.lower()  # Codex reads its rules at start
@@ -98,7 +106,7 @@ def test_a_course_without_codex_gets_no_rules_file_from_the_switch(tmp_path, mon
 @pytest.mark.skipif(not shutil.which("codex"), reason="needs the codex CLI")
 def test_codex_itself_reads_the_rules_that_way(course):  # Genchi Gembutsu: Codex's own parser
     am.turn_on(course)
-    al.ensure_codex_asks(course, apply=True)
+    _live(course)
     rules = str(course / al.CODEX_ASKS)
 
     def decision(*cmd):
@@ -148,7 +156,7 @@ def test_a_change_outside_the_instructors_turn_is_denied(course, turn):
 
 def test_before_any_instructor_message_a_change_is_denied(course):
     am.turn_on(course)
-    _run(course, "SessionStart", source="startup")
+    _live(course)
     assert _denied(_bash(course, SYNC))
 
 
@@ -171,10 +179,11 @@ def test_a_shell_wrapper_around_one_plain_run_is_read_through(course):
     assert _bash(course, f"bash -lc '{SYNC}'") is None
 
 
-def test_ai_drafted_grades_still_count_as_the_turns_change(course):
+def test_a_change_that_still_asks_doesnt_use_up_the_turn(course):  # #784 review
     _on(course)
     assert _bash(course, "uv run python lib/tools/grader_push.py --assignment 5 --update") is None
-    assert _denied(_bash(course, SYNC))
+    assert _bash(course, SYNC) is None  # the AI-drafted update asked the instructor itself
+    assert _denied(_bash(course, LATE))
 
 
 def test_after_turning_it_off_changes_are_blocked_until_codex_restarts(course):
@@ -254,3 +263,81 @@ def test_codex_cant_flip_the_switch_or_forge_a_turn(course, tool, given):
 
 def test_the_switch_itself_still_runs_through_its_prompt(course):
     assert _bash(course, "uv run python lib/tools/automatic_mode.py --on") is None
+
+
+# --- review findings -------------------------------------------------------------------
+
+def test_until_codex_runs_the_hook_the_rules_keep_asking(course):
+    """Turning it on before the hook is installed or trusted must not open the door."""
+    am.turn_on(course)
+    al.ensure_codex_asks(course, apply=True)
+    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()  # no hook in hooks.json
+    (course / ".codex" / "hooks.json").write_text('{"hooks": {"x": "automatic_codex.py"}}')
+    al.ensure_codex_asks(course, apply=True)
+    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()  # named, never run
+
+
+def test_a_changed_hooks_file_waits_for_the_hook_to_run_again(course):
+    import os
+    am.turn_on(course)
+    _live(course)
+    assert "canvas_sync.py" not in (course / al.CODEX_ASKS).read_text()
+    hooks = course / ".codex" / "hooks.json"
+    later = ac._load(course)["hook_seen"] + 5
+    os.utime(hooks, (later, later))  # the update changed the hooks: trust them again
+    al.ensure_codex_asks(course, apply=True)
+    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()
+
+
+def test_side_by_side_checks_allow_only_one_change(course):
+    from concurrent.futures import ThreadPoolExecutor
+    _on(course)
+    with ThreadPoolExecutor(8) as pool:
+        outs = list(pool.map(lambda _: _bash(course, SYNC), range(8)))
+    assert sum(o is None for o in outs) == 1
+
+
+def test_off_a_broken_notes_file_or_reading_a_tools_code_never_blocks(course):
+    (course / ".git" / ac.STATE_FILE).write_text("{not js")
+    assert _bash(course, SYNC) is None
+    assert _bash(course, "sed -n 1,5p lib/tools/canvas_sync.py") is None
+    _on(course)
+    am.turn_off(course)
+    assert _bash(course, "sed -n 1,5p lib/tools/canvas_sync.py") is None
+    assert _bash(course, "grep -n update lib/tools/canvas_sync.py | head") is None
+
+
+def test_on_reading_a_tools_code_is_fine_but_running_it_in_a_chain_is_not(course):
+    _on(course)
+    assert _bash(course, "grep -n update lib/tools/canvas_sync.py | head") is None
+    assert _denied(_bash(course, "cd x && python lib/tools/canvas_sync.py --dry-run"))
+
+
+def test_a_sub_agent_is_denied_and_never_starts_the_instructors_turn(course):
+    _on(course)
+    out = _run(course, "PreToolUse", tool_name="Bash", tool_input={"command": SYNC},
+               turn_id="t1", agent_id="a1", agent_type="worker")
+    assert _denied(out)
+    _run(course, "UserPromptSubmit", turn_id="t9", prompt="task", agent_id="a1")
+    assert _denied(_bash(course, SYNC, turn="t9"))
+
+
+def test_a_copy_made_while_on_stops_before_changing_canvas(course, capsys):
+    """A TA's clone: the rules left out the covered tools, but the switch is off here."""
+    am.turn_on(course)
+    _live(course)
+    (course / ".git" / am.STATE_FILE).unlink()  # the switch never travels with a copy
+    assert am.stale_codex_rules(course)
+    with pytest.raises(SystemExit):
+        am.refuse_if_stale(course, ["lib/tools/canvas_sync.py", "--update"])
+    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()  # put right
+    assert not am.stale_codex_rules(course)
+    am.refuse_if_stale(course, ["lib/tools/canvas_sync.py", "--update"])  # now it just runs
+
+
+def test_a_stale_copy_lets_a_preview_run_while_putting_the_rules_right(course):
+    am.turn_on(course)
+    _live(course)
+    (course / ".git" / am.STATE_FILE).unlink()
+    am.refuse_if_stale(course, ["lib/tools/canvas_sync.py", "--dry-run"])
+    assert not am.stale_codex_rules(course)

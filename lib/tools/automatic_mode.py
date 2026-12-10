@@ -9,8 +9,8 @@ plain words what will change and waits for a plain yes in chat first.
 
 Never covered: updating AI-drafted grades and comments (the review and update steps,
 and sending staged comments), a change outside Canvas, and turning automatic mode on.
-A second change in the same message asks. If the hook can't read the conversation, it
-asks. Decision record: docs/architecture/adr-002-automatic-mode.md.
+A second change in the same message asks (in Codex it is blocked, with a note to ask in
+chat: automatic_codex.py). If the hook can't read the conversation, it asks. Decision record: docs/architecture/adr-002-automatic-mode.md.
 
 Turning it on is a permission prompt only the instructor can click (in Claude Code;
 in Codex the course's ask rules make it ask). Turning it off needs no click. The
@@ -82,13 +82,48 @@ def _codex(root: Path, turned_off: bool) -> str:
         import allow_learning
         status = allow_learning.ensure_codex_asks(root, True, _toolkit_subdir())
     except Exception:  # noqa: BLE001 — the Claude Code side still works; say so
-        return (" Codex's rules for this course couldn't be rewritten; run the toolkit "
-                "update before using Codex here.")
+        return (" In Codex, every change keeps asking until the toolkit update runs in "
+                "this course.")
     if status == "not used":
         return ""
-    return (" In Codex, this takes effect when Codex restarts" +
-            (" (until then, Codex won't run changes to Canvas in sessions already open)."
-             if turned_off else "."))
+    if turned_off:
+        return (" In Codex, sessions already open won't make changes to Canvas until Codex "
+                "restarts.")
+    return (" In Codex, it starts after Codex restarts with the toolkit's hooks trusted "
+            "(Codex lists them under /hooks); until then every change keeps asking there.")
+
+
+def stale_codex_rules(root: Path | None) -> bool:
+    """The course's Codex rules leave out the covered tools but automatic mode is off
+    here: a copy of the course folder made while it was on (a TA's, another computer),
+    or a switch removed by hand. Those tools would run in Codex without asking."""
+    if root is None or is_on(root):
+        return False
+    try:
+        from allow_learning import AUTOMATIC_MARK, CODEX_ASKS
+        return AUTOMATIC_MARK in Path(root, CODEX_ASKS).read_text(encoding="utf-8")
+    except (OSError, ImportError):
+        return False
+
+
+def refuse_if_stale(root: Path | None, argv: list[str]) -> None:
+    """Called as every tool starts (#784): put the Codex rules right, and stop a change
+    to Canvas that Codex may have let through unasked because of them."""
+    if root is None or not stale_codex_rules(root):
+        return
+    try:
+        import allow_learning
+        allow_learning.ensure_codex_asks(root, True, _toolkit_subdir())
+        from grade_guardian import canvas_write_ask
+        changes = bool(canvas_write_ask("python lib/tools/" + " ".join(
+            [Path(argv[0]).name] + argv[1:]))) if argv else False
+    except Exception:  # noqa: BLE001
+        changes = True
+    if changes:
+        print("Stopped before changing Canvas: this course's Codex rules were set for "
+              "automatic mode, which is off here. They're fixed now; once Codex restarts, "
+              "every change asks the instructor again. Nothing was changed.", file=sys.stderr)
+        raise SystemExit(2)
 
 
 def notice_text() -> str:
