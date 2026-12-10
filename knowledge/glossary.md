@@ -764,3 +764,7 @@ _Avoid_: Kanban, backlog (for the whole board)
 **Finding**:
 Something an audit observed; it becomes an improvement when logged.
 _Avoid_: Issue, defect
+
+**Planning interview**:
+The AI's questions to the instructor before it changes the course, in rounds, each with its recommended answer, so "yes" accepts it. The answers go on the improvement's card.
+_Avoid_: Grill, grilling (the maintainers' word for changing the toolkit), interview (alone), survey

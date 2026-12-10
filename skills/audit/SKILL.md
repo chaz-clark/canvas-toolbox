@@ -16,6 +16,12 @@ fixing, log it as a card in the course's `IMPROVEMENTS.md` (the `improve` skill)
 `src: audit <date>` — so it's tracked to *done*, not filed in a one-off report and
 forgotten. An audit's real output is a prioritized set of cards.
 
+**Then ask before changing anything.** Once the cards are logged (in the Backlog), offer:
+"Before I change anything, a few planning questions about what the audit found. Now,
+or later?" On a yes, load the `planning-interview` skill; later leaves the cards in the
+Backlog for the next time the board comes up. Don't fix a finding the instructor
+hasn't decided.
+
 ## Structural + quality audits
 
 | Task | Tool |

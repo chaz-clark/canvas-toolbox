@@ -9,6 +9,7 @@ packages:
   - audit
   - course-build
   - improve
+  - planning-interview
   - scheduled-peer-review
   tool_count: 48
 - id: grading
