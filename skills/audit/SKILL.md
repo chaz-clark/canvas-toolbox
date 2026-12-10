@@ -35,6 +35,29 @@ Validate the audit **baseline** before proposing a redesign — check
 `.canvas/audit/<course_id>.json`. Ground pedagogical findings in the knowledge
 base and cite the framework used.
 
+## Institutional outcomes (`OUTCOMES.md`)
+
+A course can keep its institution's learning outcomes, and which of its course outcomes
+serve each, in `OUTCOMES.md` at the course root. Never in the toolkit: an institution's
+outcomes are its facts, and stay in the course folder.
+
+- **Creating it:** the first time, confirm with the instructor, then copy
+  `OUTCOMES.template.md` from this skill to `OUTCOMES.md` at the course root.
+- **Filling the institutional outcomes:** from text or a page the instructor pastes.
+  Give each a label (`I1`, `I2`, …) and keep its wording exactly as given.
+- **Suggesting links:** read the course outcomes (Canvas's outcomes, or the syllabus's
+  list) and suggest which institutional outcomes each serves, from the wording. Write
+  each as a row with status `suggested`, naming the course outcome by its title (or its
+  text, for a syllabus outcome).
+- **Confirming:** ask in planning-interview rounds (the `planning-interview` skill), one
+  question per course outcome with its suggested links as the recommendation; "yes"
+  confirms. Change the row's status to `confirmed`, or fix its labels to what the
+  instructor says. Only `confirmed` links count; a skipped one stays `suggested`.
+
+The file has two tables with fixed columns; if the toolkit can't read it, it says which
+row and stops. A *kind of outcome* (`outcome_kinds.json`) is different: a keyword
+category the outcome-wording audit looks for, not one of the institution's outcomes.
+
 ## The 8-framework instructional-design stack
 
 Audits score against: Cognitive Load, Hattie 3-Phase, Three Domains, BYUI Taxonomy

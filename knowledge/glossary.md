@@ -315,6 +315,14 @@ _Avoid_: Criterion scores, rubric assessment (Canvas's API name)
 A learning goal tracked across assignments through rubrics.
 _Avoid_: Objective, competency (unless the course names it so)
 
+**Course outcome**:
+One of the learning outcomes a course states for itself, in Canvas's outcomes or its syllabus. Also called a CLO (course learning outcome); say the words to instructors, with the acronym in brackets the first time.
+_Avoid_: CLO (alone), course objective
+
+**Institutional outcome**:
+One of the learning outcomes an institution expects its courses to serve. Also called an ILO (institutional learning outcome). A course keeps its institution's in `OUTCOMES.md` at its root, with links from the course outcomes that serve each; only links the instructor confirmed count.
+_Avoid_: ILO (alone), university outcome, kind of outcome (that's a keyword category)
+
 **Kind of outcome**:
 A category of learning outcome an institution expects its courses to address, such as character and values, or learning how to learn. The course lists its kinds in `outcome_kinds.json` in the course folder; the toolkit has no built-in list.
 _Avoid_: Outcome type, outcome category
