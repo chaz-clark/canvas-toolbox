@@ -1,6 +1,6 @@
 ---
 name: planning-interview
-description: Use AFTER an audit logs its findings as cards on the course's board, and before any of those changes is made — ask the instructor what they want done about each card, a round of questions at a time, each with your recommended answer, and record the answers on the cards. Load it when the audit or improve skill offers "a few planning questions", when the instructor says "ask me about the findings / let's go through the audit / what should we change", or before moving an audit card to Ready. The changes made to the course are the ones the instructor decided, not ones you guessed.
+description: Use AFTER an audit logs its findings as cards on the course's board, and before any of those changes is made — ask the instructor what they want done about each card, a round of questions at a time, each with your recommended answer, and record the answers on the cards. Load it when the audit or improve skill offers "a few planning questions", when the instructor says "ask me about the findings / let's go through the audit / what should we change", or before moving an audit card to Ready. Also load it when the instructor asks for help setting up an AI workflow — "help me set up AI grading", a grading setup, an AI-use policy, a new kind of assignment, "how should I use AI for …" — and ask before building it. The changes made to the course are the ones the instructor decided, not ones you guessed.
 ---
 
 # Planning interview
@@ -22,6 +22,11 @@ so the next session doesn't have to ask again.
 - **Before an audit card moves to Ready:** an audit card can't move to Ready until the
   instructor has answered its question. Cards the instructor or a handoff added aren't
   held back; those were already decided.
+- **When the instructor asks for help setting up an AI workflow** (a grading setup, an
+  AI-use policy, a new kind of assignment): before building anything, ask what they
+  want in the same rounds, each question with your recommendation. Start from what the
+  workflow is for and who it affects (students, TAs, grades), then the choices that
+  follow from those answers.
 
 ## How to ask
 
@@ -73,6 +78,17 @@ The answer goes on the card itself, as an indented line under it, in `IMPROVEMEN
 - A **skipped** card gets no line.
 
 There is no separate decision log: the board is the record.
+
+**For AI-workflow help there is no audit card to write on, so make one:** a card with
+`src: user` and the date, its `decided:` line holding what was chosen and why, straight
+to Ready (the instructor decided it, so it isn't held back). One card per workflow;
+group the round's answers on its `decided:` line, or add a line per decision when
+there are several.
+
+```
+- **[C-021] AI feedback drafts for Lab reports** — src: user 2026-12-10 · size M · risk med
+  - decided: AI drafts feedback, instructor reviews every comment before it reaches students; rubric scores stay the instructor's — why: keep the human in the loop on grades · by instructor · 2026-12-10
+```
 
 ## After the round
 
