@@ -431,7 +431,8 @@ def describe_codex_asks(status: str) -> str:
 
 def describe_hooks(status: str) -> str:
     line = ("tools that never change Canvas: ask the first times, then offer to remember "
-            f"each one for this course after {OFFER_AT} allows")
+            f"each one for this course after {OFFER_AT} allows; and at the end of a turn, a "
+            "reminder to ask about updating Canvas when course changes are waiting")
     if status.startswith("present"):
         return f"{line} ({status.replace('present', 'ready', 1)})"
     if "Codex" in status and status.startswith("added"):

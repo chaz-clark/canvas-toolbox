@@ -61,12 +61,40 @@ def test_waiting_changes_send_the_ai_back_to_ask(course):
     assert "Week 3 overview (fake)" in out["reason"] and "FAKE 101" in out["reason"]
 
 
-def test_once_per_session_for_the_same_changes(course):
+def _add_page(course, name):
+    index_path = course / ".canvas" / "index.json"
+    index = json.loads(index_path.read_text())
+    fp = f"course/week-3/{name}.html"
+    (course / fp).write_text("<p>x</p>", encoding="utf-8")
+    index["files"][fp] = {"type": "Page", "title": f"{name} (fake)", "hash": "stale"}
+    index_path.write_text(json.dumps(index))
+
+
+def test_once_per_session_for_the_same_pages(course):
     _edit(course)
     assert ur.hook(_stop(course)) is not None
     assert ur.hook(_stop(course)) is None
-    _edit(course, "<p>newer</p>")  # more changes: remind again
-    assert ur.hook(_stop(course)) is not None
+    _edit(course, "<p>newer</p>")  # the same page again, several turns: stay quiet
+    assert ur.hook(_stop(course)) is None
+    _add_page(course, "lab-4")  # a page joins the set: remind again
+    assert "lab-4 (fake)" in json.loads(ur.hook(_stop(course)))["reason"]
+
+
+def test_quiet_right_after_the_ai_asked_at_a_natural_break(course):
+    _edit(course)
+    r = subprocess.run([sys.executable, str(TOOLS / "update_reminder.py"), "--check"],
+                       cwd=course, capture_output=True, text=True, timeout=60)
+    assert "Week 3 overview (fake)" in r.stdout
+    assert ur.hook(_stop(course)) is None
+
+
+def test_the_hook_says_ask_now(course):
+    _edit(course)
+    assert "Ask the instructor now, before ending your turn" in json.loads(ur.hook(_stop(course)))["reason"]
+
+
+def test_the_update_says_what_the_hook_is_for():
+    assert "reminder to ask about updating Canvas" in al.describe_hooks("added for Claude Code")
 
 
 def test_a_new_session_is_reminded(course):
