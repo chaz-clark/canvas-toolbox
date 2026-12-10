@@ -119,7 +119,7 @@ _Avoid_: Outside-service write, external write (in prose)
 
 **Turn**:
 Everything the AI does between two of the instructor's messages. Showing the review, confirming the review and updating grades in Canvas each need their own turn, so each comes after the instructor has read and replied.
-_Avoid_: Step (for this), round
+_Avoid_: Step (for this), round (for a turn)
 
 **No answer**:
 Canvas not replying at all: a dropped connection or a timeout. The change may or may not have landed.
@@ -764,3 +764,11 @@ _Avoid_: Kanban, backlog (for the whole board)
 **Finding**:
 Something an audit observed; it becomes an improvement when logged.
 _Avoid_: Issue, defect
+
+**Planning interview**:
+The AI's questions to the instructor before it changes the course, in rounds, each with its recommended answer, so "yes" accepts it. The answers go on the improvement's card.
+_Avoid_: Grill, grilling (the maintainers' word for changing the toolkit), interview (alone), survey
+
+**Round**:
+The planning-interview questions asked together, each one answerable without waiting on another's answer.
+_Avoid_: Batch, step

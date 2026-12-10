@@ -13,6 +13,8 @@ skills:
   path: skills/course-build
 - id: improve
   path: skills/improve
+- id: planning-interview
+  path: skills/planning-interview
 - id: scheduled-peer-review
   path: skills/scheduled-peer-review
 tools:

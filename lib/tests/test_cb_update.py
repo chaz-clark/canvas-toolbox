@@ -775,7 +775,7 @@ def test_skills_link_into_both_runtime_folders(tmp_path):
     """#706: Codex, Copilot and Antigravity read .agents/skills; Claude Code reads
     .claude/skills. Both point into the toolkit's own generated adapters."""
     from cb_update import SKILL_RUNTIMES, SKILLS
-    assert "scheduled-peer-review" in SKILLS and "printing" in SKILLS and len(SKILLS) == 10
+    assert "scheduled-peer-review" in SKILLS and "printing" in SKILLS and "planning-interview" in SKILLS and len(SKILLS) == 11
     course = tmp_path / "course"
     for rt in SKILL_RUNTIMES:
         (course / "canvas-toolbox" / rt / "skills" / "grading").mkdir(parents=True)
