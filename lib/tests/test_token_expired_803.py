@@ -1,5 +1,5 @@
 """When Canvas refuses the saved token, the instructor hears it in plain words and the
-token window opens for a new one (#803).
+token popup opens for a new one (#803).
 
 Every tool that loads the course's settings watches its Canvas answers; at exit, if
 Canvas said 401 (the token was refused), one plain message says so and how to get a new
@@ -30,7 +30,11 @@ def canvas(monkeypatch):
         r.status_code = answer["status"]
         r.url = request.url
         r.request = request
-        r._content = b'{"errors":[{"message":"Invalid access token."}]}'
+        if answer["status"] == 401 and answer.get("token_refused", True):
+            r.headers["WWW-Authenticate"] = 'Bearer realm="canvas-lms"'
+            r._content = b'{"errors":[{"message":"Invalid access token."}]}'
+        else:
+            r._content = b'{"status":"unauthorized","errors":[{"message":"user not authorized"}]}'
         return r
 
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake_send)
@@ -52,7 +56,7 @@ def _get(url=f"{BASE}/api/v1/courses/1"):
     requests.get(url, headers={"Authorization": f"Bearer {TOKEN}"}, timeout=5)
 
 
-def test_a_refused_token_says_so_in_plain_words_and_opens_the_window(canvas):
+def test_a_refused_token_says_so_in_plain_words_and_opens_the_popup(canvas):
     canvas["status"] = 401
     _get()
     text = _report()
@@ -82,6 +86,40 @@ def test_busy_offline_or_other_answers_say_nothing(canvas, status):
     assert _report() == ""
 
 
+def test_a_401_for_permission_with_a_working_token_says_nothing(canvas):
+    canvas.update(status=401, token_refused=False)  # no WWW-Authenticate, not "Invalid"
+    _get()
+    assert _report() == ""
+
+
+def test_a_broken_canvas_address_never_breaks_a_request(canvas, monkeypatch):
+    monkeypatch.setenv("CANVAS_BASE_URL", "https://[canvas")
+    canvas["status"] = 401
+    _get("https://api.github.com/repos/x/y")  # must not raise
+    assert _report() == ""
+
+
+def test_the_message_is_plain_ascii_apart_from_the_address(canvas):
+    canvas["status"] = 401
+    _get()
+    assert _report().isascii()
+
+
+def test_offline_says_nothing(canvas, monkeypatch):
+    def offline(self, request, **kwargs):
+        raise requests.ConnectionError("no network")
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", offline)
+    tw.install()
+    with pytest.raises(requests.ConnectionError):
+        _get()
+    assert _report() == ""
+
+
+def test_the_rules_say_the_same_popup_serves_a_refused_token():
+    text = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
+    assert "Same if a tool says Canvas refused it" in text
+
+
 def test_a_401_from_another_service_says_nothing(canvas):
     canvas["status"] = 401
     _get("https://api.github.com/repos/x/y")
@@ -109,7 +147,7 @@ def test_every_tool_that_loads_settings_is_watched():
     assert "_token_watch" in src
 
 
-def test_the_token_check_and_the_update_point_to_the_window_not_the_file():
+def test_the_token_check_and_the_update_point_to_the_popup_not_the_file():
     check = (ROOT / "lib" / "tools" / "cb_enter_token.py").read_text(encoding="utf-8")
     update = (ROOT / "lib" / "tools" / "cb_update.py").read_text(encoding="utf-8")
     assert "paste it over the old one" not in check

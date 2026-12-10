@@ -326,8 +326,8 @@ the `course-build` skill.
   token popup is about to open and to paste their Canvas token (Account → Settings →
   New Access Token) into it. Then run
   `uv run python lib/tools/cb_enter_token.py --popup --base-url <their Canvas address>`
-  in the background or with an 11-minute timeout (the popup waits up to 10 minutes).
-  The script checks the token with Canvas and saves it to the token file. You never see it.
+  in the background or with an 11-minute timeout (the popup waits 10). It checks the
+  token with Canvas and saves it; you never see it. Same if a tool says Canvas refused it (#803).
   No popup on that computer: `--open` opens the token file for them to paste into,
   then `--check`. A course's `.env` holds only that course's settings, and you can
   read it. If a token is pasted in chat anyway, tell them to revoke it and make a new one.
