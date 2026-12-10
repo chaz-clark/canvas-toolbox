@@ -247,7 +247,7 @@ tools:
   effect: read
   data_class: course_content
   approval: none
-  summary: "Checks that outcomes, rubric criteria and activities line up."
+  summary: "Checks that outcomes, rubric criteria and activities line up, and which of the institution's outcomes the course serves."
   skill: audit
 - id: formative-variety-audit
   command: lib/tools/formative_variety_audit.py
