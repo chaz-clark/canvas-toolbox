@@ -75,6 +75,8 @@ _KNOWN_HELPERS = {
                     # the disclosure tag strings, read to leave tagged comments out (#591)
                     "DISCLOSURE_TAGS", "DEPRECATED_DISCLOSURE_TAGS"},
     "blueprint_orphan_pages": {"get_page_revision_hashes", "_hash", "get_page_with_body"},
+    # the update reminder reads what an update would send, local only (#805)
+    "canvas_sync": {"COURSE_DIR", "INDEX_PATH", "_file_hash", "pending_changes"},
 }
 _IMPORT = re.compile(r"^[ \t]*from[ \t]+(\w+)[ \t]+import[ \t]+(?:\(([^)]*)\)|([\w \t,]+))"
                      r"|^[ \t]*import[ \t]+(\w+)", re.M)

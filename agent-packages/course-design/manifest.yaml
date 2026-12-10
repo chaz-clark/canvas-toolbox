@@ -32,6 +32,13 @@ tools:
   approval: always
   summary: "Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh."
   skill: course-build
+- id: update-reminder
+  command: lib/tools/update_reminder.py
+  effect: local_write
+  data_class: course_content
+  approval: none
+  summary: "Asks whether to update Canvas when course changes are waiting in the course folder."
+  skill: course-build
 - id: canvas-shell-create
   command: lib/tools/canvas_shell_create.py
   effect: canvas_content_write

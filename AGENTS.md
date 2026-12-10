@@ -159,11 +159,13 @@ criterion, a grade band, or a standing.** No exception, no tier, no turn scope.
 facilitation draft?" to "is there an evaluation next to this name?" The second is a
 condition you can check; the first is an inference about intent. Keep checking.
 
+<!-- canvas-toolbox:toolkit-only (the story behind the rules above; course copies keep the rules, not the story) -->
 *Three real incidents. 2026-07-01 and 2026-07-02: an agent read/`head`-ed
 `.deid_master.csv` and surfaced a name — the READ failure, now also blocked by
 `grade_guardian`. 2026-07-28: an agent read names out of a legitimately-readable
 working file and printed them next to grades — the OUTPUT failure, which no read
 rule can catch. Both directions are covered above.*
+<!-- /canvas-toolbox:toolkit-only -->
 
 ---
 
@@ -337,6 +339,9 @@ the `course-build` skill.
   `--overwrite <file>` replaces Canvas's version only on the instructor's say-so for
   that file. When a course is finished, recommend updating the Master course from it
   so Canvas holds a preserved second copy.
+- **Course changes waiting** (#805): at a natural break in the work, and at session
+  start, run `update_reminder.py --check`; if it prints a question, ask it and follow
+  its note for the answer. Never update Canvas without the yes.
 - **After a connection drop, never blindly re-run a write.** Read back state (match
   by title) to learn what already landed, resume only what didn't, retry a bounded
   number of times, then stop and report done / not done / unsure.

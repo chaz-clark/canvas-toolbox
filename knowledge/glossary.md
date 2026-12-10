@@ -89,6 +89,10 @@ _Avoid_: Old quiz, legacy quiz
 
 The words for how every tool that changes Canvas checks first, asks, and says what happened.
 
+**Update reminder**:
+The AI's question, at a natural break in the work or at the start of a session, whether to update Canvas with course changes waiting in the course folder, naming them. "Not yet" quiets it until more changes arrive; "stop reminding me" turns it off for that course. A reminder, not a gate: the update still asks as usual.
+_Avoid_: Sync reminder, push reminder, nag
+
 **Preview**:
 What a tool that changes Canvas does unless told to make the change: it shows what would change, and changes nothing.
 _Avoid_: Dry run

@@ -78,4 +78,6 @@ There is no separate decision log: the board is the record.
 
 Say in a sentence or two what was decided and which cards moved to Ready. Then the
 usual board rules apply (the `improve` skill): pull from the top of Ready, and any
-change to Canvas still asks the instructor first.
+change to Canvas still asks the instructor first. When a step of what was decided is
+finished and it changed course files, that's a natural break: run
+`update_reminder.py --check` and ask what it prints.

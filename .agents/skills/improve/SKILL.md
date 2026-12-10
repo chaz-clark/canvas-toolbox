@@ -65,7 +65,8 @@ It names the role, `by instructor` or `by TA (needs instructor)`, never a person
 - **Pull, don't push**: start work by pulling the top of `Ready` into `In Progress`.
   **WIP limit: keep `In Progress` small (≈2).** Finish before starting.
 - **Review gate**: work lands in `In Review`, not `Done`, until the instructor has
-  seen/verified it. Nothing self-marks Done.
+  seen/verified it. Nothing self-marks Done. A card whose work changed course files is
+  a natural break: run `update_reminder.py --check` and ask what it prints.
 - **Close**: move to `Done` with the PR/commit link and the date. Keep Done as the
   record (prune only when it's long).
 - **Age**: flag a card that's sat in `In Progress`/`In Review` too long — surface it.

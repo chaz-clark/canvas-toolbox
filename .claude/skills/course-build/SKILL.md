@@ -32,6 +32,14 @@ in Canvas by hand break the chain. The rule for the instructor, in plain languag
    its item is gone from Canvas (#672), and lists Markdown it didn't write that has no
    item in Canvas (as `--status` does) without touching it. Tell the instructor which
    pages moved, and ask about the listed ones; never delete them yourself.
+**Don't let changes sit (#805).** At a natural break in the work (a module's edits
+finished, a step of the plan done) and at the start of a session, run
+`update_reminder.py --check`. If course changes are waiting that the instructor hasn't
+been asked about, it prints the question to ask, naming the items and the course; ask
+it, and follow its note for the answer ("not yet" quiets it until more changes arrive;
+"stop reminding me" turns it off for this course). It never updates Canvas itself: a
+yes runs the update the usual way.
+
 3. **Preserve it:** once the course is in its final state, update the **Master** course
    from it (and the Blueprint from the Master, via `blueprint_sync`). The Master is a
    preserved second copy in Canvas; the course folder stays the source of truth. A course
@@ -239,6 +247,7 @@ What each tool does for the course, and whether it asks the instructor first eve
 | `rubric_clone_without_criterion.py` | Changes a shared rubric for some assignments only, by giving them a copy without one criterion. | yes |
 | `sandbox_new_quiz_fixtures.py` | Adds or removes a sample New Quiz in a sandbox course for testing. | yes |
 | `sync_to_new.py` | Builds a new Canvas course from this course folder, for a new term or when the old course is gone. | yes |
+| `update_reminder.py` | Asks whether to update Canvas when course changes are waiting in the course folder. | no |
 | `validate_blueprint_sync.py` | Checks that the Course Sections match the Blueprint after they were updated from it. | no |
 | `validate_imscc.py` | Checks a Common Cartridge file for problems Canvas would skip without saying so on import. | no |
 <!-- /canvas-toolbox:tools -->
