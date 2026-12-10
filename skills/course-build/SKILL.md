@@ -32,18 +32,22 @@ in Canvas by hand break the chain. The rule for the instructor, in plain languag
    its item is gone from Canvas (#672), and lists Markdown it didn't write that has no
    item in Canvas (as `--status` does) without touching it. Tell the instructor which
    pages moved, and ask about the listed ones; never delete them yourself.
-**Don't let changes sit (#805).** At a natural break in the work (a module's edits
-finished, a step of the plan done) and at the start of a session, run
-`update_reminder.py --check`. If course changes are waiting that the instructor hasn't
-been asked about, it prints the question to ask, naming the items and the course; ask
-it, and follow its note for the answer ("not yet" quiets it until more changes arrive;
-"stop reminding me" turns it off for this course). It never updates Canvas itself: a
-yes runs the update the usual way.
-
 3. **Preserve it:** once the course is in its final state, update the **Master** course
    from it (and the Blueprint from the Master, via `blueprint_sync`). The Master is a
    preserved second copy in Canvas; the course folder stays the source of truth. A course
    lives in two places, and neither is the live Course Section students are using.
+
+**Don't let changes sit (#805).** At a natural break in the work (a module's edits
+finished, a step of the plan done), run `update_reminder.py --check`; at the start of a
+session, `update_reminder.py --session-start`, which asks again about changes an earlier
+"not yet" left waiting. If course changes are waiting that the instructor hasn't been
+asked about, it prints the question to ask, naming the items and the course; ask it,
+and follow its note for the answer ("not yet" quiets it until more changes arrive;
+"stop reminding me" turns it off for this course, and "remind me again" is
+`update_reminder.py --on`). It covers what an update would send: changed items and the
+course's home page, syllabus, dates and late policy, not a new page with no item in
+Canvas yet or a deleted file (`--status` lists those; mention them yourself). It never
+updates Canvas itself: a yes runs the update the usual way.
 
 ## One course per session
 

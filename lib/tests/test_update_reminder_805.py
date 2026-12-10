@@ -77,6 +77,19 @@ def test_the_question_names_the_items_and_the_course(course):
     assert "Notes (fake)" not in q
 
 
+def test_a_new_quiz_is_called_a_quiz_and_unknown_kinds_an_item(course):
+    index_path = course / ".canvas" / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    for fp, kind, title in (("course/week-3/midterm.json", "NewQuiz", "Midterm (fake)"),
+                            ("course/week-3/odd.json", "Mystery", "Odd (fake)")):
+        (course / fp).write_text("{}", encoding="utf-8")
+        index["files"][fp] = {"type": kind, "title": title, "hash": "stale"}
+    index_path.write_text(json.dumps(index), encoding="utf-8")
+    q = ur.question()
+    assert 'quiz "Midterm (fake)"' in q and 'item "Odd (fake)"' in q
+    assert "newquiz" not in q.lower() and "mystery" not in q.lower()
+
+
 def test_not_yet_keeps_it_quiet_until_more_changes(course):
     _edit(course, "course/week-3/overview.html", "<p>new</p>")
     ur.not_yet()
@@ -99,6 +112,15 @@ def test_a_smaller_set_after_not_yet_stays_quiet(course):
     ur.not_yet()
     _edit(course, "course/week-3/lab-3.json", '{"points": 10}')  # back as Canvas has it
     assert ur.question() is None
+
+
+def test_a_new_session_asks_again_after_an_earlier_not_yet(course):
+    _edit(course, "course/week-3/overview.html", "<p>new</p>")
+    ur.not_yet()
+    assert ur.question() is None
+    assert "Week 3 overview (fake)" in ur.question(session_start=True)
+    ur.set_off(True)
+    assert ur.question(session_start=True) is None  # off still wins
 
 
 def test_off_for_this_course_until_turned_back_on(course):
@@ -131,6 +153,7 @@ def test_the_command_line(course):
     assert "Week 3 overview (fake)" in _cli(course, "--check").stdout
     assert _cli(course, "--not-yet").returncode == 0
     assert _cli(course, "--check").stdout.strip() == ""
+    assert "Week 3 overview (fake)" in _cli(course, "--session-start").stdout
     assert _cli(course, "--off").returncode == 0 and _cli(course, "--on").returncode == 0
 
 
@@ -146,6 +169,8 @@ def test_the_skills_name_the_breakpoints():
     for skill in ("course-build", "improve", "planning-interview"):
         text = " ".join((ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8").split())
         assert "update_reminder.py --check" in text, skill
+    build = " ".join((ROOT / "skills" / "course-build" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "--session-start" in build and "update_reminder.py --on" in build
 
 
 def test_the_rules_carry_it_and_the_incident_story_left_course_copies():

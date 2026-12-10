@@ -339,9 +339,9 @@ the `course-build` skill.
   `--overwrite <file>` replaces Canvas's version only on the instructor's say-so for
   that file. When a course is finished, recommend updating the Master course from it
   so Canvas holds a preserved second copy.
-- **Course changes waiting** (#805): at a natural break in the work, and at session
-  start, run `update_reminder.py --check`; if it prints a question, ask it and follow
-  its note for the answer. Never update Canvas without the yes.
+- **Course changes waiting** (#805): at a natural break in the work, run
+  `update_reminder.py --check` (at session start, `--session-start`); if it prints a
+  question, ask it and follow its note for the answer. Never update Canvas without the yes.
 - **After a connection drop, never blindly re-run a write.** Read back state (match
   by title) to learn what already landed, resume only what didn't, retry a bounded
   number of times, then stop and report done / not done / unsure.
