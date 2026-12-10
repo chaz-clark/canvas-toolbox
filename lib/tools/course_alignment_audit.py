@@ -91,6 +91,7 @@ from dotenv import load_dotenv
 import canvas_course_guard as guard
 from __toolbox_version__ import __version__
 from rubric_quality_audit import fetch_course_outcomes_structured
+from _outcomes_file import Outcomes, OutcomesFileError, load as load_outcomes
 
 # ~/.canvas/config holds the shared, rotating token and ONLY _env_loader
 # reads it (#293). A bare load_dotenv() sees .env alone, so a repo whose
@@ -374,6 +375,92 @@ def audit_alignment(
 
 
 # ---------------------------------------------------------------------------
+# Institutional outcomes (#802): one level up the chain, from the course's OUTCOMES.md
+# ---------------------------------------------------------------------------
+
+def _key(text: str | None) -> str:
+    """How a link names a course outcome: by title or text, ignoring case, spacing
+    and a final full stop."""
+    return " ".join((text or "").lower().split()).rstrip(".")
+
+
+def _course_root(course_dir: str | None) -> Path:
+    """Where OUTCOMES.md lives: the course folder, which holds course/."""
+    return Path(course_dir).resolve().parent if course_dir else Path.cwd().resolve()
+
+
+def audit_institutional(outcomes: Outcomes, clos: list[dict], alignment: dict) -> dict:
+    """For each institutional outcome, the course outcomes linked to it (confirmed
+    links only) and the rubric criteria and assignments that assess them.
+
+    status: supported (some linked course outcome is assessed), gap (linked, but no
+    rubric criterion assesses any of them), not_served (no confirmed link: information,
+    not a gap; a course isn't expected to serve every institutional outcome).
+    A confirmed link whose course outcome isn't found by title or text is flagged.
+    A syllabus outcome has no Canvas id and so no linked criteria: found, unassessed.
+    """
+    by_id = {o["id"]: o for o in alignment.get("outcomes", [])}
+    index: dict[str, list] = {}
+    for clo in clos:
+        oid = clo.get("id")
+        try:
+            oid = int(oid) if oid is not None else None
+        except (TypeError, ValueError):
+            pass
+        criteria = by_id[oid]["linked_criteria"] if oid in by_id else []
+        for name in (clo.get("title"), clo.get("display_name"),
+                     clo.get("short_description"), clo.get("description")):
+            if name:
+                index.setdefault(_key(name), criteria)
+
+    confirmed = outcomes.confirmed()
+    found = {lk.course_outcome: index[_key(lk.course_outcome)]
+             for lk in confirmed if _key(lk.course_outcome) in index}
+    rows = []
+    for label, text in outcomes.institutional.items():
+        course_outcomes = [lk.course_outcome for lk in confirmed
+                           if label in lk.labels and lk.course_outcome in found]
+        criteria = [{"assignment": cr["assignment_name"], "criterion": cr["criterion_description"]}
+                    for co in course_outcomes for cr in found[co]]
+        assignments = list(dict.fromkeys(cr["assignment"] for cr in criteria))
+        status = ("not_served" if not course_outcomes
+                  else "gap" if not criteria else "supported")
+        rows.append({"label": label, "text": text, "status": status,
+                     "course_outcomes": course_outcomes, "assignments": assignments,
+                     "criteria": criteria})
+    return {
+        "institutional": rows,
+        "unfound_links": [lk.course_outcome for lk in confirmed if lk.course_outcome not in found],
+        "suggested_count": sum(1 for lk in outcomes.links if lk.status == "suggested"),
+        "gap_count": sum(1 for r in rows if r["status"] == "gap"),
+        "not_served_count": sum(1 for r in rows if r["status"] == "not_served"),
+    }
+
+
+def _render_institutional(inst: dict) -> list[str]:
+    L = ["", "## Institutional outcomes", "",
+         "From the course's OUTCOMES.md; only links the instructor confirmed count.", ""]
+    for r in inst["institutional"]:
+        head = f"- **{r['label']}** {r['text']}"
+        if r["status"] == "supported":
+            L.append(f"{head}: served by {', '.join(r['course_outcomes'])}; "
+                     f"assessed in {', '.join(r['assignments'])}.")
+        elif r["status"] == "gap":
+            L.append(f"{head}: **gap**. Linked to {', '.join(r['course_outcomes'])}, but no "
+                     "rubric criterion assesses it.")
+        else:
+            L.append(f"{head}: not served by this course (no confirmed link).")
+    if inst["unfound_links"]:
+        L += ["", "Links to a course outcome this audit couldn't find (check its title in "
+              "OUTCOMES.md): " + "; ".join(inst["unfound_links"]) + "."]
+    if inst["suggested_count"]:
+        L += ["", f"{inst['suggested_count']} suggested link(s) still wait for the "
+              "instructor's confirmation."]
+    L.append("")
+    return L
+
+
+# ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
 
@@ -521,6 +608,7 @@ def _render_json(course_id: str, course_name: str, res: dict, ts: str) -> dict:
         },
         "outcomes": res["outcomes"],
         "criteria": res["criteria"],
+        **({"institutional": res["institutional"]} if "institutional" in res else {}),
     }
 
 
@@ -573,6 +661,11 @@ def main() -> int:
 
     use_local = args.local or bool(args.course_dir) or _is_offline()
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    try:  # #802: read before any Canvas call, so a malformed file stops early
+        outcomes = load_outcomes(_course_root(args.course_dir))
+    except OutcomesFileError as e:
+        print(str(e), file=sys.stderr)
+        return 2
 
     if use_local:
         from _course_loader import load_course, CourseNotFound
@@ -626,6 +719,8 @@ def main() -> int:
         modules = pull_module_overviews(course_id)
 
     res = audit_alignment(clos, assignments, modules)
+    if outcomes is not None:
+        res["institutional"] = audit_institutional(outcomes, clos, res)
 
     if args.emit_json:
         out = json.dumps(_render_json(course_id, course_name, res, ts), indent=2, ensure_ascii=False)
@@ -634,6 +729,8 @@ def main() -> int:
             _write_report(Path(args.report), out)
     else:
         lines = _render_markdown(course_id, course_name, res, args.detailed, ts)
+        if "institutional" in res:
+            lines += _render_institutional(res["institutional"])
         print("\n".join(lines))
         if args.report:
             _write_report(Path(args.report), "\n".join(lines))

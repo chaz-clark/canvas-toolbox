@@ -54,6 +54,13 @@ outcomes are its facts, and stay in the course folder.
   confirms. Change the row's status to `confirmed`, or fix its labels to what the
   instructor says. Only `confirmed` links count; a skipped one stays `suggested`.
 
+**The alignment audit then reports each institutional outcome** (when `OUTCOMES.md` is
+there): the course outcomes, assignments and rubric criteria behind it. One with no
+confirmed link is *not served by this course*: information, not a problem. One that is
+linked but that no rubric criterion assesses is a **gap**: log it as an audit card, so
+it goes through the planning interview like any finding. A link to a course outcome the
+audit can't find (a renamed title, say) is listed too; fix the title in the file.
+
 The file has two tables with fixed columns; if the toolkit can't read it, it says which
 row and stops. A *kind of outcome* (`outcome_kinds.json`) is different: a keyword
 category the outcome-wording audit looks for, not one of the institution's outcomes.
@@ -91,7 +98,7 @@ What each tool does for the course, and whether it asks the instructor first eve
 | `blueprint_exception_report.py` | Lists each Course Section's Blueprint exceptions. | no |
 | `clo_quality_audit.py` | Checks how well the course's learning outcomes are written. | no |
 | `content_representation_audit.py` | Lists whose sources the course content draws on, for the instructor to review, without scoring them. | no |
-| `course_alignment_audit.py` | Checks that outcomes, rubric criteria and activities line up. | no |
+| `course_alignment_audit.py` | Checks that outcomes, rubric criteria and activities line up, and which of the institution's outcomes the course serves. | no |
 | `course_audit.py` | Runs the course health checks in one pass and reports what to look at. | no |
 | `course_map_build.py` | Builds a course map and schedule document from the course in Canvas. | no |
 | `course_quality_check.py` | Checks the course for duplicate items and dates outside the term after Canvas is updated, and fixes the safe ones. | yes |

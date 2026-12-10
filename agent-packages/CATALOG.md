@@ -17,7 +17,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `blueprint_exception_report.py` (audit): Lists each Course Section's Blueprint exceptions.
 - `clo_quality_audit.py` (audit): Checks how well the course's learning outcomes are written.
 - `content_representation_audit.py` (audit): Lists whose sources the course content draws on, for the instructor to review, without scoring them.
-- `course_alignment_audit.py` (audit): Checks that outcomes, rubric criteria and activities line up.
+- `course_alignment_audit.py` (audit): Checks that outcomes, rubric criteria and activities line up, and which of the institution's outcomes the course serves.
 - `course_audit.py` (audit): Runs the course health checks in one pass and reports what to look at.
 - `course_map_build.py` (audit): Builds a course map and schedule document from the course in Canvas.
 - `course_quality_check.py` (audit): Checks the course for duplicate items and dates outside the term after Canvas is updated, and fixes the safe ones.
