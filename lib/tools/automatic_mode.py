@@ -62,6 +62,33 @@ def turn_off(root: Path) -> None:
     path = _state(root)
     if path is not None and path.is_file():
         path.unlink()
+        try:  # Codex sessions already open keep rules that don't ask (#784)
+            import automatic_codex
+            automatic_codex.note_turned_off(root)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _toolkit_subdir() -> str:
+    """"" in a flat course folder, else the toolkit's folder name (nested)."""
+    toolkit = Path(__file__).resolve().parents[2]
+    return "" if _root() == toolkit else toolkit.name
+
+
+def _codex(root: Path, turned_off: bool) -> str:
+    """Rewrite the course's Codex rules for the new setting (#784). Returns a note for
+    the instructor, or "" when the course doesn't use Codex."""
+    try:
+        import allow_learning
+        status = allow_learning.ensure_codex_asks(root, True, _toolkit_subdir())
+    except Exception:  # noqa: BLE001 — the Claude Code side still works; say so
+        return (" Codex's rules for this course couldn't be rewritten; run the toolkit "
+                "update before using Codex here.")
+    if status == "not used":
+        return ""
+    return (" In Codex, this takes effect when Codex restarts" +
+            (" (until then, Codex won't run changes to Canvas in sessions already open)."
+             if turned_off else "."))
 
 
 def notice_text() -> str:
@@ -107,11 +134,11 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print("Automatic mode is on for this course. A change you say yes to in chat now "
               "reaches Canvas without a click, one per message. AI-drafted grades and "
-              "comments still ask. Say \"turn off automatic mode\" to stop it.")
+              "comments still ask. Say \"turn off automatic mode\" to stop it." + _codex(root, False))
         return 0
     if args.off:
         turn_off(root)
-        print("Automatic mode is off. Every change to Canvas asks you again.")
+        print("Automatic mode is off. Every change to Canvas asks you again." + _codex(root, True))
         return 0
     print("Automatic mode is " + ("on" if is_on(root) else "off") + " for this course.")
     return 0

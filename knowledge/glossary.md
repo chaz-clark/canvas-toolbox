@@ -106,7 +106,7 @@ What a run that changes Canvas, or changes something outside Canvas and this com
 _Avoid_: Pop-up, guardian ask, grade update gate
 
 **Automatic mode**:
-A per-course switch the instructor turns on with a permission prompt: a change to Canvas they said yes to in chat then runs without the click, one per turn. AI-drafted grades and comments, changes outside Canvas, and a second change in the same turn still ask.
+A per-course switch the instructor turns on with a permission prompt: a change to Canvas they said yes to in chat then runs without the click, one per turn. AI-drafted grades and comments, changes outside Canvas, and a second change in the same turn still ask (in Codex, a second change is blocked with a note to ask in chat, since Codex's hooks can't ask).
 _Avoid_: Auto mode (that's Claude Code's own setting), auto-approve, YOLO mode
 
 **Ask rules**:

@@ -1,0 +1,256 @@
+"""Tests: automatic mode in Codex (#784, spec #780 decision 3, Codex half).
+
+Codex hooks can't ask, only deny. So when automatic mode is on, the course's Codex
+rules stop asking for the changes it covers, and a hook allows one change to Canvas
+per instructor message: it notes the instructor's turn when they send a message and
+denies a second change in that turn, a change in any other turn, and a change it can't
+place. Codex reads its rules only when it starts, so after automatic mode is turned off
+the hook blocks changes until Codex restarts and asks again.
+"""
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+TOOLS = Path(__file__).parent.parent / "tools"
+sys.path.insert(0, str(TOOLS))
+import allow_learning as al  # noqa: E402
+import automatic_codex as ac  # noqa: E402
+import automatic_mode as am  # noqa: E402
+
+SYNC = "uv run python lib/tools/canvas_sync.py --update"
+LATE = "uv run python lib/tools/student_late_accommodation.py --deid-code S-1 --assignment-id 3 --apply"
+PREVIEW = "uv run python lib/tools/canvas_sync.py --dry-run"
+
+
+@pytest.fixture
+def course(tmp_path):
+    root = tmp_path / "course"
+    (root / ".git").mkdir(parents=True)
+    (root / ".codex").mkdir()
+    return root
+
+
+def _event(name, **kw):
+    return {"hook_event_name": name, "session_id": "s1", "cwd": ".", **kw}
+
+
+def _run(root, name, **kw):
+    """The hook's stdout for one event, parsed when it's JSON."""
+    out = ac.handle(_event(name, **kw), root)
+    try:
+        return json.loads(out) if out else None
+    except ValueError:
+        return out
+
+
+def _bash(root, cmd, turn="t1"):
+    return _run(root, "PreToolUse", tool_name="Bash", tool_input={"command": cmd}, turn_id=turn)
+
+
+def _denied(out):
+    return isinstance(out, dict) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def _on(root):
+    assert am.turn_on(root)
+    _run(root, "SessionStart", source="startup")
+    _run(root, "UserPromptSubmit", turn_id="t1", prompt="yes, do it")
+
+
+# --- the rules -----------------------------------------------------------------------
+
+def test_with_automatic_mode_on_the_covered_tools_stop_asking_and_the_rest_keep_asking(course):
+    al.ensure_codex_asks(course, apply=True)
+    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()
+    am.turn_on(course)
+    al.ensure_codex_asks(course, apply=True)
+    text = (course / al.CODEX_ASKS).read_text()
+    assert "canvas_sync.py" not in text and "student_late_accommodation.py" not in text
+    for kept in ("grader_push.py", "grader_push_comments.py", "github_actions_setup.py",
+                 "automatic_mode.py"):
+        assert kept in text
+    assert "automatic mode is on" in text.lower()
+
+
+def test_turning_it_on_and_off_rewrites_the_codex_rules_at_once(course, monkeypatch, capsys):
+    monkeypatch.setattr(am, "_root", lambda: course)
+    monkeypatch.setattr(am, "_toolkit_subdir", lambda: "")
+    assert am.main(["--on"]) == 0
+    assert "canvas_sync.py" not in (course / al.CODEX_ASKS).read_text()
+    assert "restart" in capsys.readouterr().out.lower()  # Codex reads its rules at start
+    assert am.main(["--off"]) == 0
+    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()
+
+
+def test_a_course_without_codex_gets_no_rules_file_from_the_switch(tmp_path, monkeypatch):
+    root = tmp_path / "course"; (root / ".git").mkdir(parents=True)
+    monkeypatch.setattr(al, "uses_codex", lambda r: False)
+    monkeypatch.setattr(am, "_root", lambda: root)
+    monkeypatch.setattr(am, "_toolkit_subdir", lambda: "")
+    assert am.main(["--on"]) == 0
+    assert not (root / al.CODEX_ASKS).exists()
+
+
+@pytest.mark.skipif(not shutil.which("codex"), reason="needs the codex CLI")
+def test_codex_itself_reads_the_rules_that_way(course):  # Genchi Gembutsu: Codex's own parser
+    am.turn_on(course)
+    al.ensure_codex_asks(course, apply=True)
+    rules = str(course / al.CODEX_ASKS)
+
+    def decision(*cmd):
+        return subprocess.run(["codex", "execpolicy", "check", "--rules", rules, "--", *cmd],
+                              capture_output=True, text=True, timeout=60).stdout
+    assert '"prompt"' not in decision(*SYNC.split())
+    assert '"prompt"' in decision("uv", "run", "python", "lib/tools/grader_push.py", "--update")
+
+
+# --- the hook --------------------------------------------------------------------------
+
+def test_off_and_never_turned_off_the_hook_stays_out_of_the_way(course):
+    _run(course, "SessionStart", source="startup")
+    _run(course, "UserPromptSubmit", turn_id="t1", prompt="hi")
+    assert _bash(course, SYNC) is None
+    assert _bash(course, SYNC) is None
+
+
+def test_the_first_change_of_the_instructors_turn_runs_and_a_second_is_denied(course):
+    _on(course)
+    assert _bash(course, SYNC) is None
+    out = _bash(course, LATE)
+    assert _denied(out)
+    reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "yes" in reason and "plain words" in reason
+
+
+def test_a_new_message_from_the_instructor_allows_the_next_change(course):
+    _on(course)
+    assert _bash(course, SYNC) is None
+    _run(course, "UserPromptSubmit", turn_id="t2", prompt="yes, that one too")
+    assert _bash(course, LATE, turn="t2") is None
+
+
+def test_previews_and_other_commands_never_count(course):
+    _on(course)
+    assert _bash(course, PREVIEW) is None
+    assert _bash(course, "ls grading") is None
+    assert _bash(course, SYNC) is None
+
+
+@pytest.mark.parametrize("turn", [None, "", "t-other"])
+def test_a_change_outside_the_instructors_turn_is_denied(course, turn):
+    _on(course)
+    assert _denied(_bash(course, SYNC, turn=turn))  # a sub-agent's turn, or no turn id
+
+
+def test_before_any_instructor_message_a_change_is_denied(course):
+    am.turn_on(course)
+    _run(course, "SessionStart", source="startup")
+    assert _denied(_bash(course, SYNC))
+
+
+@pytest.mark.parametrize("cmd", [
+    f"{SYNC} && {LATE}",
+    f"{SYNC}; rm -rf ~/Documents",
+    f"for i in 1 2; do {SYNC}; done",
+    f"echo $({SYNC})",
+    f"bash -c '{SYNC}; {LATE}'",
+    f"cd course && {SYNC}",
+    f"{PREVIEW} && {SYNC}",
+])
+def test_anything_but_one_plain_tool_run_is_denied(course, cmd):
+    _on(course)
+    assert _denied(_bash(course, cmd))
+
+
+def test_a_shell_wrapper_around_one_plain_run_is_read_through(course):
+    _on(course)
+    assert _bash(course, f"bash -lc '{SYNC}'") is None
+
+
+def test_ai_drafted_grades_still_count_as_the_turns_change(course):
+    _on(course)
+    assert _bash(course, "uv run python lib/tools/grader_push.py --assignment 5 --update") is None
+    assert _denied(_bash(course, SYNC))
+
+
+def test_after_turning_it_off_changes_are_blocked_until_codex_restarts(course):
+    _on(course)
+    am.turn_off(course)
+    out = _bash(course, SYNC)
+    assert _denied(out) and "restart" in out["hookSpecificOutput"]["permissionDecisionReason"].lower()
+    assert _bash(course, PREVIEW) is None
+    _run(course, "SessionStart", source="startup")  # Codex restarted: rules ask again
+    assert _bash(course, SYNC) is None
+
+
+def test_a_broken_state_file_with_automatic_mode_on_denies(course):
+    _on(course)
+    (course / ".git" / ac.STATE_FILE).write_text("{not json")
+    assert _denied(_bash(course, SYNC))
+
+
+def test_session_start_tells_the_agent_when_it_is_on(course):
+    assert not _run(course, "SessionStart", source="startup")
+    am.turn_on(course)
+    out = _run(course, "SessionStart", source="startup")
+    assert "automatic mode is on" in out["hookSpecificOutput"]["additionalContext"]
+
+
+def test_the_hook_entry_point_end_to_end(course, monkeypatch):
+    _on(course)
+    monkeypatch.setattr(ac, "_root", lambda: course)
+    event = json.dumps(_event("PreToolUse", tool_name="Bash", tool_input={"command": SYNC},
+                              turn_id="t1"))
+    assert ac.run_hook(event) == ""
+    assert _denied(json.loads(ac.run_hook(event)))
+    assert _denied(json.loads(ac.run_hook("{not json")))  # on: what it can't read is denied
+    am.turn_off(course)
+    _run(course, "SessionStart", source="startup")
+    assert ac.run_hook("{not json") == ""
+
+
+# --- installing --------------------------------------------------------------------------
+
+def test_the_codex_hooks_are_installed_with_the_allow_learning_hook(course, monkeypatch):
+    monkeypatch.setattr(al, "uses_codex", lambda root: True)
+    al.ensure_hooks(course, "", apply=True)
+    hooks = json.loads((course / ".codex" / "hooks.json").read_text())["hooks"]
+    for event in ("SessionStart", "UserPromptSubmit", "PreToolUse"):
+        assert any("automatic_codex.py" in h["command"]
+                   for e in hooks[event] for h in e["hooks"]), event
+    (pre,) = [e for e in hooks["PreToolUse"] if "automatic_codex.py" in json.dumps(e)]
+    assert pre["matcher"] == "Bash|apply_patch"
+    claude = json.loads((course / ".claude" / "settings.json").read_text())
+    assert "automatic_codex.py" not in json.dumps(claude)
+    assert al.ensure_hooks(course, "", apply=True) == "present"
+
+
+def test_an_older_course_gets_the_new_codex_hooks_on_its_next_update(course, monkeypatch):
+    monkeypatch.setattr(al, "uses_codex", lambda root: True)
+    al.ensure_hooks(course, "", apply=True)
+    path = course / ".codex" / "hooks.json"
+    data = json.loads(path.read_text())
+    for event in ("SessionStart", "UserPromptSubmit", "PreToolUse"):
+        data["hooks"].pop(event)
+    path.write_text(json.dumps(data))
+    assert al.ensure_hooks(course, "", apply=True) == "added for Codex"
+
+
+@pytest.mark.parametrize("tool,given", [
+    ("Bash", {"command": "echo '{\"on\": true}' > .git/canvas-toolbox-automatic.json"}),
+    ("Bash", {"command": "echo '{}' > .git/canvas-toolbox-automatic-codex.json"}),
+    ("Bash", {"command": "python -c 'import automatic_mode; automatic_mode.turn_on(\".\")'"}),
+    ("apply_patch", {"command": "*** Add File: .git/canvas-toolbox-automatic.json\n+{}"}),
+])
+def test_codex_cant_flip_the_switch_or_forge_a_turn(course, tool, given):
+    """Codex has no grade_guardian, so this hook refuses those writes itself, on or off."""
+    out = _run(course, "PreToolUse", tool_name=tool, tool_input=given, turn_id="t1")
+    assert _denied(out)
+
+
+def test_the_switch_itself_still_runs_through_its_prompt(course):
+    assert _bash(course, "uv run python lib/tools/automatic_mode.py --on") is None

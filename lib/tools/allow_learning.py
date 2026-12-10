@@ -284,13 +284,34 @@ def claude_hook_command(toolkit_subdir: str) -> str:
             'if "$py" -c ""; then exec "$py" "$f" --hook; fi; done; exit 0\'')
 
 
-def codex_hook_command(toolkit_subdir: str) -> str:
+def codex_hook_command(toolkit_subdir: str, tool: str = "allow_learning.py",
+                       arg: str = " --hook") -> str:
     """Codex has no project-dir variable; its docs resolve the root with git."""
     prefix = f"{toolkit_subdir}/" if toolkit_subdir else ""
     return ('sh -c \'f="$(git rev-parse --show-toplevel)/' + prefix +
-            'lib/tools/allow_learning.py"; if [ ! -f "$f" ]; then exit 0; fi; '
+            f'lib/tools/{tool}"; if [ ! -f "$f" ]; then exit 0; fi; '
             'for py in python3 python py; do '
-            'if "$py" -c ""; then exec "$py" "$f" --hook; fi; done; exit 0\'')
+            f'if "$py" -c ""; then exec "$py" "$f"{arg}; fi; done; exit 0\'')
+
+
+# #784: automatic mode's hook in Codex (event, matcher).
+_CODEX_AUTOMATIC = (("SessionStart", None), ("UserPromptSubmit", None), ("PreToolUse", "Bash|apply_patch"))
+
+
+def _add_codex_automatic(settings: dict, command: str) -> bool:
+    changed = False
+    for event, matcher in _CODEX_AUTOMATIC:
+        entries = settings.setdefault("hooks", {}).setdefault(event, [])
+        if any("automatic_codex.py" in (h.get("command") or "")
+               for entry in entries for h in entry.get("hooks", [])):
+            continue
+        entry: dict[str, object] = {"hooks": [{"type": "command", "command": command,
+                                                "timeout": 30}]}
+        if matcher:
+            entry = {"matcher": matcher, **entry}
+        entries.append(entry)
+        changed = True
+    return changed
 
 
 _EVENTS = ("PermissionRequest", "PostToolUse")
@@ -327,7 +348,13 @@ def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
             data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         except (OSError, ValueError):
             continue
-        if not isinstance(data, dict) or not _add_hooks(data, command):
+        if not isinstance(data, dict):
+            continue
+        added = _add_hooks(data, command)
+        if label == "Codex":
+            added = _add_codex_automatic(
+                data, codex_hook_command(toolkit_subdir, "automatic_codex.py", "")) or added
+        if not added:
             continue
         changed.append(label)
         if apply:
@@ -379,12 +406,26 @@ def codex_writers() -> set[str]:
     return set(CANVAS_WRITERS) | set(OUTSIDE_WRITERS) | {"grader_push.py", "automatic_mode.py"}
 
 
+def automatic_covered() -> set[str]:
+    """The tools whose changes automatic mode lets through without a click: every
+    Canvas writer except AI-drafted grades and comments and the instructor's switches."""
+    from grade_guardian import _NEVER_AUTOMATIC, CANVAS_WRITERS
+    return set(CANVAS_WRITERS) - _NEVER_AUTOMATIC
+
+
 def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-toolbox") -> str:
     """Write CODEX_ASKS when the course uses Codex. Returns a status: "not used",
     "present", "added", "updated", or "would be …"."""
     if not uses_codex(root):
         return "not used"
-    text = codex_ask_rules(codex_writers(), toolkit_subdir)
+    writers = codex_writers()
+    from automatic_mode import is_on
+    if is_on(root):  # #784: the changes automatic mode covers stop asking
+        writers -= automatic_covered()
+    text = codex_ask_rules(writers, toolkit_subdir)
+    if is_on(root):
+        text += ("# Automatic mode is on for this course (#784): the tools it covers aren't "
+                 "listed; a hook allows one change per instructor message.\n")
     path = Path(root, CODEX_ASKS)
     try:
         current = path.read_text(encoding="utf-8") if path.is_file() else None
