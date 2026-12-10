@@ -63,7 +63,7 @@ def test_an_audit_card_waits_for_the_instructors_answer():
 
 def test_the_audit_and_board_offer_it_now_or_later():
     for path in (AUDIT, IMPROVE):
-        text = path.read_text(encoding="utf-8")
+        text = " ".join(path.read_text(encoding="utf-8").split())  # prose wraps anywhere
         assert "planning-interview" in text, path
         assert "now, or later" in text.lower(), path
 

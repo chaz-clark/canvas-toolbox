@@ -51,7 +51,7 @@ playbook (tools, gates, order of operations) so you don't operate from half-memo
 | **`voicing`** | Student-facing text in the instructor's voice | the course's voicing profile for comments and notes; never invent a voice |
 | **`printing`** | Printing student work for manual review | `grader_print`: Word → PDF → printer; you never read the files |
 | **`improve`** | Tracking course improvements | `IMPROVEMENTS.md`: findings and notes as cards, Backlog → Done |
-| **`planning-interview`** | Asking before changing the course | audit findings, AI workflows: questions with a recommendation each |
+| **`planning-interview`** | Asking before changing the course | after an audit: questions with a recommendation each |
 
 Meta/lifecycle tools (`cb_init` setup, `cb_report_bug`, `vote_feature`) are governed
 here in the constitution, not a skill.

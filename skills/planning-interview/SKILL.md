@@ -1,6 +1,6 @@
 ---
 name: planning-interview
-description: Use AFTER an audit logs its findings as cards on the course's board, and before any of those changes is made — ask the instructor what they want done about each finding, a round of questions at a time, each with your recommended answer, and record the answers on the cards. Load it when the audit or improve skill offers "a few planning questions", when the instructor says "ask me about the findings / let's go through the audit / what should we change", or before moving an audit card to Ready. The changes made to the course are the ones the instructor decided, not ones you guessed.
+description: Use AFTER an audit logs its findings as cards on the course's board, and before any of those changes is made — ask the instructor what they want done about each card, a round of questions at a time, each with your recommended answer, and record the answers on the cards. Load it when the audit or improve skill offers "a few planning questions", when the instructor says "ask me about the findings / let's go through the audit / what should we change", or before moving an audit card to Ready. The changes made to the course are the ones the instructor decided, not ones you guessed.
 ---
 
 # Planning interview
@@ -30,7 +30,7 @@ answer you haven't heard yet; a question that depends on another in the same rou
 waits for the next one.
 
 - **Ask as few questions as the decisions need.** There is no fixed number: some rounds
-  need 3, others 5 or 7. Group related findings into one question ("Three rubrics have
+  need 3, others 5 or 7. Group related cards into one question ("Three rubrics have
   no criterion for outcome 2 — add one to each?").
 - **Every question carries your recommended answer**, worded so "yes" accepts it.
 - **Ground the recommendation in the knowledge base** where one applies and say which

@@ -54,7 +54,7 @@ It names the role, `by instructor` or `by TA (needs instructor)`, never a person
 
 ## How to work it (lightweight agile — solo-instructor scale)
 
-- **Log**: new find → a `Backlog` card (or straight to `Ready` if it's clearly next).
+- **Log**: new find → a `Backlog` card (or straight to `Ready` if it's clearly next, unless it came from an audit; see below).
   Audits write their findings here **as cards**, not as a separate lost letter.
 - **Decide audit cards first**: an audit card can't move to Ready until the instructor
   has answered its planning question (a `decided: … by instructor` line). Cards the
