@@ -147,8 +147,9 @@ def cmd_check() -> int:
     if verify_token(token, base):
         print("The Canvas token works. It was checked with Canvas and not shown.")
         return 0
-    print("Canvas didn't accept the token. Ask the instructor to copy it again from "
-          "Canvas (Account → Settings), paste it over the old one, and save.")
+    print("Canvas didn't accept the token; it has probably expired. Tell the instructor a "
+          "window is about to open, then run cb_enter_token.py --popup for them to paste a "
+          "new one (Canvas: Account → Settings → New Access Token). Never ask for it in chat.")
     return 1
 
 

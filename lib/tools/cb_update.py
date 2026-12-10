@@ -959,8 +959,10 @@ def main() -> int:
                   "at generation; the entry")
             print("         keeps showing a hint afterwards, so a saved copy can be "
                   "unusable and still look healthy.")
-            print(f"      The token itself is fine to re-paste into {_GLOBAL_CONFIG} — "
-                  f"one edit covers every course.")
+            print("      To put a new one in: tell the instructor a window is about to "
+                  "open, then run cb_enter_token.py --popup. They paste the token there;")
+            print("      it is checked with Canvas and saved for every course. Never ask "
+                  "for it in chat.")
         elif status == "unreachable":
             print("    ↳ couldn't reach Canvas (offline?). This is NOT a token "
                   "problem — nothing else here needs Canvas.")
