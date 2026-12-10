@@ -1,0 +1,33 @@
+# ADR-002: Automatic mode
+
+**Status:** accepted  
+**Date:** 2026-12-09  
+**Spec:** #780 (decision 3) · **Tickets:** #783 (Claude Code), #784 (Codex)
+
+## Context
+
+Since 2.20.0 (#413), every run of a tool that changes Canvas asks the instructor with a permission prompt only they can click. That's the toolkit's main safeguard against an agent changing a course on its own judgment. In real use it costs a lot: one instructor's grading folder showed 48 prompts in a few sessions, every one of them a change they had just asked for in chat (grade corrections, letter comments, posting grades, quiz fixes). Clicking through that many prompts trains people to click without reading, which defeats the purpose. The instructor asked for an "automatic mode like other agents have, cautioned but can be turned on".
+
+Options considered:
+1. **Keep every click.** Safe on paper, but the clicks stop being read.
+2. **Allow rules for Canvas-writing tools.** Rejected: a rule allows every run, with no limit and no tie to what the instructor said.
+3. **Automatic mode, scoped.** The instructor turns it on per course with a click. The hook then allows one Canvas change per instructor message, so each change still follows something the instructor said.
+
+## Decision
+
+Option 3.
+
+- **Per course folder**, never computer-wide. The switch lives in the course's `.git/` folder. Turning it on is a permission prompt only the instructor can click, and it warns what it means. Turning it off needs no click. There's no expiry.
+- **One Canvas-changing run per turn** (between two instructor messages). The agent still describes the change and waits for a plain yes in chat. The hook counts Canvas-changing runs since the instructor's last message in the conversation. The first runs without a click; a second, or a command with two changes, asks.
+- **Fails closed.** Only one plain run of one toolkit tool can be allowed: no shell operators, loops, substitutions or redirects anywhere in the command, and nothing before the tool but `uv run` and its options. Only a message Claude Code marks as the human's starts a turn; a sub-agent's report, a reminder or a summary never does, and a transcript without those marks asks. A sub-agent or any other tool run in the turn means it asks, since that work isn't in the transcript the hook reads. The first change of a session asks until the "automatic mode is on" notice has shown up once.
+- **Never covered:** updating AI-drafted grades and comments (grader_push's review and update steps, and sending staged comments), a change outside Canvas, turning the switch on, and anything the hook can't check, such as an unreadable conversation or an error in the check. These keep their prompt.
+- **Everything else still runs:** the course check, the review gate, the never-back-to-back rule (#610), and every refusal.
+- **The safety hook guards the switch:** a direct write to the switch file is refused, so only the tool, through the instructor's click, turns it on.
+- **Every tool that loads the course settings says it's on**, so each session hears it and the agent tells the instructor.
+
+## Consequences
+
+- This relaxes "every run that changes Canvas asks with a click" for instructors who opt in. Once people rely on it, it's hard to take back; that's why this record exists.
+- "One per message" depends on reading the conversation file, whose format Claude Code doesn't promise. If it can't be read, the change asks. The cost of a format change is more clicks, not silent changes.
+- The agent's honesty in chat matters more: the hook confirms that the instructor wrote something, not what they agreed to. The AGENTS.md rule, "say what will change, wait for a plain yes", is what keeps the click and the yes the same thing.
+- Codex (#784) uses the same switch. Until #784 lands, Codex's ask rules still ask for every change, and the switch itself asks there too.

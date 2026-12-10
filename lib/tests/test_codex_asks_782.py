@@ -18,7 +18,7 @@ sys.path.insert(0, str(TOOLS))
 import allow_learning as al  # noqa: E402
 import grade_guardian as gg  # noqa: E402
 
-WRITERS = set(gg.CANVAS_WRITERS) | set(gg.OUTSIDE_WRITERS) | {"grader_push.py"}
+WRITERS = set(gg.CANVAS_WRITERS) | set(gg.OUTSIDE_WRITERS) | {"grader_push.py", "automatic_mode.py"}
 
 
 def _patterns(text):
