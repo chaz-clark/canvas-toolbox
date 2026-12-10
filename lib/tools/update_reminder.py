@@ -7,8 +7,8 @@ plan finished, a module's edits done) and at the start of a session, the AI runs
 `--check`. If changes are waiting that haven't been offered yet, it prints the question
 to ask, naming the items in course words and the course they go to; otherwise nothing.
 
-What is waiting comes from the course sync tool's status check (canvas_sync's
-pending_changes, read-only helpers only: the hashes recorded at the last update or refresh, no Canvas call), so
+What is waiting comes from the course sync tool's status check (_sync_state.
+pending_changes, which canvas_sync's status uses too: the hashes recorded at the last update or refresh, no Canvas call), so
 the instructor's own hand edits count too.
 
   --check           print the question to ask, or nothing
@@ -16,6 +16,10 @@ the instructor's own hand edits count too.
                     from an earlier one are asked about again, even after "not yet"
   --not-yet         the instructor said not yet: stay quiet until more changes arrive
   --off/--on  "stop reminding me" for this course, and turning it back on
+  --hook      the end-of-turn hook in Claude Code and Codex (#806): if changes are
+              waiting that this session hasn't been reminded of, it sends the AI
+              back to ask. Standard library only (it runs on the computer's own
+              Python); anything unexpected and it stays silent.
 
 A reminder, not a gate: a yes runs the update the usual way, with its usual prompt.
 State lives in .canvas/update_reminder.json (the course folder's local sync state,
@@ -28,10 +32,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
 from pathlib import Path
 
-from __toolbox_version__ import __version__
-from canvas_sync import COURSE_DIR, INDEX_PATH, _file_hash, pending_changes
+from _sync_state import COURSE_DIR, INDEX_PATH, _file_hash, pending_changes
 
 STATE = Path(".canvas/update_reminder.json")
 _NAMED = 5  # items named in the question; the rest are counted
@@ -91,13 +96,15 @@ def _list(names: list[str]) -> str:
     return shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
 
 
-def question(session_start: bool = False) -> str | None:
+def question(session_start: bool = False, now: bool = False,
+             items: list | None = None) -> str | None:
     """The question to ask the instructor, or None: nothing waiting, turned off for this
-    course, or every waiting change already offered (a new session asks again)."""
+    course, or every waiting change already offered (a new session asks again).
+    now: the end-of-turn hook's wording, ask before ending the turn."""
     state = _state()
     if state.get("off"):
         return None
-    items = waiting()
+    items = waiting() if items is None else items
     offered = {} if session_start else state.get("offered", {})
     if not items or all(offered.get(fp) == h for fp, h, _ in items):
         return None
@@ -106,11 +113,71 @@ def question(session_start: bool = False) -> str | None:
            f"{'isn' if len(items) == 1 else 'aren'}'t in Canvas yet. "
            f"Update Canvas ({_course_name()}) with "
            f"{'it' if len(items) == 1 else 'them'}?")
-    return ("Course changes are waiting for Canvas. At a natural break in the work, ask the "
-            f"instructor:\n  {ask}\n"
+    when = ("Ask the instructor now, before ending your turn" if now
+            else "At a natural break in the work, ask the instructor")
+    return (f"Course changes are waiting for Canvas. {when}:\n  {ask}\n"
             'On a yes, update Canvas the usual way. On "not yet", run update_reminder.py '
             '--not-yet (it stays quiet until more changes arrive). On "stop reminding me", '
             "run update_reminder.py --off (this course only).")
+
+
+def _course_root(start: str) -> Path | None:
+    """The nearest folder at or above `start` holding the course's sync state."""
+    here = Path(start).resolve()
+    for folder in (here, *here.parents):
+        if (folder / INDEX_PATH).is_file():
+            return folder
+    return None
+
+
+_HOOK_SESSIONS = 20  # sessions remembered for the hook; older ones are dropped
+
+
+def hook(payload: dict) -> str | None:
+    """The end-of-turn hook's answer: a block decision sending the AI back to ask, or
+    None. Never twice for the same changes in one session, never when the AI is
+    already continuing because of a hook (Claude Code's and Codex's loop guard)."""
+    if payload.get("stop_hook_active"):
+        return None
+    root = _course_root(payload.get("cwd") or os.getcwd())
+    if root is None:
+        return None
+    os.chdir(root)
+    items = waiting()
+    q = question(now=True, items=items)
+    if q is None:
+        return None
+    # Re-ask only when a file joins the waiting set: not for re-edits of the same page
+    # over several turns, and not right after the AI asked at a natural break (--check).
+    session = str(payload.get("session_id") or "")
+    files = sorted(fp for fp, _, _ in items)
+    state = _state()
+    asked = state.get("hook_asked", {})
+    known = set(asked.get(session, [])) | set(state.get("asked_files", []))
+    if set(files) <= known:
+        return None
+    asked.pop(session, None)
+    asked[session] = files
+    state["hook_asked"] = dict(list(asked.items())[-_HOOK_SESSIONS:])
+    _save(state)
+    return json.dumps({"decision": "block", "reason": q})
+
+
+def _note_asked() -> None:
+    """The AI asked at a natural break: the hook needn't ask about these files again."""
+    state = _state()
+    state["asked_files"] = sorted(fp for fp, _, _ in waiting())
+    _save(state)
+
+
+def run_hook() -> int:
+    try:
+        payload = json.load(sys.stdin)
+        if isinstance(payload, dict) and (out := hook(payload)):
+            print(out)
+    except Exception:  # noqa: BLE001 - a reminder never gets in the way
+        pass
+    return 0
 
 
 def not_yet() -> None:
@@ -126,6 +193,10 @@ def set_off(off: bool) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv == ["--hook"]:
+        return run_hook()
+    from __toolbox_version__ import __version__
     ap = argparse.ArgumentParser(description="Remind the instructor to update Canvas when "
                                              "course changes are waiting.", allow_abbrev=False)
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
@@ -139,6 +210,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.check or args.session_start:
         if q := question(session_start=args.session_start):
+            _note_asked()
             print(q)
     elif args.not_yet:
         not_yet()

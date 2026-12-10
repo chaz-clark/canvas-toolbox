@@ -21,6 +21,7 @@ spec = importlib.util.spec_from_file_location("canvas_sync", TOOLS / "canvas_syn
 canvas_sync = importlib.util.module_from_spec(spec)
 sys.modules["canvas_sync"] = canvas_sync
 spec.loader.exec_module(canvas_sync)
+_sync_state = sys.modules["_sync_state"]  # where the status helpers live (#806)
 
 
 def _write(path: Path, text: str) -> str:
@@ -133,7 +134,7 @@ def test_cmd_status_surfaces_a_course_level_edit(tmp_path, monkeypatch, capsys):
     }
     syl.write_text("<p>EDITED</p>", encoding="utf-8")  # edited since the index hash
     monkeypatch.setattr(canvas_sync, "_load_index", lambda: index)
-    monkeypatch.setattr(canvas_sync, "COURSE_DIR", tmp_path)  # for the _course.json default
+    monkeypatch.setattr(_sync_state, "COURSE_DIR", tmp_path)  # for the _course.json default
 
     canvas_sync.cmd_status()
     out = capsys.readouterr().out

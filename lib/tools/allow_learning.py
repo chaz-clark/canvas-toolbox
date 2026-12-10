@@ -274,23 +274,25 @@ def decline(tool: str, root: Path) -> None:
 
 # --- installing the hook ------------------------------------------------------------
 
-def claude_hook_command(toolkit_subdir: str) -> str:
-    """The PostToolUse command for Claude Code: fails open like grade_guardian's (a
-    missing script or no Python never gets in the way) and probes for a Python."""
+def claude_hook_command(toolkit_subdir: str, tool: str = "allow_learning.py",
+                        arg: str = " --hook") -> str:
+    """A hook command for Claude Code: fails open like grade_guardian's (a missing
+    script or no Python never gets in the way) and probes for a Python."""
     prefix = f"{toolkit_subdir}/" if toolkit_subdir else ""
-    path = f"$CLAUDE_PROJECT_DIR/{prefix}lib/tools/allow_learning.py"
+    path = f"$CLAUDE_PROJECT_DIR/{prefix}lib/tools/{tool}"
     return (f'sh -c \'f="{path}"; if [ ! -f "$f" ]; then exit 0; fi; '
             'for py in python3 python py; do '
-            'if "$py" -c ""; then exec "$py" "$f" --hook; fi; done; exit 0\'')
+            f'if "$py" -c ""; then exec "$py" "$f"{arg}; fi; done; exit 0\'')
 
 
-def codex_hook_command(toolkit_subdir: str) -> str:
+def codex_hook_command(toolkit_subdir: str, tool: str = "allow_learning.py",
+                       arg: str = " --hook") -> str:
     """Codex has no project-dir variable; its docs resolve the root with git."""
     prefix = f"{toolkit_subdir}/" if toolkit_subdir else ""
     return ('sh -c \'f="$(git rev-parse --show-toplevel)/' + prefix +
-            'lib/tools/allow_learning.py"; if [ ! -f "$f" ]; then exit 0; fi; '
+            f'lib/tools/{tool}"; if [ ! -f "$f" ]; then exit 0; fi; '
             'for py in python3 python py; do '
-            'if "$py" -c ""; then exec "$py" "$f" --hook; fi; done; exit 0\'')
+            f'if "$py" -c ""; then exec "$py" "$f"{arg}; fi; done; exit 0\'')
 
 
 _EVENTS = ("PermissionRequest", "PostToolUse")
@@ -309,25 +311,42 @@ def _add_hooks(settings: dict, command: str) -> bool:
     return changed
 
 
+def _add_reminder_hook(settings: dict, command: str) -> bool:
+    """The update reminder's end-of-turn hook (#806); Stop takes no matcher."""
+    entries = settings.setdefault("hooks", {}).setdefault("Stop", [])
+    if any("update_reminder.py" in (h.get("command") or "")
+           for entry in entries for h in entry.get("hooks", [])):
+        return False
+    entries.append({"hooks": [{"type": "command", "command": command, "timeout": 30}]})
+    return True
+
+
 def uses_codex(root: Path) -> bool:
     """Codex is on this computer, or the course already has a Codex folder."""
     return Path(root, ".codex").is_dir() or (Path.home() / ".codex").is_dir()
 
 
 def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
-    """Add the counting hook for Claude Code (.claude/settings.json) and Codex
-    (.codex/hooks.json). Never overwrites a file it can't read. Returns a status."""
+    """Add the counting hook and the update reminder's hook (#806) for Claude Code
+    (.claude/settings.json) and Codex (.codex/hooks.json). Never overwrites a file it
+    can't read. Returns a status."""
     changed = []
-    targets = [(Path(".claude", "settings.json"), claude_hook_command(toolkit_subdir), "Claude Code")]
+    reminder = ("update_reminder.py", " --hook")
+    targets = [(Path(".claude", "settings.json"), claude_hook_command(toolkit_subdir),
+                claude_hook_command(toolkit_subdir, *reminder), "Claude Code")]
     if uses_codex(root):
-        targets.append((Path(".codex", "hooks.json"), codex_hook_command(toolkit_subdir), "Codex"))
-    for rel, command, label in targets:
+        targets.append((Path(".codex", "hooks.json"), codex_hook_command(toolkit_subdir),
+                        codex_hook_command(toolkit_subdir, *reminder), "Codex"))
+    for rel, command, reminder_command, label in targets:
         path = Path(root, rel)
         try:
             data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         except (OSError, ValueError):
             continue
-        if not isinstance(data, dict) or not _add_hooks(data, command):
+        if not isinstance(data, dict):
+            continue
+        added = _add_hooks(data, command)
+        if not (_add_reminder_hook(data, reminder_command) or added):
             continue
         changed.append(label)
         if apply:
@@ -412,7 +431,8 @@ def describe_codex_asks(status: str) -> str:
 
 def describe_hooks(status: str) -> str:
     line = ("tools that never change Canvas: ask the first times, then offer to remember "
-            f"each one for this course after {OFFER_AT} allows")
+            f"each one for this course after {OFFER_AT} allows; and at the end of a turn, a "
+            "reminder to ask about updating Canvas when course changes are waiting")
     if status.startswith("present"):
         return f"{line} ({status.replace('present', 'ready', 1)})"
     if "Codex" in status and status.startswith("added"):
