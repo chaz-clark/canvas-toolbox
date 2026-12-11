@@ -17,6 +17,7 @@ Complete reference for all toolkit tools. For agent/LLM usage guidance, see [AGE
 | Tool | Purpose | When to use |
 |---|---|---|
 | `migrate_flat_to_nested.py` | Moves a flat course folder to the nested layout: the pristine clone becomes `canvas-toolbox/`, the hooks are re-pointed, the copied-in toolkit files are removed (edited or committed ones are kept), then the nested update runs. Preview first; `--apply` on the instructor's yes. | An instructor wants a flat course folder nested (#707) |
+| `migrate_folder_names.py` | Moves a course folder's folders to the new names (`course/` to `canvas-copy/`, `course_src/` to `course-text/`, `course_ref/` to `instructor-files/`, `blueprint_course/` to `blueprint-copy/`), including the per-course subfolders, with git history, the course's own `.gitignore` lines, its local-only patterns and the sync state's recorded paths. Preview first; `--apply` on the instructor's yes. Nothing in Canvas changes. | An instructor wants clearer folder names in an existing course folder (#828) |
 | `migrate_nested_to_flat.py` | Moves a nested course folder to the flat layout (`--apply`, then `--finalize`; `--rollback`). | An instructor wants a nested course folder flat |
 
 ## Blueprint Tools

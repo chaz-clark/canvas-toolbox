@@ -440,6 +440,10 @@ _Avoid_: Legacy mode
 Switching a course folder from one layout to the other: flat to nested (`migrate_flat_to_nested.py`) or nested to flat (`migrate_nested_to_flat.py`). Optional; both layouts keep working. A preview first, then the change on the instructor's yes.
 _Avoid_: Upgrade, conversion
 
+**Folder-name move**:
+Moving an existing course folder's folders to the new names (`migrate_folder_names.py`, #828): the Canvas copy, the course text, the instructor files and the Blueprint copy, with each folder's git history, the course's own `.gitignore` choices and the sync state's recorded paths. Optional; the old names keep working. A preview first, then the move on the instructor's yes.
+_Avoid_: Rename (alone), migration
+
 **Update ping**:
 The anonymous note an update sends the toolkit's maintainer when a course folder's toolkit version changes: the old and new version, Mac/Windows/Linux, flat or nested, and the computer ID. Sent only after the instructor says yes, once per computer (`cb_update_pings.py`); never names, courses or students.
 _Avoid_: Telemetry, analytics, tracking
