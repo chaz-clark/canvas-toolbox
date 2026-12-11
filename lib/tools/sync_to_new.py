@@ -53,6 +53,7 @@ Implementation plan: docs/implementation/sync_to_new.md
 from __future__ import annotations
 
 import argparse
+import _folders  # #826: the course folder's folders, old names or new
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 import json
 import os
@@ -1023,7 +1024,7 @@ def copy_files(
     # Local upload fallback
     else:
         print("  Source course not accessible - using local file upload")
-        files_dir = Path("course/_files")
+        files_dir = _folders.folder("canvas") / "_files"
 
         if not files_dir.exists():
             print("  ✗ No local files directory found")
@@ -1184,6 +1185,7 @@ def main() -> int:
                             "changes to those items aren't applied (#445)")
 
     args = parser.parse_args()
+    _folders.check()  # #826: stop before anything if old and new folder names mix
 
     # Load configuration
     base_url, course_id, token = _load_config()
@@ -1232,7 +1234,7 @@ def main() -> int:
 
     # Check for file references
     linked_files = course_content.get("linked_files", {})
-    files_dir = Path("course/_files")
+    files_dir = _folders.folder("canvas") / "_files"
 
     if linked_files:
         # Count how many files are actually downloaded

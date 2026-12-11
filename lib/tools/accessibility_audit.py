@@ -1019,9 +1019,9 @@ def main() -> int:
 
     local_course = None
     if use_local:
-        from _course_loader import load_course, CourseNotFound
+        from _course_loader import load_course, CourseNotFound, default_course_dir
         try:
-            local_course = load_course(args.course_dir or "course")
+            local_course = load_course(args.course_dir or default_course_dir())
         except CourseNotFound as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 2

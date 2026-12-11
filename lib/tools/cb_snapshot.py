@@ -17,6 +17,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import _folders  # #826: the course folder's folders, old names or new
 import json
 import os
 import sys
@@ -40,7 +41,7 @@ from grade_guardian import compile_zone2, load_zone2, load_zone2_exempt
 WRITES_ON_EVERY_RUN = True
 
 DEFAULT_OUTPUT_DIR = "snapshots"
-DEFAULT_LOCAL_DIR = "course"
+DEFAULT_LOCAL_DIR = str(_folders.folder("canvas"))
 
 
 def collect_local_files(local_dir: Path, course_root: Path) -> tuple[list[Path], int]:
@@ -104,6 +105,7 @@ def main() -> int:
     ap.add_argument("--no-local", action="store_true", help="Canvas export only")
     ap.add_argument("--no-canvas", action="store_true", help="Local files only (works offline)")
     args = ap.parse_args()
+    _folders.check()  # #826: stop before anything if old and new folder names mix
 
     if args.no_local and args.no_canvas:
         print("Nothing to save: leaving out both the Canvas export and the course files "

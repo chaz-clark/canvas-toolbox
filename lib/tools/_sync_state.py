@@ -9,11 +9,12 @@ disagree. Paths are relative to the course folder (the working directory).
 from __future__ import annotations
 
 import hashlib
+import _folders  # #826: the course folder's folders, old names or new
 import json
 from pathlib import Path
 from typing import Optional
 
-COURSE_DIR = Path("course")
+COURSE_DIR = _folders.folder("canvas")
 INDEX_PATH = Path(".canvas/index.json")
 
 _COURSE_DATE_FIELDS = ("start_at", "end_at", "restrict_enrollments_to_course_dates")
@@ -62,7 +63,9 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
 
     Returns a list of (label, filepath) for whatever is dirty.
     """
-    course_path = Path(course_path) if course_path is not None else COURSE_DIR / "_course.json"
+    # Resolved now, not at import: a hook may change to the course folder after importing.
+    course_path = (Path(course_path) if course_path is not None
+                   else _folders.folder("canvas") / "_course.json")
     changes = []
 
     for label, key in (("Homepage", "homepage"), ("Syllabus", "syllabus")):

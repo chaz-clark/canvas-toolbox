@@ -413,6 +413,22 @@ _Avoid_: Update (alone), upgrade
 One course's own folder (a git repository underneath): one course, one folder, one settings file, one editor window.
 _Avoid_: Course repo, consumer repo, consumer
 
+**Canvas copy**:
+Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. Don't edit it; edit the course text. A course folder uses the new folder names or the old ones, never both (#824).
+_Avoid_: `course/` (the old name), course mirror
+
+**Course text**:
+The course's pages as Markdown, where the instructor and the AI edit (`course-text/`, formerly `course_src/`); built into the Canvas copy before an update.
+_Avoid_: `course_src/` (the old name), source folder, Markdown mirror
+
+**Instructor files**:
+The instructor's own files kept with the course, such as answer keys, drafts, teaching notes, templates and helper scripts (`instructor-files/`, formerly `course_ref/`). A course update never sends them.
+_Avoid_: `course_ref/` (the old name), reference folder
+
+**Blueprint copy**:
+The Blueprint's copy of the course in the course folder (`blueprint-copy/`, formerly `blueprint_course/`), written by the Blueprint update. Don't edit it.
+_Avoid_: `blueprint_course/` (the old name), Blueprint mirror
+
 **Flat layout**:
 The older install shape, where the toolkit's files are copied directly into the course folder from a pristine clone. Still works and updates the same way; a layout move takes it to nested.
 

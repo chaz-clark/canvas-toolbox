@@ -45,6 +45,7 @@ Items NOT pulled (Canvas-generated, not instructor-authored):
 """
 
 import argparse
+import _folders  # #826: the course folder's folders, old names or new
 import difflib
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 import hashlib
@@ -114,8 +115,8 @@ def _log_push(summary: str, comment: str, files_pushed: list[str], direction: st
             f.write(f"- {fp}\n")
         f.write("\n")
 
-COURSE_DIR = Path("course")
-COURSE_SRC_DIR = Path("course_src")
+COURSE_DIR = _folders.folder("canvas")
+COURSE_SRC_DIR = _folders.folder("text")
 INDEX_PATH = Path(".canvas/index.json")
 # #672: Markdown pages a refresh moves aside when their item is gone from Canvas
 # (kept, not deleted: the instructor may have edited them).
@@ -509,7 +510,7 @@ def _slug(text: str) -> str:
 # File reference helpers (issue #16 — file-aware pulling)
 # ---------------------------------------------------------------------------
 
-LINKED_FILES_DIR = Path("course/_files")
+LINKED_FILES_DIR = COURSE_DIR / "_files"
 _FILE_REF_PATTERN = re.compile(r"/courses/\d+/files/(\d+)")
 
 
@@ -959,7 +960,7 @@ def cmd_init():
     course = _get(f"/courses/{course_id}?include[]=syllabus_body")
     COURSE_DIR.mkdir(exist_ok=True)
     COURSE_SRC_DIR.mkdir(exist_ok=True)
-    Path("course_ref").mkdir(exist_ok=True)
+    _folders.folder("instructor").mkdir(exist_ok=True)
 
     # Late policy
     late_policy_resp = _get(f"/courses/{course_id}/late_policy")
@@ -3281,6 +3282,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
 
     args = parser.parse_args()
     note_old_flag()
+    _folders.check()  # #826: stop before anything if old and new folder names mix
 
     if args.quiet:
         globals()["QUIET"] = True

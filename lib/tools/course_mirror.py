@@ -18,6 +18,7 @@ Env vars required:
 """
 
 import argparse
+import _folders  # #826: the course folder's folders, old names or new
 import json
 import os
 import re
@@ -50,7 +51,7 @@ BASE = ("https://" + _raw) if _raw and not _raw.startswith("http") else _raw
 SOURCE_ID = os.environ.get("CANVAS_COURSE_ID", "")
 TARGET_ID = os.environ.get("MASTER_COURSE_ID", "")
 
-COURSE_DIR = Path("course")
+COURSE_DIR = _folders.folder("canvas")
 MASTER_INDEX = Path(".canvas/index.json")
 MIRROR_INDEX = Path(".canvas/master_mirror_index.json")
 
@@ -627,6 +628,7 @@ def main():
                         help="bypass the startup safety guard (#27)")
     args = parser.parse_args()
     note_old_flag()
+    _folders.check()  # #826: stop before anything if old and new folder names mix
 
     # Startup safety guard (#27): source (CANVAS_COURSE_ID) is read on every
     # mode; target (MASTER_COURSE_ID) is the write target on --update.
