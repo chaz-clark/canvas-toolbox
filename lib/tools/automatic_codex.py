@@ -248,11 +248,22 @@ def handle(event: dict, root: Path) -> str:
             allow_learning.ensure_codex_asks(root, True, automatic_mode._toolkit_subdir())
         except Exception:  # noqa: BLE001
             pass
-        text = automatic_mode.notice(root)
-        if text:
-            return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                                      "additionalContext": text}})
+        text = "\n\n".join(t for t in (automatic_mode.notice(root), _OUTSIDE_SANDBOX) if t)
+        return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
+                                                  "additionalContext": text}})
     return ""
+
+
+# Found live (#784): an approved run that asks can still run inside Codex's sandbox, where
+# uv can't open its package cache and Canvas can't be reached; the run fails (the
+# instructor's turn-off failed and automatic mode stayed on). Say so up front.
+_OUTSIDE_SANDBOX = (
+    "In this course folder, run the toolkit's tools (uv run ... lib/tools/<tool>.py) "
+    "outside the sandbox: request escalated permissions for each run from the start. "
+    "Inside the sandbox uv can't open its package cache and Canvas can't be reached, so "
+    "the run fails, even after the instructor approves it. If a run fails with \"Could not "
+    "acquire lock\" or \"Operation not permitted\", tell the instructor it didn't happen and "
+    "run it again outside the sandbox.")
 
 
 def _root() -> Path:

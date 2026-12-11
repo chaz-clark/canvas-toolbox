@@ -1114,6 +1114,13 @@ _AUTOMATIC_SWITCH_DENIAL = (
     "automatic_mode.py --on (it asks them).")
 
 
+_SWITCH_RUN = re.compile(r"(?:^|[;&|(`\n]|\$\()\s*(?:\S+=\S*\s+)*(?:\S*/)?"
+                         r"(?:uv\s+run\b|python[\d.]*\b|py\b)[^;&|\n]*automatic_mode\.py")
+_SWITCH_EDIT = re.compile(r"(?:>|\btee\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\bmv\b|\bcp\b|\brm\b|"
+                          r"\btruncate\b|\bln\b)[^;&|\n]*automatic_mode")
+_SWITCH_CODE = re.compile(r"\b(?:import|from)\s+automatic_mode\b|\bautomatic_mode\s*\.\s*\w+\s*\(")
+
+
 def _touches_switch(text: str, tool_name: str) -> bool:
     """A write aimed at the automatic-mode switch other than the tool's own run (#783):
     its file named outright or in pieces, a file in .git/ about it, or its functions
@@ -1124,7 +1131,12 @@ def _touches_switch(text: str, tool_name: str) -> bool:
     if tool_name != "Bash":
         return ".git" in low and "automatic" in low
     if "automatic_mode" in low:
-        return not re.fullmatch(r"[^;&|<>()$`\n]*automatic_mode\.py\s+--(?:on|off|status)\s*", text)
+        if re.fullmatch(r"[^;&|<>()$`\n]*automatic_mode\.py\s+--(?:on|off|status|help|version)\s*",
+                        text):
+            return False
+        # Reading or searching for the tool isn't a write (a search was refused live in
+        # Codex, #784); running it any other way, editing it, or its code is.
+        return bool(_SWITCH_RUN.search(low) or _SWITCH_EDIT.search(low) or _SWITCH_CODE.search(low))
     return ".git" in low and "automatic" in low
 
 

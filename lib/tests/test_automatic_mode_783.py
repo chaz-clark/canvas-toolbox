@@ -250,6 +250,28 @@ def test_the_switch_cant_be_flipped_around_its_prompt(cmd):
     assert gg.evaluate("Bash", {"command": cmd}) or gg.ask_reason("Bash", {"command": cmd})
 
 
+@pytest.mark.parametrize("cmd", [
+    "uv run python lib/tools/automatic_mode.py; true",
+    "sed -i 's/x/y/' lib/tools/automatic_mode.py",
+    "echo x > canvas-toolbox/lib/tools/automatic_mode.py",
+    "python3 -c 'from automatic_mode import turn_on; turn_on(\".\")'",
+    "ls && python canvas-toolbox/lib/tools/automatic_mode.py --on",
+])
+def test_other_ways_around_the_switch_are_still_refused(cmd):
+    assert gg.evaluate("Bash", {"command": cmd}) or gg.ask_reason("Bash", {"command": cmd})
+
+
+@pytest.mark.parametrize("cmd", [
+    "rg --files canvas-toolbox | rg 'automatic_mode\\.py$'",  # seen refused live in Codex
+    "sed -n '1,240p' canvas-toolbox/lib/tools/automatic_mode.py",
+    "cat lib/tools/automatic_mode.py | head -40",
+    "grep -n turn_off lib/tools/automatic_mode.py",
+    "uv run python lib/tools/automatic_mode.py --help",
+])
+def test_reading_or_searching_for_the_switch_tool_isnt_a_switch_write(cmd):
+    assert not gg._touches_switch(cmd, "Bash")
+
+
 def test_the_switch_flags_cant_be_shortened(capsys):
     with pytest.raises(SystemExit):
         am.main(["--o"])

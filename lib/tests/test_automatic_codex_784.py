@@ -220,11 +220,25 @@ def test_a_broken_state_file_with_automatic_mode_on_denies(course):
     assert _denied(_bash(course, SYNC))
 
 
+def _context(course):
+    return _run(course, "SessionStart", source="startup")["hookSpecificOutput"]["additionalContext"]
+
+
 def test_session_start_tells_the_agent_when_it_is_on(course):
-    assert not _run(course, "SessionStart", source="startup")
+    assert "automatic mode is on" not in _context(course).lower()
     am.turn_on(course)
-    out = _run(course, "SessionStart", source="startup")
-    assert "automatic mode is on" in out["hookSpecificOutput"]["additionalContext"]
+    assert "automatic mode is on" in _context(course).lower()
+
+
+def test_session_start_says_to_run_the_toolkit_outside_the_sandbox(course):
+    """Found live: an instructor-approved run of automatic_mode.py --off ran inside
+    Codex's sandbox, where uv can't open its cache; it failed and the mode stayed on.
+    Every session is told to ask for the toolkit's runs outside the sandbox up front."""
+    for on in (False, True):
+        if on:
+            am.turn_on(course)
+        text = _context(course)
+        assert "outside the sandbox" in text and "escalat" in text and "uv" in text
 
 
 def test_the_hook_entry_point_end_to_end(course, monkeypatch):
