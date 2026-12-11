@@ -88,6 +88,12 @@ lib/agents/pre_knowledge/
 # Local-only artifacts (answer keys, drafts, notes) — created by --pull, never committed
 course_ref/
 
+# The same course folders by their new names (#824)
+canvas-copy/
+blueprint-copy/
+course-text/
+instructor-files/
+
 # Local Agent to Agent Handoff files — local only
 handoffs/
 
