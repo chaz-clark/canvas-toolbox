@@ -286,6 +286,12 @@ def test_other_ways_around_the_switch_are_still_refused(cmd):
     "cat lib/tools/automatic_mode.py | head -40",
     "grep -n turn_off lib/tools/automatic_mode.py",
     "uv run python lib/tools/automatic_mode.py --help",
+    # seen refused live in Codex (#798): harmless redirections, sed in double quotes
+    "rg -n automatic_mode AGENTS.md 2>/dev/null",
+    "grep -rn automatic_mode canvas-toolbox/skills 2>&1 | head -20",
+    'sed -n "1,200p" canvas-toolbox/lib/tools/automatic_mode.py',
+    "uv run python canvas-toolbox/lib/tools/automatic_mode.py --off 2>&1",
+    "uv run python canvas-toolbox/lib/tools/automatic_mode.py --status 2>/dev/null",
 ])
 def test_reading_or_searching_for_the_switch_tool_isnt_a_switch_write(cmd):
     assert not gg._touches_switch(cmd, "Bash")
@@ -298,7 +304,12 @@ def test_only_reading_or_the_plain_run_passes():
                 "sed -n 'w lib/tools/automatic_mode.py' x",
                 "rg --pre ./x.sh turn lib/tools/automatic_mode.py",
                 "git diff --output=lib/tools/automatic_mode.py",
-                "find . -name automatic_mode.py -fprint0 x"):
+                "find . -name automatic_mode.py -fprint0 x",
+                "cat lib/tools/automatic_mode.py 2>/dev/null > x.py",
+                "cat x 2>&1>lib/tools/automatic_mode.py",
+                "sed -n \"1p' lib/tools/automatic_mode.py",
+                "uv run python lib/tools/automatic_mode.py --on 2>&1 | tee x",
+                "uv run python lib/tools/automatic_mode.py --on >/dev/null && cp x y"):
         assert gg._touches_switch(cmd, "Bash"), cmd
     assert not gg._touches_switch("rg -n 'def turn' lib/tools/automatic_mode.py | head -5", "Bash")
 
