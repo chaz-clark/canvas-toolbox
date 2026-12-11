@@ -214,7 +214,9 @@ def handle(event: dict, root: Path) -> str:
     if name == "PreToolUse":
         given = event.get("tool_input") or {}
         tool = event.get("tool_name") or ""
-        text = given.get("command") if tool == "Bash" else json.dumps(given)
+        # apply_patch gives its patch as "command" too: its file headers are read (#817)
+        text = (given.get("command") if tool == "Bash" or isinstance(given.get("command"), str)
+                else json.dumps(given))
         if gg._touches_switch(str(text or ""), "Bash" if tool == "Bash" else "Write"):
             return _deny("The automatic-mode switch and its notes are changed only by "
                          "automatic_mode.py, on the instructor's request; nothing was run.")

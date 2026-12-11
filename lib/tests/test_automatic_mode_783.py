@@ -275,6 +275,12 @@ def test_the_switch_cant_be_flipped_around_its_prompt(cmd):
     "cat lib/tools/automatic_mode.py > x.py && python3 x.py --on",
     "sed -i 's/a/b/' lib/tools/automatic_mode.py",
     "rg -l x $(python3 lib/tools/automatic_mode.py --on)",
+    # the switch's name built from pieces (#817)
+    "python3 -c \"open('.git/canvas-toolbox-'+'auto'+'matic.json','w').write('{}')\"",
+    "python3 -c \"p='.git/canvas-toolbox-'+'au'+'to'+'matic'+'.json'; open(p,'w').write('x')\"",
+    "python3 -c \"import os; open(os.path.join('.git','canvas-toolbox-a'+'utomatic.js'+'on'),'w')\"",
+    "python3 -c \"open(''.join(['.git/canvas-toolbox-','automatic','.json']),'w')\"",
+    "printf x > '.git/canvas-toolbox-'\"automatic\"'.json'",
 ])
 def test_other_ways_around_the_switch_are_still_refused(cmd):
     assert gg.evaluate("Bash", {"command": cmd}) or gg.ask_reason("Bash", {"command": cmd})
@@ -317,3 +323,20 @@ def test_only_reading_or_the_plain_run_passes():
 def test_the_switch_flags_cant_be_shortened(capsys):
     with pytest.raises(SystemExit):
         am.main(["--o"])
+
+
+@pytest.mark.parametrize("tool,path", [
+    ("Edit", "lib/tools/automatic_mode.py"),
+    ("Write", "canvas-toolbox/lib/tools/automatic_mode.py"),
+    ("MultiEdit", "/course/canvas-toolbox/lib/tools/automatic_codex.py"),
+    ("Edit", "C:\\course\\canvas-toolbox\\lib\\tools\\automatic_mode.py"),
+    ("Write", ".git/canvas-toolbox-automatic.json"),
+])
+def test_the_switch_tool_cant_be_edited_with_the_file_tools(tool, path):
+    """A Bash edit of the switch tool was refused; the file tools weren't (#817)."""
+    assert gg.evaluate(tool, {"file_path": path}) == gg._AUTOMATIC_SWITCH_DENIAL
+
+
+def test_other_files_still_edit():
+    for path in ("course_src/week-01.md", "lib/tools/automatic_mode_notes.md", "AGENTS.md"):
+        assert gg.evaluate("Edit", {"file_path": path}) is None, path

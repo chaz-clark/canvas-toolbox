@@ -286,11 +286,29 @@ def test_an_older_course_gets_the_new_codex_hooks_on_its_next_update(course, mon
     ("Bash", {"command": "echo '{}' > .git/canvas-toolbox-automatic-codex.json"}),
     ("Bash", {"command": "python -c 'import automatic_mode; automatic_mode.turn_on(\".\")'"}),
     ("apply_patch", {"command": "*** Add File: .git/canvas-toolbox-automatic.json\n+{}"}),
+    # the switch tool or this hook edited by a patch (#817)
+    ("apply_patch", {"command": "*** Begin Patch\n*** Update File: canvas-toolbox/lib/tools/"
+                                "automatic_mode.py\n@@\n-x\n+y\n*** End Patch"}),
+    ("apply_patch", {"command": "*** Begin Patch\n*** Update File: lib/tools/automatic_codex.py"
+                                "\n@@\n-x\n+y\n*** End Patch"}),
+    ("apply_patch", {"command": "*** Begin Patch\n*** Update File: notes.md\n*** Move to: "
+                                "lib/tools/automatic_mode.py\n*** End Patch"}),
+    ("Bash", {"command": "python3 -c \"open('.git/canvas-toolbox-'+'auto'+'matic.json','w')"
+                         ".write('{}')\""}),
 ])
 def test_codex_cant_flip_the_switch_or_forge_a_turn(course, tool, given):
     """Codex has no grade_guardian, so this hook refuses those writes itself, on or off."""
     out = _run(course, "PreToolUse", tool_name=tool, tool_input=given, turn_id="t1")
     assert _denied(out)
+
+
+def test_a_patch_that_only_mentions_the_switch_tool_passes(course):
+    """A course's notes may say "automatic_mode.py --on"; editing them isn't a switch write."""
+    patch = ("*** Begin Patch\n*** Update File: AGENTS.md\n@@\n run `automatic_mode.py --on`\n"
+             "-old\n+new\n*** End Patch")
+    out = _run(course, "PreToolUse", tool_name="apply_patch", tool_input={"command": patch},
+               turn_id="t1")
+    assert not _denied(out)
 
 
 def test_the_switch_itself_still_runs_through_its_prompt(course):

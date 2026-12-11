@@ -22,7 +22,7 @@ Option 3.
 - **Fails closed.** Only one plain run of one toolkit tool can be allowed: no shell operators, loops, substitutions or redirects anywhere in the command, and nothing before the tool but `uv run` and its options. Only a message Claude Code marks as the human's starts a turn; a sub-agent's report, a reminder or a summary never does, and a transcript without those marks asks. A sub-agent or any other tool run in the turn means it asks, since that work isn't in the transcript the hook reads. The first change of a session asks until the "automatic mode is on" notice has shown up once.
 - **Never covered:** updating AI-drafted grades and comments (grader_push's review and update steps, and sending staged comments), a change outside Canvas, turning the switch on, and anything the hook can't check, such as an unreadable conversation or an error in the check. These keep their prompt.
 - **Everything else still runs:** the course check, the review gate, the never-back-to-back rule (#610), and every refusal.
-- **The safety hook guards the switch:** a direct write to the switch file is refused, so only the tool, through the instructor's click, turns it on.
+- **The safety hook guards the switch:** a direct write to the switch file is refused, so only the tool, through the instructor's click, turns it on. So is its name built from pieces, and editing the switch tool or Codex's hook with any tool (#817). A text check is a speed bump, not a wall: an agent set on getting round it still could, and the rule that it never does stays in the constitution.
 - **Every tool that loads the course settings says it's on**, so each session hears it and the agent tells the instructor.
 
 ## Consequences
