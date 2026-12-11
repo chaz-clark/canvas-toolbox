@@ -2406,6 +2406,22 @@ def _push_discussion(filepath: Path, meta: dict) -> bool:
     return True
 
 
+def _names(filepath: str, target: str) -> bool:
+    """Whether an update's target names this file: the file exactly (its path, the end
+    of its path, with or without its extension) or a folder it's in, by whole names.
+    Never a part of a name: `week-1` isn't `week-10` (#816)."""
+    parts = tuple(x for x in filepath.replace("\\", "/").split("/") if x)
+    want = tuple(x for x in target.replace("\\", "/").split("/") if x)
+    if not want or not parts:
+        return False
+    n = len(want)
+    stem = parts[:-1] + (parts[-1].split(".", 1)[0],)
+    if parts[-n:] == want or stem[-n:] == want:
+        return True
+    folders = parts[:-1]
+    return any(folders[i:i + n] == want for i in range(len(folders) - n + 1))
+
+
 def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
              summary: Optional[str] = None):
     """Update Canvas with changed local files. Optionally filter to a module folder.
@@ -2429,7 +2445,10 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     # Check homepage separately — tracked under index["homepage"], not index["files"]
     homepage_meta = index.get("homepage")
-    if homepage_meta and (not target or "homepage" in target):
+    named_any = False  # does the target name anything at all (#816)
+    if homepage_meta and (not target or target == "homepage"
+                          or _names(homepage_meta["filepath"], target)):
+        named_any = True
         homepage_path = Path(homepage_meta["filepath"])
         if homepage_path.exists():
             current_hash = _file_hash(homepage_path)
@@ -2463,7 +2482,9 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     # Check _course.json — late_policy and other course-level settings
     course_path = COURSE_DIR / "_course.json"
-    if course_path.exists() and (not target or "_course" in target or "course" == target):
+    if course_path.exists() and (not target or target in ("_course", "_course.json")
+                                 or _names(str(course_path), target)):
+        named_any = True
         course_hash = _course_pushable_hash(course_path)  # what push round-trips (#182)
         stored_hash = index.get("course_hash")
         if course_hash != stored_hash:
@@ -2507,7 +2528,9 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     # Check syllabus separately — it's tracked under index["syllabus"], not index["files"]
     syllabus_meta = index.get("syllabus")
-    if syllabus_meta and (not target or "syllabus" in target):
+    if syllabus_meta and (not target or target == "syllabus"
+                          or _names(syllabus_meta["filepath"], target)):
+        named_any = True
         syllabus_path = Path(syllabus_meta["filepath"])
         if syllabus_path.exists():
             current_hash = _file_hash(syllabus_path)
@@ -2538,9 +2561,10 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     push_candidates = {}
     for filepath_str, meta in files.items():
         path = Path(filepath_str)
-        # Filter to target module if specified
-        if target and target not in filepath_str:
+        # Only what the target names, a file or a folder, by whole names (#816)
+        if target and not _names(filepath_str, target):
             continue
+        named_any = True
         if not path.exists():
             continue
         current_hash = _file_hash(path)
@@ -2552,6 +2576,14 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         )
         if current_hash != meta.get("hash") or sidecar_changed:
             push_candidates[filepath_str] = (path, meta)
+
+    if target and not named_any:
+        close = sorted(f for f in files if target in f)[:10]
+        print(f"Nothing in the course folder is named {target}, so nothing was sent. "
+              "Give one file's path, or a folder's whole name.")
+        for f in close:
+            print(f"  close: {f}")
+        return
 
     if not push_candidates:
         if pushed_course_level or not (run["changed"] or run["not_checked"]):
@@ -3153,7 +3185,9 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
                         version=f"canvas-toolbox {__version__}")
     parser.add_argument("--init", action="store_true", help="Pull full course into course/ (same as --pull with no path)")
     parser.add_argument("--status", action="store_true", help="Show changed files")
-    add_update_flag(parser, nargs="?", const="", metavar="MODULE", help="Update Canvas with changed files")
+    add_update_flag(parser, nargs="?", const="", metavar="FILE_OR_FOLDER",
+                    help="Update Canvas with changed files; only one file, or one folder's "
+                         "files, when named exactly (#816)")
     parser.add_argument("--overwrite", action="append", default=[], metavar="FILE",
                         help="With --update: send this file even though it was changed in Canvas "
                              "since your last refresh, replacing Canvas's version (repeat for each "
