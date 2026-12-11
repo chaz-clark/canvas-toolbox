@@ -18,6 +18,8 @@ tools:
   approval: always
   summary: "Applies the accommodations in a student's accessibility letter to the course's quizzes and assignments."
   skill: accommodations
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send changes for one student."
 - id: student-late-accommodation
   command: lib/tools/student_late_accommodation.py
   effect: canvas_student_intervention
@@ -25,6 +27,8 @@ tools:
   approval: always
   summary: "Lets one student submit late on the assignments the instructor chooses."
   skill: accommodations
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send changes for one student."
 - id: student-quiz-time-extension
   command: lib/tools/student_quiz_time_extension.py
   effect: canvas_student_intervention
@@ -32,6 +36,8 @@ tools:
   approval: always
   summary: "Gives one student a time extension on timed quizzes."
   skill: accommodations
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send changes for one student."
 - id: exempt-by-date
   command: lib/tools/exempt_by_date.py
   effect: canvas_student_intervention
@@ -39,6 +45,8 @@ tools:
   approval: always
   summary: "Excuses one student from the assignments due before a date, or from the ones named."
   skill: accommodations
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send changes for one student."
 - id: submit-on-behalf
   command: lib/tools/submit_on_behalf.py
   effect: canvas_student_intervention
@@ -46,6 +54,8 @@ tools:
   approval: always
   summary: "Submits files for a student who couldn't submit them."
   skill: accommodations
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send a student's submission."
 - id: fix-group-override-recalc
   command: lib/tools/fix_group_override_recalc.py
   effect: canvas_student_intervention
@@ -53,6 +63,8 @@ tools:
   approval: always
   summary: "Makes Canvas recalculate due date overrides that aren't reaching students."
   skill: accommodations
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send due date overrides."
 - id: course-engagement-audit
   command: lib/tools/course_engagement_audit.py
   effect: read

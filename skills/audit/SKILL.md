@@ -90,26 +90,26 @@ vocabulary — it lives in the **`title-iv`** skill, not here. Load that skill f
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
 
-What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
+What each tool does for the course, how it changes Canvas (from the course folder, directly, or in another course), and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
 
-| Tool | What it does | Asks first, every time |
-|---|---|---|
-| `accessibility_audit.py` | Checks the course's content for accessibility problems against WCAG 2.1 AA. | no |
-| `blueprint_exception_report.py` | Lists each Course Section's Blueprint exceptions. | no |
-| `clo_quality_audit.py` | Checks how well the course's learning outcomes are written. | no |
-| `content_representation_audit.py` | Lists whose sources the course content draws on, for the instructor to review, without scoring them. | no |
-| `course_alignment_audit.py` | Checks that outcomes, rubric criteria and activities line up, and which of the institution's outcomes the course serves. | no |
-| `course_audit.py` | Runs the course health checks in one pass and reports what to look at. | no |
-| `course_map_build.py` | Builds a course map and schedule document from the course in Canvas. | no |
-| `course_quality_check.py` | Checks the course for duplicate items and dates outside the term after Canvas is updated, and fixes the safe ones. | yes |
-| `formative_variety_audit.py` | Shows the balance of formative and summative assignments across the course. | no |
-| `grading_load_audit.py` | Estimates whether grading takes more than three quarters of the instructor's time on the course. | no |
-| `grading_structure_audit.py` | Checks that the course's assignment groups, weights and points add up. | no |
-| `learning_model_audit.py` | Checks that each module includes every phase of the course's learning model. | no |
-| `rubric_coverage_audit.py` | Finds assignments that have no rubric or a rubric that doesn't fit them. | no |
-| `rubric_quality_audit.py` | Checks how well each rubric's criteria and ratings are written. | no |
-| `rubric_recommender.py` | Suggests a rubric built from the course's learning outcomes for each assignment that has none, and can create it in Canvas. | yes |
-| `sandbox_rubric_fixtures.py` | Fills a sandbox course with known rubric examples to check the rubric audits against. | yes |
-| `syllabus_audit.py` | Checks the syllabus for the parts it should have. | no |
-| `workload_audit.py` | Shows how student workload is spread across the weeks of the term. | no |
+| Tool | What it does | How it changes Canvas | Asks first, every time |
+|---|---|---|---|
+| `accessibility_audit.py` | Checks the course's content for accessibility problems against WCAG 2.1 AA. | doesn't | no |
+| `blueprint_exception_report.py` | Lists each Course Section's Blueprint exceptions. | doesn't | no |
+| `clo_quality_audit.py` | Checks how well the course's learning outcomes are written. | doesn't | no |
+| `content_representation_audit.py` | Lists whose sources the course content draws on, for the instructor to review, without scoring them. | doesn't | no |
+| `course_alignment_audit.py` | Checks that outcomes, rubric criteria and activities line up, and which of the institution's outcomes the course serves. | doesn't | no |
+| `course_audit.py` | Runs the course health checks in one pass and reports what to look at. | doesn't | no |
+| `course_map_build.py` | Builds a course map and schedule document from the course in Canvas. | doesn't | no |
+| `course_quality_check.py` | Checks the course for duplicate items and dates outside the term after Canvas is updated, and fixes the safe ones. | directly in Canvas | yes |
+| `formative_variety_audit.py` | Shows the balance of formative and summative assignments across the course. | doesn't | no |
+| `grading_load_audit.py` | Estimates whether grading takes more than three quarters of the instructor's time on the course. | doesn't | no |
+| `grading_structure_audit.py` | Checks that the course's assignment groups, weights and points add up. | doesn't | no |
+| `learning_model_audit.py` | Checks that each module includes every phase of the course's learning model. | doesn't | no |
+| `rubric_coverage_audit.py` | Finds assignments that have no rubric or a rubric that doesn't fit them. | doesn't | no |
+| `rubric_quality_audit.py` | Checks how well each rubric's criteria and ratings are written. | doesn't | no |
+| `rubric_recommender.py` | Suggests a rubric built from the course's learning outcomes for each assignment that has none, and can create it in Canvas. | directly in Canvas | yes |
+| `sandbox_rubric_fixtures.py` | Fills a sandbox course with known rubric examples to check the rubric audits against. | directly in Canvas | yes |
+| `syllabus_audit.py` | Checks the syllabus for the parts it should have. | doesn't | no |
+| `workload_audit.py` | Shows how student workload is spread across the weeks of the term. | doesn't | no |
 <!-- /canvas-toolbox:tools -->
