@@ -295,6 +295,26 @@ def codex_hook_command(toolkit_subdir: str, tool: str = "allow_learning.py",
             f'if "$py" -c ""; then exec "$py" "$f"{arg}; fi; done; exit 0\'')
 
 
+# #784: automatic mode's hook in Codex (event, matcher).
+_CODEX_AUTOMATIC = (("SessionStart", None), ("UserPromptSubmit", None), ("PreToolUse", "Bash|apply_patch"))
+
+
+def _add_codex_automatic(settings: dict, command: str) -> bool:
+    changed = False
+    for event, matcher in _CODEX_AUTOMATIC:
+        entries = settings.setdefault("hooks", {}).setdefault(event, [])
+        if any("automatic_codex.py" in (h.get("command") or "")
+               for entry in entries for h in entry.get("hooks", [])):
+            continue
+        entry: dict[str, object] = {"hooks": [{"type": "command", "command": command,
+                                                "timeout": 30}]}
+        if matcher:
+            entry = {"matcher": matcher, **entry}
+        entries.append(entry)
+        changed = True
+    return changed
+
+
 _EVENTS = ("PermissionRequest", "PostToolUse")
 
 
@@ -328,8 +348,8 @@ def uses_codex(root: Path) -> bool:
 
 def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
     """Add the counting hook and the update reminder's hook (#806) for Claude Code
-    (.claude/settings.json) and Codex (.codex/hooks.json). Never overwrites a file it
-    can't read. Returns a status."""
+    (.claude/settings.json) and Codex (.codex/hooks.json), and for Codex automatic
+    mode's hook (#784). Never overwrites a file it can't read. Returns a status."""
     changed = []
     reminder = ("update_reminder.py", " --hook")
     targets = [(Path(".claude", "settings.json"), claude_hook_command(toolkit_subdir),
@@ -346,6 +366,9 @@ def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
         if not isinstance(data, dict):
             continue
         added = _add_hooks(data, command)
+        if label == "Codex":
+            added = _add_codex_automatic(
+                data, codex_hook_command(toolkit_subdir, "automatic_codex.py", "")) or added
         if not (_add_reminder_hook(data, reminder_command) or added):
             continue
         changed.append(label)
@@ -358,8 +381,10 @@ def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
     return ("added for " if apply else "would add for ") + " and ".join(changed) + tail
 
 
-def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox") -> str:
-    """The Codex rules that make every run of these tools ask, in each way the
+def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox",
+                    decision: str = "prompt", why: str = "", head: str | None = None) -> str:
+    """The Codex rules that make every run of these tools ask (or, with decision
+    "allow", run outside Codex's sandbox without asking), in each way the
     toolkit is run: flat (`lib/tools/`) and nested (`<toolkit folder>/lib/tools/`),
     with `./` or Windows backslashes, through `uv run` (with or without `python`,
     common uv options, `--project`), or straight through python, python3 or py.
@@ -380,13 +405,14 @@ def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox") -
         [py, paths],
         [["py"], ["-3"], paths],
     ]
-    why = ("This changes Canvas, or copies settings outside it: the instructor "
-           "decides each time (canvas-toolbox).")
-    head = ("# Written by canvas-toolbox's toolkit update (#782) and rewritten whole by "
-            "each one: edits here are replaced.\n# Every tool that changes Canvas asks "
-            "in Codex, even after an \"always approve\".\n")
+    why = why or ("This changes Canvas, or copies settings outside it: the instructor "
+                  "decides each time (canvas-toolbox).")
+    if head is None:
+        head = ("# Written by canvas-toolbox's toolkit update (#782) and rewritten whole by "
+                "each one: edits here are replaced.\n# Every tool that changes Canvas asks "
+                "in Codex, even after an \"always approve\".\n")
     return head + "".join(
-        f"prefix_rule(pattern = {json.dumps(pat)}, decision = \"prompt\", "
+        f"prefix_rule(pattern = {json.dumps(pat)}, decision = {json.dumps(decision)}, "
         f"justification = {json.dumps(why)})\n" for pat in patterns)
 
 
@@ -398,12 +424,40 @@ def codex_writers() -> set[str]:
     return set(CANVAS_WRITERS) | set(OUTSIDE_WRITERS) | {"grader_push.py", "automatic_mode.py"}
 
 
+AUTOMATIC_MARK = ("# Automatic mode is on for this course (#784): the tools it covers run "
+                  "without asking, outside Codex's sandbox (where they can reach Canvas); "
+                  "a hook allows one change per instructor message.\n")
+_AUTOMATIC_WHY = ("Automatic mode is on: the instructor said yes in chat, and a hook allows "
+                  "one change per message (canvas-toolbox).")
+
+
+def automatic_covered() -> set[str]:
+    """The tools whose changes automatic mode lets through without a click: every
+    Canvas writer except AI-drafted grades and comments and the instructor's switches."""
+    from grade_guardian import _NEVER_AUTOMATIC, CANVAS_WRITERS
+    return set(CANVAS_WRITERS) - _NEVER_AUTOMATIC
+
+
 def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-toolbox") -> str:
     """Write CODEX_ASKS when the course uses Codex. Returns a status: "not used",
     "present", "added", "updated", or "would be …"."""
     if not uses_codex(root):
         return "not used"
-    text = codex_ask_rules(codex_writers(), toolkit_subdir)
+    writers = codex_writers()
+    from automatic_codex import hook_live
+    from automatic_mode import is_on
+    # #784: the changes automatic mode covers are allowed, but only once Codex is running
+    # its hook here; until then they keep asking. The hook's one-use pass, checked by the
+    # tool itself, stops a change if the hook stops running later.
+    dropped = is_on(root) and hook_live(root)
+    if dropped:
+        writers -= automatic_covered()
+    text = codex_ask_rules(writers, toolkit_subdir)
+    if dropped:
+        # Allowed, not left out: a run no rule matches stays in Codex's sandbox, where
+        # the toolkit can't reach its package cache or Canvas (found live, #784).
+        text += AUTOMATIC_MARK + codex_ask_rules(automatic_covered(), toolkit_subdir,
+                                                 "allow", _AUTOMATIC_WHY, head="")
     path = Path(root, CODEX_ASKS)
     try:
         current = path.read_text(encoding="utf-8") if path.is_file() else None

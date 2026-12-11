@@ -191,7 +191,7 @@ exists, use it; if none does, propose one and ask — don't improvise a write.
 **Course data goes through a tool too** (#782), never an improvised `python -c` or heredoc:
 nothing checks one, and Codex asks for each. No tool fits? Propose one (`cb_report_bug.py`).
 
-**Every run that changes Canvas asks the instructor** (since 2.20.0, #413): in Claude
+**Every run that changes Canvas asks the instructor** (#413): in Claude
 Code, `grade_guardian` turns each run of a Canvas-writing tool with its write flag
 (`--apply`, `--update`, …) into a permission prompt only they can click. Tell them
 what the run will change before you start it. In Codex, ask rules make every such run ask,
@@ -199,7 +199,7 @@ even after an "always approve" (#782); tell them first there too.
 **Automatic mode** (#783): only on the instructor's request, run `automatic_mode.py --on`
 (its prompt is their yes). Then a change they said yes to in chat runs without the click,
 **one per message**; AI-drafted grades and comments, changes outside Canvas and a second
-change still ask. When a tool says it's on, tell them once; "turn off automatic mode" → `--off`.
+change still ask (Codex blocks it). If a tool says it's on, tell them once; "turn off automatic mode" → `--off`.
 **In any other AI tool** (no permission prompt), ask in chat instead: say in plain
 words what will change, then wait for a plain yes ("yes", "go", "approve", or any
 clear yes) before you run it with the write flag yourself. Never ask the instructor

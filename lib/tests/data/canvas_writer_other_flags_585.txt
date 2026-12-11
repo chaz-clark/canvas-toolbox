@@ -44,6 +44,7 @@ canvas_sync.py --pull-files
 canvas_sync.py --quiet
 canvas_sync.py --rebind
 canvas_sync.py --status
+canvas_sync.py --summary
 canvas_sync.py --to
 canvas_sync.py --version
 cb_snapshot.py --no-canvas

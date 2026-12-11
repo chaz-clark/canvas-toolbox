@@ -1114,6 +1114,43 @@ _AUTOMATIC_SWITCH_DENIAL = (
     "automatic_mode.py --on (it asks them).")
 
 
+# Commands that only read or search (#784, found live: a search for the switch tool was
+# refused as a switch write). The guard lists what may pass, never what may not: a list
+# of bad forms was walked around at once in review (xargs, -m, runpy, editing the tool).
+_READ_ONLY_VERBS = {"rg", "grep", "egrep", "fgrep", "cat", "head", "tail", "ls", "wc",
+                    "file", "stat", "nl", "sed", "find"}
+
+
+# Output thrown away or merged, never written to a file: what an AI adds to almost any
+# command (seen refused live in Codex, #798).
+_HARMLESS_REDIRECT = re.compile(r"(?<=\s)(?:[12&]?>\s*/dev/null|2>&1)(?=\s|$)")
+
+
+def _only_reads(text: str) -> bool:
+    """Every piece of the command (split on ; & | and newlines) only reads: a read verb,
+    no redirection but to /dev/null, no substitution or in-place edit."""
+    text = _HARMLESS_REDIRECT.sub("", text)
+    if re.search(r"[<>`]|\$\(", text):
+        return False
+    for piece in re.split(r"[;&|\n]+", text):
+        words = piece.split()
+        if not words:
+            continue
+        verb = words[0]
+        if verb not in _READ_ONLY_VERBS:
+            return False
+        # sed only as a plain line-range print (its w and e commands write and run)
+        if verb == "sed" and not (len(words) >= 3 and words[1] == "-n" and
+                                  re.fullmatch(r"""(['"]?)\d+(?:,(?:\d+|\$))?p\1""", words[2])):
+            return False
+        if verb == "find" and any(w.startswith(("-exec", "-ok", "-delete", "-fprint", "-fls"))
+                                  for w in words):
+            return False
+        if verb == "rg" and any(w.startswith("--pre") for w in words):  # runs a program
+            return False
+    return True
+
+
 def _touches_switch(text: str, tool_name: str) -> bool:
     """A write aimed at the automatic-mode switch other than the tool's own run (#783):
     its file named outright or in pieces, a file in .git/ about it, or its functions
@@ -1124,7 +1161,10 @@ def _touches_switch(text: str, tool_name: str) -> bool:
     if tool_name != "Bash":
         return ".git" in low and "automatic" in low
     if "automatic_mode" in low:
-        return not re.fullmatch(r"[^;&|<>()$`\n]*automatic_mode\.py\s+--(?:on|off|status)\s*", text)
+        if re.fullmatch(r"[^;&|<>()$`\n]*automatic_mode\.py\s+--(?:on|off|status|help|version)"
+                        r"(?:\s+2>(?:&1|\s*/dev/null))?\s*", text):
+            return False
+        return not _only_reads(text)
     return ".git" in low and "automatic" in low
 
 

@@ -210,9 +210,11 @@ def load_env() -> Path | None:
         _check_toolkit_staleness(loaded.parent)
         _check_commit_hygiene(loaded.parent)
         try:  # #783: every session hears that automatic mode is on
-            from automatic_mode import notice
+            from automatic_mode import notice, refuse_if_stale, refuse_without_codex_pass
             if line := notice(loaded.parent):
                 print(line, file=sys.stderr)
+            refuse_if_stale(loaded.parent, sys.argv)  # #784
+            refuse_without_codex_pass(loaded.parent, sys.argv)  # #784 review
         except ImportError:
             pass
 

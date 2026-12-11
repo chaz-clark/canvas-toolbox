@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""automatic_codex.py: automatic mode's one-change-per-message rule, in Codex (#784).
+
+Codex hooks can deny a command but can't ask the instructor. So when automatic mode
+is on, the course's Codex rules allow the changes it covers (they run without asking,
+outside Codex's sandbox; see allow_learning.ensure_codex_asks), and this hook allows one
+change to Canvas per instructor message, leaving a one-use pass the tool itself checks
+(automatic_mode.refuse_without_codex_pass), so nothing gets through when it isn't running:
+
+- UserPromptSubmit: notes the turn the instructor's message started.
+- PreToolUse (Bash): a command that changes Canvas runs only if it is one plain run
+  of one tool, in the instructor's latest turn, and the first change of that turn.
+  Anything else is denied, with a reason telling the agent to describe the change in
+  plain words and wait for the instructor's yes. A sub-agent's turn, a missing turn
+  id, or a state file it can't read: denied.
+- SessionStart: tells the agent automatic mode is on, and notes when the session
+  started. Codex reads its rules only when it starts, so after automatic mode is
+  turned off, a session older than that is denied changes until Codex restarts and
+  asks again.
+
+With automatic mode off (and not turned off during this session) the hook decides
+nothing: the rules make every change ask. Codex runs this from .codex/hooks.json,
+installed by the toolkit's update next to the allow-learning hook. Standard library
+only. Decision record: docs/architecture/adr-002-automatic-mode.md.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import automatic_mode  # noqa: E402
+import grade_guardian as gg  # noqa: E402
+
+STATE_FILE = "canvas-toolbox-automatic-codex.json"
+_KEEP_SESSIONS = 50
+_WRITERS = set(gg.CANVAS_WRITERS) | set(gg.OUTSIDE_WRITERS) | {"grader_push.py"}
+
+
+def _path(root: Path) -> Path:
+    return Path(root, ".git", STATE_FILE)
+
+
+def _load(root: Path) -> dict:
+    """The hook's notes. A missing file is empty; a broken one raises (caller denies)."""
+    path = _path(root)
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+    return data
+
+
+def _save(root: Path, data: dict) -> None:
+    """Written whole in one step, so a reader never sees half a file."""
+    if Path(root, ".git").is_dir():
+        tmp = _path(root).with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data) + "\n", encoding="utf-8")
+        os.replace(tmp, _path(root))
+
+
+@contextmanager
+def _locked(root: Path):
+    """One hook at a time reads and updates the notes: Codex can run tool calls side by
+    side, and two checks at once could each allow "the" change of a turn. Waits up to
+    5 seconds; a lock older than 30 seconds was left by a hook that died."""
+    lock = Path(root, ".git", STATE_FILE + ".lock")
+    deadline = time.time() + 5
+    while True:
+        try:
+            lock.mkdir()
+            break
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > 30:
+                    lock.rmdir()
+                    continue
+            except OSError:
+                pass
+            if time.time() > deadline:
+                raise TimeoutError("the automatic-mode notes are locked") from None
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        try:
+            lock.rmdir()
+        except OSError:
+            pass
+
+
+def hook_live(root: Path) -> bool:
+    """Codex is running this hook in this course: the course's Codex hooks name it, and
+    it has run since that file last changed (a changed hook waits for the instructor to
+    trust it again in /hooks, and doesn't run until then). Only then may the rules
+    allow the tools automatic mode covers; otherwise those would run unchecked."""
+    hooks = Path(root, ".codex", "hooks.json")
+    try:
+        if "automatic_codex.py" not in hooks.read_text(encoding="utf-8"):
+            return False
+        return float(_load(root).get("hook_seen") or 0) > hooks.stat().st_mtime
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def note_turned_off(root: Path) -> None:
+    """automatic_mode --off calls this: sessions started before now keep Codex rules
+    that don't ask, so the hook blocks their changes until Codex restarts."""
+    with _locked(root):
+        try:
+            data = _load(root)
+        except (OSError, ValueError):
+            data = {}
+        data["off_at"] = time.time()
+        _save(root, data)
+
+
+def _deny(reason: str) -> str:
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                              "permissionDecision": "deny",
+                                              "permissionDecisionReason": reason}})
+
+
+_ASK_FIRST = ("Tell the instructor in plain words what this will change in Canvas, then wait "
+              "for their plain yes in a new message before running it.")
+
+
+def _unwrap(cmd: str) -> str:
+    """`bash -lc '<one command>'` is how Codex may run a command: read through it."""
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return cmd
+    if len(words) == 3 and words[0] in ("sh", "bash", "zsh") and words[1] in ("-c", "-lc"):
+        return words[2]
+    return cmd
+
+
+def _mentions_writer(cmd: str) -> bool:
+    return any(w in cmd for w in _WRITERS)
+
+
+def _covered(cmd: str) -> bool:
+    """A run Codex lets through without a click while automatic mode is on: one plain
+    run of a covered tool with its write flag. Anything else either asks anyway (its
+    rule stays) or is denied below, so only these use up the turn's one change."""
+    tool = gg._single_tool_run(cmd)
+    return bool(tool) and tool not in gg._NEVER_AUTOMATIC and gg._canvas_changes(cmd) > 0
+
+
+def _looks_like_a_run(cmd: str) -> bool:
+    """A command that might run a Canvas-changing tool, not just read its file."""
+    return gg._canvas_changes(cmd) > 0 or bool(
+        __import__("re").search(r"(?:^|[\s;&|(`$])(?:uv|python3?|py|sh|bash|zsh|xargs|env)\b", cmd))
+
+
+def _pre_tool(event: dict, root: Path) -> str:
+    cmd = _unwrap(((event.get("tool_input") or {}).get("command") or "").strip())
+    if not _mentions_writer(cmd):
+        return ""
+    if not automatic_mode.is_on(root):
+        if gg._canvas_changes(cmd) == 0:
+            return ""
+        try:
+            data = _load(root)
+        except (OSError, ValueError):
+            return ""  # off: the rules decide
+        started = (data.get("sessions") or {}).get(event.get("session_id") or "")
+        off_at = data.get("off_at")
+        if off_at and (not started or started < off_at):
+            return _deny("Automatic mode was turned off after this Codex session started, and "
+                         "Codex reads its rules only when it starts. Ask the instructor to "
+                         "restart Codex so every change to Canvas asks again; nothing was run.")
+        return ""
+    if event.get("agent_id") or event.get("agent_type"):
+        return _deny("Automatic mode allows a change to Canvas only from the conversation "
+                     "with the instructor, not from a sub-agent. " + _ASK_FIRST)
+    if gg._single_tool_run(cmd) is None:
+        if not _looks_like_a_run(cmd):
+            return ""
+        return _deny("Automatic mode allows one plain run of one tool at a time: no other "
+                     "commands, loops or substitutions alongside it. Run the tool on its own. "
+                     + _ASK_FIRST)
+    if not _covered(cmd):
+        return ""  # a preview, or a change whose rule still asks the instructor
+    turn = event.get("turn_id") or ""
+    with _locked(root):
+        data = _load(root)
+        if not turn or turn != data.get("human_turn"):
+            return _deny("Automatic mode allows a change to Canvas only in reply to the "
+                         "instructor's own message, and this one couldn't be matched to it. "
+                         + _ASK_FIRST)
+        if turn in (data.get("changed_turns") or []):
+            return _deny("This would be a second change to Canvas since the instructor's last "
+                         "message; automatic mode allows one. " + _ASK_FIRST)
+        data["changed_turns"] = ((data.get("changed_turns") or []) + [turn])[-_KEEP_SESSIONS:]
+        # The pass the tool itself checks before changing Canvas (review, #784): with
+        # allow rules, it is what stops a change when this hook isn't running.
+        data["pass"] = {"tool": gg._single_tool_run(cmd), "at": time.time(),
+                        "call": event.get("tool_use_id") or ""}
+        _save(root, data)
+    return ""
+
+
+def handle(event: dict, root: Path) -> str:
+    """One hook event's output ("" for no decision)."""
+    name = event.get("hook_event_name")
+    if name == "PreToolUse":
+        given = event.get("tool_input") or {}
+        tool = event.get("tool_name") or ""
+        text = given.get("command") if tool == "Bash" else json.dumps(given)
+        if gg._touches_switch(str(text or ""), "Bash" if tool == "Bash" else "Write"):
+            return _deny("The automatic-mode switch and its notes are changed only by "
+                         "automatic_mode.py, on the instructor's request; nothing was run.")
+        if tool != "Bash":
+            return ""
+        try:
+            return _pre_tool(event, root)
+        except Exception:  # noqa: BLE001 — when on, anything it can't check is denied
+            if automatic_mode.is_on(root):
+                return _deny("The automatic-mode check couldn't run, so this change to Canvas "
+                             "wasn't allowed. " + _ASK_FIRST)
+            return ""
+    if name not in ("UserPromptSubmit", "SessionStart"):
+        return ""
+    if event.get("agent_id") or event.get("agent_type"):
+        return ""  # a sub-agent's prompt never starts the instructor's turn
+    try:
+        with _locked(root):
+            try:
+                data = _load(root)
+            except (OSError, ValueError):
+                data = {}
+            data["hook_seen"] = time.time()
+            if name == "UserPromptSubmit":
+                data["human_turn"] = event.get("turn_id") or ""
+            else:
+                sessions = dict(data.get("sessions") or {})
+                sessions[event.get("session_id") or ""] = time.time()
+                data["sessions"] = dict(list(sessions.items())[-_KEEP_SESSIONS:])
+            _save(root, data)
+    except (OSError, TimeoutError):
+        return ""
+    if name == "SessionStart":
+        try:  # the hook runs, so the rules may now allow what it covers (#784)
+            import allow_learning
+            allow_learning.ensure_codex_asks(root, True, automatic_mode._toolkit_subdir())
+        except Exception:  # noqa: BLE001
+            pass
+        text = "\n\n".join(t for t in (automatic_mode.notice(root), _OUTSIDE_SANDBOX) if t)
+        return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
+                                                  "additionalContext": text}})
+    return ""
+
+
+# Found live (#784): an approved run that asks can still run inside Codex's sandbox, where
+# uv can't open its package cache and Canvas can't be reached; the run fails (the
+# instructor's turn-off failed and automatic mode stayed on). Say so up front.
+_OUTSIDE_SANDBOX = (
+    "In this course folder, run the toolkit's tools (uv run ... lib/tools/<tool>.py) "
+    "outside the sandbox: request escalated permissions for each run from the start. Inside "
+    "it they can't open uv's package cache or reach Canvas, so they stop before doing "
+    "anything, even after the instructor approves. If a run stops with uv's \"Could not "
+    "acquire lock\", the tool never started: tell the instructor it wasn't done and run it "
+    "again outside the sandbox. If a run that changes Canvas stops with any other error, it's "
+    "unsure: read the change back from Canvas before running it again, and say what you'll "
+    "re-run.")
+
+
+def _root() -> Path:
+    return automatic_mode._root()
+
+
+def run_hook(stdin_text: str) -> str:
+    root = _root()
+    try:
+        event = json.loads(stdin_text or "{}")
+    except ValueError:
+        event = None
+    if not isinstance(event, dict):  # can't tell what it is: denied only while on
+        return _deny("The automatic-mode check couldn't read this command. " + _ASK_FIRST) \
+            if automatic_mode.is_on(root) else ""
+    return handle(event, root)
+
+
+if __name__ == "__main__":
+    out = run_hook(sys.stdin.read())
+    if out:
+        print(out)

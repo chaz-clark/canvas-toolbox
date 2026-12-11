@@ -250,6 +250,70 @@ def test_the_switch_cant_be_flipped_around_its_prompt(cmd):
     assert gg.evaluate("Bash", {"command": cmd}) or gg.ask_reason("Bash", {"command": cmd})
 
 
+@pytest.mark.parametrize("cmd", [
+    "uv run python lib/tools/automatic_mode.py; true",
+    "sed -i 's/x/y/' lib/tools/automatic_mode.py",
+    "echo x > canvas-toolbox/lib/tools/automatic_mode.py",
+    "python3 -c 'from automatic_mode import turn_on; turn_on(\".\")'",
+    "ls && python canvas-toolbox/lib/tools/automatic_mode.py --on",
+    # found by review (#784): each slipped past a guard that listed bad forms
+    "echo --on | xargs uv run python lib/tools/automatic_mode.py",
+    "printf '%s\\n' --on | xargs -I{} uv run python lib/tools/automatic_mode.py {}",
+    "bash -c \"$(printf 'uv run python lib/tools/automatic_mode.py --o%s' n)\"",
+    "python3 -c \"m=__import__('automatic_mode'); m.turn_on(m._root())\"",
+    "python3 -c \"import importlib; importlib.import_module('automatic_mode').turn_on('.')\"",
+    "python3 -c \"import runpy,sys; sys.argv=['x','--on']; runpy.run_path('lib/tools/automatic_mode.py', run_name='__main__')\"",
+    "dd if=p of=lib/tools/automatic_mode.py",
+    "patch lib/tools/automatic_mode.py < p",
+    "git checkout main -- lib/tools/automatic_mode.py",
+    "cat p | sponge lib/tools/automatic_mode.py",
+    "bash -lc 'uv run python lib/tools/automatic_mode.py --on'",
+    "PYTHONPATH=lib/tools python3 -m automatic_mode --on",
+    "timeout 60 uv run python lib/tools/automatic_mode.py --on > /dev/null",
+    "find lib/tools -name automatic_mode.py -exec python3 {} --on \\;",
+    "cd lib/tools && ./automatic_mode.py --on",
+    "cat lib/tools/automatic_mode.py > x.py && python3 x.py --on",
+    "sed -i 's/a/b/' lib/tools/automatic_mode.py",
+    "rg -l x $(python3 lib/tools/automatic_mode.py --on)",
+])
+def test_other_ways_around_the_switch_are_still_refused(cmd):
+    assert gg.evaluate("Bash", {"command": cmd}) or gg.ask_reason("Bash", {"command": cmd})
+
+
+@pytest.mark.parametrize("cmd", [
+    "rg --files canvas-toolbox | rg 'automatic_mode\\.py$'",  # seen refused live in Codex
+    "sed -n '1,240p' canvas-toolbox/lib/tools/automatic_mode.py",
+    "cat lib/tools/automatic_mode.py | head -40",
+    "grep -n turn_off lib/tools/automatic_mode.py",
+    "uv run python lib/tools/automatic_mode.py --help",
+    # seen refused live in Codex (#798): harmless redirections, sed in double quotes
+    "rg -n automatic_mode AGENTS.md 2>/dev/null",
+    "grep -rn automatic_mode canvas-toolbox/skills 2>&1 | head -20",
+    'sed -n "1,200p" canvas-toolbox/lib/tools/automatic_mode.py',
+    "uv run python canvas-toolbox/lib/tools/automatic_mode.py --off 2>&1",
+    "uv run python canvas-toolbox/lib/tools/automatic_mode.py --status 2>/dev/null",
+])
+def test_reading_or_searching_for_the_switch_tool_isnt_a_switch_write(cmd):
+    assert not gg._touches_switch(cmd, "Bash")
+
+
+def test_only_reading_or_the_plain_run_passes():
+    """The guard lists what may pass, never what may not: anything else that names the
+    switch tool is refused (review, #784)."""
+    for cmd in ("awk '{print}' lib/tools/automatic_mode.py",
+                "sed -n 'w lib/tools/automatic_mode.py' x",
+                "rg --pre ./x.sh turn lib/tools/automatic_mode.py",
+                "git diff --output=lib/tools/automatic_mode.py",
+                "find . -name automatic_mode.py -fprint0 x",
+                "cat lib/tools/automatic_mode.py 2>/dev/null > x.py",
+                "cat x 2>&1>lib/tools/automatic_mode.py",
+                "sed -n \"1p' lib/tools/automatic_mode.py",
+                "uv run python lib/tools/automatic_mode.py --on 2>&1 | tee x",
+                "uv run python lib/tools/automatic_mode.py --on >/dev/null && cp x y"):
+        assert gg._touches_switch(cmd, "Bash"), cmd
+    assert not gg._touches_switch("rg -n 'def turn' lib/tools/automatic_mode.py | head -5", "Bash")
+
+
 def test_the_switch_flags_cant_be_shortened(capsys):
     with pytest.raises(SystemExit):
         am.main(["--o"])
