@@ -149,6 +149,12 @@ All of these live in one course folder, told apart by the IDs in its `.env`:
 | **Blueprint** | The Canvas Blueprint the Course Sections are updated from (online programs) | `BLUEPRINT_COURSE_ID` | `blueprint_course/`, written by the Blueprint update |
 | **Course Section** | Live per-semester course (S1, S2…) | `S1_COURSE_ID`, … | none: updated from the Blueprint in Canvas |
 
+To keep a refreshed copy of each course apart, `sync_context.sh` runs the update tool
+for one of them, by name (`master`, `blueprint`, `s1`, `s2`, …), in its own subfolder
+(`master/`, `blueprint/`, `s1/`, …) holding its own `course/`, `course_src/` and
+`.canvas/`; it reads the course ID from the course folder's `.env`. Since 2.37.1 it
+works in a nested course folder too.
+
 A sandbox course is a separate course, so it gets its own course folder.
 
 **Confirm scope before every write**: Master vs Blueprint vs Course Section. A stale

@@ -598,9 +598,11 @@ One course folder holds them all, told apart by `.env` IDs:
 
 | Term | Setting | Local copy |
 |---|---|---|
-| **Master** | `MASTER_COURSE_ID` | `course/` + `course_src/` (for `CANVAS_COURSE_ID`) |
+| **Master** | `MASTER_COURSE_ID` | `course/` + `course_src/` |
 | **Blueprint** | `BLUEPRINT_COURSE_ID` | `blueprint_course/` |
 | **Course Section** (S1, S2…) | `S1_COURSE_ID`… | none |
+
+`sync_context.sh` keeps each in a subfolder (`master/`, `s1/`…).
 
 ---
 
