@@ -13,7 +13,8 @@ Usage:
     uv run python canvas_sync.py --pull               # full course pull (alias for --init)
     uv run python canvas_sync.py --pull <path>        # re-pull one file from Canvas
     uv run python canvas_sync.py --update             # update Canvas with all local changes
-    uv run python canvas_sync.py --update "sprint-1"  # update one module only
+    uv run python canvas_sync.py --update course/sprint-1-setup-dag-demo/sprint-1-overview.html  # one item
+uv run python canvas_sync.py --update sprint-1-setup-dag-demo  # one module's folder, its whole name
     uv run python canvas_sync.py --status             # show local changes not yet pushed
     uv run python canvas_sync.py --init               # same as --pull (full course pull)
 
@@ -44,6 +45,7 @@ Items NOT pulled (Canvas-generated, not instructor-authored):
 """
 
 import argparse
+import difflib
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 import hashlib
 import json
@@ -2406,9 +2408,76 @@ def _push_discussion(filepath: Path, meta: dict) -> bool:
     return True
 
 
+def _parts(path: str) -> tuple:
+    return tuple(x for x in path.replace("\\", "/").split("/") if x not in ("", "."))
+
+
+def _names_file(filepath: str, target: str) -> bool:
+    """The target names this file: its path, the end of its path or the full path to
+    it, with or without its extension, by whole names (#816)."""
+    parts, want = _parts(filepath), _parts(target)
+    if not want or not parts:
+        return False
+    n = len(want)
+    stem = parts[:-1] + (parts[-1].split(".", 1)[0],)
+    if parts[-n:] == want or stem[-n:] == want:
+        return True
+    return n > len(parts) and want[-len(parts):] == parts
+
+
+def _names_folder(filepath: str, target: str) -> bool:
+    """The target names a folder this file is in, by whole names (#816)."""
+    folders, want = _parts(filepath)[:-1], _parts(target)
+    n = len(want)
+    return bool(want) and any(folders[i:i + n] == want for i in range(len(folders) - n + 1))
+
+
+def _names(filepath: str, target: str) -> bool:
+    """Whether an update's target names this file, or a folder it's in. Never a part of
+    a name: `week-1` isn't `week-10` (#816)."""
+    return _names_file(filepath, target) or _names_folder(filepath, target)
+
+
+def _target_problem(target: str, index: dict) -> Optional[str]:
+    """Why an update's target can't be sent as given, or None (#816): it names nothing,
+    or names more than one file (`overview.html` in every module), so the instructor's
+    yes for one item can't send others."""
+    items = list(index.get("files", {}))
+    named = {"homepage": index.get("homepage"), "syllabus": index.get("syllabus")}
+    for meta in named.values():
+        if meta and meta.get("filepath"):
+            items.append(meta["filepath"])
+    course_file = str(COURSE_DIR / "_course.json")
+    if (COURSE_DIR / "_course.json").exists():
+        items.append(course_file)
+    files = {f for f in items if _names_file(f, target)}
+    meta = named.get(target)
+    if meta and meta.get("filepath"):
+        files.add(meta["filepath"])
+    if target in ("_course", "_course.json") and course_file in items:
+        files.add(course_file)
+    folder = [f for f in items if _names_folder(f, target)]
+    if files and (len(files) > 1 or folder):
+        listed = "\n".join(f"  {f}" for f in sorted(files | set(folder))[:20])
+        return (f"{target} names more than one item, so nothing was sent. Give the "
+                f"path of the one to update:\n{listed}")
+    if not files and not folder:
+        want = _parts(target)
+        needle = want[-1].split(".", 1)[0].lower() if want else ""
+        stems = {f: _parts(f)[-1].split(".", 1)[0].lower() for f in items if _parts(f)}
+        near = set(difflib.get_close_matches(needle, set(stems.values()), n=5, cutoff=0.75))
+        close = sorted(f for f, st in stems.items()
+                       if needle and (needle in f.lower() or st in near))[:10]
+        text = (f"Nothing in the course folder is named {target}, so nothing was sent. "
+                "Give one file's path, or a folder's whole name.")
+        return text + "".join(f"\n  Did you mean: {f}" for f in close)
+    return None
+
+
 def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
              summary: Optional[str] = None):
-    """Update Canvas with changed local files. Optionally filter to a module folder.
+    """Update Canvas with changed local files: all of them, or only the one file or
+    folder `target` names exactly (#816).
 
     Each item is checked first: one changed in Canvas since the last refresh is left
     alone unless named in `overwrite` (#646)."""
@@ -2420,6 +2489,10 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     index = _load_index()
     files = index.get("files", {})
+    problem = _target_problem(target, index) if target else None
+    if problem:
+        print(problem)  # before anything is sent
+        return
 
     # Course-level files written this run (homepage / _course.json / syllabus).
     # They live outside index["files"], so the summary below must count them —
@@ -2429,7 +2502,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     # Check homepage separately — tracked under index["homepage"], not index["files"]
     homepage_meta = index.get("homepage")
-    if homepage_meta and (not target or "homepage" in target):
+    if homepage_meta and (not target or target == "homepage"
+                          or _names(homepage_meta["filepath"], target)):
         homepage_path = Path(homepage_meta["filepath"])
         if homepage_path.exists():
             current_hash = _file_hash(homepage_path)
@@ -2463,7 +2537,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     # Check _course.json — late_policy and other course-level settings
     course_path = COURSE_DIR / "_course.json"
-    if course_path.exists() and (not target or "_course" in target or "course" == target):
+    if course_path.exists() and (not target or target in ("_course", "_course.json")
+                                 or _names(str(course_path), target)):
         course_hash = _course_pushable_hash(course_path)  # what push round-trips (#182)
         stored_hash = index.get("course_hash")
         if course_hash != stored_hash:
@@ -2507,7 +2582,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     # Check syllabus separately — it's tracked under index["syllabus"], not index["files"]
     syllabus_meta = index.get("syllabus")
-    if syllabus_meta and (not target or "syllabus" in target):
+    if syllabus_meta and (not target or target == "syllabus"
+                          or _names(syllabus_meta["filepath"], target)):
         syllabus_path = Path(syllabus_meta["filepath"])
         if syllabus_path.exists():
             current_hash = _file_hash(syllabus_path)
@@ -2538,8 +2614,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     push_candidates = {}
     for filepath_str, meta in files.items():
         path = Path(filepath_str)
-        # Filter to target module if specified
-        if target and target not in filepath_str:
+        # Only what the target names, a file or a folder, by whole names (#816)
+        if target and not _names(filepath_str, target):
             continue
         if not path.exists():
             continue
@@ -3120,7 +3196,8 @@ Commands:
                       course_src/ for removed items is moved aside to .canvas/removed/)
   --pull <path>       Re-pull one file from Canvas and log the Canvas-side change
   --update            Update Canvas with all local changes (prompts for summary + comment)
-  --update <module>   Update Canvas with changed files in one module only
+  --update <file>     Update Canvas with one changed item (its path, as --status shows it)
+--update <folder>   ... or the changed items in one module's folder (its whole name)
   --build             Convert course_src/*.md → course/*.html (run before --update after editing markdown)
   --status            Show local changes not yet in Canvas
   --init              Alias for --pull (full course pull)
@@ -3153,7 +3230,9 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
                         version=f"canvas-toolbox {__version__}")
     parser.add_argument("--init", action="store_true", help="Pull full course into course/ (same as --pull with no path)")
     parser.add_argument("--status", action="store_true", help="Show changed files")
-    add_update_flag(parser, nargs="?", const="", metavar="MODULE", help="Update Canvas with changed files")
+    add_update_flag(parser, nargs="?", const="", metavar="FILE_OR_FOLDER",
+                    help="Update Canvas with changed files; only one file, or one folder's "
+                         "files, when named exactly (#816)")
     parser.add_argument("--overwrite", action="append", default=[], metavar="FILE",
                         help="With --update: send this file even though it was changed in Canvas "
                              "since your last refresh, replacing Canvas's version (repeat for each "
