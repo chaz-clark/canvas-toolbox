@@ -155,6 +155,8 @@ defends against it, but naming the target explicitly is on you.
 
 > **`--update` is the write flag** (since 2.13.0, #493). `--push` is its old spelling:
 > it still works and prints a one-line note. Write `--update`.
+> Give `canvas_sync.py --update` a `--summary "<one line>"` for the change log, so it
+> asks nothing in the terminal (#798).
 
 | Task | Tool |
 |---|---|
@@ -214,7 +216,7 @@ byte-for-byte) for re-import via the Canvas UI.
 | Ask | Command |
 |---|---|
 | "Refresh the course from Canvas" | `canvas_sync.py --pull` |
-| "Update Canvas with my changes" | `canvas_sync.py --update` |
+| "Update Canvas with my changes" | `canvas_sync.py --update --summary "<one line: what changed>"` |
 | "Update the Blueprint from the Master" | `blueprint_sync.py` |
 | "Fix module prerequisites" | `module_settings_sync.py` |
 

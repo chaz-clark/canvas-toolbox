@@ -2406,7 +2406,8 @@ def _push_discussion(filepath: Path, meta: dict) -> bool:
     return True
 
 
-def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
+def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
+             summary: Optional[str] = None):
     """Update Canvas with changed local files. Optionally filter to a module folder.
 
     Each item is checked first: one changed in Canvas since the last refresh is left
@@ -2560,10 +2561,18 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None):
 
     # Commit-style log prompt
     print(f"\n{len(push_candidates)} file(s) ready to update in Canvas.")
-    if os.getenv("CANVAS_SYNC_NO_PROMPT"):
+    if summary:
+        # Given up front (--summary): an AI can't answer a prompt in Codex without
+        # the instructor approving the text it types (#798).
+        comment = ""
+    elif os.getenv("CANVAS_SYNC_NO_PROMPT"):
         # CI / automated context — skip interactive prompt
         summary = os.getenv("CANVAS_SYNC_NO_PROMPT", "Automated update")
         comment = ""
+    elif os.getenv("CODEX_THREAD_ID"):
+        # Codex gives the tool a terminal, but only the AI is there to answer, and
+        # each answer it types is a click for the instructor (#798).
+        summary, comment = "Automated update", ""
     else:
         try:
             summary = input("Update summary (required): ").strip()
@@ -3149,6 +3158,9 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
                         help="With --update: send this file even though it was changed in Canvas "
                              "since your last refresh, replacing Canvas's version (repeat for each "
                              "file). Only on the instructor's say-so for that file (#646).")
+    parser.add_argument("--summary", metavar="TEXT",
+                        help="With --update: the change log's summary of this update, so "
+                             "nothing is asked in the terminal (#798)")
     parser.add_argument("--pull", nargs="?", const="", metavar="PATH",
                         help="Full course pull (no path) or re-pull one file from Canvas (with path)")
     parser.add_argument("--build", action="store_true", help="Convert course_src/*.md to course/*.html")
@@ -3223,7 +3235,8 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
     elif args.status:
         cmd_status()
     elif args.update is not None:
-        cmd_push(args.update if args.update else None, overwrite=args.overwrite)
+        cmd_push(args.update if args.update else None, overwrite=args.overwrite,
+                 summary=args.summary)
     elif args.pull:
         cmd_pull(args.pull)
     elif args.build:
