@@ -1452,27 +1452,66 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
 _WRITE_FLAG = re.compile(r"--update\b|--push\b")
 
 
-# A git or gh command whose quoted words are only recorded: a commit message, a tag or
-# note, an issue or PR title, body or comment (#779).
-_RECORDS_TEXT = re.compile(
-    r"\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:git\s+(?:-C\s+\S+\s+)?(?:commit|tag|notes)"
-    r"|gh\s+(?:pr|issue)\s+(?:create|edit|comment|review))\b")
-_QUOTED_TEXT = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+# Text that is only written down (#779): a commit message, a tag or note, an issue or
+# PR title, body or comment. The test is strict and fails closed: the WHOLE command
+# must be git commit/tag/notes or gh pr/issue create/edit/comment/review (after an
+# optional `cd <folder> &&`), each word plain or quoted text the shell runs nothing in,
+# and at most one heredoc body that ends the command. Anything else (a single `&`, a
+# substitution, an escaped quote, `$'…'`, a pipe, a redirect, a line after the heredoc)
+# is checked as before. A first version that read what it couldn't parse as text let
+# real runs through (review, #779).
+_TEXT_TOKEN = re.compile(r"""[ \t]+|&&|'[^']*'|"[^"$`\\]*"|[^\s'"\\;&|<>()$`]+""")
+_TEXT_HEREDOC = re.compile(r"""<<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|(\w+))[ \t]*$""")
 
 
-def _runnable(cmd: str) -> str:
-    """The command without text that is only written down (#779): a heredoc body
-    written as text (dropped by `_segments`, which keeps each command the shell runs in
-    it), and the quoted words of a git commit or a gh issue/PR command. A double-quoted
-    word that runs something (`$(…)`, backticks) stays: the shell runs it."""
-    out = []
-    for _, seg in _segments(cmd):
-        if _RECORDS_TEXT.match(seg):
-            seg = _QUOTED_TEXT.sub(
-                lambda m: m.group(0) if m.group(0)[0] == '"' and (
-                    "$(" in m.group(0) or "`" in m.group(0)) else '""', seg)
-        out.append(seg)
-    return "\n".join(out)
+def _records_only(words: list[str]) -> bool:
+    if words[:1] == ["git"]:
+        rest = words[1:]
+        if rest[:1] == ["-C"]:
+            rest = rest[2:]
+        return rest[:1] in (["commit"], ["tag"], ["notes"])
+    return (len(words) >= 3 and words[0] == "gh" and words[1] in ("pr", "issue")
+            and words[2] in ("create", "edit", "comment", "review"))
+
+
+def _only_records_text(cmd: str) -> bool:
+    """Whether this command only writes text down with git or gh, so a grading step or
+    a Canvas change it mentions is not one (#779). Strict: see the note above."""
+    head, _, rest = cmd.partition("\n")
+    heredoc = _TEXT_HEREDOC.search(head)
+    if heredoc:
+        delim = heredoc.group(2) or heredoc.group(3) or heredoc.group(4)
+        lines = [ln.lstrip("\t") if heredoc.group(1) else ln for ln in rest.split("\n")]
+        if delim not in lines:
+            return False
+        end = lines.index(delim)
+        if any(ln.strip() for ln in lines[end + 1:]):
+            return False                          # something runs after the heredoc
+        if heredoc.group(4) and re.search(r"[$`\\]", "\n".join(lines[:end])):
+            return False                          # an unquoted heredoc runs $(…) and `…`
+        head = head[:heredoc.start()]
+    elif rest.strip():
+        return False
+    pieces: list[list[str]] = [[]]
+    word, i = "", 0
+    while i < len(head):
+        m = _TEXT_TOKEN.match(head, i)
+        if not m:
+            return False
+        tok, i = m.group(0), m.end()
+        if tok == "&&" or tok.isspace():
+            if word:
+                pieces[-1].append(word)
+                word = ""
+            if tok == "&&":
+                pieces.append([])
+        else:
+            word += tok
+    if word:
+        pieces[-1].append(word)
+    if not pieces[-1] or not _records_only(pieces[-1]):
+        return False
+    return all(_records_only(ws) or (len(ws) == 2 and ws[0] == "cd") for ws in pieces[:-1])
 
 
 def _grader_push_checkpoint(cmd: str) -> str | None:
@@ -1480,7 +1519,8 @@ def _grader_push_checkpoint(cmd: str) -> str | None:
     moment, else None. --update (or --push) wins if both flags are present. 'release' is
     grader_post_policy --release --apply (a dry run posts nothing). Text that is only
     written down (a commit message, a PR body) is no checkpoint (#779)."""
-    cmd = _runnable(cmd)
+    if _only_records_text(cmd):
+        return None
     if "grader_post_policy" in cmd:
         if not re.search(r"--apply\b", cmd):
             return None                              # a preview changes nothing
@@ -1560,8 +1600,9 @@ _TOOL_RUN = re.compile(r"(?:^|[\s\"'/])lib/tools/([\w-]+\.py)\b")
 def _flag(seg: str, flag: str) -> tuple[bool, str | None]:
     """(given, value) for a flag the way argparse takes it: the full name, any prefix
     (`--und` for `--undo`, `--a` for `--apply`: argparse takes a prefix that names one
-    flag and refuses one that could name two), or `--flag=value` (#610 review)."""
-    toks = seg.split()
+    flag and refuses one that could name two), or `--flag=value` (#610 review). A
+    quote around a word is the shell's (`bash -c '… --apply'`), not the flag's (#779)."""
+    toks = [t.strip("'\"") for t in seg.split()]
     for i, t in enumerate(toks):
         name, _, val = t.partition("=")
         if name.startswith("--") and len(name) >= 3 and flag.startswith(name):
@@ -1810,13 +1851,18 @@ def canvas_write_ask(cmd: str) -> str | None:
     sentence, else one naming the course. No tool or flag names, no issue numbers.
     A chained command lists every change. Text that is only written down (a commit
     message, a PR body) changes nothing (#779)."""
+    if _only_records_text(cmd):
+        return None
     parts = []
-    for seg in re.split(r"\|\||&&|[;|\n]", _runnable(cmd).replace("\\", "/")):
+    for seg in re.split(r"\|\||&&|[;|\n]", cmd.replace("\\", "/")):
         m = _TOOL_RUN.search(seg)
         if not m or m.group(1) not in CANVAS_WRITERS:
             continue
         name, flags = m.group(1), CANVAS_WRITERS[m.group(1)]
-        used = [t.split("=", 1)[0] for t in seg.split() if t.startswith("--")]
+        # A quote around the flag (`bash -c '… --update'`) is the shell's, not the
+        # flag's: without stripping it, that run asked nothing (review, #779).
+        used = [t.strip("'\"").split("=", 1)[0] for t in seg.split()
+                if t.strip("'\"").startswith("--")]
         hit = next((f for f in flags for t in used
                     if t == f or (len(t) >= 3 and f.startswith(t))), None)
         if flags and not hit:
@@ -1897,7 +1943,10 @@ def _pieces(cmd: str) -> list[str]:
 
 
 def _canvas_changes(cmd: str) -> int:
-    """How many pieces of this command change Canvas (a preview doesn't)."""
+    """How many pieces of this command change Canvas (a preview doesn't, nor text
+    that is only written down, #779)."""
+    if _only_records_text(cmd):
+        return 0
     return sum(1 for p in _pieces(cmd) if _grader_push_checkpoint(p) or canvas_write_ask(p))
 
 
@@ -2078,7 +2127,7 @@ _COMMENT_SEND = re.compile(r"grader_push_comments(?![\w])")
 
 
 def _refusal_for(cmd: str, calls: list) -> str | None:
-    if _COMMENT_SEND.search(_runnable(cmd)) and _WRITE_FLAG.search(_runnable(cmd)):
+    if _COMMENT_SEND.search(cmd) and _WRITE_FLAG.search(cmd):
         # Staged comments are AI-drafted too: not in the turn of the confirm or the review.
         bash = [(i.get("command", "") or "") for n, i in calls if n == "Bash"]
         if (any(_grader_push_checkpoint(c) == "review" for c in bash)
@@ -2108,8 +2157,8 @@ def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | No
         return None
     cmd = (tool_input or {}).get("command", "") or ""
     pieces = [p for p in re.split(r"\|\||&&|[;|\n]", cmd) if p.strip()]
-    if not any(_grader_push_checkpoint(p) or _COMMENT_SEND.search(_runnable(p))
-               for p in pieces):
+    if _only_records_text(cmd) or not any(
+            _grader_push_checkpoint(p) or _COMMENT_SEND.search(p) for p in pieces):
         return None
     calls = list(_turn_calls(transcript_path) or [])
     for piece in pieces:
