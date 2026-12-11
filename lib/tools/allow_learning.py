@@ -348,8 +348,8 @@ def uses_codex(root: Path) -> bool:
 
 def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
     """Add the counting hook and the update reminder's hook (#806) for Claude Code
-    (.claude/settings.json) and Codex (.codex/hooks.json). Never overwrites a file it
-    can't read. Returns a status."""
+    (.claude/settings.json) and Codex (.codex/hooks.json), and for Codex automatic
+    mode's hook (#784). Never overwrites a file it can't read. Returns a status."""
     changed = []
     reminder = ("update_reminder.py", " --hook")
     targets = [(Path(".claude", "settings.json"), claude_hook_command(toolkit_subdir),
@@ -446,8 +446,9 @@ def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-too
     writers = codex_writers()
     from automatic_codex import hook_live
     from automatic_mode import is_on
-    # #784: the changes automatic mode covers stop asking, but only once Codex is running
-    # its hook here; until then they keep asking (nothing runs unchecked).
+    # #784: the changes automatic mode covers are allowed, but only once Codex is running
+    # its hook here; until then they keep asking. The hook's one-use pass, checked by the
+    # tool itself, stops a change if the hook stops running later.
     dropped = is_on(root) and hook_live(root)
     if dropped:
         writers -= automatic_covered()

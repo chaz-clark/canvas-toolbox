@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -94,7 +95,7 @@ def _codex(root: Path, turned_off: bool) -> str:
 
 
 def stale_codex_rules(root: Path | None) -> bool:
-    """The course's Codex rules leave out the covered tools but automatic mode is off
+    """The course's Codex rules allow the covered tools but automatic mode is off
     here: a copy of the course folder made while it was on (a TA's, another computer),
     or a switch removed by hand. Those tools would run in Codex without asking."""
     if root is None or is_on(root):
@@ -123,6 +124,45 @@ def refuse_if_stale(root: Path | None, argv: list[str]) -> None:
         print("Stopped before changing Canvas: this course's Codex rules were set for "
               "automatic mode, which is off here. They're fixed now; once Codex restarts, "
               "every change asks the instructor again. Nothing was changed.", file=sys.stderr)
+        raise SystemExit(2)
+
+
+PASS_SECONDS = 120  # how long the hook's pass for an allowed change lasts
+
+
+def refuse_without_codex_pass(root: Path | None, argv: list[str], environ=None) -> None:
+    """Called as every tool starts (review, #784). With automatic mode on, a covered tool
+    run by Codex goes outside its sandbox without asking (allow rules); only the hook
+    limits it to one change per message. So a change from Codex needs the hook's pass for
+    this tool (and this call, when Codex names it), used once: if the hook isn't running,
+    nothing reaches Canvas."""
+    env = os.environ if environ is None else environ
+    if root is None or not env.get("CODEX_THREAD_ID") or not is_on(root) or not argv:
+        return
+    tool = Path(argv[0]).name
+    try:
+        from grade_guardian import _NEVER_AUTOMATIC, canvas_write_ask
+        if tool in _NEVER_AUTOMATIC or not canvas_write_ask(
+                "python lib/tools/" + " ".join([tool] + argv[1:])):
+            return  # a preview, or a change whose rule still asks the instructor
+        import automatic_codex as ac
+        with ac._locked(root):
+            data = ac._load(root)
+            ticket = data.pop("pass", None) or {}
+            ac._save(root, data)
+        call = env.get("CODEX_TOOL_CALL_ID") or ""
+        ok = (ticket.get("tool") == tool
+              and time.time() - float(ticket.get("at") or 0) <= PASS_SECONDS
+              and (not ticket.get("call") or not call or ticket["call"] == call))
+    except Exception:  # noqa: BLE001 - when it can't be checked, nothing changes
+        ok = False
+    if not ok:
+        print("Stopped before changing Canvas: automatic mode is on, and its check in Codex "
+              "didn't see this change, so nothing was changed. Tell the instructor in plain "
+              "words what it would change and wait for their yes in a new message. If this "
+              "keeps happening, Codex isn't running the toolkit's hooks: the instructor can "
+              "trust them in /hooks and restart Codex, or turn automatic mode off.",
+              file=sys.stderr)
         raise SystemExit(2)
 
 

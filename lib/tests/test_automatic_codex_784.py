@@ -373,3 +373,68 @@ def test_a_stale_copy_lets_a_preview_run_while_putting_the_rules_right(course):
     (course / ".git" / am.STATE_FILE).unlink()
     am.refuse_if_stale(course, ["lib/tools/canvas_sync.py", "--dry-run"])
     assert not am.stale_codex_rules(course)
+
+
+# --- the pass: no change unless the hook allowed it (review, #784) ---------------------
+# With allow rules, a covered tool runs outside Codex's sandbox without asking. If the
+# hook isn't running (untrusted later, its file moved, no Python), nothing would limit
+# it. So each allowed change leaves a one-use pass, and the tool itself refuses a change
+# from Codex without one: if the hook doesn't run, nothing reaches Canvas.
+
+CODEX_ENV = {"CODEX_THREAD_ID": "th1", "CODEX_TOOL_CALL_ID": "call-1"}
+SYNC_ARGV = ["lib/tools/canvas_sync.py", "--update"]
+
+
+def _refused(course, argv=SYNC_ARGV, env=CODEX_ENV):
+    try:
+        am.refuse_without_codex_pass(course, argv, env)
+    except SystemExit as e:
+        return e.code == 2
+    return False
+
+
+def test_an_allowed_change_leaves_a_pass_the_tool_uses_once(course):
+    _on(course)
+    assert _bash_call(course, SYNC, call="call-1") is None
+    assert not _refused(course)          # the pass is there: the change goes ahead
+    assert _refused(course)              # used up: a second run is refused
+
+
+def test_without_the_hook_a_change_from_codex_is_refused(course):
+    _on(course)                          # allow rules in place, but the hook never ran for it
+    assert _refused(course)
+
+
+def test_a_pass_is_for_one_tool_one_call_and_doesnt_keep(course, monkeypatch):
+    _on(course)
+    _bash_call(course, SYNC, call="call-1")
+    assert _refused(course, ["lib/tools/student_late_accommodation.py", "--apply"])
+    assert _refused(course, env={**CODEX_ENV, "CODEX_TOOL_CALL_ID": "call-2"})
+    _bash_call(course, SYNC, call="call-1", turn="t2")
+    import time
+    later = time.time() + am.PASS_SECONDS + 1
+    monkeypatch.setattr(am.time, "time", lambda: later)
+    assert _refused(course)
+
+
+def test_no_pass_needed_outside_codex_for_previews_or_with_it_off(course):
+    assert not _refused(course)          # automatic mode off: Codex's prompt asks instead
+    _on(course)
+    assert not _refused(course, env={})  # not run by Codex (Claude Code has its own guard)
+    assert not _refused(course, ["lib/tools/canvas_sync.py", "--status"])  # a preview
+
+
+def _bash_call(root, cmd, call, turn="t1"):
+    if turn != "t1":
+        _run(root, "UserPromptSubmit", turn_id=turn, prompt="yes")
+    return _run(root, "PreToolUse", tool_name="Bash", tool_input={"command": cmd},
+                turn_id=turn, tool_use_id=call)
+
+
+def test_every_covered_tool_runs_the_startup_check_that_wants_the_pass():
+    """The pass is checked in the settings loader every tool runs at start; a covered tool
+    that skipped it would change Canvas from Codex with no limit."""
+    tools = Path(__file__).resolve().parents[1] / "tools"
+    via = ("load_env", "_env_loader", "new_quiz_crud_probe")  # the probe loads it on import
+    for tool in sorted(al.automatic_covered()):
+        assert any(v in (tools / tool).read_text(encoding="utf-8") for v in via), tool

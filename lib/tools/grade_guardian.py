@@ -1114,11 +1114,35 @@ _AUTOMATIC_SWITCH_DENIAL = (
     "automatic_mode.py --on (it asks them).")
 
 
-_SWITCH_RUN = re.compile(r"(?:^|[;&|(`\n]|\$\()\s*(?:\S+=\S*\s+)*(?:\S*/)?"
-                         r"(?:uv\s+run\b|python[\d.]*\b|py\b)[^;&|\n]*automatic_mode\.py")
-_SWITCH_EDIT = re.compile(r"(?:>|\btee\b|\bsed\s+-i|\bperl\s+-[a-z]*i|\bmv\b|\bcp\b|\brm\b|"
-                          r"\btruncate\b|\bln\b)[^;&|\n]*automatic_mode")
-_SWITCH_CODE = re.compile(r"\b(?:import|from)\s+automatic_mode\b|\bautomatic_mode\s*\.\s*\w+\s*\(")
+# Commands that only read or search (#784, found live: a search for the switch tool was
+# refused as a switch write). The guard lists what may pass, never what may not: a list
+# of bad forms was walked around at once in review (xargs, -m, runpy, editing the tool).
+_READ_ONLY_VERBS = {"rg", "grep", "egrep", "fgrep", "cat", "head", "tail", "ls", "wc",
+                    "file", "stat", "nl", "sed", "find"}
+
+
+def _only_reads(text: str) -> bool:
+    """Every piece of the command (split on ; & | and newlines) only reads: a read verb,
+    no redirection, substitution or in-place edit."""
+    if re.search(r"[<>`]|\$\(", text):
+        return False
+    for piece in re.split(r"[;&|\n]+", text):
+        words = piece.split()
+        if not words:
+            continue
+        verb = words[0]
+        if verb not in _READ_ONLY_VERBS:
+            return False
+        # sed only as a plain line-range print (its w and e commands write and run)
+        if verb == "sed" and not (len(words) >= 3 and words[1] == "-n" and
+                                  re.fullmatch(r"'?\d+(?:,(?:\d+|\$))?p'?", words[2])):
+            return False
+        if verb == "find" and any(w.startswith(("-exec", "-ok", "-delete", "-fprint", "-fls"))
+                                  for w in words):
+            return False
+        if verb == "rg" and any(w.startswith("--pre") for w in words):  # runs a program
+            return False
+    return True
 
 
 def _touches_switch(text: str, tool_name: str) -> bool:
@@ -1134,9 +1158,7 @@ def _touches_switch(text: str, tool_name: str) -> bool:
         if re.fullmatch(r"[^;&|<>()$`\n]*automatic_mode\.py\s+--(?:on|off|status|help|version)\s*",
                         text):
             return False
-        # Reading or searching for the tool isn't a write (a search was refused live in
-        # Codex, #784); running it any other way, editing it, or its code is.
-        return bool(_SWITCH_RUN.search(low) or _SWITCH_EDIT.search(low) or _SWITCH_CODE.search(low))
+        return not _only_reads(text)
     return ".git" in low and "automatic" in low
 
 

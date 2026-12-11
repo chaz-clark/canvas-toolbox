@@ -2,9 +2,10 @@
 """automatic_codex.py: automatic mode's one-change-per-message rule, in Codex (#784).
 
 Codex hooks can deny a command but can't ask the instructor. So when automatic mode
-is on, the course's Codex rules stop asking for the changes it covers (see
-allow_learning.ensure_codex_asks), and this hook allows one change to Canvas per
-instructor message:
+is on, the course's Codex rules allow the changes it covers (they run without asking,
+outside Codex's sandbox; see allow_learning.ensure_codex_asks), and this hook allows one
+change to Canvas per instructor message, leaving a one-use pass the tool itself checks
+(automatic_mode.refuse_without_codex_pass), so nothing gets through when it isn't running:
 
 - UserPromptSubmit: notes the turn the instructor's message started.
 - PreToolUse (Bash): a command that changes Canvas runs only if it is one plain run
@@ -97,8 +98,8 @@ def _locked(root: Path):
 def hook_live(root: Path) -> bool:
     """Codex is running this hook in this course: the course's Codex hooks name it, and
     it has run since that file last changed (a changed hook waits for the instructor to
-    trust it again in /hooks, and doesn't run until then). Only then may the ask rules
-    leave out the tools automatic mode covers; otherwise those would run unchecked."""
+    trust it again in /hooks, and doesn't run until then). Only then may the rules
+    allow the tools automatic mode covers; otherwise those would run unchecked."""
     hooks = Path(root, ".codex", "hooks.json")
     try:
         if "automatic_codex.py" not in hooks.read_text(encoding="utf-8"):
@@ -199,6 +200,10 @@ def _pre_tool(event: dict, root: Path) -> str:
             return _deny("This would be a second change to Canvas since the instructor's last "
                          "message; automatic mode allows one. " + _ASK_FIRST)
         data["changed_turns"] = ((data.get("changed_turns") or []) + [turn])[-_KEEP_SESSIONS:]
+        # The pass the tool itself checks before changing Canvas (review, #784): with
+        # allow rules, it is what stops a change when this hook isn't running.
+        data["pass"] = {"tool": gg._single_tool_run(cmd), "at": time.time(),
+                        "call": event.get("tool_use_id") or ""}
         _save(root, data)
     return ""
 
@@ -243,7 +248,7 @@ def handle(event: dict, root: Path) -> str:
     except (OSError, TimeoutError):
         return ""
     if name == "SessionStart":
-        try:  # the hook runs, so the rules may now leave out what it covers (#784)
+        try:  # the hook runs, so the rules may now allow what it covers (#784)
             import allow_learning
             allow_learning.ensure_codex_asks(root, True, automatic_mode._toolkit_subdir())
         except Exception:  # noqa: BLE001
@@ -259,11 +264,13 @@ def handle(event: dict, root: Path) -> str:
 # instructor's turn-off failed and automatic mode stayed on). Say so up front.
 _OUTSIDE_SANDBOX = (
     "In this course folder, run the toolkit's tools (uv run ... lib/tools/<tool>.py) "
-    "outside the sandbox: request escalated permissions for each run from the start. "
-    "Inside the sandbox uv can't open its package cache and Canvas can't be reached, so "
-    "the run fails, even after the instructor approves it. If a run fails with \"Could not "
-    "acquire lock\" or \"Operation not permitted\", tell the instructor it didn't happen and "
-    "run it again outside the sandbox.")
+    "outside the sandbox: request escalated permissions for each run from the start. Inside "
+    "it they can't open uv's package cache or reach Canvas, so they stop before doing "
+    "anything, even after the instructor approves. If a run stops with uv's \"Could not "
+    "acquire lock\", the tool never started: tell the instructor it wasn't done and run it "
+    "again outside the sandbox. If a run that changes Canvas stops with any other error, it's "
+    "unsure: read the change back from Canvas before running it again, and say what you'll "
+    "re-run.")
 
 
 def _root() -> Path:
