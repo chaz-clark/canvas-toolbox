@@ -141,11 +141,15 @@ changing anything that depends on that check.
 
 ## The multi-course model
 
-| Term | What | `.env` id | Folder |
+All of these live in one course folder, told apart by the IDs in its `.env`:
+
+| Term | What | `.env` id | Local copy |
 |---|---|---|---|
-| **Master** | Template course where authoring happens | `MASTER_COURSE_ID` | `master/` (or `course/` legacy) |
-| **Blueprint** | The Canvas Blueprint the Course Sections are updated from (online programs) | `BLUEPRINT_COURSE_ID` | `blueprint/` |
-| **Course Section** | Live per-semester course (S1, S2…) | `S1_COURSE_ID`, … | `s1/`, `s2/` |
+| **Master** | Template course where authoring happens | `MASTER_COURSE_ID` | `course/` (Canvas's copy, don't edit) and `course_src/` (the Markdown you edit), for the course `CANVAS_COURSE_ID` names |
+| **Blueprint** | The Canvas Blueprint the Course Sections are updated from (online programs) | `BLUEPRINT_COURSE_ID` | `blueprint_course/`, written by the Blueprint update |
+| **Course Section** | Live per-semester course (S1, S2…) | `S1_COURSE_ID`, … | none: updated from the Blueprint in Canvas |
+
+A sandbox course is a separate course, so it gets its own course folder.
 
 **Confirm scope before every write**: Master vs Blueprint vs Course Section. A stale
 `.env` can silently target the wrong course (Canvas API lesson L12); `canvas_course_guard`
