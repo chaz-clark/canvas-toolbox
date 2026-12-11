@@ -157,6 +157,13 @@ defends against it, but naming the target explicitly is on you.
 > it still works and prints a one-line note. Write `--update`.
 > Give `canvas_sync.py --update` a `--summary "<one line>"` for the change log, so it
 > asks nothing in the terminal (#798).
+>
+> **Name every item before you ask** (#816). Run `canvas_sync.py --status` first and tell
+> the instructor each page or assignment the update will send, then ask. For one item,
+> give its path as `--status` shows it (`course/<folder>/<file>.html` or `.json`); a
+> folder's whole name sends every changed item in it. A name that fits more than one item
+> sends nothing and lists them. A yes covers what you named: in automatic mode it runs without a
+> click, so an update that sends more than you named sends it unasked.
 
 | Task | Tool |
 |---|---|
