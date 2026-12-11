@@ -281,6 +281,11 @@ def test_the_switch_cant_be_flipped_around_its_prompt(cmd):
     "python3 -c \"import os; open(os.path.join('.git','canvas-toolbox-a'+'utomatic.js'+'on'),'w')\"",
     "python3 -c \"open(''.join(['.git/canvas-toolbox-','automatic','.json']),'w')\"",
     "printf x > '.git/canvas-toolbox-'\"automatic\"'.json'",
+    "python3 -c \"open(''.join(['.git/canvas-toolbox-', 'automatic', '.json']), 'w')\"",
+    # Codex's hook edited from the shell, or the tool's name in quoted pieces (review, #817)
+    "sed -i 's/_deny/print/' canvas-toolbox/lib/tools/automatic_codex.py",
+    "echo x > lib/tools/automatic_codex.py",
+    "sed -i 's/x/y/' canvas-toolbox/lib/tools/automatic_mo''de.py",
 ])
 def test_other_ways_around_the_switch_are_still_refused(cmd):
     assert gg.evaluate("Bash", {"command": cmd}) or gg.ask_reason("Bash", {"command": cmd})
@@ -340,3 +345,19 @@ def test_the_switch_tool_cant_be_edited_with_the_file_tools(tool, path):
 def test_other_files_still_edit():
     for path in ("course_src/week-01.md", "lib/tools/automatic_mode_notes.md", "AGENTS.md"):
         assert gg.evaluate("Edit", {"file_path": path}) is None, path
+
+
+@pytest.mark.parametrize("cmd", [
+    # prose isn't glued into the switch's name (review, #817)
+    "git commit -m 'Update canvas-toolbox - automatic mode notes'",
+    "git commit -m \"Bump canvas-toolbox\n\n- automatic mode is now on\"",
+    "echo 'canvas-toolbox - autosave' >> notes.md",
+    "cat > IMPROVEMENTS.md <<'EOF'\nWe use canvas-toolbox\n- Automatic grading is not used\nEOF",
+])
+def test_everyday_text_about_the_toolkit_isnt_a_switch_write(cmd):
+    assert not gg._touches_switch(cmd, "Bash")
+
+
+def test_a_notebook_edit_is_checked_by_its_path():
+    assert gg.evaluate("NotebookEdit", {"notebook_path": "lib/tools/automatic_mode.py"}) \
+        == gg._AUTOMATIC_SWITCH_DENIAL

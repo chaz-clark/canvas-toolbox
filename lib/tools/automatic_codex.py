@@ -214,7 +214,8 @@ def handle(event: dict, root: Path) -> str:
     if name == "PreToolUse":
         given = event.get("tool_input") or {}
         tool = event.get("tool_name") or ""
-        # apply_patch gives its patch as "command" too: its file headers are read (#817)
+        # A tool that gives its input as "command" (apply_patch's patch) is read as
+        # text, so a patch's file headers can be found (#817)
         text = (given.get("command") if tool == "Bash" or isinstance(given.get("command"), str)
                 else json.dumps(given))
         if gg._touches_switch(str(text or ""), "Bash" if tool == "Bash" else "Write"):
