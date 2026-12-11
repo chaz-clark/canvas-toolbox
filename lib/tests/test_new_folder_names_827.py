@@ -43,7 +43,7 @@ def test_setups_own_env_only_gitignore_still_counts_as_new(tmp_path):
 def test_the_new_folders_say_what_they_are_for(tmp_path):
     _setup(tmp_path)
     canvas = (tmp_path / "canvas-copy/README.md").read_text()
-    assert "don't edit" in canvas and "course-text/" in canvas
+    assert "Don't edit" in canvas and "course-text/" in canvas
     mine = (tmp_path / "instructor-files/README.md").read_text()
     assert "answer keys" in mine and "never sends" in mine
     # a Markdown file in course-text/ with no page in Canvas would be reported (#672)
@@ -76,3 +76,30 @@ def test_making_the_folders_again_keeps_an_edited_readme(tmp_path):
     (tmp_path / "instructor-files/README.md").write_text("my own notes\n")
     assert _folders.make_new_folders(tmp_path) == []
     assert (tmp_path / "instructor-files/README.md").read_text() == "my own notes\n"
+
+
+def test_a_fresh_clone_of_a_new_name_course_keeps_the_new_names(tmp_path):
+    """Review: all three new folders are gitignored, so a clone has none of them. It
+    must go by its .gitignore, or its first refresh makes old folders nothing ignores."""
+    first, clone = tmp_path / "first", tmp_path / "clone"
+    first.mkdir(), clone.mkdir()
+    _setup(first)
+    (clone / ".gitignore").write_text((first / ".gitignore").read_text())
+    (clone / ".git").mkdir()
+    assert _setup(clone)
+    assert _folders.names(clone) == _folders.NEW
+    # a per-course subfolder (master/, s1/) follows the course folder's names
+    (clone / "master").mkdir()
+    assert _folders.names(clone / "master") == _folders.NEW
+
+
+def test_an_ignore_file_listing_both_sets_keeps_the_old_names(tmp_path):
+    (tmp_path / ".gitignore").write_text("course/\ncanvas-copy/\n")
+    assert _folders.names(tmp_path) == _folders.OLD
+
+
+def test_the_lookup_stops_at_the_top_of_the_repository(tmp_path):
+    (tmp_path / ".gitignore").write_text("canvas-copy/\n")
+    inner = tmp_path / "course"
+    (inner / ".git").mkdir(parents=True)
+    assert _folders.names(inner) == _folders.OLD

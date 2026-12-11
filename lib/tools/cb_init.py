@@ -941,7 +941,7 @@ quality_report.md
         _folders.make_new_folders(course_root)
         print(f"  ✓ Made {_folders.NEW['canvas']}/ (Canvas's copy, don't edit), "
               f"{_folders.NEW['text']}/ (the pages you edit) and "
-              f"{_folders.NEW['instructor']}/ (your own files, never sent to Canvas)")
+              f"{_folders.NEW['instructor']}/ (your own files, never sent by a course update)")
     print(f"  {grading_line}")
     return True
 

@@ -8,9 +8,9 @@
 A course folder uses one set of names. One new folder is enough to mean the new set;
 if any old folder exists too, a tool stops before changing anything, because a mix is
 how an edit ends up in the folder the update doesn't send. A folder with neither
-keeps the old names: a fresh clone of an existing course whose folders are all
-gitignored has neither, and must not switch. A brand-new course folder gets the new
-names because setup makes them (make_new_folders, #827).
+(a fresh clone, whose folders are all gitignored) goes by its .gitignore: the new
+names if it lists them and none of the old, otherwise the old. A brand-new course
+folder gets the new names because setup makes them and lists them (#827).
 
 Every tool asks this module instead of naming the folders itself.
 """
@@ -43,7 +43,28 @@ def names(root: Path | str = ".") -> dict[str, str]:
             "which set holds the current course before anything is moved or removed. "
             "Old: " + ", ".join(f"{n}/" for n in old) + ". New: "
             + ", ".join(f"{n}/" for n in new) + ".")
-    return dict(NEW if new else OLD)
+    if new:
+        return dict(NEW)
+    if old:
+        return dict(OLD)
+    return dict(NEW if _ignore_file_says_new(root) else OLD)
+
+
+def _ignore_file_says_new(root: Path) -> bool:
+    """A course folder with neither set yet: a fresh clone, whose folders are all
+    gitignored, or a subfolder like master/ (#830). Its .gitignore says which names it
+    uses: the new ones if it lists them and none of the old (#827 review). Looks in the
+    folder and up to the top of its git repository."""
+    for d in (root.resolve(), *root.resolve().parents):
+        ignore = d / ".gitignore"
+        if ignore.is_file():
+            listed = {line.strip().strip("/") for line in
+                      ignore.read_text(encoding="utf-8", errors="replace").splitlines()}
+            if listed & set(NEW.values()) or listed & set(OLD.values()):
+                return bool(listed & set(NEW.values())) and not listed & set(OLD.values())
+        if (d / ".git").exists():
+            break
+    return False
 
 
 def names_quiet(root: Path | str = ".") -> dict[str, str]:
@@ -71,9 +92,10 @@ def check(root: Path | str = ".") -> None:
 READMES = {
     "canvas": (
         "# Canvas copy\n\n"
-        "This is Canvas's copy of your course, exactly as Canvas has it. A refresh from "
-        "Canvas replaces what's here, so don't edit these files: edit the pages in "
-        "`course-text/`, and Canvas is updated from there.\n"),
+        "This is Canvas's copy of your course: a refresh from Canvas writes it, and an "
+        "update sends it. Don't edit the pages here: edit them in `course-text/`, which "
+        "is built into this folder before an update. (Classic Quiz question files, "
+        "`*.questions.json`, are the exception: they're edited here.)\n"),
     "instructor": (
         "# Instructor files\n\n"
         "Your own files for this course: answer keys, drafts of assignments before they "
