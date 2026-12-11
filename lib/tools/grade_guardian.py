@@ -1151,16 +1151,34 @@ def _only_reads(text: str) -> bool:
     return True
 
 
+# The switch tool and Codex's hook: editing either is a way around the switch (#817).
+_SWITCH_GUARD_FILES = ("automatic_mode.py", "automatic_codex.py")
+# The files a Codex patch adds, changes, deletes or moves to.
+_PATCH_FILE = re.compile(r"^[ \t]*\*\*\* (?:(?:Add|Update|Delete) File|Move to): *(.+?)\s*$",
+                         re.M)
+
+
 def _touches_switch(text: str, tool_name: str) -> bool:
     """A write aimed at the automatic-mode switch other than the tool's own run (#783):
-    its file named outright or in pieces, a file in .git/ about it, or its functions
-    called from improvised code."""
+    its file named outright or in pieces, a file in .git/ about it, its functions
+    called from improvised code, or the switch tool or Codex's hook edited (#817).
+    For a file tool, `text` is the file's path or a Codex patch."""
     low = text.lower()
-    if _AUTOMATIC_SWITCH in low or "automatic.json" in low or "canvas-toolbox-auto" in low:
+    # Glued from pieces ('auto'+'matic', os.path.join, ''.join): read without the glue.
+    # Only the glue goes, never plain spaces or line breaks, or prose like
+    # "canvas-toolbox - automatic mode" would read as the switch's name (review, #817).
+    glued = re.sub(r"['\"`\\]", "", re.sub(r"\s*[+,]\s*", "", low))
+    if any(k in low or k in glued
+           for k in (_AUTOMATIC_SWITCH, "automatic.json", "canvas-toolbox-auto")):
         return True
     if tool_name != "Bash":
-        return ".git" in low and "automatic" in low
-    if "automatic_mode" in low:
+        for path in _PATCH_FILE.findall(text) or [text]:
+            path = path.lower().replace("\\", "/")
+            if path.rsplit("/", 1)[-1] in _SWITCH_GUARD_FILES or (
+                    ".git" in path and "automatic" in path):
+                return True
+        return False
+    if any(f in low or f in glued for f in ("automatic_mode", "automatic_codex")):
         if re.fullmatch(r"[^;&|<>()$`\n]*automatic_mode\.py\s+--(?:on|off|status|help|version)"
                         r"(?:\s+2>(?:&1|\s*/dev/null))?\s*", text):
             return False
@@ -1177,8 +1195,8 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
 
     # #783: the automatic-mode switch is the instructor's click, never the agent's write.
     touched = (tool_input.get("command") if tool_name == "Bash"
-               else tool_input.get("file_path") if tool_name in ("Write", "Edit", "MultiEdit",
-                                                                  "NotebookEdit")
+               else (tool_input.get("file_path") or tool_input.get("notebook_path"))
+               if tool_name in ("Write", "Edit", "MultiEdit", "NotebookEdit")
                else None)
     if touched and _touches_switch(str(touched), tool_name):
         return _AUTOMATIC_SWITCH_DENIAL
