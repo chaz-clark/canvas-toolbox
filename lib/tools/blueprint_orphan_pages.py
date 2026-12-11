@@ -33,13 +33,30 @@ behavior contradicts the public docs; do NOT run a Blueprint UI sync
 that only carries lock-state metadata (no body diffs) — that is the
 sync path observed to cause the reversion.
 
-Phase 1 (this tool, now): READ-ONLY DETECTION. No --apply.
-Phase 2 (deferred to a separate ticket): --apply for the orphan
-unlock/write/re-lock cleanup. Cleanup touches Blueprint locks and a
-mid-sequence failure could leave items half-unlocked; it should not
-ship without first exercising Phase 1 detection against a real course.
+Two modes:
 
-Endpoints used (all GET, read-only):
+  Detection (default, and --report): reads only. Nothing in Canvas changes.
+
+  Cleanup (--apply, #40 Phase 2): CHANGES AND DELETES CANVAS CONTENT in the
+  Blueprint and each Course Section (never the Master, which it reads for the
+  right version of each page). For pages that have one unsuffixed copy and
+  one or more `-N` copies of the same title, it:
+    - overwrites the kept page's body with the Master's version when it differs
+      (PUT /courses/:id/pages/:slug);
+    - deletes the module items that point at the `-N` copies, and the kept
+      page's duplicate module items
+      (DELETE /courses/:id/modules/:module_id/items/:item_id);
+    - deletes the `-N` pages (DELETE /courses/:id/pages/:slug).
+  Only titles the Master has a version of are touched. The plan is built by
+  _orphan_phase2.build_apply_plan.
+  --apply alone is a dry run: it plans and prints each step and changes
+  nothing. --apply --apply-write makes the changes. A course with students
+  needs --allow-enrolled; --scope-titles REGEX limits it to matching titles.
+  A step Canvas refuses because the item is locked by the Blueprint is
+  skipped and reported, not unlocked. Run it only on the instructor's yes
+  for those courses.
+
+Endpoints read in both modes:
   GET /courses/:bp_id/pages                                  (list)
   GET /courses/:bp_id/pages/:slug                            (body)
   GET /courses/:bp_id/pages/:slug/revisions                  (revision history)
@@ -55,6 +72,8 @@ Exit codes:
 Usage:
     uv run python canvas_toolbox/lib/tools/blueprint_orphan_pages.py
     uv run python canvas_toolbox/lib/tools/blueprint_orphan_pages.py --report
+    uv run python canvas_toolbox/lib/tools/blueprint_orphan_pages.py --apply   # dry run
+    uv run python canvas_toolbox/lib/tools/blueprint_orphan_pages.py --apply --apply-write
 
 Requires in .env:
     CANVAS_API_TOKEN, CANVAS_BASE_URL, BLUEPRINT_COURSE_ID,
@@ -813,8 +832,10 @@ def main() -> None:
 
     ap = argparse.ArgumentParser(
         description="Post-sync Page-level integrity audit: `-N` slug orphans "
-                    "and silent body reversions (#29 Phase 1, read-only) + "
-                    "content-aware cleanup of multi-suffix orphans (#40 Phase 2)"
+                    "and silent body reversions (read-only by default). "
+                    "--apply --apply-write cleans up multi-suffix orphans: it "
+                    "changes and deletes pages and module items in the Blueprint "
+                    "and Course Sections (#40 Phase 2)"
     )
     ap.add_argument("--version", action="version",
                     version=f"canvas-toolbox {__version__}")
