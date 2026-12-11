@@ -66,9 +66,9 @@ def _route(tool: dict) -> str:
     if route == "folder":
         return "from the course folder"
     if route == "other_course":
-        return "in another course, from the course folder"
+        return "in another course"
     if route == "direct":
-        return f"directly: {tool.get('canvas_route_why', '')}".strip()
+        return "directly in Canvas"
     return "doesn't"
 
 

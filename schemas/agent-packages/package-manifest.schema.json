@@ -90,16 +90,28 @@
           },
           "canvas_route": {
             "enum": ["folder", "direct", "other_course"],
-            "description": "Required on a tool that changes Canvas, and only there (#814): folder = from the course folder, to this course; other_course = from the course folder, to another course; direct = calls Canvas itself."
+            "description": "Required on a tool that changes Canvas, and only there (#814). folder: the update from the course folder (its copy of Canvas content) to this course. other_course: the course folder sent to another course. direct: any other change, made by the tool itself, even from a file it reads."
           },
           "canvas_route_why": {
             "type": "string",
             "minLength": 10,
             "maxLength": 200,
-            "description": "Required with canvas_route: direct, and only there (#814): one plain sentence on why the change can't go through the course folder; no tool or flag names."
+            "description": "Required with canvas_route: direct, and only there (#814): one plain sentence on why the update from the course folder can't make the change; no tool or flag names."
           }
         },
-        "required": ["id", "command", "effect", "data_class", "approval", "summary", "skill"]
+        "required": ["id", "command", "effect", "data_class", "approval", "summary", "skill"],
+        "allOf": [
+          {
+            "if": {"properties": {"effect": {"enum": ["canvas_content_write", "canvas_grade_comment_write", "canvas_student_intervention"]}}, "required": ["effect"]},
+            "then": {"required": ["canvas_route"]},
+            "else": {"not": {"anyOf": [{"required": ["canvas_route"]}, {"required": ["canvas_route_why"]}]}}
+          },
+          {
+            "if": {"properties": {"canvas_route": {"const": "direct"}}, "required": ["canvas_route"]},
+            "then": {"required": ["canvas_route_why"]},
+            "else": {"not": {"required": ["canvas_route_why"]}}
+          }
+        ]
       }
     },
     "data_access": {

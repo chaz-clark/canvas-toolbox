@@ -489,11 +489,11 @@ What each tool does for the course, how it changes Canvas (from the course folde
 
 | Tool | What it does | How it changes Canvas | Asks first, every time |
 |---|---|---|---|
-| `grader_audit_workflow.py` | Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value. | directly: Grades and comments aren't kept in the course folder. | yes |
+| `grader_audit_workflow.py` | Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value. | directly in Canvas | yes |
 | `grader_competency_grade.py` | Gives each student the highest grade whose thresholds they all met, from the course's grading setup. | doesn't | no |
 | `grader_config_audit.py` | Shows which assignments a grading setup points at, for the instructor to check before grading starts. | doesn't | no |
 | `grader_consensus.py` | Combines several grading passes into one score per student and flags the ones that disagree for review. | doesn't | no |
-| `grader_correct.py` | Corrects a grade already given, with the reason recorded, when the instructor asks for it. | directly: Grades and comments aren't kept in the course folder. | yes |
+| `grader_correct.py` | Corrects a grade already given, with the reason recorded, when the instructor asks for it. | directly in Canvas | yes |
 | `grader_export.py` | Bundles the course's rubrics and grading setup to share with another instructor who teaches it. | doesn't | no |
 | `grader_fetch.py` | Saves an assignment's submissions in its grading folder with no names in the file names, and gets the course's students for the name check. | doesn't | no |
 | `grader_fetch_gradebook.py` | Saves a de-identified copy of the course's live gradebook in the course folder. | doesn't | no |
@@ -503,23 +503,23 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `grader_grade.py` | Runs several AI grading passes on de-identified submissions. | doesn't | no |
 | `grader_gradebook_apply.py` | Fills graded scores into a gradebook file for the instructor to import into Canvas. | doesn't | no |
 | `grader_import.py` | Receives a grading bundle another instructor shared and sets it up in the course folder. | doesn't | no |
-| `grader_letter_comments.py` | Sends comments the instructor wrote, with no grade, on an assignment for the students they name. | directly: Grades and comments aren't kept in the course folder. | yes |
+| `grader_letter_comments.py` | Sends comments the instructor wrote, with no grade, on an assignment for the students they name. | directly in Canvas | yes |
 | `grader_list_assignments.py` | Lists the course's assignments so the right one can be picked for grading. | doesn't | no |
 | `grader_lowband_audit.py` | Rechecks low grades for work the grader may have missed, before they reach students. | doesn't | no |
 | `grader_meta_summary.py` | Shows each student's results across several assignments, by code, to spot patterns. | doesn't | no |
-| `grader_post_policy.py` | Holds graded work hidden from students for review, then posts it when the instructor says so. | directly: Whether grades are held or posted isn't kept in the course folder. | yes |
+| `grader_post_policy.py` | Holds graded work hidden from students for review, then posts it when the instructor says so. | directly in Canvas | yes |
 | `grader_prep_answer_key.py` | Turns the instructor's notebook answer key into a clean reference the grader can read, with secrets removed. | doesn't | no |
 | `grader_pull_ta_grades.py` | Brings a TA's grades for an assignment into the course folder. | doesn't | no |
-| `grader_push.py` | Updates grades and comments in Canvas from reviewed feedback, after the instructor confirms the review. | directly: Grades and comments aren't kept in the course folder. | yes |
-| `grader_push_comments.py` | Sends reviewed comments to students' submissions in Canvas. | directly: Grades and comments aren't kept in the course folder. | yes |
-| `grader_quiz_clear_pending.py` | Stops a quiz showing as waiting when the only thing holding it is a question worth zero points. | directly: A quiz's grading state isn't kept in the course folder. | yes |
+| `grader_push.py` | Updates grades and comments in Canvas from reviewed feedback, after the instructor confirms the review. | directly in Canvas | yes |
+| `grader_push_comments.py` | Sends reviewed comments to students' submissions in Canvas. | directly in Canvas | yes |
+| `grader_quiz_clear_pending.py` | Stops a quiz showing as waiting when the only thing holding it is a question worth zero points. | directly in Canvas | yes |
 | `grader_reconcile.py` | Checks the grades students say they earned against the real gradebook, without names. | doesn't | no |
 | `grader_rubric.py` | Reads an assignment's rubric in its grading folder and lists how each criterion can be checked. | doesn't | no |
 | `grader_rubric_fetch.py` | Saves an assignment's Canvas rubric into its grading folder. | doesn't | no |
 | `grader_scaffold.py` | Sets up the grading folder layout for one or more assignments. | doesn't | no |
 | `grader_setup.py` | Gets the course folder ready to grade in one pass, and is safe to run again. | doesn't | no |
 | `grader_signals.py` | Measures de-identified submissions for hints the grader can weigh, never as a score. | doesn't | no |
-| `grader_standing.py` | Updates each student's standing in its own Canvas column from grades the instructor computed. | directly: Grades and comments aren't kept in the course folder. | yes |
+| `grader_standing.py` | Updates each student's standing in its own Canvas column from grades the instructor computed. | directly in Canvas | yes |
 | `grader_submission_health.py` | Flags submissions that look broken rather than missing, so an upload failure isn't graded as missing work. | doesn't | no |
 | `grader_term_banks.py` | Builds the words a student might use for each rubric criterion, so the grader doesn't miss work that's there. | doesn't | no |
 | `local_feedback_join.py` | Adds student names to drafted feedback, local only, for a course with no Canvas connection. | doesn't | no |

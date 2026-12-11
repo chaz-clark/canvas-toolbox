@@ -449,7 +449,7 @@ One plain sentence about what a tool does for the course, with no tool or flag n
 _Avoid_: Tool description (for this field), docstring
 
 **Canvas route**:
-How a tool that changes Canvas does it, kept in its agent package entry (`canvas_route`, #814): from the course folder to this course (folder), from the course folder to another course (other_course), or directly, calling Canvas itself for what the course folder doesn't hold, such as module requirements, rubrics, grades or a change for one student (direct, with a one-sentence reason). It tells an agent whether a change is made by editing the course folder or by running the tool, and each skill's tool table shows it.
+How a tool that changes Canvas does it, kept in its agent package entry (`canvas_route`, #814): the update from the course folder, which sends its copy of Canvas content to this course (`folder`); the course folder sent to another course, such as the Blueprint (`other_course`); or any other change, made by the tool itself even from a file it reads (`direct`), with one sentence on why the update can't make it, such as module requirements, rubrics, grades or a change for one student. It tells an agent whether a change is made by editing the course folder and updating Canvas, or by running the tool, and each skill's tool table shows it.
 _Avoid_: API route, write path, channel
 
 **Capability notice**:

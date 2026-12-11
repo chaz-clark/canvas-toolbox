@@ -101,15 +101,15 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `course_alignment_audit.py` | Checks that outcomes, rubric criteria and activities line up, and which of the institution's outcomes the course serves. | doesn't | no |
 | `course_audit.py` | Runs the course health checks in one pass and reports what to look at. | doesn't | no |
 | `course_map_build.py` | Builds a course map and schedule document from the course in Canvas. | doesn't | no |
-| `course_quality_check.py` | Checks the course for duplicate items and dates outside the term after Canvas is updated, and fixes the safe ones. | directly: It fixes duplicates and dates it finds in Canvas, which the course folder doesn't show. | yes |
+| `course_quality_check.py` | Checks the course for duplicate items and dates outside the term after Canvas is updated, and fixes the safe ones. | directly in Canvas | yes |
 | `formative_variety_audit.py` | Shows the balance of formative and summative assignments across the course. | doesn't | no |
 | `grading_load_audit.py` | Estimates whether grading takes more than three quarters of the instructor's time on the course. | doesn't | no |
 | `grading_structure_audit.py` | Checks that the course's assignment groups, weights and points add up. | doesn't | no |
 | `learning_model_audit.py` | Checks that each module includes every phase of the course's learning model. | doesn't | no |
 | `rubric_coverage_audit.py` | Finds assignments that have no rubric or a rubric that doesn't fit them. | doesn't | no |
 | `rubric_quality_audit.py` | Checks how well each rubric's criteria and ratings are written. | doesn't | no |
-| `rubric_recommender.py` | Suggests a rubric built from the course's learning outcomes for each assignment that has none, and can create it in Canvas. | directly: Rubrics aren't kept in the course folder. | yes |
-| `sandbox_rubric_fixtures.py` | Fills a sandbox course with known rubric examples to check the rubric audits against. | directly: It works in a sandbox course, not from this course's folder. | yes |
+| `rubric_recommender.py` | Suggests a rubric built from the course's learning outcomes for each assignment that has none, and can create it in Canvas. | directly in Canvas | yes |
+| `sandbox_rubric_fixtures.py` | Fills a sandbox course with known rubric examples to check the rubric audits against. | directly in Canvas | yes |
 | `syllabus_audit.py` | Checks the syllabus for the parts it should have. | doesn't | no |
 | `workload_audit.py` | Shows how student workload is spread across the weeks of the term. | doesn't | no |
 <!-- /canvas-toolbox:tools -->

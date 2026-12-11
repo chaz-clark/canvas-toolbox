@@ -49,7 +49,7 @@ tools:
   summary: "Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "An update only changes items Canvas already has, so a new item is created in Canvas first."
+  canvas_route_why: "An update from the course folder only changes items Canvas already has, so a new item is created, placed and published here."
 - id: course-mirror
   command: lib/tools/course_mirror.py
   effect: canvas_content_write
@@ -65,7 +65,8 @@ tools:
   approval: always
   summary: "Builds the course home page in Canvas from a schedule file."
   skill: course-build
-  canvas_route: folder
+  canvas_route: direct
+  canvas_route_why: "It builds the home page from the schedule, not from the course folder's copy of the page."
 - id: canvas-pages
   command: lib/tools/canvas_pages.py
   effect: canvas_content_write
@@ -81,7 +82,8 @@ tools:
   approval: always
   summary: "Replaces or lists a Classic Quiz's questions from a questions file in the course folder."
   skill: course-build
-  canvas_route: folder
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send a Classic Quiz's questions."
 - id: clo-catalog-import
   command: lib/tools/clo_catalog_import.py
   effect: canvas_content_write
@@ -90,7 +92,7 @@ tools:
   summary: "Reads the course's learning outcomes from the institution's catalog and creates them as outcomes in Canvas."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "Learning outcomes aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send learning outcomes."
 - id: blueprint-orphan-pages
   command: lib/tools/blueprint_orphan_pages.py
   effect: canvas_content_write
@@ -108,7 +110,7 @@ tools:
   summary: "Suggests a rubric built from the course's learning outcomes for each assignment that has none, and can create it in Canvas."
   skill: audit
   canvas_route: direct
-  canvas_route_why: "Rubrics aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send rubrics."
 - id: rubric-clone-without-criterion
   command: lib/tools/rubric_clone_without_criterion.py
   effect: canvas_content_write
@@ -117,7 +119,7 @@ tools:
   summary: "Changes a shared rubric for some assignments only, by giving them a copy without one criterion."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "Rubrics aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send rubrics."
 - id: sandbox-rubric-fixtures
   command: lib/tools/sandbox_rubric_fixtures.py
   effect: canvas_content_write
@@ -170,7 +172,7 @@ tools:
   summary: "Copies New Quizzes as unpublished Classic Quizzes so each student's answers can be read for grading."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "The copies are made for grading only and aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't make the copies of quizzes used for grading."
 - id: course-quality-check
   command: lib/tools/course_quality_check.py
   effect: canvas_content_write
@@ -179,7 +181,7 @@ tools:
   summary: "Checks the course for duplicate items and dates outside the term after Canvas is updated, and fixes the safe ones."
   skill: audit
   canvas_route: direct
-  canvas_route_why: "It fixes duplicates and dates it finds in Canvas, which the course folder doesn't show."
+  canvas_route_why: "It deletes duplicates it finds in Canvas, which an update from the course folder doesn't remove."
 - id: peer-review-schedule
   command: lib/tools/peer_review_schedule.py
   effect: canvas_content_write
@@ -188,7 +190,7 @@ tools:
   summary: "Checks whether a scheduled peer-review pairing is due, and pairs reviewers when it is."
   skill: scheduled-peer-review
   canvas_route: direct
-  canvas_route_why: "Peer-review settings and pairings aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send peer-review settings or pairings."
 - id: github-actions-setup
   command: lib/tools/github_actions_setup.py
   effect: external_write
@@ -204,7 +206,7 @@ tools:
   summary: "Makes each group member a peer reviewer of their groupmates on an individual assignment."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "Peer-review settings and pairings aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send peer-review settings or pairings."
 - id: peer-review-setup
   command: lib/tools/peer_review_setup.py
   effect: canvas_content_write
@@ -213,7 +215,7 @@ tools:
   summary: "Creates a peer-reviewed assignment with a rubric for the ratings."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "Peer-review settings and pairings aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send peer-review settings or pairings."
 - id: module-settings-sync
   command: lib/tools/module_settings_sync.py
   effect: canvas_content_write
@@ -222,7 +224,7 @@ tools:
   summary: "Sets module prerequisites and requirements, without touching any content."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "Module prerequisites and requirements aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send module prerequisites or requirements."
 - id: grading-scheme-setup
   command: lib/tools/grading_scheme_setup.py
   effect: canvas_content_write
@@ -231,7 +233,7 @@ tools:
   summary: "Creates a grading scheme in Canvas and reads it back to confirm it."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "Grading schemes aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send grading schemes."
 - id: course-audit
   command: lib/tools/course_audit.py
   effect: read

@@ -23,7 +23,7 @@ tools:
   summary: "Updates grades and comments in Canvas from reviewed feedback, after the instructor confirms the review."
   skill: grading
   canvas_route: direct
-  canvas_route_why: "Grades and comments aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send grades or comments."
 - id: grader-standing
   command: lib/tools/grader_standing.py
   effect: canvas_grade_comment_write
@@ -32,7 +32,7 @@ tools:
   summary: "Updates each student's standing in its own Canvas column from grades the instructor computed."
   skill: grading
   canvas_route: direct
-  canvas_route_why: "Grades and comments aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send grades or comments."
 - id: grader-correct
   command: lib/tools/grader_correct.py
   effect: canvas_grade_comment_write
@@ -41,7 +41,7 @@ tools:
   summary: "Corrects a grade already given, with the reason recorded, when the instructor asks for it."
   skill: grading
   canvas_route: direct
-  canvas_route_why: "Grades and comments aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send grades or comments."
 - id: grader-push-comments
   command: lib/tools/grader_push_comments.py
   effect: canvas_grade_comment_write
@@ -50,7 +50,7 @@ tools:
   summary: "Sends reviewed comments to students' submissions in Canvas."
   skill: grading
   canvas_route: direct
-  canvas_route_why: "Grades and comments aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send grades or comments."
 - id: grader-letter-comments
   command: lib/tools/grader_letter_comments.py
   effect: canvas_grade_comment_write
@@ -59,7 +59,7 @@ tools:
   summary: "Sends comments the instructor wrote, with no grade, on an assignment for the students they name."
   skill: grading
   canvas_route: direct
-  canvas_route_why: "Grades and comments aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send grades or comments."
 - id: grader-audit-workflow
   command: lib/tools/grader_audit_workflow.py
   effect: canvas_grade_comment_write
@@ -68,7 +68,7 @@ tools:
   summary: "Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value."
   skill: grading
   canvas_route: direct
-  canvas_route_why: "Grades and comments aren't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't send grades or comments."
 - id: grader-quiz-clear-pending
   command: lib/tools/grader_quiz_clear_pending.py
   effect: canvas_grade_comment_write
@@ -77,7 +77,7 @@ tools:
   summary: "Stops a quiz showing as waiting when the only thing holding it is a question worth zero points."
   skill: grading
   canvas_route: direct
-  canvas_route_why: "A quiz's grading state isn't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't change a quiz's grading state."
 - id: grader-post-policy
   command: lib/tools/grader_post_policy.py
   effect: canvas_content_write
@@ -86,7 +86,7 @@ tools:
   summary: "Holds graded work hidden from students for review, then posts it when the instructor says so."
   skill: grading
   canvas_route: direct
-  canvas_route_why: "Whether grades are held or posted isn't kept in the course folder."
+  canvas_route_why: "An update from the course folder doesn't hold or post grades."
 - id: grader-print
   command: lib/tools/grader_print.py
   effect: local_write

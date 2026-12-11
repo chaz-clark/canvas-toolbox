@@ -112,8 +112,7 @@ def test_a_skill_gets_a_generated_table_and_keeps_its_prose(tmp_path):
     text = out[tmp_path / "skills/s/SKILL.md"]
     assert text.startswith("# Skill\n\nProse stays.\n")
     assert "| `a.py` | Lists the course's assignments. | doesn't | no |" in text
-    assert ("| `b.py` | Moves a due date in Canvas. | directly: Due dates for one student "
-            "aren't kept there. | yes |") in text
+    assert "| `b.py` | Moves a due date in Canvas. | directly in Canvas | yes |" in text
     assert text.count(pc.TOOLS_START) == 1 and text.count(pc.TOOLS_END) == 1
 
 

@@ -100,12 +100,15 @@ def test_every_canvas_writer_in_the_toolkit_has_its_route():
                 assert "canvas_route" not in tool, tool["command"]
 
 
-def test_only_the_update_and_files_it_reads_go_from_the_folder():
+def test_only_the_update_goes_from_the_folder():
+    """As #814 says: only the update sends the course folder to its own course. A tool
+    that sends a file it reads itself is direct (review: the home page builder replaced
+    the page without using the course folder's copy of it)."""
     folder = {t["command"].rsplit("/", 1)[-1] for pkg in pc.load_packages(ROOT)
               for t in pkg["tools"] if t.get("canvas_route") == "folder"}
     other = {t["command"].rsplit("/", 1)[-1] for pkg in pc.load_packages(ROOT)
              for t in pkg["tools"] if t.get("canvas_route") == "other_course"}
-    assert folder == {"canvas_sync.py", "canvas_quiz_questions.py", "course_homepage_build.py"}
+    assert folder == {"canvas_sync.py"}
     assert other == {"blueprint_sync.py", "course_mirror.py", "sync_to_new.py",
                      "canvas_pages.py"}
 
@@ -125,7 +128,25 @@ def test_the_skill_table_shows_the_route(tmp_path):
     text = pc.skill_tables(tmp_path, [pkg])[tmp_path / "skills/s/SKILL.md"]
     assert "| Tool | What it does | How it changes Canvas | Asks first, every time |" in text
     assert "| `a.py` | Lists the course's assignments. | doesn't | no |" in text
-    assert "| `b.py` | Sets module requirements. | directly: Not in the course folder. | yes |" \
-        in text
-    assert "| `c.py` | Updates the Blueprint. | in another course, from the course folder | yes |" \
-        in text
+    assert "| `b.py` | Sets module requirements. | directly in Canvas | yes |" in text
+    assert "| `c.py` | Updates the Blueprint. | in another course | yes |" in text
+
+
+@pytest.mark.parametrize("fields, code", [
+    ({}, "missing"),
+    ({"effect": "read", "approval": "none", "data_class": "none", "canvas_route": "folder"},
+     "not a writer"),
+    ({"canvas_route": "direct"}, "no reason"),
+    ({"canvas_route": "folder", "canvas_route_why": "An update sends this as it is."},
+     "reason not direct"),
+])
+def test_the_schema_alone_requires_the_route(tmp_path, fields, code):
+    """Something that checks only the schema (the desktop app's copy) refuses it too."""
+    import jsonschema
+    schema, _ = pv.load_schema(pv.PACKAGE_SCHEMA)
+    tool = {"id": "t", "command": "lib/tools/t.py", "effect": "canvas_content_write",
+            "data_class": "course_content", "approval": "always",
+            "summary": "Sets module requirements in Canvas.", "skill": "s", **fields}
+    items = schema["properties"]["tools"]["items"]
+    assert list(jsonschema.Draft202012Validator(
+        {**items, "$defs": schema["$defs"]}).iter_errors(tool)), code

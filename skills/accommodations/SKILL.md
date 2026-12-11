@@ -121,10 +121,10 @@ What each tool does for the course, how it changes Canvas (from the course folde
 
 | Tool | What it does | How it changes Canvas | Asks first, every time |
 |---|---|---|---|
-| `apply_sas_accommodations.py` | Applies the accommodations in a student's accessibility letter to the course's quizzes and assignments. | directly: A change for one student isn't kept in the course folder. | yes |
-| `exempt_by_date.py` | Excuses one student from the assignments due before a date, or from the ones named. | directly: A change for one student isn't kept in the course folder. | yes |
-| `fix_group_override_recalc.py` | Makes Canvas recalculate due date overrides that aren't reaching students. | directly: Due date overrides aren't kept in the course folder. | yes |
-| `student_late_accommodation.py` | Lets one student submit late on the assignments the instructor chooses. | directly: A change for one student isn't kept in the course folder. | yes |
-| `student_quiz_time_extension.py` | Gives one student a time extension on timed quizzes. | directly: A change for one student isn't kept in the course folder. | yes |
-| `submit_on_behalf.py` | Submits files for a student who couldn't submit them. | directly: A student's submission isn't kept in the course folder. | yes |
+| `apply_sas_accommodations.py` | Applies the accommodations in a student's accessibility letter to the course's quizzes and assignments. | directly in Canvas | yes |
+| `exempt_by_date.py` | Excuses one student from the assignments due before a date, or from the ones named. | directly in Canvas | yes |
+| `fix_group_override_recalc.py` | Makes Canvas recalculate due date overrides that aren't reaching students. | directly in Canvas | yes |
+| `student_late_accommodation.py` | Lets one student submit late on the assignments the instructor chooses. | directly in Canvas | yes |
+| `student_quiz_time_extension.py` | Gives one student a time extension on timed quizzes. | directly in Canvas | yes |
+| `submit_on_behalf.py` | Submits files for a student who couldn't submit them. | directly in Canvas | yes |
 <!-- /canvas-toolbox:tools -->
