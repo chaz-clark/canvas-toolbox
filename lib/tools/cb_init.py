@@ -897,11 +897,23 @@ def step_10_gitignore(*, course_root: Path, is_subdir: bool, mode: str,
     # subfolder; cb_flatten.py already writes its own sentinel-delimited block
     # for the flattened toolkit files (283+ exact paths, never this blanket).
     nested_line = "canvas-toolbox/\n" if is_subdir else ""
+
+    # Step 3 adds `.env` to .gitignore before writing the .env (#462), creating
+    # it when missing; a file holding only that line is setup's own, so fill it
+    # in (#693). Any other .gitignore is the course's: leave it alone.
+    only_env = (gitignore_path.exists() and
+                gitignore_path.read_text(encoding="utf-8").split() == [".env"])
+    # A brand-new course folder gets the new folder names (#827): no .gitignore of
+    # its own yet and no folder by an old name. A fresh clone of an existing course
+    # has its committed .gitignore, so it keeps the names it has.
+    new_names = ((not gitignore_path.exists() or only_env)
+                 and not any((course_root / n).is_dir() for n in _folders.OLD.values()))
+    names = _folders.NEW if new_names else _folders.OLD
     gitignore_content = f""".env
 {nested_line}handoffs/
-course/
-course_ref/
-course_src/
+{names["canvas"]}/
+{names["instructor"]}/
+{names["text"]}/
 .canvas/
 grading/
 quality_report.md
@@ -910,11 +922,6 @@ quality_report.md
     from _grading_area import describe, ensure_grading_area  # #653
     grading_line = describe(ensure_grading_area(course_root, apply=not check_only))
 
-    # Step 3 adds `.env` to .gitignore before writing the .env (#462), creating
-    # it when missing; a file holding only that line is setup's own, so fill it
-    # in (#693). Any other .gitignore is the course's: leave it alone.
-    only_env = (gitignore_path.exists() and
-                gitignore_path.read_text(encoding="utf-8").split() == [".env"])
     if gitignore_path.exists() and not only_env:
         print(f"Step 10/14: ✓ .gitignore exists at {gitignore_path} — skipping.")
         print(f"  {grading_line}")
@@ -922,11 +929,19 @@ quality_report.md
 
     if check_only:
         print(f"Step 10/14: would create .gitignore at {gitignore_path}")
+        if new_names:
+            print("  and the folders " + ", ".join(f"{_folders.NEW[k]}/" for k in
+                                                  ("canvas", "text", "instructor")))
         print(f"  {grading_line}")
         return True
 
     gitignore_path.write_text(gitignore_content, encoding="utf-8")
     print(f"  ✓ Created .gitignore at {gitignore_path}")
+    if new_names:
+        _folders.make_new_folders(course_root)
+        print(f"  ✓ Made {_folders.NEW['canvas']}/ (Canvas's copy, don't edit), "
+              f"{_folders.NEW['text']}/ (the pages you edit) and "
+              f"{_folders.NEW['instructor']}/ (your own files, never sent to Canvas)")
     print(f"  {grading_line}")
     return True
 

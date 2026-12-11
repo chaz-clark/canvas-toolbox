@@ -407,7 +407,7 @@ def test_step_10_runs_for_flat_adopter_not_just_nested(tmp_path):
                            check_only=False)
     assert ok
     content = (tmp_path / ".gitignore").read_text(encoding="utf-8")
-    assert "course/" in content and "grading/" in content
+    assert "canvas-copy/" in content and "grading/" in content  # new names (#827)
     assert "canvas-toolbox/" not in content  # no such folder in flat layout
 
 
@@ -851,7 +851,7 @@ def test_step10_fills_in_a_gitignore_holding_only_env(tmp_path):
     assert step_10_gitignore(course_root=tmp_path, is_subdir=True, mode="adopter",
                              check_only=False)
     lines = (tmp_path / ".gitignore").read_text().split()
-    assert {".env", "canvas-toolbox/", "course/", "handoffs/", ".canvas/"} <= set(lines)
+    assert {".env", "canvas-toolbox/", "canvas-copy/", "handoffs/", ".canvas/"} <= set(lines)
 
 
 def test_step10_leaves_a_courses_own_gitignore_alone(tmp_path):

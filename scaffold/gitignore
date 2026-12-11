@@ -6,6 +6,11 @@ canvas_toolbox/
 course/
 blueprint_course/
 course_src/
+# the same folders by their new names (#824)
+canvas-copy/
+blueprint-copy/
+course-text/
+instructor-files/
 
 # Canvas ID indexes and push logs — course-specific, never committed
 .canvas/

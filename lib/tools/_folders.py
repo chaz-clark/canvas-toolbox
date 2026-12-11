@@ -8,7 +8,9 @@
 A course folder uses one set of names. One new folder is enough to mean the new set;
 if any old folder exists too, a tool stops before changing anything, because a mix is
 how an edit ends up in the folder the update doesn't send. A folder with neither
-keeps the old names until new course folders get the new ones (#827).
+keeps the old names: a fresh clone of an existing course whose folders are all
+gitignored has neither, and must not switch. A brand-new course folder gets the new
+names because setup makes them (make_new_folders, #827).
 
 Every tool asks this module instead of naming the folders itself.
 """
@@ -62,3 +64,36 @@ def folder(kind: str, root: Path | str = ".") -> Path:
 def check(root: Path | str = ".") -> None:
     """Stop if the course folder mixes the old and the new names."""
     names(root)
+
+
+# What each new folder says about itself (#827). course-text/ gets none: a Markdown
+# file there with no page in Canvas is reported as one (#672).
+READMES = {
+    "canvas": (
+        "# Canvas copy\n\n"
+        "This is Canvas's copy of your course, exactly as Canvas has it. A refresh from "
+        "Canvas replaces what's here, so don't edit these files: edit the pages in "
+        "`course-text/`, and Canvas is updated from there.\n"),
+    "instructor": (
+        "# Instructor files\n\n"
+        "Your own files for this course: answer keys, drafts of assignments before they "
+        "go into Canvas, teaching notes, templates and helper scripts. A course update "
+        "never sends anything from this folder to Canvas, and a refresh never changes "
+        "it. A file reaches Canvas only if you choose to upload it to Canvas Files.\n"),
+}
+
+
+def make_new_folders(root: Path | str) -> list[Path]:
+    """Make the new course-content folders (not the Blueprint copy, which the Blueprint
+    update makes), each README written once. Returns the folders made."""
+    root = Path(root)
+    made = []
+    for kind in ("canvas", "text", "instructor"):
+        path = root / NEW[kind]
+        if not path.is_dir():
+            path.mkdir(parents=True)
+            made.append(path)
+        readme = path / "README.md"
+        if kind in READMES and not readme.exists():
+            readme.write_text(READMES[kind], encoding="utf-8")
+    return made
