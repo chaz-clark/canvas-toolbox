@@ -56,16 +56,16 @@ def course(tmp_path):
 
 
 def _run(root: Path, *args: str) -> int:
-    return m.main(["--root", str(root), *args])
+    return m.main(["--course-root", str(root), *args])
 
 
 def test_the_preview_shows_the_move_and_changes_nothing(course, capsys):
     before = _git(course, "status", "--porcelain")
     assert _run(course) == 0
     out = capsys.readouterr().out
-    assert "Would move course_src/ -> course-text/" in out
-    assert "Would move master/course/ -> master/canvas-copy/" in out
-    assert "course/  ->  canvas-copy/" in out and "--apply" in out
+    assert "Will move course_src/ to course-text/" in out
+    assert "Will move master/course/ to master/canvas-copy/" in out
+    assert "new in .gitignore" in out and "--apply only after they say yes" in out
     assert (course / "course").is_dir() and not (course / "canvas-copy").exists()
     assert _git(course, "status", "--porcelain") == before
 
@@ -156,4 +156,80 @@ def test_a_courses_own_readme_is_kept_and_said_so(course, capsys):
     assert _run(course) == 0
     assert "Will keep the course's own course_ref/README.md" in capsys.readouterr().out
     _run(course, "--apply")
+    assert "Kept the course's own instructor-files/README.md" in capsys.readouterr().out
     assert (course / "instructor-files/README.md").read_text() == "# course_ref/\nour own notes\n"
+
+
+# ── the review's reproductions (#828): each one stops or puts everything back ─────
+
+def _snapshot(root: Path) -> dict:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*")
+            if p.is_file() and ".git" not in p.relative_to(root).parts}
+
+
+def _put_back(root: Path, capsys, says: str) -> None:
+    before = _snapshot(root), _git(root, "status", "--porcelain")
+    assert _run(root, "--apply") == 1
+    out = capsys.readouterr().out
+    assert "Nothing was moved" in out and says in out, out
+    assert (_snapshot(root), _git(root, "status", "--porcelain")) == before
+
+
+def test_a_file_git_lists_but_a_refresh_moved_aside_stops_it_first(course, capsys):
+    (course / "course_src/week-1/welcome.md").unlink()
+    _put_back(course, capsys, "git still lists 1 file(s) in course_src/")
+
+
+def test_a_wildcard_ignore_line_it_cant_carry_over_puts_everything_back(course, capsys):
+    _write(course / ".gitignore", "course*/\n.canvas/\n")
+    _write(course / "course_ref/key.md", "answers\n")
+    _put_back(course, capsys, "instructor-files/key.md: git ignored it before, not after")
+
+
+def test_a_local_only_pattern_it_cant_carry_over_puts_everything_back(course, capsys):
+    _write(course / ".claude/local_only.txt", "(course_src|course_ref)/answer\n")
+    _put_back(course, capsys, "instructor-files/answer-key.md: the local-only check")
+
+
+def test_an_old_name_somewhere_the_move_doesnt_reach_puts_everything_back(course, capsys):
+    _write(course / ".gitignore", "course/\n.canvas/\n**/course_ref/\n")
+    _write(course / "archive/course_ref/key2.md", "old answers\n")
+    _put_back(course, capsys, "archive/course_ref/key2.md: git ignored it before")
+
+
+def test_a_subfolders_ignore_file_and_gits_exclude_file_follow(course):
+    _write(course / "master/.gitignore", "course/\n")
+    _write(course / ".gitignore", ".canvas/\n")
+    (course / ".git/info/exclude").write_text("course/\n")
+    assert _run(course, "--apply") == 0
+    assert (course / "master/.gitignore").read_text() == "canvas-copy/\n"
+    assert (course / ".git/info/exclude").read_text() == "canvas-copy/\n"
+    status = _git(course, "status", "--porcelain", "--untracked-files=all")
+    assert "canvas-copy" not in status
+
+
+def test_the_courses_choice_wins_over_the_starters_new_name_lines(course):
+    _write(course / ".gitignore", "course/\n.canvas/\n# the same folders by their new "
+                                  "names (#824)\ncanvas-copy/\ninstructor-files/\n")
+    assert _run(course, "--apply") == 0
+    assert (course / ".gitignore").read_text() == "canvas-copy/\n.canvas/\n"
+    assert subprocess.run(["git", "check-ignore", "-q", "instructor-files/answer-key.md"],
+                          cwd=course).returncode == 1
+
+
+def test_windows_line_endings_and_backslash_paths_are_kept(course):
+    _write(course / ".gitignore", "")
+    (course / ".gitignore").write_bytes(b"course/\r\n.canvas/\r\n")
+    _write(course / ".canvas/index.json", json.dumps(
+        {"files": {"course\\week-1\\welcome.html": {"markdown_path": "course_src\\w.md"}}}))
+    assert _run(course, "--apply") == 0
+    assert (course / ".gitignore").read_bytes() == b"canvas-copy/\r\n.canvas/\r\n"
+    index = json.loads((course / ".canvas/index.json").read_text())
+    assert index["files"] == {"canvas-copy\\week-1\\welcome.html":
+                              {"markdown_path": "course-text\\w.md"}}
+
+
+def test_a_subfolder_with_records_but_no_old_folder_still_gets_them_rewritten(course):
+    _write(course / "s1/.canvas/index.json", json.dumps(INDEX))
+    assert _run(course, "--apply") == 0
+    assert "canvas-copy/homepage.html" in (course / "s1/.canvas/index.json").read_text()
