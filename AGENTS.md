@@ -594,13 +594,13 @@ _Last updated: 2026-12-06._ Latest few releases only; full history in
 ## Domain terms
 
 The project's words, one meaning each: [`knowledge/glossary.md`](knowledge/glossary.md).
-How the course terms map to settings and folders:
+One course folder holds them all, told apart by `.env` IDs:
 
-| Term | Setting | Folder |
+| Term | Setting | Local copy |
 |---|---|---|
-| **Master** | `MASTER_COURSE_ID` | `master/` |
-| **Blueprint** | `BLUEPRINT_COURSE_ID` | `blueprint/` |
-| **Course Section** (S1, S2…) | `S1_COURSE_ID`… | `s1/`, `s2/` |
+| **Master** | `MASTER_COURSE_ID` | `course/` + `course_src/` (for `CANVAS_COURSE_ID`) |
+| **Blueprint** | `BLUEPRINT_COURSE_ID` | `blueprint_course/` |
+| **Course Section** (S1, S2…) | `S1_COURSE_ID`… | none |
 
 ---
 
