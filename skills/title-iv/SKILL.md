@@ -64,11 +64,11 @@ engagement" evolve.
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
 
-What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
+What each tool does for the course, how it changes Canvas (from the course folder, directly, or in another course), and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
 
-| Tool | What it does | Asks first, every time |
-|---|---|---|
-| `ai_engagement_classifier.py` | Sorts a student's AI chat transcript into engagement categories from a swappable taxonomy. | no |
-| `course_engagement_audit.py` | Finds each student's last date of academic engagement and reports who may be an unofficial withdrawal or unofficial fail. | no |
-| `update_title_iv_snapshot.py` | Saves the current federal Title IV sources the engagement audit cites. | no |
+| Tool | What it does | How it changes Canvas | Asks first, every time |
+|---|---|---|---|
+| `ai_engagement_classifier.py` | Sorts a student's AI chat transcript into engagement categories from a swappable taxonomy. | doesn't | no |
+| `course_engagement_audit.py` | Finds each student's last date of academic engagement and reports who may be an unofficial withdrawal or unofficial fail. | doesn't | no |
+| `update_title_iv_snapshot.py` | Saves the current federal Title IV sources the engagement audit cites. | doesn't | no |
 <!-- /canvas-toolbox:tools -->

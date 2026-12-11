@@ -78,10 +78,10 @@ idempotent `peer_review_assign.py` tool.
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
 
-What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
+What each tool does for the course, how it changes Canvas (from the course folder, directly, or in another course), and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
 
-| Tool | What it does | Asks first, every time |
-|---|---|---|
-| `github_actions_setup.py` | Copies the course's Canvas connection settings into its GitHub repository, so scheduled peer-review pairing can run there. | yes |
-| `peer_review_schedule.py` | Checks whether a scheduled peer-review pairing is due, and pairs reviewers when it is. | yes |
+| Tool | What it does | How it changes Canvas | Asks first, every time |
+|---|---|---|---|
+| `github_actions_setup.py` | Copies the course's Canvas connection settings into its GitHub repository, so scheduled peer-review pairing can run there. | doesn't | yes |
+| `peer_review_schedule.py` | Checks whether a scheduled peer-review pairing is due, and pairs reviewers when it is. | directly: Peer-review settings and pairings aren't kept in the course folder. | yes |
 <!-- /canvas-toolbox:tools -->

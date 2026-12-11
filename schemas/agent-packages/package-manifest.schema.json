@@ -87,6 +87,16 @@
           "skill": {
             "$ref": "#/$defs/id",
             "description": "The id of the package skill that owns this tool (#781)."
+          },
+          "canvas_route": {
+            "enum": ["folder", "direct", "other_course"],
+            "description": "Required on a tool that changes Canvas, and only there (#814): folder = from the course folder, to this course; other_course = from the course folder, to another course; direct = calls Canvas itself."
+          },
+          "canvas_route_why": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 200,
+            "description": "Required with canvas_route: direct, and only there (#814): one plain sentence on why the change can't go through the course folder; no tool or flag names."
           }
         },
         "required": ["id", "command", "effect", "data_class", "approval", "summary", "skill"]

@@ -230,39 +230,39 @@ byte-for-byte) for re-import via the Canvas UI.
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
 
-What each tool does for the course, and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
+What each tool does for the course, how it changes Canvas (from the course folder, directly, or in another course), and whether it asks the instructor first every time (a tool that changes Canvas asks before each change).
 
-| Tool | What it does | Asks first, every time |
-|---|---|---|
-| `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | yes |
-| `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | no |
-| `blueprint_sync.py` | Updates the Blueprint so it matches the Master's course folder. | yes |
-| `canvas_pages.py` | Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page. | yes |
-| `canvas_quiz_questions.py` | Replaces or lists a Classic Quiz's questions from a questions file in the course folder. | yes |
-| `canvas_shell_create.py` | Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it. | yes |
-| `canvas_sync.py` | Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh. | yes |
-| `cb_snapshot.py` | Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from. | yes |
-| `clo_catalog_import.py` | Reads the course's learning outcomes from the institution's catalog and creates them as outcomes in Canvas. | yes |
-| `content_fetch.py` | Reads a page or module as a student would see it, with answer keys left out. | no |
-| `course_homepage_build.py` | Builds the course home page in Canvas from a schedule file. | yes |
-| `course_mirror.py` | Makes a second Canvas course match this course folder, matching items by title. | yes |
-| `export_imscc.py` | Exports the course from Canvas as a Common Cartridge file. | yes |
-| `grader_quiz_mirror.py` | Copies New Quizzes as unpublished Classic Quizzes so each student's answers can be read for grading. | yes |
-| `grading_scheme_setup.py` | Creates a grading scheme in Canvas and reads it back to confirm it. | yes |
-| `imscc_adjust_dates.py` | Moves every date in a Common Cartridge file by a number of days, for a new term. | no |
-| `imscc_record.py` | Writes the course folder's edits back into its Common Cartridge file. | no |
-| `module_settings_sync.py` | Sets module prerequisites and requirements, without touching any content. | yes |
-| `module_structure_diff.py` | Shows where the Blueprint's and the Master's module prerequisites and requirements differ. | no |
-| `new_quiz_crud_probe.py` | Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed. | yes |
-| `offline_import.py` | Brings a Common Cartridge export into the course folder for editing offline. | no |
-| `peer_review_assign.py` | Makes each group member a peer reviewer of their groupmates on an individual assignment. | yes |
-| `peer_review_setup.py` | Creates a peer-reviewed assignment with a rubric for the ratings. | yes |
-| `rubric_clone_without_criterion.py` | Changes a shared rubric for some assignments only, by giving them a copy without one criterion. | yes |
-| `sandbox_new_quiz_fixtures.py` | Adds or removes a sample New Quiz in a sandbox course for testing. | yes |
-| `sync_to_new.py` | Builds a new Canvas course from this course folder, for a new term or when the old course is gone. | yes |
-| `update_reminder.py` | Asks whether to update Canvas when course changes are waiting in the course folder. | no |
-| `validate_blueprint_sync.py` | Checks that the Course Sections match the Blueprint after they were updated from it. | no |
-| `validate_imscc.py` | Checks a Common Cartridge file for problems Canvas would skip without saying so on import. | no |
+| Tool | What it does | How it changes Canvas | Asks first, every time |
+|---|---|---|---|
+| `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | directly: It repairs copies of pages in the Blueprint and Course Sections, which the course folder doesn't hold. | yes |
+| `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | doesn't | no |
+| `blueprint_sync.py` | Updates the Blueprint so it matches the Master's course folder. | in another course, from the course folder | yes |
+| `canvas_pages.py` | Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page. | in another course, from the course folder | yes |
+| `canvas_quiz_questions.py` | Replaces or lists a Classic Quiz's questions from a questions file in the course folder. | from the course folder | yes |
+| `canvas_shell_create.py` | Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it. | directly: An update only changes items Canvas already has, so a new item is created in Canvas first. | yes |
+| `canvas_sync.py` | Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh. | from the course folder | yes |
+| `cb_snapshot.py` | Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from. | directly: Canvas makes the export itself; nothing in the course folder is sent. | yes |
+| `clo_catalog_import.py` | Reads the course's learning outcomes from the institution's catalog and creates them as outcomes in Canvas. | directly: Learning outcomes aren't kept in the course folder. | yes |
+| `content_fetch.py` | Reads a page or module as a student would see it, with answer keys left out. | doesn't | no |
+| `course_homepage_build.py` | Builds the course home page in Canvas from a schedule file. | from the course folder | yes |
+| `course_mirror.py` | Makes a second Canvas course match this course folder, matching items by title. | in another course, from the course folder | yes |
+| `export_imscc.py` | Exports the course from Canvas as a Common Cartridge file. | directly: Canvas makes the export itself; nothing in the course folder is sent. | yes |
+| `grader_quiz_mirror.py` | Copies New Quizzes as unpublished Classic Quizzes so each student's answers can be read for grading. | directly: The copies are made for grading only and aren't kept in the course folder. | yes |
+| `grading_scheme_setup.py` | Creates a grading scheme in Canvas and reads it back to confirm it. | directly: Grading schemes aren't kept in the course folder. | yes |
+| `imscc_adjust_dates.py` | Moves every date in a Common Cartridge file by a number of days, for a new term. | doesn't | no |
+| `imscc_record.py` | Writes the course folder's edits back into its Common Cartridge file. | doesn't | no |
+| `module_settings_sync.py` | Sets module prerequisites and requirements, without touching any content. | directly: Module prerequisites and requirements aren't kept in the course folder. | yes |
+| `module_structure_diff.py` | Shows where the Blueprint's and the Master's module prerequisites and requirements differ. | doesn't | no |
+| `new_quiz_crud_probe.py` | Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed. | directly: It works in a sandbox course, not from this course's folder. | yes |
+| `offline_import.py` | Brings a Common Cartridge export into the course folder for editing offline. | doesn't | no |
+| `peer_review_assign.py` | Makes each group member a peer reviewer of their groupmates on an individual assignment. | directly: Peer-review settings and pairings aren't kept in the course folder. | yes |
+| `peer_review_setup.py` | Creates a peer-reviewed assignment with a rubric for the ratings. | directly: Peer-review settings and pairings aren't kept in the course folder. | yes |
+| `rubric_clone_without_criterion.py` | Changes a shared rubric for some assignments only, by giving them a copy without one criterion. | directly: Rubrics aren't kept in the course folder. | yes |
+| `sandbox_new_quiz_fixtures.py` | Adds or removes a sample New Quiz in a sandbox course for testing. | directly: It works in a sandbox course, not from this course's folder. | yes |
+| `sync_to_new.py` | Builds a new Canvas course from this course folder, for a new term or when the old course is gone. | in another course, from the course folder | yes |
+| `update_reminder.py` | Asks whether to update Canvas when course changes are waiting in the course folder. | doesn't | no |
+| `validate_blueprint_sync.py` | Checks that the Course Sections match the Blueprint after they were updated from it. | doesn't | no |
+| `validate_imscc.py` | Checks a Common Cartridge file for problems Canvas would skip without saying so on import. | doesn't | no |
 <!-- /canvas-toolbox:tools -->
 
 <!-- GENERATED by lib/tools/generate_adapters.py from skills/course-build/SKILL.md — do not edit this copy directly; edit the canonical file and regenerate. schema_version: 1 -->

@@ -102,7 +102,8 @@ def _pkg(tmp_path, body="# Skill\n\nProse stays.\n"):
         {"id": "a", "command": "lib/tools/a.py", "effect": "read", "approval": "none",
          "skill": "s", "summary": "Lists the course's assignments."},
         {"id": "b", "command": "lib/tools/b.py", "effect": "canvas_content_write",
-         "approval": "always", "skill": "s", "summary": "Moves a due date in Canvas."}]}
+         "approval": "always", "skill": "s", "summary": "Moves a due date in Canvas.",
+         "canvas_route": "direct", "canvas_route_why": "Due dates for one student aren't kept there."}]}
 
 
 def test_a_skill_gets_a_generated_table_and_keeps_its_prose(tmp_path):
@@ -110,8 +111,9 @@ def test_a_skill_gets_a_generated_table_and_keeps_its_prose(tmp_path):
     out = pc.skill_tables(tmp_path, [pkg])
     text = out[tmp_path / "skills/s/SKILL.md"]
     assert text.startswith("# Skill\n\nProse stays.\n")
-    assert "| `a.py` | Lists the course's assignments. | no |" in text
-    assert "| `b.py` | Moves a due date in Canvas. | yes |" in text
+    assert "| `a.py` | Lists the course's assignments. | doesn't | no |" in text
+    assert ("| `b.py` | Moves a due date in Canvas. | directly: Due dates for one student "
+            "aren't kept there. | yes |") in text
     assert text.count(pc.TOOLS_START) == 1 and text.count(pc.TOOLS_END) == 1
 
 

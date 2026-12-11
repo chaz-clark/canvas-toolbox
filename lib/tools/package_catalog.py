@@ -60,15 +60,29 @@ def _asks_every_time(tool: dict) -> bool:
     return tool["approval"] != "none" or tool["command"].rsplit("/", 1)[-1] in _ALWAYS_ASK
 
 
+def _route(tool: dict) -> str:
+    """How the tool changes Canvas, for the skill table (#814)."""
+    route = tool.get("canvas_route")
+    if route == "folder":
+        return "from the course folder"
+    if route == "other_course":
+        return "in another course, from the course folder"
+    if route == "direct":
+        return f"directly: {tool.get('canvas_route_why', '')}".strip()
+    return "doesn't"
+
+
 def _skill_section(tools: list[dict]) -> str:
     rows = "\n".join(
         f"| `{t['command'].rsplit('/', 1)[-1]}` | {t['summary'].replace('|', '/')} | "
-        f"{'yes' if _asks_every_time(t) else 'no'} |"
+        f"{_route(t).replace('|', '/')} | {'yes' if _asks_every_time(t) else 'no'} |"
         for t in sorted(tools, key=lambda t: t["command"]))
     return (f"{TOOLS_START}\n## Tools for this kind of work\n\n"
-            "What each tool does for the course, and whether it asks the instructor first "
-            "every time (a tool that changes Canvas asks before each change).\n\n"
-            "| Tool | What it does | Asks first, every time |\n|---|---|---|\n"
+            "What each tool does for the course, how it changes Canvas (from the course "
+            "folder, directly, or in another course), and whether it asks the instructor "
+            "first every time (a tool that changes Canvas asks before each change).\n\n"
+            "| Tool | What it does | How it changes Canvas | Asks first, every time |\n"
+            "|---|---|---|---|\n"
             f"{rows}\n{TOOLS_END}\n")
 
 

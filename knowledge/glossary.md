@@ -448,6 +448,10 @@ _Avoid_: Plugin, module
 One plain sentence about what a tool does for the course, with no tool or flag names, kept in the tool's agent package entry. With the skill that owns the tool, it's what an agent picks a tool by and what the catalog and the desktop app show.
 _Avoid_: Tool description (for this field), docstring
 
+**Canvas route**:
+How a tool that changes Canvas does it, kept in its agent package entry (`canvas_route`, #814): from the course folder to this course (folder), from the course folder to another course (other_course), or directly, calling Canvas itself for what the course folder doesn't hold, such as module requirements, rubrics, grades or a change for one student (direct, with a one-sentence reason). It tells an agent whether a change is made by editing the course folder or by running the tool, and each skill's tool table shows it.
+_Avoid_: API route, write path, channel
+
 **Capability notice**:
 What a toolkit update shows when an agent package can now do more (a new tool that can change Canvas or something outside Canvas, a new credential): a plain summary the agent passes on to the instructor. Since 2.20.0 (#413) it no longer waits for approval; instead, in Claude Code, every run that changes Canvas asks the instructor to allow it.
 _Avoid_: Capability consent (the old approval step), permission, opt-in
