@@ -69,17 +69,34 @@ def _on(root):
 
 # --- the rules -----------------------------------------------------------------------
 
+def _rules(course, decision):
+    path = course / al.CODEX_ASKS
+    text = path.read_text() if path.is_file() else ""
+    return [ln for ln in text.splitlines() if f'decision = "{decision}"' in ln]
+
+
+def _asks(course, tool):
+    return any(f"lib/tools/{tool}" in ln for ln in _rules(course, "prompt"))
+
+
+def _allows(course, tool):
+    return any(f"lib/tools/{tool}" in ln for ln in _rules(course, "allow"))
+
+
 def test_with_automatic_mode_on_the_covered_tools_stop_asking_and_the_rest_keep_asking(course):
     al.ensure_codex_asks(course, apply=True)
-    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()
+    assert _asks(course, "canvas_sync.py")
     am.turn_on(course)
     _live(course)
     al.ensure_codex_asks(course, apply=True)
     text = (course / al.CODEX_ASKS).read_text()
-    assert "canvas_sync.py" not in text and "student_late_accommodation.py" not in text
+    assert not _asks(course, "canvas_sync.py") and not _asks(course, "student_late_accommodation.py")
+    # Allowed, not left out: an allow rule runs it outside Codex's sandbox, where the
+    # toolkit can reach its package cache and Canvas (found live on a sandbox course).
+    assert _allows(course, "canvas_sync.py") and _allows(course, "student_late_accommodation.py")
     for kept in ("grader_push.py", "grader_push_comments.py", "github_actions_setup.py",
                  "automatic_mode.py"):
-        assert kept in text
+        assert _asks(course, kept) and not _allows(course, kept)
     assert "automatic mode is on" in text.lower()
 
 
@@ -88,10 +105,10 @@ def test_turning_it_on_and_off_rewrites_the_codex_rules_at_once(course, monkeypa
     monkeypatch.setattr(am, "_toolkit_subdir", lambda: "")
     _live(course)
     assert am.main(["--on"]) == 0
-    assert "canvas_sync.py" not in (course / al.CODEX_ASKS).read_text()
+    assert not _asks(course, "canvas_sync.py")
     assert "restart" in capsys.readouterr().out.lower()  # Codex reads its rules at start
     assert am.main(["--off"]) == 0
-    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()
+    assert _asks(course, "canvas_sync.py")
 
 
 def test_a_course_without_codex_gets_no_rules_file_from_the_switch(tmp_path, monkeypatch):
@@ -113,6 +130,7 @@ def test_codex_itself_reads_the_rules_that_way(course):  # Genchi Gembutsu: Code
         return subprocess.run(["codex", "execpolicy", "check", "--rules", rules, "--", *cmd],
                               capture_output=True, text=True, timeout=60).stdout
     assert '"prompt"' not in decision(*SYNC.split())
+    assert '"allow"' in decision(*SYNC.split())  # runs outside the sandbox, no prompt
     assert '"prompt"' in decision("uv", "run", "python", "lib/tools/grader_push.py", "--update")
 
 
@@ -271,22 +289,22 @@ def test_until_codex_runs_the_hook_the_rules_keep_asking(course):
     """Turning it on before the hook is installed or trusted must not open the door."""
     am.turn_on(course)
     al.ensure_codex_asks(course, apply=True)
-    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()  # no hook in hooks.json
+    assert _asks(course, "canvas_sync.py")  # no hook in hooks.json
     (course / ".codex" / "hooks.json").write_text('{"hooks": {"x": "automatic_codex.py"}}')
     al.ensure_codex_asks(course, apply=True)
-    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()  # named, never run
+    assert _asks(course, "canvas_sync.py")  # named, never run
 
 
 def test_a_changed_hooks_file_waits_for_the_hook_to_run_again(course):
     import os
     am.turn_on(course)
     _live(course)
-    assert "canvas_sync.py" not in (course / al.CODEX_ASKS).read_text()
+    assert not _asks(course, "canvas_sync.py")
     hooks = course / ".codex" / "hooks.json"
     later = ac._load(course)["hook_seen"] + 5
     os.utime(hooks, (later, later))  # the update changed the hooks: trust them again
     al.ensure_codex_asks(course, apply=True)
-    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()
+    assert _asks(course, "canvas_sync.py")
 
 
 def test_side_by_side_checks_allow_only_one_change(course):
@@ -330,7 +348,7 @@ def test_a_copy_made_while_on_stops_before_changing_canvas(course, capsys):
     assert am.stale_codex_rules(course)
     with pytest.raises(SystemExit):
         am.refuse_if_stale(course, ["lib/tools/canvas_sync.py", "--update"])
-    assert "canvas_sync.py" in (course / al.CODEX_ASKS).read_text()  # put right
+    assert _asks(course, "canvas_sync.py")  # put right
     assert not am.stale_codex_rules(course)
     am.refuse_if_stale(course, ["lib/tools/canvas_sync.py", "--update"])  # now it just runs
 

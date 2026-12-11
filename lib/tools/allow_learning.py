@@ -366,8 +366,10 @@ def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
     return ("added for " if apply else "would add for ") + " and ".join(changed) + tail
 
 
-def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox") -> str:
-    """The Codex rules that make every run of these tools ask, in each way the
+def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox",
+                    decision: str = "prompt", why: str = "", head: str | None = None) -> str:
+    """The Codex rules that make every run of these tools ask (or, with decision
+    "allow", run outside Codex's sandbox without asking), in each way the
     toolkit is run: flat (`lib/tools/`) and nested (`<toolkit folder>/lib/tools/`),
     with `./` or Windows backslashes, through `uv run` (with or without `python`,
     common uv options, `--project`), or straight through python, python3 or py.
@@ -388,13 +390,14 @@ def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox") -
         [py, paths],
         [["py"], ["-3"], paths],
     ]
-    why = ("This changes Canvas, or copies settings outside it: the instructor "
-           "decides each time (canvas-toolbox).")
-    head = ("# Written by canvas-toolbox's toolkit update (#782) and rewritten whole by "
-            "each one: edits here are replaced.\n# Every tool that changes Canvas asks "
-            "in Codex, even after an \"always approve\".\n")
+    why = why or ("This changes Canvas, or copies settings outside it: the instructor "
+                  "decides each time (canvas-toolbox).")
+    if head is None:
+        head = ("# Written by canvas-toolbox's toolkit update (#782) and rewritten whole by "
+                "each one: edits here are replaced.\n# Every tool that changes Canvas asks "
+                "in Codex, even after an \"always approve\".\n")
     return head + "".join(
-        f"prefix_rule(pattern = {json.dumps(pat)}, decision = \"prompt\", "
+        f"prefix_rule(pattern = {json.dumps(pat)}, decision = {json.dumps(decision)}, "
         f"justification = {json.dumps(why)})\n" for pat in patterns)
 
 
@@ -406,8 +409,11 @@ def codex_writers() -> set[str]:
     return set(CANVAS_WRITERS) | set(OUTSIDE_WRITERS) | {"grader_push.py", "automatic_mode.py"}
 
 
-AUTOMATIC_MARK = ("# Automatic mode is on for this course (#784): the tools it covers aren't "
-                  "listed; a hook allows one change per instructor message.\n")
+AUTOMATIC_MARK = ("# Automatic mode is on for this course (#784): the tools it covers run "
+                  "without asking, outside Codex's sandbox (where they can reach Canvas); "
+                  "a hook allows one change per instructor message.\n")
+_AUTOMATIC_WHY = ("Automatic mode is on: the instructor said yes in chat, and a hook allows "
+                  "one change per message (canvas-toolbox).")
 
 
 def automatic_covered() -> set[str]:
@@ -432,7 +438,10 @@ def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-too
         writers -= automatic_covered()
     text = codex_ask_rules(writers, toolkit_subdir)
     if dropped:
-        text += AUTOMATIC_MARK
+        # Allowed, not left out: a run no rule matches stays in Codex's sandbox, where
+        # the toolkit can't reach its package cache or Canvas (found live, #784).
+        text += AUTOMATIC_MARK + codex_ask_rules(automatic_covered(), toolkit_subdir,
+                                                 "allow", _AUTOMATIC_WHY, head="")
     path = Path(root, CODEX_ASKS)
     try:
         current = path.read_text(encoding="utf-8") if path.is_file() else None
