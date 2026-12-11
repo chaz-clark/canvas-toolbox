@@ -20,10 +20,10 @@ submission_types, ...), so a list of these dicts is a drop-in for an API
 from __future__ import annotations
 
 import json
-import _folders  # #826: the course folder's folders, old names or new
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import _folders  # #826: the course folder's folders, old names or new
 
 
 def default_course_dir() -> str:

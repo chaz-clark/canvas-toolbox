@@ -36,7 +36,8 @@ import os
 import sys
 from pathlib import Path
 
-from _sync_state import COURSE_DIR, INDEX_PATH, _file_hash, pending_changes
+import _folders  # #826: the course folder's folders, old names or new
+from _sync_state import INDEX_PATH, _file_hash, pending_changes
 
 STATE = Path(".canvas/update_reminder.json")
 _NAMED = 5  # items named in the question; the rest are counted
@@ -82,7 +83,8 @@ def waiting() -> list[tuple[str, str, str]]:
 
 def _course_name() -> str:
     try:
-        name = json.loads((COURSE_DIR / "_course.json").read_text(encoding="utf-8"))
+        # Resolved here, after hook() changes to the course folder (#826 review).
+        name = json.loads((_folders.folder("canvas") / "_course.json").read_text(encoding="utf-8"))
         return name.get("name") or "this course"
     except (OSError, ValueError, AttributeError):
         return "this course"

@@ -36,10 +36,11 @@ def names(root: Path | str = ".") -> dict[str, str]:
     old, new = _found(root, OLD), _found(root, NEW)
     if old and new:
         raise MixedFolderNames(
-            "This course folder has folders by both the old and the new names ("
-            + ", ".join(f"{n}/" for n in old) + " and " + ", ".join(f"{n}/" for n in new)
-            + "), so nothing was changed. Keep one set: move what's in the old folders "
-            "into the new ones, or ask for help moving the course folder.")
+            "Nothing was changed: this course folder has folders by both the old and the "
+            "new names, and a course folder uses one set or the other. Ask the instructor "
+            "which set holds the current course before anything is moved or removed. "
+            "Old: " + ", ".join(f"{n}/" for n in old) + ". New: "
+            + ", ".join(f"{n}/" for n in new) + ".")
     return dict(NEW if new else OLD)
 
 

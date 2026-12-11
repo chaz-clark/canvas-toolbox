@@ -63,7 +63,9 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
 
     Returns a list of (label, filepath) for whatever is dirty.
     """
-    course_path = Path(course_path) if course_path is not None else COURSE_DIR / "_course.json"
+    # Resolved now, not at import: a hook may change to the course folder after importing.
+    course_path = (Path(course_path) if course_path is not None
+                   else _folders.folder("canvas") / "_course.json")
     changes = []
 
     for label, key in (("Homepage", "homepage"), ("Syllabus", "syllabus")):

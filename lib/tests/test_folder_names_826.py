@@ -57,7 +57,7 @@ def test_both_sets_stop_and_say_which_folders(tmp_path, old, new):
         _folders.names(tmp_path)
     message = str(stop.value)
     assert f"{old}/" in message and f"{new}/" in message
-    assert "nothing was changed" in message
+    assert "nothing was changed" in message.lower()
     assert isinstance(stop.value, SystemExit)
 
 
@@ -101,7 +101,7 @@ def test_the_update_tool_stops_in_a_mixed_folder_before_changing_anything(tmp_pa
                          capture_output=True, text=True, timeout=60,
                          env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
     assert out.returncode != 0
-    assert "nothing was changed" in (out.stdout + out.stderr)
+    assert "nothing was changed" in (out.stdout + out.stderr).lower()
     assert sorted(p.name for p in tmp_path.iterdir()) == before
 
 
@@ -114,7 +114,48 @@ def test_the_audits_read_the_new_folder(tmp_path):
 def test_the_audits_stop_in_a_mixed_folder(tmp_path):
     _dirs(tmp_path, "course", "canvas-copy")
     out = _run(tmp_path, "import _course_loader as c; c.default_course_dir()")
-    assert out.returncode != 0 and "nothing was changed" in out.stderr
+    assert out.returncode != 0 and "nothing was changed" in out.stderr.lower()
+
+
+def test_the_update_tool_builds_pages_into_the_new_folders(tmp_path):
+    """An offline step end to end in a new-name course folder: the Markdown in
+    course-text/ is built into canvas-copy/, and no old folder appears."""
+    import json
+    _dirs(tmp_path, "canvas-copy/week-1", "course-text/week-1", ".canvas")
+    (tmp_path / "course-text/week-1/welcome.md").write_text("# Welcome\n\nHello.\n")
+    (tmp_path / ".canvas/index.json").write_text(json.dumps({"files": {
+        "canvas-copy/week-1/welcome.html": {"type": "Page",
+                                            "markdown_path": "course-text/week-1/welcome.md"}}}))
+    out = subprocess.run([sys.executable, str(TOOLS / "canvas_sync.py"), "--build"], cwd=tmp_path,
+                         capture_output=True, text=True, timeout=60,
+                         env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)})
+    assert out.returncode == 0, out.stderr
+    assert "<h1" in (tmp_path / "canvas-copy/week-1/welcome.html").read_text()
+    assert not any((tmp_path / n).exists() for n in _folders.OLD.values())
+
+
+def test_the_reminder_finds_the_course_after_moving_to_it(tmp_path, monkeypatch):
+    """Review: the end-of-turn reminder imports from wherever the AI started, then
+    changes to the course folder; the folder must be looked up after the change."""
+    import json
+    import _sync_state
+    import update_reminder
+    _dirs(tmp_path, "canvas-copy", "course-text")
+    (tmp_path / "canvas-copy/_course.json").write_text(json.dumps({"name": "FAKE 101"}))
+    monkeypatch.chdir(tmp_path)
+    assert update_reminder._course_name() == "FAKE 101"
+    changes = _sync_state._special_file_changes({"course_hash": "an older hash"})
+    assert changes == [("Course", str(Path("canvas-copy") / "_course.json"))]
+
+
+def test_no_tool_hard_codes_a_new_folder_name():
+    """The same rule for the new names: only _folders spells them out as a folder."""
+    import re
+    pattern = re.compile(r"""["'](canvas-copy|course-text|instructor-files|blueprint-copy)/?["']""")
+    offenders = [f"{p.name}:{n}" for p in sorted(TOOLS.glob("*.py")) if p.name != "_folders.py"
+                 for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+                 if not line.lstrip().startswith("#") and pattern.search(line)]
+    assert offenders == []
 
 
 def test_no_tool_hard_codes_the_old_folder_names():
