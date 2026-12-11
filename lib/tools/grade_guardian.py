@@ -1452,10 +1452,35 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
 _WRITE_FLAG = re.compile(r"--update\b|--push\b")
 
 
+# A git or gh command whose quoted words are only recorded: a commit message, a tag or
+# note, an issue or PR title, body or comment (#779).
+_RECORDS_TEXT = re.compile(
+    r"\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:git\s+(?:-C\s+\S+\s+)?(?:commit|tag|notes)"
+    r"|gh\s+(?:pr|issue)\s+(?:create|edit|comment|review))\b")
+_QUOTED_TEXT = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+
+
+def _runnable(cmd: str) -> str:
+    """The command without text that is only written down (#779): a heredoc body
+    written as text (dropped by `_segments`, which keeps each command the shell runs in
+    it), and the quoted words of a git commit or a gh issue/PR command. A double-quoted
+    word that runs something (`$(…)`, backticks) stays: the shell runs it."""
+    out = []
+    for _, seg in _segments(cmd):
+        if _RECORDS_TEXT.match(seg):
+            seg = _QUOTED_TEXT.sub(
+                lambda m: m.group(0) if m.group(0)[0] == '"' and (
+                    "$(" in m.group(0) or "`" in m.group(0)) else '""', seg)
+        out.append(seg)
+    return "\n".join(out)
+
+
 def _grader_push_checkpoint(cmd: str) -> str | None:
     """Return 'push', 'review', 'correct' or 'release' if this command is a human-checkpoint
     moment, else None. --update (or --push) wins if both flags are present. 'release' is
-    grader_post_policy --release --apply (a dry run posts nothing)."""
+    grader_post_policy --release --apply (a dry run posts nothing). Text that is only
+    written down (a commit message, a PR body) is no checkpoint (#779)."""
+    cmd = _runnable(cmd)
     if "grader_post_policy" in cmd:
         if not re.search(r"--apply\b", cmd):
             return None                              # a preview changes nothing
@@ -1783,9 +1808,10 @@ def canvas_write_ask(cmd: str) -> str | None:
     `--app` for `--apply`); so does `--flag=value`. The prompt says in plain words
     what changes, where, and when students see it (#610): a tool family's own
     sentence, else one naming the course. No tool or flag names, no issue numbers.
-    A chained command lists every change."""
+    A chained command lists every change. Text that is only written down (a commit
+    message, a PR body) changes nothing (#779)."""
     parts = []
-    for seg in re.split(r"\|\||&&|[;|\n]", cmd.replace("\\", "/")):
+    for seg in re.split(r"\|\||&&|[;|\n]", _runnable(cmd).replace("\\", "/")):
         m = _TOOL_RUN.search(seg)
         if not m or m.group(1) not in CANVAS_WRITERS:
             continue
@@ -2052,7 +2078,7 @@ _COMMENT_SEND = re.compile(r"grader_push_comments(?![\w])")
 
 
 def _refusal_for(cmd: str, calls: list) -> str | None:
-    if _COMMENT_SEND.search(cmd) and _WRITE_FLAG.search(cmd):
+    if _COMMENT_SEND.search(_runnable(cmd)) and _WRITE_FLAG.search(_runnable(cmd)):
         # Staged comments are AI-drafted too: not in the turn of the confirm or the review.
         bash = [(i.get("command", "") or "") for n, i in calls if n == "Bash"]
         if (any(_grader_push_checkpoint(c) == "review" for c in bash)
@@ -2082,7 +2108,8 @@ def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | No
         return None
     cmd = (tool_input or {}).get("command", "") or ""
     pieces = [p for p in re.split(r"\|\||&&|[;|\n]", cmd) if p.strip()]
-    if not any(_grader_push_checkpoint(p) or _COMMENT_SEND.search(p) for p in pieces):
+    if not any(_grader_push_checkpoint(p) or _COMMENT_SEND.search(_runnable(p))
+               for p in pieces):
         return None
     calls = list(_turn_calls(transcript_path) or [])
     for piece in pieces:
