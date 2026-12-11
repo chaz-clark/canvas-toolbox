@@ -33,6 +33,9 @@ PAGES = ["course/ta-resources/week-1.html", "course/ta-resources/week-10.html",
     ("course", PAGES),
     ("week-", []),
     ("resources", []),
+    ("./course/ta-resources/week-1.html", ["course/ta-resources/week-1.html"]),
+    ("/Users/x/course-folder/course/ta-resources/week-1.html",
+     ["course/ta-resources/week-1.html"]),
 ])
 def test_the_target_names_a_file_or_folder_exactly(target, sent):
     assert [p for p in PAGES if cs._names(p, target)] == sent
@@ -100,7 +103,7 @@ def test_a_target_that_names_nothing_sends_nothing_and_lists_close_matches(
     sent, syllabus, out = _run(monkeypatch, tmp_path, capsys, "week-1-", syllabus_changed=True)
     assert sent == [] and syllabus == []
     assert "Nothing in the course folder is named week-1-" in out
-    assert "course/ta-resources/week-1.html" not in out  # "week-1-" isn't in its path
+    assert "Did you mean: course/ta-resources/week-1.html" in out  # a near miss
     sent, _, out = _run(monkeypatch, tmp_path, capsys, "week-")
     assert sent == []
     assert "Nothing in the course folder is named week-" in out
@@ -110,3 +113,33 @@ def test_a_target_that_names_nothing_sends_nothing_and_lists_close_matches(
 def test_no_target_still_sends_everything_changed(monkeypatch, tmp_path, capsys):
     sent, syllabus, _ = _run(monkeypatch, tmp_path, capsys, None)
     assert sorted(sent) == sorted(PAGES) and len(syllabus) == 1
+
+
+def test_a_file_name_in_several_modules_sends_nothing_and_lists_them(monkeypatch, tmp_path,
+                                                                    capsys):
+    """`overview.html` in every module isn't one page (review, #816)."""
+    global PAGES
+    saved = PAGES
+    PAGES = saved + ["course/week-02/overview.html"]
+    try:
+        sent, syllabus, out = _run(monkeypatch, tmp_path, capsys, "overview.html")
+    finally:
+        PAGES = saved
+    assert sent == [] and syllabus == []
+    assert "overview.html names more than one item, so nothing was sent" in out
+    assert "course/week-01-intro/overview.html" in out and "course/week-02/overview.html" in out
+    sent, _, _ = _run(monkeypatch, tmp_path, capsys, "week-01-intro/overview.html")
+    assert sent == ["course/week-01-intro/overview.html"]
+
+
+def test_a_name_for_both_a_file_and_a_folder_sends_nothing(monkeypatch, tmp_path, capsys):
+    """`syllabus` is the course syllabus and a module folder named syllabus."""
+    global PAGES
+    saved = PAGES
+    PAGES = saved + ["course/syllabus/reading-list.html"]
+    try:
+        sent, syllabus, out = _run(monkeypatch, tmp_path, capsys, "syllabus")
+    finally:
+        PAGES = saved
+    assert sent == [] and syllabus == []
+    assert "names more than one item" in out
