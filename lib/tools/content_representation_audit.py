@@ -331,9 +331,9 @@ def main() -> None:
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     if use_local:
-        from _course_loader import load_course, CourseNotFound
+        from _course_loader import load_course, CourseNotFound, default_course_dir
         try:
-            c = load_course(args.course_dir or "course")
+            c = load_course(args.course_dir or default_course_dir())
         except CourseNotFound as e:
             print(f"ERROR: {e}", file=sys.stderr)
             sys.exit(2)

@@ -46,6 +46,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import _folders  # #826: the course folder's folders, old names or new
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 import html
 import json
@@ -266,10 +267,11 @@ def main() -> int:
     add_write_flag(ap, "--write", action="store_true", help="Actually create outcomes (default: preview only)")
     ap.add_argument("--allow-enrolled", action="store_true", help="Override the course guard for a course with students / blueprint")
     ap.add_argument("--json", action="store_true", help="Machine-readable output")
-    ap.add_argument("--save-local", nargs="?", const="course", default=None, metavar="DIR",
+    ap.add_argument("--save-local", nargs="?", const=str(_folders.folder("canvas")), default=None, metavar="DIR",
                     help="Also write the CLOs to <DIR>/_outcomes.json (loader shape) so offline "
                          "audits (e.g. clo_quality --local) read them without the API. Default DIR: course")
     args = ap.parse_args()
+    _folders.check()  # #826: stop before anything if old and new folder names mix
 
     # Catalog reads don't need a Canvas token; a write does. Only enforce the
     # online-mode/token requirement when we're actually going to write.

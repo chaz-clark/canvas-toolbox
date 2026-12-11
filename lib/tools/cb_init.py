@@ -224,7 +224,8 @@ def detect_mode_from_remote(remote_url: str) -> str:
     return "maintainer" if "chaz-clark/canvas-toolbox" in remote_url else "adopter"
 
 
-COURSE_MARKERS = (".env", "course", "course_src", "grading", "AGENTS.md")
+COURSE_MARKERS = (".env", "course", "course_src", "canvas-copy", "course-text", "grading",
+                  "AGENTS.md")  # old or new folder names (#826)
 
 
 def course_folder_around(repo_root: Path) -> bool:

@@ -27,6 +27,7 @@ USAGE
 from __future__ import annotations
 
 import argparse
+import _folders  # #826: the course folder's folders, old names or new
 import os
 import sys
 from pathlib import Path
@@ -45,11 +46,12 @@ SIDECAR = ".source.imscc"
 def main(argv=None) -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(description="Record course/ edits back into the source .imscc.")
-    ap.add_argument("--course-dir", type=Path, default=Path("course"),
+    ap.add_argument("--course-dir", type=Path, default=_folders.folder("canvas"),
                     help="the course/ folder to record (default: course)")
     ap.add_argument("--output", type=Path,
                     help="write the recorded .imscc here (default: update course/.source.imscc in place)")
     args = ap.parse_args(argv)
+    _folders.check()  # #826: stop before anything if old and new folder names mix
 
     if not args.course_dir.is_dir():
         print(f"ERROR: {args.course_dir} is not a directory.", file=sys.stderr)

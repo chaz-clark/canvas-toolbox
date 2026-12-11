@@ -1154,9 +1154,9 @@ def main():
 
     use_local = args.local or bool(args.course_dir) or _is_offline()
     if use_local:
-        from _course_loader import CourseNotFound
+        from _course_loader import CourseNotFound, default_course_dir
         try:
-            data = build_local_data(args.course_dir or "course")
+            data = build_local_data(args.course_dir or default_course_dir())
         except CourseNotFound as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1

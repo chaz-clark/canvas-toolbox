@@ -26,6 +26,7 @@ Usage:
 """
 
 import argparse
+import _folders  # #826: the course folder's folders, old names or new
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 import json
 import os
@@ -679,7 +680,7 @@ def _audit_alignment(course_id: str, label: str = "") -> dict:
     rubric_criteria: list = []  # [{assignment_id, assignment_name, criterion_description, criterion_long_description}]
 
     # 1. Course outcomes from local syllabus.html (or fall back to API)
-    syllabus_path = Path("course/syllabus.html")
+    syllabus_path = _folders.folder("canvas") / "syllabus.html"
     if syllabus_path.exists():
         syllabus_html = syllabus_path.read_text(encoding="utf-8")
         course_outcomes_text = _extract_outcomes_from_html(syllabus_html)
@@ -695,7 +696,7 @@ def _audit_alignment(course_id: str, label: str = "") -> dict:
         course_outcomes_text = _extract_outcomes_from_html(body)
 
     # 2. Module outcomes from each module's overview page (heuristic — first .html in each module dir)
-    course_dir = Path("course")
+    course_dir = _folders.folder("canvas")
     if course_dir.exists():
         for module_dir in sorted(course_dir.iterdir()):
             if not module_dir.is_dir():
@@ -1625,6 +1626,7 @@ def main():
                              "data-api-endpoint no longer points at the link's "
                              "current href target. Opt-in, read-only — issue #42")
     args = parser.parse_args()
+    _folders.check()  # #826: stop before anything if old and new folder names mix
 
     if not CANVAS_API_TOKEN or not CANVAS_BASE_URL:
         print("ERROR: CANVAS_API_TOKEN and CANVAS_BASE_URL required in .env")

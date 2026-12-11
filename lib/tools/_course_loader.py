@@ -20,10 +20,17 @@ submission_types, ...), so a list of these dicts is a drop-in for an API
 from __future__ import annotations
 
 import json
+import _folders  # #826: the course folder's folders, old names or new
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_COURSE_DIR = "course"
+
+
+def default_course_dir() -> str:
+    """Canvas's copy of the course, by its old name or its new one. Stops if the
+    course folder mixes them (#826)."""
+    _folders.check()
+    return str(_folders.folder("canvas"))
 
 
 class CourseNotFound(FileNotFoundError):
@@ -127,10 +134,10 @@ class Course:
         return json.loads(p.read_text(encoding="utf-8"))
 
 
-def load_course(course_dir=DEFAULT_COURSE_DIR) -> Course:
+def load_course(course_dir=None) -> Course:
     """Load course/ into a Course model. Raises CourseNotFound if it isn't
     populated (run `canvas_sync --pull` online, or `offline_import` offline)."""
-    root = Path(course_dir)
+    root = Path(course_dir or default_course_dir())
     course_json = root / "_course.json"
     if not course_json.is_file():
         raise CourseNotFound(

@@ -9,11 +9,12 @@ disagree. Paths are relative to the course folder (the working directory).
 from __future__ import annotations
 
 import hashlib
+import _folders  # #826: the course folder's folders, old names or new
 import json
 from pathlib import Path
 from typing import Optional
 
-COURSE_DIR = Path("course")
+COURSE_DIR = _folders.folder("canvas")
 INDEX_PATH = Path(".canvas/index.json")
 
 _COURSE_DATE_FIELDS = ("start_at", "end_at", "restrict_enrollments_to_course_dates")

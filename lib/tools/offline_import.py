@@ -26,6 +26,7 @@ USAGE
 from __future__ import annotations
 
 import argparse
+import _folders  # #826: the course folder's folders, old names or new
 import html
 import json
 import re
@@ -196,9 +197,9 @@ def parse_learning_outcomes(lo: str) -> list[dict]:
     return outcomes
 
 
-def import_imscc(imscc_path, out_dir="course") -> dict:
+def import_imscc(imscc_path, out_dir=None) -> dict:
     """Convert a .imscc into course/. Returns a summary count dict."""
-    out = Path(out_dir)
+    out = Path(out_dir or _folders.folder("canvas"))
     out.mkdir(parents=True, exist_ok=True)
 
     # Keep the ORIGINAL cartridge as a sidecar (course/.source.imscc). course/ is
@@ -361,8 +362,10 @@ def main(argv=None) -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(description="Import a Canvas .imscc into course/.")
     ap.add_argument("--imscc", type=Path, required=True, help="the .imscc export")
-    ap.add_argument("--out", type=Path, default=Path("course"), help="output course dir (default: course)")
+    ap.add_argument("--out", type=Path, default=None,
+                    help="output folder (default: Canvas's copy, course/ or canvas-copy/)")
     args = ap.parse_args(argv)
+    _folders.check()  # #826: stop before anything if old and new folder names mix
 
     if not zipfile.is_zipfile(args.imscc):
         print(f"ERROR: {args.imscc} is not a valid .imscc (ZIP).", file=sys.stderr)
