@@ -32,11 +32,18 @@
 
 set -euo pipefail
 
-# Resolve repo root (grandparent of this script: lib/tools/ → lib/ → root)
+# The toolkit is the grandparent of this script (lib/tools/ → lib/ → toolkit). The
+# course folder is the toolkit itself in the flat layout, or the folder above it in
+# the nested layout (#690), where the toolkit is a subfolder: look for .env in both.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+TOOLKIT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+if [ ! -f "$TOOLKIT_ROOT/.env" ] && [ -f "$TOOLKIT_ROOT/../.env" ]; then
+    REPO_ROOT="$(cd "$TOOLKIT_ROOT/.." && pwd)"
+else
+    REPO_ROOT="$TOOLKIT_ROOT"
+fi
 ENV_FILE="$REPO_ROOT/.env"
-SYNC_SCRIPT="$REPO_ROOT/lib/tools/canvas_sync.py"
+SYNC_SCRIPT="$SCRIPT_DIR/canvas_sync.py"
 
 # --- Validate environment ---
 
@@ -117,4 +124,6 @@ echo "  Working dir: $CONTEXT_DIR"
 echo
 
 cd "$CONTEXT_DIR"
-CANVAS_COURSE_ID="$COURSE_ID" exec uv run python "$SYNC_SCRIPT" "$@"
+# The toolkit's own environment, even when the course folder has its own
+# pyproject.toml (#719): a bare `uv run` would use the course's.
+CANVAS_COURSE_ID="$COURSE_ID" exec uv run --project "$TOOLKIT_ROOT" python "$SYNC_SCRIPT" "$@"
