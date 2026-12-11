@@ -15,6 +15,7 @@ spec = importlib.util.spec_from_file_location("canvas_sync", TOOLS / "canvas_syn
 canvas_sync = importlib.util.module_from_spec(spec)
 sys.modules["canvas_sync"] = canvas_sync
 spec.loader.exec_module(canvas_sync)
+_sync_state = sys.modules["_sync_state"]  # where the status helpers live (#806)
 
 
 def _md(path: str, text: str = "# page (fake)\n") -> str:
@@ -59,7 +60,7 @@ def test_status_lists_markdown_with_no_item(tmp_path, monkeypatch, capsys):
     index = {"files": {str(html): {"hash": canvas_sync._file_hash(html), "type": "Page",
                                    "markdown_path": tracked}}}
     monkeypatch.setattr(canvas_sync, "_load_index", lambda: index)
-    monkeypatch.setattr(canvas_sync, "_special_file_changes", lambda idx: [])
+    monkeypatch.setattr(_sync_state, "_special_file_changes", lambda idx: [])
     canvas_sync.cmd_status()
     out = capsys.readouterr().out
     assert "No item in Canvas (1 Markdown file(s) in course_src/" in out
@@ -76,6 +77,6 @@ def test_status_says_nothing_extra_when_course_src_matches(tmp_path, monkeypatch
     index = {"files": {str(html): {"hash": canvas_sync._file_hash(html), "type": "Page",
                                    "markdown_path": md}}}
     monkeypatch.setattr(canvas_sync, "_load_index", lambda: index)
-    monkeypatch.setattr(canvas_sync, "_special_file_changes", lambda idx: [])
+    monkeypatch.setattr(_sync_state, "_special_file_changes", lambda idx: [])
     canvas_sync.cmd_status()
     assert "No item in Canvas" not in capsys.readouterr().out

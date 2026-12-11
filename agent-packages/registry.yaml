@@ -9,8 +9,9 @@ packages:
   - audit
   - course-build
   - improve
+  - planning-interview
   - scheduled-peer-review
-  tool_count: 48
+  tool_count: 49
 - id: grading
   version: 2.0.0
   name: Grading

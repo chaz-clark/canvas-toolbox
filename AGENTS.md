@@ -48,9 +48,10 @@ playbook (tools, gates, order of operations) so you don't operate from half-memo
 | **`accommodations`** | Per-student interventions | time extensions, late grace, SAS letters, overrides, exemptions, submit-on-behalf |
 | **`ferpa-deid`** | De-id/re-id machinery | `build_deid_master`, de-identify artifacts, re-identify by key, name-leak check |
 | **`title-iv`** | Federal engagement / withdrawal compliance | `course_engagement_audit` (UW/UF/R2T4), Title IV snapshot |
-| **`voicing`** | Writing student-facing text in the instructor's voice | load the course's voicing profile for grading comments / notes — never invent a voice |
-| **`printing`** | Printing student work for manual review | `grader_print` — Word → PDF → printer; the tool prints, you never read the files |
-| **`improve`** | Logging & tracking course improvements | the `IMPROVEMENTS.md` kanban — audit findings + user notes as cards, Backlog → Ready → In Progress → In Review → Done |
+| **`voicing`** | Student-facing text in the instructor's voice | the course's voicing profile for comments and notes; never invent a voice |
+| **`printing`** | Printing student work for manual review | `grader_print`: Word → PDF → printer; you never read the files |
+| **`improve`** | Tracking course improvements | `IMPROVEMENTS.md`: findings and notes as cards, Backlog → Done |
+| **`planning-interview`** | Asking before changing the course | after an audit or for an AI workflow: questions with a recommendation each |
 
 Meta/lifecycle tools (`cb_init` setup, `cb_report_bug`, `vote_feature`) are governed
 here in the constitution, not a skill.
@@ -158,11 +159,13 @@ criterion, a grade band, or a standing.** No exception, no tier, no turn scope.
 facilitation draft?" to "is there an evaluation next to this name?" The second is a
 condition you can check; the first is an inference about intent. Keep checking.
 
+<!-- canvas-toolbox:toolkit-only (the story behind the rules above; course copies keep the rules, not the story) -->
 *Three real incidents. 2026-07-01 and 2026-07-02: an agent read/`head`-ed
 `.deid_master.csv` and surfaced a name — the READ failure, now also blocked by
 `grade_guardian`. 2026-07-28: an agent read names out of a legitimately-readable
 working file and printed them next to grades — the OUTPUT failure, which no read
 rule can catch. Both directions are covered above.*
+<!-- /canvas-toolbox:toolkit-only -->
 
 ---
 
@@ -325,8 +328,8 @@ the `course-build` skill.
   token popup is about to open and to paste their Canvas token (Account → Settings →
   New Access Token) into it. Then run
   `uv run python lib/tools/cb_enter_token.py --popup --base-url <their Canvas address>`
-  in the background or with an 11-minute timeout (the popup waits up to 10 minutes).
-  The script checks the token with Canvas and saves it to the token file. You never see it.
+  in the background or with an 11-minute timeout (the popup waits 10). It checks the
+  token with Canvas and saves it; you never see it. Same if a tool says Canvas refused it (#803).
   No popup on that computer: `--open` opens the token file for them to paste into,
   then `--check`. A course's `.env` holds only that course's settings, and you can
   read it. If a token is pasted in chat anyway, tell them to revoke it and make a new one.
@@ -336,6 +339,9 @@ the `course-build` skill.
   `--overwrite <file>` replaces Canvas's version only on the instructor's say-so for
   that file. When a course is finished, recommend updating the Master course from it
   so Canvas holds a preserved second copy.
+- **Course changes waiting** (#805): at a natural break in the work, run
+  `update_reminder.py --check` (at session start, `--session-start`); if it prints a
+  question, ask it and follow its note for the answer. Never update Canvas without the yes.
 - **After a connection drop, never blindly re-run a write.** Read back state (match
   by title) to learn what already landed, resume only what didn't, retry a bounded
   number of times, then stop and report done / not done / unsure.

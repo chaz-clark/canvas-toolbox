@@ -1,0 +1,94 @@
+"""The course folder's sync state, read without Canvas (#806).
+
+What an update would send: the hashes canvas_sync records at each update or refresh
+(.canvas/index.json) against the files now. Standard library only, so the update
+reminder's hook can run it on the computer's own Python, without the toolkit's
+packages; canvas_sync imports these, so its status check and the reminder can't
+disagree. Paths are relative to the course folder (the working directory).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Optional
+
+COURSE_DIR = Path("course")
+INDEX_PATH = Path(".canvas/index.json")
+
+_COURSE_DATE_FIELDS = ("start_at", "end_at", "restrict_enrollments_to_course_dates")
+
+
+def load_index() -> dict:
+    """The recorded sync state, or {} when the folder was never refreshed from Canvas."""
+    try:
+        return json.loads(INDEX_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _file_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+def _course_pushable_hash(path: Path) -> str:
+    """Hash exactly the fields `cmd_push` round-trips: late_policy + course dates.
+
+    Renamed from `_course_late_policy_hash` when date pushing landed (#182). The
+    invariant is the one that issue was filed about: the hash must cover what push
+    actually writes and nothing else. Cover too much and an unpushable edit (a course
+    rename) shows as modified forever; cover too little and a real edit looks clean
+    while being silently discarded."""
+    d = json.loads(path.read_text(encoding="utf-8"))
+    subset = {"late_policy": d.get("late_policy", {})}
+    for f in _COURSE_DATE_FIELDS:
+        if f in d:
+            subset[f] = d[f]
+    return hashlib.sha256(
+        json.dumps(subset, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()[:16]
+
+def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> list:
+    """The files cmd_push writes that do NOT live in index["files"].
+
+    The homepage, the syllabus, and _course.json (late_policy) are tracked under
+    their own index keys and pushed by cmd_push BEFORE its "Nothing to push"
+    guard. cmd_status must diff them too — a status that under-reports what push
+    will do is the dangerous direction to be wrong in on a live course.
+
+    _course.json is diffed by its late_policy sub-object ONLY (via
+    _course_pushable_hash), because those are the only fields cmd_push writes.
+    Edits to name/dates/grading_standard_id are not pushable and must not show as
+    a pending [Course] change (#182).
+
+    Returns a list of (label, filepath) for whatever is dirty.
+    """
+    course_path = Path(course_path) if course_path is not None else COURSE_DIR / "_course.json"
+    changes = []
+
+    for label, key in (("Homepage", "homepage"), ("Syllabus", "syllabus")):
+        meta = index.get(key)
+        if not meta:
+            continue
+        path = Path(meta["filepath"])
+        if path.exists() and _file_hash(path) != meta.get("hash"):
+            changes.append((label, str(path)))
+
+    if course_path.exists() and _course_pushable_hash(course_path) != index.get("course_hash"):
+        changes.append(("Course", str(course_path)))
+
+    return changes
+
+def pending_changes(index: Optional[dict] = None) -> dict:
+    """What an update would send: {"changed": [(filepath, meta)], "missing": [filepath],
+    "special": [(label, filepath)]}, from the hashes recorded at the last update or
+    refresh. Local only, no Canvas call. The status check prints it; the update
+    reminder (#805) asks about it."""
+    index = load_index() if index is None else index
+    changed, missing = [], []
+    for filepath_str, meta in index.get("files", {}).items():
+        path = Path(filepath_str)
+        if not path.exists():
+            missing.append(filepath_str)
+        elif _file_hash(path) != meta.get("hash"):
+            changed.append((filepath_str, meta))
+    return {"changed": changed, "missing": missing, "special": _special_file_changes(index)}

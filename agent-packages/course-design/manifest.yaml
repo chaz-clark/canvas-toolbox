@@ -13,6 +13,8 @@ skills:
   path: skills/course-build
 - id: improve
   path: skills/improve
+- id: planning-interview
+  path: skills/planning-interview
 - id: scheduled-peer-review
   path: skills/scheduled-peer-review
 tools:
@@ -29,6 +31,13 @@ tools:
   data_class: course_content
   approval: always
   summary: "Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh."
+  skill: course-build
+- id: update-reminder
+  command: lib/tools/update_reminder.py
+  effect: local_write
+  data_class: course_content
+  approval: none
+  summary: "Asks whether to update Canvas when course changes are waiting in the course folder."
   skill: course-build
 - id: canvas-shell-create
   command: lib/tools/canvas_shell_create.py
@@ -245,7 +254,7 @@ tools:
   effect: read
   data_class: course_content
   approval: none
-  summary: "Checks that outcomes, rubric criteria and activities line up."
+  summary: "Checks that outcomes, rubric criteria and activities line up, and which of the institution's outcomes the course serves."
   skill: audit
 - id: formative-variety-audit
   command: lib/tools/formative_variety_audit.py

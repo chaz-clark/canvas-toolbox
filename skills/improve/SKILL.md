@@ -42,15 +42,31 @@ One line per card, compact:
 - **size / risk** — rough, for ordering. No story points.
 - **link** — the PR/commit/handoff, added as the card moves to In Review / Done.
 
+**An answered card** carries the instructor's decision on an indented line under it
+(the `planning-interview` skill):
+
+```
+- **[C-014] Rubric for Lab 3 doesn't assess outcome 2** — src: audit 2026-12-10 · size S · risk low
+  - decided: add a criterion for outcome 2, 5 pts — why: it's the main skill in Lab 3 · by instructor · 2026-12-10
+```
+
+It names the role, `by instructor` or `by TA (needs instructor)`, never a person.
+
 ## How to work it (lightweight agile — solo-instructor scale)
 
-- **Log**: new find → a `Backlog` card (or straight to `Ready` if it's clearly next).
+- **Log**: new find → a `Backlog` card (or straight to `Ready` if it's clearly next, unless it came from an audit; see below).
   Audits write their findings here **as cards**, not as a separate lost letter.
+- **Decide audit cards first**: an audit card can't move to Ready until the instructor
+  has answered its planning question (a `decided: … by instructor` line). Cards the
+  instructor or a handoff added aren't held back. When audit cards are waiting
+  unanswered and the board comes up, offer: "A few planning questions about what the
+  audit found. Now, or later?" and load `planning-interview` on a yes.
 - **Prioritize**: order `Ready` so the **top is the next thing** to pull. Tag size/risk.
 - **Pull, don't push**: start work by pulling the top of `Ready` into `In Progress`.
   **WIP limit: keep `In Progress` small (≈2).** Finish before starting.
 - **Review gate**: work lands in `In Review`, not `Done`, until the instructor has
-  seen/verified it. Nothing self-marks Done.
+  seen/verified it. Nothing self-marks Done. A card whose work changed course files is
+  a natural break: run `update_reminder.py --check` and ask what it prints.
 - **Close**: move to `Done` with the PR/commit link and the date. Keep Done as the
   record (prune only when it's long).
 - **Age**: flag a card that's sat in `In Progress`/`In Review` too long — surface it.
@@ -65,5 +81,7 @@ what should I work on", "move C-012 to in progress / done", "prioritize the boar
 
 - **`audit`** — an audit's output is a set of `IMPROVEMENTS.md` cards (with `src: audit
   <date>`), so findings are tracked to closure instead of filed and forgotten.
+- **`planning-interview`** — asks the instructor what to do about audit cards and
+  writes the answer on each card before it moves to Ready.
 - **Handoffs** — a received handoff's action items become cards.
 - The board is course context (no student PII): **AI-readable**, safe to read and commit.

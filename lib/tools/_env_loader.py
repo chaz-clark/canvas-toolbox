@@ -175,6 +175,8 @@ def load_env() -> Path | None:
         return None
 
     loaded: Path | None = None
+    import os
+    token_before = os.environ.get("CANVAS_API_TOKEN", "").strip()
 
     # 1. CWD-anchored upward walk (python-dotenv's built-in)
     #    Documented invocation pattern: operator runs from course-repo root,
@@ -198,7 +200,7 @@ def load_env() -> Path | None:
     # 3. Global fallback — only for keys still missing or empty, and only the
     #    allowlisted ones. Applied key-by-key rather than via load_dotenv() on the
     #    file, so an unexpected key in there can never reach the environment.
-    import os
+    course_env_token = not token_before and bool(os.environ.get("CANVAS_API_TOKEN", "").strip())
     allowed, _ = _global_values()
     for key in GLOBAL_KEYS:
         if not os.environ.get(key) and allowed.get(key):
@@ -214,6 +216,12 @@ def load_env() -> Path | None:
             refuse_if_stale(loaded.parent, sys.argv)  # #784
         except ImportError:
             pass
+
+    try:  # #803: a refused token is said in plain words, with the way to replace it
+        import _token_watch
+        _token_watch.install(course_env_token=course_env_token)
+    except ImportError:
+        pass
 
     return loaded
 

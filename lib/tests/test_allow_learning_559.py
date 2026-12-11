@@ -186,7 +186,7 @@ def test_no_codex_hook_where_codex_isnt_used(course, monkeypatch):
 def test_both_hook_events_are_installed(course):
     al.ensure_hooks(course, "", apply=True)
     hooks = json.loads((course / ".claude" / "settings.json").read_text())["hooks"]
-    assert set(hooks) == {"PermissionRequest", "PostToolUse"}
+    assert set(hooks) == {"PermissionRequest", "PostToolUse", "Stop"}  # Stop: #806
 
 
 def test_a_course_without_git_is_told_nothing_is_counted(tmp_path):
