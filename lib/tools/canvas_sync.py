@@ -3194,19 +3194,19 @@ if __name__ == "__main__":
         epilog="""
 Commands:
   --pull              Full course pull from Canvas (cleans stale local files; Markdown in
-                      course_src/ for removed items is moved aside to .canvas/removed/)
+                      course-text/ for removed items is moved aside to .canvas/removed/)
   --pull <path>       Re-pull one file from Canvas and log the Canvas-side change
   --update            Update Canvas with all local changes (prompts for summary + comment)
   --update <file>     Update Canvas with one changed item (its path, as --status shows it)
 --update <folder>   ... or the changed items in one module's folder (its whole name)
-  --build             Convert course_src/*.md → course/*.html (run before --update after editing markdown)
+  --build             Convert course-text/*.md → canvas-copy/*.html (run before --update after editing markdown)
   --status            Show local changes not yet in Canvas
   --init              Alias for --pull (full course pull)
 
 Markdown authoring workflow:
-  1. --pull           Populates both course/ (HTML) and course_src/ (Markdown)
-  2. Edit .md files   Edit in course_src/ — human-friendly, agent-friendly
-  3. --build          Converts .md back to HTML in course/
+  1. --pull           Populates both canvas-copy/ (HTML) and course-text/ (Markdown)
+  2. Edit .md files   Edit in course-text/ — human-friendly, agent-friendly
+  3. --build          Converts .md back to HTML in canvas-copy/
   4. --status         Review what changed
   5. --update         Update Canvas
 
@@ -3214,14 +3214,16 @@ Flags:
   --quiet             Suppress per-file lines; show only headers and totals
 
 Safe zones:
-  course/             Canvas mirror — overwritten on every --pull. Do not place local-only files here.
-  course_src/         Markdown authoring mirror — edit here, then --build before --update.
-  course_ref/         Local-only artifacts (answer keys, drafts, helpers) — never touched by --pull.
-  course/*.questions.json   Classic quiz question sources — skipped by --pull cleanup.
+  canvas-copy/        Canvas's copy — overwritten on every --pull. Do not place local-only files here.
+  course-text/        The pages you edit (Markdown) — edit here, then --build before --update.
+  instructor-files/   Your own files (answer keys, drafts, helpers) — never touched by --pull.
+  canvas-copy/*.questions.json   Classic quiz question sources — skipped by --pull cleanup.
+  A course folder made before 2.38 has the old names (course/, course_src/, course_ref/);
+  they work the same.
 
 File upload workflow:
-  1. Place template files in course_ref/ (local-only safe zone)
-  2. --upload course_ref/my-template.docx   Upload to Canvas Files/course_assets/
+  1. Place template files in instructor-files/ (local-only safe zone)
+  2. --upload instructor-files/my-template.docx   Upload to Canvas Files/course_assets/
   3. Index stores canvas_file_id + URL — reference in assignment descriptions
 
 Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
@@ -3229,7 +3231,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
     )
     parser.add_argument("--version", action="version",
                         version=f"canvas-toolbox {__version__}")
-    parser.add_argument("--init", action="store_true", help="Pull full course into course/ (same as --pull with no path)")
+    parser.add_argument("--init", action="store_true", help="Pull full course into canvas-copy/ (course/ by the old names; same as --pull with no path)")
     parser.add_argument("--status", action="store_true", help="Show changed files")
     add_update_flag(parser, nargs="?", const="", metavar="FILE_OR_FOLDER",
                     help="Update Canvas with changed files; only one file, or one folder's "
@@ -3243,7 +3245,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
                              "nothing is asked in the terminal (#798)")
     parser.add_argument("--pull", nargs="?", const="", metavar="PATH",
                         help="Full course pull (no path) or re-pull one file from Canvas (with path)")
-    parser.add_argument("--build", action="store_true", help="Convert course_src/*.md to course/*.html")
+    parser.add_argument("--build", action="store_true", help="Convert course-text/*.md to canvas-copy/*.html (course_src/ to course/ by the old names)")
     parser.add_argument("--rebind", metavar="NEW_COURSE_ID",
                         help="Re-point local sync state at a DIFFERENT course by "
                              "matching titles/slugs (#294). The content must already "
@@ -3266,7 +3268,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
 
     # File-aware pulling (issue #16) — separate, opt-in commands
     parser.add_argument("--pull-files", action="store_true",
-                        help="Download referenced Canvas files into course/_files/ "
+                        help="Download referenced Canvas files into canvas-copy/_files/ (course/_files/ by the old names) "
                              "(requires --pull to have been run first to populate the linked_files map)")
     parser.add_argument("--find-file", metavar="PATTERN",
                         help="Read-only fuzzy search of Canvas Files by filename/display_name")

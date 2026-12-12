@@ -28,7 +28,7 @@ in Canvas by hand break the chain. The rule for the instructor, in plain languag
    Canvas since the last refresh and says so (Not tried), rather than erasing the Canvas
    edit (#646). It replaces Canvas's version only with `--overwrite <file>`, and only
    when the instructor says so for that file.
-   A full refresh moves a page's Markdown in `course_src/` to `.canvas/removed/` when
+   A full refresh moves a page's Markdown in `course-text/` to `.canvas/removed/` when
    its item is gone from Canvas (#672), and lists Markdown it didn't write that has no
    item in Canvas (as `--status` does) without touching it. Tell the instructor which
    pages moved, and ask about the listed ones; never delete them yourself.
@@ -141,18 +141,21 @@ changing anything that depends on that check.
 
 ## The multi-course model
 
-All of these live in one course folder, told apart by the IDs in its `.env`:
+All of these live in one course folder, told apart by the IDs in its `.env`. A course
+folder made before 2.38 uses the old folder names (`course/`, `course_src/`,
+`course_ref/`, `blueprint_course/`) until it's moved; every tool reads either set, and
+`migrate_folder_names.py` moves it (a preview first, then on the instructor's yes):
 
 | Term | What | `.env` id | Local copy |
 |---|---|---|---|
-| **Master** | Template course where authoring happens | `MASTER_COURSE_ID` | `course/` (Canvas's copy, don't edit) and `course_src/` (the Markdown you edit), for the course `CANVAS_COURSE_ID` names |
-| **Blueprint** | The Canvas Blueprint the Course Sections are updated from (online programs) | `BLUEPRINT_COURSE_ID` | `blueprint_course/`, written by the Blueprint update |
+| **Master** | Template course where authoring happens | `MASTER_COURSE_ID` | `canvas-copy/` (Canvas's copy, don't edit) and `course-text/` (the Markdown you edit), for the course `CANVAS_COURSE_ID` names |
+| **Blueprint** | The Canvas Blueprint the Course Sections are updated from (online programs) | `BLUEPRINT_COURSE_ID` | `blueprint-copy/`, written by the Blueprint update |
 | **Course Section** | Live per-semester course (S1, S2…) | `S1_COURSE_ID`, … | none: updated from the Blueprint in Canvas |
 
 To keep a refreshed copy of each course apart, `sync_context.sh` runs the update tool
 for one of them, by name (`master`, `blueprint`, `s1`, `s2`, …), in its own subfolder
-(`master/`, `blueprint/`, `s1/`, …) holding its own `course/`, `course_src/` and
-`.canvas/`; it reads the course ID from the course folder's `.env`. Since 2.37.1 it
+(`master/`, `blueprint/`, `s1/`, …) holding its own `canvas-copy/`, `course-text/`
+and `.canvas/`; it reads the course ID from the course folder's `.env`. Since 2.37.1 it
 works in a nested course folder too.
 
 A sandbox course is a separate course, so it gets its own course folder.
@@ -170,7 +173,7 @@ defends against it, but naming the target explicitly is on you.
 >
 > **Name every item before you ask** (#816). Run `canvas_sync.py --status` first and tell
 > the instructor each page or assignment the update will send, then ask. For one item,
-> give its path as `--status` shows it (`course/<folder>/<file>.html` or `.json`); a
+> give its path as `--status` shows it (`canvas-copy/<folder>/<file>.html` or `.json`); a
 > folder's whole name sends every changed item in it. A name that fits more than one item
 > sends nothing and lists them. A yes covers what you named: in automatic mode it runs without a
 > click, so an update that sends more than you named sends it unasked.
@@ -222,9 +225,9 @@ it once the instructor has checked it (2.21.15).
 
 ## Offline mode (v1.7)
 
-Tools read a local `course/` (from `canvas_sync --pull` or `offline_import` of a
+Tools read Canvas's copy, `canvas-copy/` (from `canvas_sync --pull` or `offline_import` of a
 `.imscc`) and run identically online/offline. Offline, the `.imscc` is what goes back
-to Canvas; `course/` is the working folder. `imscc_record` patches your `course/` edits back
+to Canvas; `canvas-copy/` is the working folder. `imscc_record` patches your edits there back
 into the sidecar `.imscc` faithfully (quiz questions / files / LTI preserved
 byte-for-byte) for re-import via the Canvas UI.
 

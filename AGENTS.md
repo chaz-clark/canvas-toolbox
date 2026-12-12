@@ -458,7 +458,8 @@ Update: `uv run python lib/tools/cb_update.py --pull --apply` (it hands off to
 `migrate_nested_to_flat.py`.
 
 **Layout moves** are optional and preview first: `migrate_flat_to_nested.py` moves a flat
-course folder to nested (#707); `migrate_nested_to_flat.py` goes the other way.
+course folder to nested (#707); `migrate_nested_to_flat.py` goes the other way. `migrate_folder_names.py` moves a
+course folder to the new folder names (#828).
 [`docs/UPGRADING.md`](docs/UPGRADING.md) covers updating in both layouts.
 
 Full setup/command reference: [`README.md`](README.md). Agent-layer taxonomy:
@@ -531,9 +532,14 @@ before any build**: the spec records the decisions, and each ticket is one small
 
 ## Active Context
 
-_Last updated: 2026-12-06._ Latest few releases only; full history in
+_Last updated: 2026-12-11._ Latest few releases only; full history in
 [`CHANGELOG.md`](CHANGELOG.md).
 
+- **v2.37.2–2.39.0 — folder names that say what they're for (2026-12-11, spec #824):**
+  `canvas-copy/`, `course-text/`, `instructor-files/`, `blueprint-copy/` for a new
+  course folder; tools read either set (`_folders.py`) and stop on a mix;
+  `migrate_folder_names.py` moves an existing folder, proving every file is
+  protected as before or putting it all back. Old names work through 2.x.
 - **v2.27.x — nested is the default layout (2026-12-05/06, #690, #704–#708):**
   a nested course folder's AGENTS.md holds the course copy of the constitution, so any
   AI tool opened there loads the rules; skills are linked for every AI tool; nested
@@ -598,9 +604,11 @@ One course folder holds them all, told apart by `.env` IDs:
 
 | Term | Setting | Local copy |
 |---|---|---|
-| **Master** | `MASTER_COURSE_ID` | `course/` + `course_src/` |
-| **Blueprint** | `BLUEPRINT_COURSE_ID` | `blueprint_course/` |
-| **Course Section** (S1, S2…) | `S1_COURSE_ID`… | none |
+| **Master** | `MASTER_COURSE_ID` | `canvas-copy/` + `course-text/` |
+| **Blueprint** | `BLUEPRINT_COURSE_ID` | `blueprint-copy/` |
+| **Course Section** | `S1_COURSE_ID`… | none |
+
+Old names: `course/`, `course_src/`, `blueprint_course/`.
 
 `sync_context.sh` keeps each in a subfolder (`master/`, `s1/`…).
 
@@ -608,14 +616,14 @@ One course folder holds them all, told apart by `.env` IDs:
 
 ## References
 
-- **Canvas API knowledge:** [`lib/agents/knowledge/canvas_api_knowledge.md`](lib/agents/knowledge/canvas_api_knowledge.md)
+- **Canvas API knowledge:** [`canvas_api_knowledge.md`](lib/agents/knowledge/canvas_api_knowledge.md)
   (documented surface) + [`canvas_api_lessons_learned.md`](lib/agents/knowledge/canvas_api_lessons_learned.md)
   (empirical lessons — form-encoding, date trios, quiz dual-IDs, blueprint orphans, override dates).
-  Read both before a Canvas write or audit; the relevant ones are surfaced in the
-  `course-build` and `audit` skills.
+  Read both before a Canvas write or audit; the `course-build` and `audit` skills
+  surface the relevant ones.
 - **Instructional-design frameworks:** [`lib/agents/knowledge/README.md`](lib/agents/knowledge/README.md).
 - **Tool catalog:** [`lib/tools/README.md`](lib/tools/README.md).
-- **Toolkit reuse doctrine:** [`lib/agents/knowledge/toolkit_reuse_knowledge.md`](lib/agents/knowledge/toolkit_reuse_knowledge.md).
+- **Toolkit reuse doctrine:** [`toolkit_reuse_knowledge.md`](lib/agents/knowledge/toolkit_reuse_knowledge.md).
 <!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
 - **Changing the toolkit with an AI agent:** [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md)
   (grill → spec → tickets → test-first → review by merge danger → retro).

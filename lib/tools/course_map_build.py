@@ -1118,11 +1118,12 @@ def main():
     ap.add_argument("--output-md", metavar="PATH", default="course_map.md",
                     help="Output Markdown path (default: ./course_map.md).")
     ap.add_argument("--local", action="store_true",
-                    help="Read the local course/ folder (canvas_sync --pull / "
+                    help="Read Canvas's copy of the course (canvas-copy/, or course/ by the old names; from canvas_sync --pull / "
                          "offline_import) instead of the Canvas API. Auto-on when "
                          "CANVAS_MODE=offline.")
     ap.add_argument("--course-dir", default=None,
-                    help="Local course/ directory to read (implies --local). Default: course")
+                    help="Folder to read (implies --local). Default: Canvas's copy, canvas-copy/ "
+                         "(course/ by the old names)")
     args = ap.parse_args()
 
     if args.class_days:

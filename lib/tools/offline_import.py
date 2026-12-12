@@ -360,10 +360,10 @@ def import_imscc(imscc_path, out_dir=None) -> dict:
 
 def main(argv=None) -> int:
     force_utf8_console()
-    ap = argparse.ArgumentParser(description="Import a Canvas .imscc into course/.")
+    ap = argparse.ArgumentParser(description="Import a Canvas .imscc into Canvas's copy of the course (canvas-copy/, or course/ by the old names).")
     ap.add_argument("--imscc", type=Path, required=True, help="the .imscc export")
     ap.add_argument("--out", type=Path, default=None,
-                    help="output folder (default: Canvas's copy, course/ or canvas-copy/)")
+                    help="output folder (default: Canvas's copy, canvas-copy/, or course/ by the old names)")
     args = ap.parse_args(argv)
     _folders.check()  # #826: stop before anything if old and new folder names mix
 

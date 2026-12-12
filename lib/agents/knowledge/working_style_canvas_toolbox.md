@@ -27,7 +27,7 @@ This file contains the **detailed explanations and motivating cases** for projec
 
 **Why**: The toolkit mirrors Canvas to local files, edits locally, then pushes. Treating Canvas as source creates drift between local and remote state.
 
-**Application**: Always work from local files (`course/`, `grading/`, etc.). Only query Canvas when explicitly pulling fresh state.
+**Application**: Always work from local files (`course-text/`, `canvas-copy/`, `grading/`, etc.; `course_src/` and `course/` by the old names). Only query Canvas when explicitly pulling fresh state.
 
 **Caveat**: this only holds if changes are made through the toolbox. If an instructor edits in Canvas directly, `--pull` before any further local edit or push (an update leaves alone items changed in Canvas since the last refresh, and `--overwrite <file>` replaces them only on the instructor's say-so). Push the finished course to the Master course as a second, preserved source of truth. See the `course-build` skill.
 

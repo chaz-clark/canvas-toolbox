@@ -245,7 +245,7 @@ Thirteen workflows. Each one is a prompt your agent can act on.
 
 | You want to… | Ask your agent | What happens |
 |---|---|---|
-| **Pull your Canvas course to your computer** | *"Pull my Canvas course into a local folder so I can start working with it"* | Mirrors all modules, pages, assignments, quizzes, discussions, syllabus into a `course/` folder. Edit any file locally; push back when ready. |
+| **Pull your Canvas course to your computer** | *"Pull my Canvas course into a local folder so I can start working with it"* | Mirrors all modules, pages, assignments, quizzes, discussions, syllabus into a `canvas-copy/` folder (`course/` in a course folder made before 2.38), with the pages to edit in `course-text/`. Update Canvas when ready. |
 | **Design or improve a course (AI architect)** | *"Help me design a new course on [topic]"* / *"Architect a new course"* / *"Improve the design of this course"* | Agent walks you through CLOs → assessments backward from outcomes → module sequence (Hattie / Merrill / Kolb) → rubrics → workload calibration. Uses 18+ pedagogical knowledge files. See [Architecting a course](#architecting-a-course-with-ai-assistance) below. |
 | **Get a quick health check** | *"Run a course health audit"* | 4-audit summary in ~30 seconds (rubrics, syllabus, outcomes, outcome quality) → verdict + top things to fix. |
 | **Run the full pre-publish sweep** | *"Run the full course health sweep and share the results"* | 11 read-only audits composed into one report — alignment chain, learning model, accessibility, workload, grading load, formative variety. PDF + MD per finding. |
@@ -367,7 +367,7 @@ The toolkit ships with **20+ pedagogical knowledge files** the agent reads when 
 5. **Workload calibration** — Carnegie credit-hour budget; distribution across the term; flag overloaded weeks before you publish
 6. **Accessibility + AI-era design** — WCAG 2.1 AA defaults; productive friction patterns for AI-resistant evidence
 
-**You can write the artifacts straight into your Canvas course (via the sync tools), into a `course/` folder for review first, or into a fresh repo if you haven't pulled anything yet.**
+**You can write the artifacts straight into your Canvas course (via the sync tools), into the `course-text/` folder for review first, or into a fresh repo if you haven't pulled anything yet.**
 
 For an existing course you want to *improve* (not redesign), start with the [full health check](#auditing-your-course) — the audit reports surface what to redesign first.
 
