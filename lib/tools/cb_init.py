@@ -982,7 +982,7 @@ def step_11_canvas_sync(*, course_root: Path, is_subdir: bool, mode: str,
         print("  ⚠ canvas-sync failed (check .env has CANVAS_COURSE_ID)")
         return False
 
-    print("  ✓ Course data synced to course/")
+    print(f"  ✓ Course data synced to {_folders.names_quiet(course_root)['canvas']}/")
     return True
 
 

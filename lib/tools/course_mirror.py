@@ -619,7 +619,7 @@ def cmd_push():
 def main():
     force_utf8_console()  # Fix issue #123 — Windows cp1252 console crash
 
-    parser = argparse.ArgumentParser(description="One-off: mirror course/ → MASTER_COURSE_ID")
+    parser = argparse.ArgumentParser(description="One-off: mirror canvas-copy/ (course/ by the old names) → MASTER_COURSE_ID")
     parser.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     parser.add_argument("--pull", action="store_true", help="Map MASTER_COURSE_ID item IDs")
     add_update_flag(parser, action="store_true", help="Update the Master course (MASTER_COURSE_ID) from canvas-copy/ (course/ by the old names)")

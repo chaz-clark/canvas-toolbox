@@ -424,7 +424,7 @@ def _load_course_edits(course_dir) -> dict:
     idx = course_dir / "_index.json"
     if not idx.exists():
         raise SystemExit(
-            f"{idx} missing — this course/ was created before recordable indexing. "
+            f"{idx} missing — this {course_dir.name}/ was created before recordable indexing. "
             "Re-run offline_import on the source .imscc to enable imscc_record."
         )
     index = load(idx)
@@ -444,8 +444,8 @@ def _load_course_edits(course_dir) -> dict:
             pages[ref] = p.read_text(encoding="utf-8")
     if missing:  # Jidoka: never silently skip an item the index promised
         raise SystemExit(
-            f"course/_index.json references {len(missing)} missing file(s) "
-            f"(e.g. {missing[0]}) — course/ is inconsistent with its index."
+            f"{idx} references {len(missing)} missing file(s) "
+            f"(e.g. {missing[0]}) — {course_dir.name}/ is inconsistent with its index."
         )
 
     module_metas = [load(p) for p in course_dir.glob("*/_module.json")]

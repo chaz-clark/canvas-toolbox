@@ -575,7 +575,7 @@ def main() -> int:
         }
         groups = c.assignment_groups()
         if not groups:
-            print("ERROR: no assignment groups in course/ — run offline_import (or "
+            print("ERROR: no assignment groups in Canvas's copy of the course — run offline_import (or "
                   "canvas_sync --pull) first.", file=sys.stderr)
             return 2
     else:

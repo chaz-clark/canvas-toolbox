@@ -101,13 +101,16 @@ before 2.38 has `course/`, `course_src/`, `course_ref/` and
 | `course_ref/` | `instructor-files/` | your own files, never sent by a course update |
 | `blueprint_course/` | `blueprint-copy/` | the Blueprint's copy |
 
-`uv run python canvas-toolbox/lib/tools/migrate_folder_names.py` shows what
+`uv run python canvas-toolbox/lib/tools/migrate_folder_names.py` (in a flat
+course folder, `uv run python lib/tools/migrate_folder_names.py`) shows what
 would move, and `--apply` moves it after the instructor says yes (nothing in
-Canvas changes). A folder git tracks keeps its history. The course's own
+Canvas changes). It moves the folders in the per-course subfolders
+(`master/`, `s1/`…) too. A folder git tracks keeps its history. The course's own
 ignore lines and local-only patterns, and the folder paths recorded in
 `.canvas/`, move to the new names. It then checks that git and the
 local-only check treat every file as before, and puts everything back if
-any file would be treated differently. A course folder uses one set or the
+any file would be treated differently. It stops before changing anything if
+a folder by a new name already exists. A course folder uses one set or the
 other: with folders by both names, the tools stop and ask.
 
 ---

@@ -45,7 +45,7 @@ SIDECAR = ".source.imscc"
 
 def main(argv=None) -> int:
     force_utf8_console()
-    ap = argparse.ArgumentParser(description="Record course/ edits back into the source .imscc.")
+    ap = argparse.ArgumentParser(description="Record the edits in Canvas's copy of the course back into the source .imscc.")
     ap.add_argument("--course-dir", type=Path, default=_folders.folder("canvas"),
                     help="the folder to record (default: Canvas's copy of the course, canvas-copy/, or course/ by the old names)")
     ap.add_argument("--output", type=Path,
@@ -95,12 +95,12 @@ def main(argv=None) -> int:
         for i in pre:
             print(f"    - {i}", file=sys.stderr)
 
-    print(f"✓ recorded course/ edits -> {final}")
+    print(f"✓ recorded the edits in Canvas's copy -> {final}")
     print(f"  assignments={counts['assignments']} quizzes={counts['quizzes']} "
           f"pages={counts['pages']} modules={counts['modules']} "
           f"groups={counts['assignment_groups']} outcomes={counts['outcomes']} "
           f"syllabus={counts['syllabus']} descriptions={counts['descriptions']}")
-    print(f"  {counts['fields_changed']} field(s) changed; {counts['skipped']} course/ item(s) "
+    print(f"  {counts['fields_changed']} field(s) changed; {counts['skipped']} item(s) in Canvas's copy "
           f"had no source resource (preserved, not recorded).")
     print("  Quiz questions, files and everything course/ can't track were preserved byte-for-byte.")
     print("  Import via Canvas UI: Course → Settings → Import Course Content → Common Cartridge 1.x")

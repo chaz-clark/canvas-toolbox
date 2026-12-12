@@ -458,7 +458,8 @@ Update: `uv run python lib/tools/cb_update.py --pull --apply` (it hands off to
 `migrate_nested_to_flat.py`.
 
 **Layout moves** are optional and preview first: `migrate_flat_to_nested.py` moves a flat
-course folder to nested (#707); `migrate_nested_to_flat.py` goes the other way.
+course folder to nested (#707); `migrate_nested_to_flat.py` goes the other way. `migrate_folder_names.py` moves a
+course folder to the new folder names (#828).
 [`docs/UPGRADING.md`](docs/UPGRADING.md) covers updating in both layouts.
 
 Full setup/command reference: [`README.md`](README.md). Agent-layer taxonomy:
@@ -599,14 +600,15 @@ _Last updated: 2026-12-11._ Latest few releases only; full history in
 ## Domain terms
 
 The project's words, one meaning each: [`knowledge/glossary.md`](knowledge/glossary.md).
-One course folder holds them all, told apart by `.env` IDs (formerly
-`course/`, `course_src/`, `blueprint_course/`):
+One course folder holds them all, told apart by `.env` IDs:
 
 | Term | Setting | Local copy |
 |---|---|---|
 | **Master** | `MASTER_COURSE_ID` | `canvas-copy/` + `course-text/` |
 | **Blueprint** | `BLUEPRINT_COURSE_ID` | `blueprint-copy/` |
 | **Course Section** | `S1_COURSE_ID`… | none |
+
+Old names: `course/`, `course_src/`, `blueprint_course/`.
 
 `sync_context.sh` keeps each in a subfolder (`master/`, `s1/`…).
 

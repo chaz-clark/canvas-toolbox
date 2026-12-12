@@ -555,7 +555,7 @@ def main() -> int:
         }
         assignments = c.assignments
         if not assignments:
-            print("ERROR: no assignments in course/ — run offline_import (or "
+            print("ERROR: no assignments in Canvas's copy of the course — run offline_import (or "
                   "canvas_sync --pull) first.", file=sys.stderr)
             return 2
     else:

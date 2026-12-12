@@ -606,7 +606,7 @@ def main() -> int:
         course = {"name": c.name, "apply_assignment_group_weights": c.apply_assignment_group_weights()}
         groups = c.assignment_groups()
         if not groups:
-            print("ERROR: no assignment groups in course/ — run offline_import first "
+            print("ERROR: no assignment groups in Canvas's copy of the course — run offline_import first "
                   "(canvas_sync doesn't yet store groups locally).", file=sys.stderr)
             return 2
     else:
