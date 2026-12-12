@@ -622,7 +622,7 @@ def main():
     parser = argparse.ArgumentParser(description="One-off: mirror course/ → MASTER_COURSE_ID")
     parser.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     parser.add_argument("--pull", action="store_true", help="Map MASTER_COURSE_ID item IDs")
-    add_update_flag(parser, action="store_true", help="Update the Master course (MASTER_COURSE_ID) from course/ content")
+    add_update_flag(parser, action="store_true", help="Update the Master course (MASTER_COURSE_ID) from canvas-copy/ (course/ by the old names)")
     parser.add_argument("--status", action="store_true", help="Show coverage")
     parser.add_argument("--allow-enrolled", action="store_true",
                         help="bypass the startup safety guard (#27)")

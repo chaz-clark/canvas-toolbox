@@ -4,7 +4,7 @@
 an option: flat folders keep working.
 
 FROM (flat)                               TO (nested)
-    course/                                   course/
+    my-course/                                my-course/
     ├── .canvas-toolbox/  pristine clone      ├── canvas-toolbox/   the same clone, visible
     ├── lib/ skills/ docs/ … copied in        ├── .claude/skills/<s> → canvas-toolbox/…
     ├── AGENTS.md  rules + course section     ├── AGENTS.md  rules copy + course section

@@ -1049,7 +1049,7 @@ def main():
     parser.add_argument("--version", action="version",
                         version=f"canvas-toolbox {__version__}")
     parser.add_argument("--pull", action="store_true",
-                        help="Full init: pull blueprint into blueprint_course/ + build ID mapping")
+                        help="Full init: pull blueprint into blueprint-copy/ (blueprint_course/ by the old names) + build ID mapping")
     add_update_flag(parser, action="store_true",
                         help="Sync master content + dates → blueprint (full overwrite)")
     parser.add_argument("--status", action="store_true",

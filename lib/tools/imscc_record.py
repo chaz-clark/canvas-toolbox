@@ -47,9 +47,9 @@ def main(argv=None) -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(description="Record course/ edits back into the source .imscc.")
     ap.add_argument("--course-dir", type=Path, default=_folders.folder("canvas"),
-                    help="the folder to record (default: Canvas's copy of the course, course/ or canvas-copy/)")
+                    help="the folder to record (default: Canvas's copy of the course, canvas-copy/, or course/ by the old names)")
     ap.add_argument("--output", type=Path,
-                    help="write the recorded .imscc here (default: update course/.source.imscc in place)")
+                    help="write the recorded .imscc here (default: update .source.imscc in Canvas's copy in place)")
     args = ap.parse_args(argv)
     _folders.check()  # #826: stop before anything if old and new folder names mix
 

@@ -269,7 +269,7 @@ def main() -> int:
     ap.add_argument("--json", action="store_true", help="Machine-readable output")
     ap.add_argument("--save-local", nargs="?", const=str(_folders.folder("canvas")), default=None, metavar="DIR",
                     help="Also write the CLOs to <DIR>/_outcomes.json (loader shape) so offline "
-                         "audits (e.g. clo_quality --local) read them without the API. Default DIR: Canvas's copy of the course (course/ or canvas-copy/)")
+                         "audits (e.g. clo_quality --local) read them without the API. Default DIR: Canvas's copy of the course (canvas-copy/, or course/ by the old names)")
     args = ap.parse_args()
     _folders.check()  # #826: stop before anything if old and new folder names mix
 

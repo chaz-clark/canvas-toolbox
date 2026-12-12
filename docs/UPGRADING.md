@@ -88,6 +88,28 @@ history (a git subtree) move to their own clone first with
 `python3 canvas-toolbox/scaffold/migrate_to_clone_layout.py` (a preview
 unless given `--apply`).
 
+## Moving to the new folder names (2.38)
+
+Optional; the old names keep working through 2.x. A course folder made
+before 2.38 has `course/`, `course_src/`, `course_ref/` and
+`blueprint_course/`. The new names say what each folder is for:
+
+| Old | New | What it holds |
+|---|---|---|
+| `course/` | `canvas-copy/` | Canvas's copy of the course (don't edit) |
+| `course_src/` | `course-text/` | the pages you edit |
+| `course_ref/` | `instructor-files/` | your own files, never sent by a course update |
+| `blueprint_course/` | `blueprint-copy/` | the Blueprint's copy |
+
+`uv run python canvas-toolbox/lib/tools/migrate_folder_names.py` shows what
+would move, and `--apply` moves it after the instructor says yes (nothing in
+Canvas changes). A folder git tracks keeps its history. The course's own
+ignore lines and local-only patterns, and the folder paths recorded in
+`.canvas/`, move to the new names. It then checks that git and the
+local-only check treat every file as before, and puts everything back if
+any file would be treated differently. A course folder uses one set or the
+other: with folders by both names, the tools stop and ask.
+
 ---
 
 ## Behavior changes worth knowing (v1.13 → v1.20)

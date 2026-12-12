@@ -3229,7 +3229,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
     )
     parser.add_argument("--version", action="version",
                         version=f"canvas-toolbox {__version__}")
-    parser.add_argument("--init", action="store_true", help="Pull full course into course/ (same as --pull with no path)")
+    parser.add_argument("--init", action="store_true", help="Pull full course into canvas-copy/ (course/ by the old names; same as --pull with no path)")
     parser.add_argument("--status", action="store_true", help="Show changed files")
     add_update_flag(parser, nargs="?", const="", metavar="FILE_OR_FOLDER",
                     help="Update Canvas with changed files; only one file, or one folder's "
@@ -3243,7 +3243,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
                              "nothing is asked in the terminal (#798)")
     parser.add_argument("--pull", nargs="?", const="", metavar="PATH",
                         help="Full course pull (no path) or re-pull one file from Canvas (with path)")
-    parser.add_argument("--build", action="store_true", help="Convert course_src/*.md to course/*.html")
+    parser.add_argument("--build", action="store_true", help="Convert course-text/*.md to canvas-copy/*.html (course_src/ to course/ by the old names)")
     parser.add_argument("--rebind", metavar="NEW_COURSE_ID",
                         help="Re-point local sync state at a DIFFERENT course by "
                              "matching titles/slugs (#294). The content must already "
@@ -3266,7 +3266,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
 
     # File-aware pulling (issue #16) — separate, opt-in commands
     parser.add_argument("--pull-files", action="store_true",
-                        help="Download referenced Canvas files into course/_files/ "
+                        help="Download referenced Canvas files into canvas-copy/_files/ (course/_files/ by the old names) "
                              "(requires --pull to have been run first to populate the linked_files map)")
     parser.add_argument("--find-file", metavar="PATTERN",
                         help="Read-only fuzzy search of Canvas Files by filename/display_name")

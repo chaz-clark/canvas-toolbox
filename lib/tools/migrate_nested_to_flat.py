@@ -12,7 +12,7 @@ WHAT THE NESTED LAYOUT LOOKS LIKE (the thing being migrated FROM)
     │   ├── skills/<skill>/    # SYMLINKS into canvas-toolbox/.claude/skills/<skill>
     │   └── CLAUDE.md          # symlink (or Windows copy) -> ../AGENTS.md
     ├── AGENTS.md              # pointer-only: "see canvas-toolbox/AGENTS.md"
-    └── .env, course/, grading/, handoffs/   # course-owned, untouched by this tool
+    └── .env, canvas-copy/, grading/, handoffs/   # course-owned, untouched by this tool
 
 THE MIGRATION, IN ORDER (never reordered — each step's safety depends on the
 one before it)

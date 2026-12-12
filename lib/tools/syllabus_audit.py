@@ -863,10 +863,11 @@ def main() -> None:
                          "Scores 0/1/2 per item with link-presence detection. "
                          "Use with --detailed to keep the umbrella audit too.")
     ap.add_argument("--local", action="store_true",
-                    help="Read the local course/ folder (canvas_sync --pull / offline_import) "
+                    help="Read Canvas's copy of the course (canvas-copy/, or course/ by the old names; from canvas_sync --pull / offline_import) "
                          "instead of the Canvas API. Auto-on when CANVAS_MODE=offline.")
     ap.add_argument("--course-dir", default=None,
-                    help="Local course/ directory to read (implies --local). Default: course")
+                    help="Folder to read (implies --local). Default: Canvas's copy, canvas-copy/ "
+                         "(course/ by the old names)")
     ap.add_argument("--institution", default=None,
                     help="Institution profile: 'byui' REQUIRES an AI policy for a complete "
                          "verdict; anything else treats it as advisory. Default: CANVAS_INSTITUTION "
