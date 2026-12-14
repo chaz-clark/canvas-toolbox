@@ -1,6 +1,6 @@
 ---
 name: canvas-toolbox-agents
-description: Constitution for the `canvas-toolbox` repo — a Canvas LMS course-management & audit toolkit. The always-on rules that govern EVERY session (FERPA discipline, the Canvas-write safety doctrine, behavioral principles, git/handoff conventions) plus the index of operating-mode skills. Mode-specific procedure lives in the skills, not here.
+description: The always-on rules for every session (FERPA, Canvas writes, one course per session, and more) and the index of operating-mode skills.
 version: "0.2"
 author: chaz-clark
 license: MIT
@@ -242,10 +242,13 @@ prose fabricates (a field script emitted *"you requested an A"* to students who 
 a C). Structured data (code, notebooks, CSVs, the gradebook) may be parsed; a letter,
 self-assessment, or reflection is comprehension data — read it, or abstain from the claim.
 
-**Always run via `uv run`** (`uv run pytest lib/tests -q`, `uv run python lib/tools/…`;
-in a new clone or worktree, `uv sync --group dev` first for pytest and ruff).
-Dependencies (`markdownify`, etc.) live in the uv venv; system `python3`/`pytest`
-reports false failures from missing modules.
+**Always run via `uv run`** (`uv run python lib/tools/…`). Dependencies
+(`markdownify`, etc.) live in the uv venv; system `python3` reports false failures
+from missing modules.
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
+In the toolkit repo: `uv run pytest lib/tests -q`; in a new clone or worktree,
+`uv sync --group dev` first for pytest and ruff.
+<!-- /canvas-toolbox:toolkit-only -->
 
 **Audience = non-technical instructors and TAs.** Complete actions *for* them; never hand an
 instructor a terminal command to copy-paste, `cd` into, or type a confirmation at.
@@ -279,10 +282,14 @@ via `cb_report_bug.py` for the toolkit, an improvement card for a course.
 vocabulary for everything we write and build: chat, docs, tool output, and the names in
 code (tools, flags, files, functions, columns). Use its terms, never a word on an
 *Avoid* list: "update Canvas" and "update grades in Canvas", not "push"; "course folder",
-not "course repo"; "local only", not "Zone 2". **A new project concept gets its glossary entry in the
-same PR that first names it** — settle the word, then build. A course's own words go in
-its own glossary, never mixed into the toolkit's: `GLOSSARY.md` at the course root,
-never `knowledge/glossary.md` (the toolkit's file, replaced on every update). The
+not "course repo"; "local only", not "Zone 2".
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
+**A new project concept gets its glossary entry in the same PR that first names it**:
+settle the word, then build.
+<!-- /canvas-toolbox:toolkit-only -->
+A course's own words go in its own glossary, never mixed into the toolkit's:
+`GLOSSARY.md` at the course root, never `knowledge/glossary.md` (the toolkit's file,
+replaced on every update). The
 toolkit's update (`cb_flatten`, or `cb_update` in the nested layout) writes a starter
 `GLOSSARY-MAP.md` once, linking the toolkit's glossary; add the course's line to it
 when its `GLOSSARY.md` is created. Code and older docs still carry old words until each is
