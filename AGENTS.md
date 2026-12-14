@@ -498,8 +498,9 @@ not prose. Essentials:
 
 **Updates:** tools check the toolkit's remote once a day. If stderr says an update is
 available, tell the instructor in plain language and ask whether to update now; only on
-a yes, run the command it names. Never update silently, and never mid-task. If an update
-lists a new tool that changes Canvas ("NEW — <package>"), tell the instructor in plain words.
+a yes, run the command it names. Never update silently, and never mid-task. After every
+toolkit update, tell the instructor in plain words what its "What's new" list says, and
+about any new tool that changes Canvas it lists ("NEW — <package>").
 **Allow rules are learned one tool at a time** (#559): a tool that never changes Canvas
 asks the first times; after a few allows you're told to ask the instructor once whether
 this course should remember it. Ask in plain words about what it does for their course;
