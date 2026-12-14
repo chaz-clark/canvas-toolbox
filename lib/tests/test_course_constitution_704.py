@@ -39,12 +39,17 @@ def test_the_course_copy_keeps_every_rule_a_course_needs():
                     "## Continuous improvement", "## Domain terms", "## References"):
         assert heading in COPY, heading
     assert "NEW — <package>" in COPY  # an update's new Canvas-writing tool: tell the instructor
+    assert "**Always run via `uv run`** (`uv run python lib/tools/…`)" in COPY  # #841
+    assert "**Stay inside the glossary.**" in COPY and "A course's own words go in" in COPY
 
 
 def test_the_course_copy_leaves_out_the_toolkit_only_sections():
     for heading in ("## Git & versioning", "## Repo structure & consumer model",
                     "## Active Context", "**Maintainer-only:**", "**Changing the toolkit itself**"):
         assert heading not in COPY, heading
+    for maintainer in ("uv sync --group dev", "uv run pytest lib/tests",
+                       "gets its glossary entry in the same PR"):  # #841
+        assert maintainer not in COPY, maintainer
     assert "toolkit-only" not in COPY
 
 
