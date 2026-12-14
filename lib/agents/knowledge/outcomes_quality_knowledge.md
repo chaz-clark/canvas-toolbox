@@ -198,7 +198,7 @@ a program outcome (e.g., a discipleship PLO) expects the course to contribute to
 that kind.
 
 Example `outcome_kinds.json` for BYU-Idaho's two most often missing kinds (copy it
-to the course folder, next to `course/`, and edit; the audit finds it there by
+to the course folder, next to `canvas-copy/` (`course/` in a course folder made before 2.38), and edit; the audit finds it there by
 itself. The shape is the one `learning_model_audit.py --phases-config` takes):
 
 ```json

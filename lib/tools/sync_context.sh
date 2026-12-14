@@ -2,8 +2,9 @@
 # sync_context.sh — multi-course orchestration wrapper for canvas_sync.py
 #
 # Runs canvas_sync.py inside a per-context working directory (master/, s1/, etc.)
-# with the matching course ID from .env. Each context gets its own course/,
-# course_src/, and .canvas/ — fully isolated from other contexts.
+# with the matching course ID from .env. Each context gets its own canvas-copy/,
+# course-text/, and .canvas/ — fully isolated from other contexts. (A folder
+# made before 2.38 has the old names, course/ and course_src/.)
 #
 # Usage:
 #   lib/tools/sync_context.sh <context> [canvas_sync.py args...]
@@ -25,7 +26,7 @@
 #   2. Resolves the course ID for the requested context
 #   3. Creates the context folder if missing (master/, s1/, etc.)
 #   4. cd's into the context folder so all CWD-relative paths in
-#      canvas_sync.py (course/, course_src/, .canvas/) resolve there
+#      canvas_sync.py (canvas-copy/, course-text/, .canvas/) resolve there
 #   5. Invokes canvas_sync.py with CANVAS_COURSE_ID set to the chosen course
 #
 # canvas_sync.py is unchanged — it just runs in whatever directory we cd to.

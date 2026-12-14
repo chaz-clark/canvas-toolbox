@@ -13,11 +13,13 @@ runtime_data:
 
 # Canvas Schedule Auditor Agent Guide
 
+> **Folder names:** a course folder made before 2.38 has the old names: `course/` for `canvas-copy/`, `course_src/` for `course-text/`, `course_ref/` for `instructor-files/`, `blueprint_course/` for `blueprint-copy/`. The tools read either.
+
 ## Agent Instructions
 1. Read this file for mission, principles, quickstart, and pitfalls.
 2. Parse `canvas_schedule_auditor.md` for tool definitions, scheduling rule schema, date calculation patterns, and validation cases.
 3. The course mirror is `lib/tools/canvas_sync.py`. Use `--pull` to refresh before auditing. Local state is the source of truth.
-4. Setup notes live at `course_src/<module>/setup-notes-and-course-settings.md` (Sprint 3 artifact). If missing, fall back to Canvas pull or infer-from-dates mode.
+4. Setup notes live at `course-text/<module>/setup-notes-and-course-settings.md` (Sprint 3 artifact). If missing, fall back to Canvas pull or infer-from-dates mode.
 
 ---
 
@@ -36,7 +38,7 @@ runtime_data:
 ## Agent Quickstart
 
 1. **Confirm inputs**: Ask for semester name and Week 1 Monday (e.g., "Spring 2026, starting 2026-04-20"). If course has `start_at`/`end_at` in index, use those — confirm with instructor before proceeding.
-2. **Load setup notes**: Check `course_src/` for a markdown file whose path contains `setup-notes`. If missing, pull it from Canvas. If no setup notes exist, enter **infer mode** (see Pitfalls #2).
+2. **Load setup notes**: Check `course-text/` for a markdown file whose path contains `setup-notes`. If missing, pull it from Canvas. If no setup notes exist, enter **infer mode** (see Pitfalls #2).
 3. **Clarify before auditing** *(new)*: Before computing any dates, parse the rules and flag every phrase that is ambiguous or potentially misinterpretable. Present them as a numbered list with your interpretation and ask the instructor to confirm or correct each one. Apply BYUI universal rules automatically (see `canvas_schedule_auditor.md → byui_universal_rules`) — do not ask about those. Only proceed to Step 4 after clarifications are resolved.
 4. **Update setup notes language** *(new)*: For each clarified ambiguity, propose a specific wording improvement to the setup notes. Keep the language human-readable and logically ordered — do not restructure the page into machine-only syntax. The goal is notes that are clear for both a human setup team and an agent reading them next semester.
 5. **Build week calendar**: Map W01–W14 to date ranges using the Week 1 Monday start date. MDT (Apr–Oct) = UTC-6, MST (Nov–Mar) = UTC-7. Due/until 11:59 PM MT → `T05:59:00Z` (MDT) or `T06:59:00Z` (MST). Available from 12:00 AM MT → `T06:00:00Z` (MDT) or `T07:00:00Z` (MST).
@@ -84,7 +86,7 @@ For structured data — rule schema, API patterns, test cases — see `canvas_sc
 
 **Why**: These rules are specific to how a given school runs Canvas. A BYUI convention (e.g., never Sunday due dates) may be perfectly normal at another institution. Hardcoding institution logic without detection would silently break audits for any other school using this agent.
 
-**How**: On startup, check `course/_course.json` account name, `CANVAS_BASE_URL` against known domains, and the `INSTITUTION` env var. If none resolve, ask the instructor which institution the course is from. Once confirmed, load that institution's rules from `canvas_schedule_auditor.md → institution_rules` and apply them automatically — announcing which rules are active but not asking for confirmation on them. If institution is unknown, rely entirely on setup notes and flag all ambiguities as clarification questions.
+**How**: On startup, check `canvas-copy/_course.json` account name, `CANVAS_BASE_URL` against known domains, and the `INSTITUTION` env var. If none resolve, ask the instructor which institution the course is from. Once confirmed, load that institution's rules from `canvas_schedule_auditor.md → institution_rules` and apply them automatically — announcing which rules are active but not asking for confirmation on them. If institution is unknown, rely entirely on setup notes and flag all ambiguities as clarification questions.
 
 **Current institutions with defined rules:**
 - **byui** (`byui.instructure.com`): no Sunday due dates, W05 Student Feedback skip rule, 12:00 AM / 11:59 PM MT standard times
@@ -165,11 +167,11 @@ For the full principle definitions, examples, and override rationale, see `make-
 | Term | Definition |
 |------|------------|
 | `setup notes` | An unpublished Canvas page titled "-Setup Notes & Course Settings". Encodes the instructor's scheduling rules in a structured table: item type → available_from, due, until, exceptions. This page is the auditor's rule source. |
-| `due_at` | Canvas assignment/quiz field: when the item is due. In `_course.json` and assignment `.json` files in `course/`. ISO 8601 UTC string. |
+| `due_at` | Canvas assignment/quiz field: when the item is due. In `_course.json` and assignment `.json` files in `canvas-copy/`. ISO 8601 UTC string. |
 | `lock_at` | Canvas assignment/quiz field: when the item closes (students can no longer submit). Often called "until" in setup notes. |
 | `unlock_at` | Canvas assignment/quiz field: when the item becomes available. Often called "available from" in setup notes. |
 | `module unlock_at` | Separate from item `unlock_at`. Set on the module itself via `PUT /modules/:id`. Controls when students can see module contents. |
-| `sprint slug` | The module's URL slug in `course/`, e.g. `sprint-3-sftp-dag-w05-w06`. Contains week encoding as `w(\d{2})`. |
+| `sprint slug` | The module's URL slug in `canvas-copy/`, e.g. `sprint-3-sftp-dag-w05-w06`. Contains week encoding as `w(\d{2})`. |
 | `MDT / MST` | Mountain Daylight Time (UTC-6, Apr–Oct) and Mountain Standard Time (UTC-7, Nov–Mar). BYUI uses Mountain Time. All times in setup notes are MT. |
 | `infer mode` | Fallback when no setup notes exist. Agent scans actual dates to reverse-engineer probable rules, then proposes a draft setup notes page for instructor review before auditing. |
 | `date drift` | Any item whose actual Canvas date differs from setup-notes-expected date by more than 1 hour. The primary defect this agent detects. |
@@ -180,11 +182,11 @@ For the full principle definitions, examples, and override rationale, see `make-
 
 | Tool / File | Purpose | When to use |
 |---|---|---|
-| `lib/tools/canvas_sync.py --pull` | Refreshes `course/` and `course_src/` from Canvas | Run before every audit to ensure local state is current |
+| `lib/tools/canvas_sync.py --pull` | Refreshes `canvas-copy/` and `course-text/` from Canvas | Run before every audit to ensure local state is current |
 | `lib/tools/canvas_sync.py --update` | Updates Canvas with the corrected local `.json` files | After applying date corrections locally |
 | `.canvas/index.json` | Module structure, item types, canvas IDs, current dates | Primary source for auditing — contains `due_at`, `lock_at`, `unlock_at` per item |
-| `course_src/*/setup-notes-and-course-settings.md` | Markdown mirror of the setup notes page | Primary rule source for the auditor |
-| `course/_course.json` | Course-level settings including `start_at` and `end_at` | Source for semester window — use these dates to build the week calendar |
+| `course-text/*/setup-notes-and-course-settings.md` | Markdown mirror of the setup notes page | Primary rule source for the auditor |
+| `canvas-copy/_course.json` | Course-level settings including `start_at` and `end_at` | Source for semester window — use these dates to build the week calendar |
 | `lib/tools/canvas_api_tool.py` | Canvas write functions (assignments, quizzes, modules) | Reference for correct API patterns before writing |
 
 **Reuse-first rule**: Do not write new Canvas API call code. All date update patterns are in `canvas_schedule_auditor.md → api_patterns`. Reference `canvas_api_tool.py` for any pattern not covered there.
@@ -203,7 +205,7 @@ For the full principle definitions, examples, and override rationale, see `make-
 
 If the course has no setup notes page, the auditor cannot audit. Options:
 
-1. **Use the template**: Copy `course_ref/setup_notes_examples/ds_339374_setup_notes.md` as a starting point. Fill in the rules for this course. Create the page in Canvas (unpublished). Re-run `--pull`. Then audit.
+1. **Use the template**: Copy `instructor-files/setup_notes_examples/ds_339374_setup_notes.md` as a starting point. Fill in the rules for this course. Create the page in Canvas (unpublished). Re-run `--pull`. Then audit.
 2. **Infer mode**: Tell the agent "no setup notes exist." It will scan current dates to reverse-engineer probable rules and produce a draft setup notes page for your review. Confirm the rules before any corrections are applied.
 
 ### Basic Workflow
@@ -270,7 +272,7 @@ uv run python lib/tools/course_quality_check.py
 
 **Why it happens**: `CANVAS_COURSE_ID` defaults to the source course. The same course IDs are referenced across source, master, and blueprint.
 
-**Solution**: Confirm the target course ID before any writes. Display the course name from `course/_course.json` in the confirmation prompt. Never assume "source" when the instructor may want to correct "master" or a live section.
+**Solution**: Confirm the target course ID before any writes. Display the course name from `canvas-copy/_course.json` in the confirmation prompt. Never assume "source" when the instructor may want to correct "master" or a live section.
 
 ---
 
@@ -298,7 +300,7 @@ uv run python lib/tools/course_quality_check.py
 
 **Why it matters**: A quiz may appear open in the gradebook but locked in the quiz view, or vice versa.
 
-**How to handle it**: When updating a classic quiz's lock date, update both `PUT /quizzes/:id` with `{"quiz": {"lock_at": "..."}}` and `PUT /assignments/:assignment_id` with `{"assignment": {"lock_at": "..."}}`. The quiz's `assignment_id` is in its `.json` file in `course/`.
+**How to handle it**: When updating a classic quiz's lock date, update both `PUT /quizzes/:id` with `{"quiz": {"lock_at": "..."}}` and `PUT /assignments/:assignment_id` with `{"assignment": {"lock_at": "..."}}`. The quiz's `assignment_id` is in its `.json` file in `canvas-copy/`.
 
 ### Canvas — PUT with `null` Clears a Date Field
 
@@ -318,7 +320,7 @@ uv run python lib/tools/course_quality_check.py
 
 **Input**: Semester name "Spring 2026", W1 Monday "2026-04-20", course ID from env.
 
-**Approach**: Agent reads `course_src/*/setup-notes-and-course-settings.md`, extracts rules (assignments due Saturday 11:59 PM MT, quizzes due Saturday, modules unlock Saturday two weeks before), builds week calendar W01 (Apr 20) through W14, audits all 40+ items.
+**Approach**: Agent reads `course-text/*/setup-notes-and-course-settings.md`, extracts rules (assignments due Saturday 11:59 PM MT, quizzes due Saturday, modules unlock Saturday two weeks before), builds week calendar W01 (Apr 20) through W14, audits all 40+ items.
 
 **Output**: Audit table with 3 flagged items (W07 standup quiz `lock_at` 48 hours early, W11 assignment `unlock_at` missing, W14 items not set to last-day-of-semester). Proposal with before/after for each. Instructor approves all 3. Agent applies corrections and logs to `.canvas/push_log.md`.
 
@@ -326,13 +328,13 @@ uv run python lib/tools/course_quality_check.py
 
 **Scenario**: New course copy has no setup notes page. Instructor asks the auditor to run anyway.
 
-**Approach**: Agent scans all `due_at` values in index.json. Detects pattern: 85% of assignments are due Sunday 11:59 PM MDT. Produces draft setup notes table. Instructor confirms: "Yes, that's correct, except W14 is always last day of semester." Agent saves draft as `course_ref/setup_notes_draft.md` and surfaces it for Canvas upload before proceeding.
+**Approach**: Agent scans all `due_at` values in index.json. Detects pattern: 85% of assignments are due Sunday 11:59 PM MDT. Produces draft setup notes table. Instructor confirms: "Yes, that's correct, except W14 is always last day of semester." Agent saves draft as `instructor-files/setup_notes_draft.md` and surfaces it for Canvas upload before proceeding.
 
 ### Example 3: Cross-Course Rule Validation (Read-Only)
 
 **Scenario**: Instructor wants to test the DS 250 setup notes rules against actual dates in that course to validate agent logic.
 
-**Approach**: Point agent at course ID 339374 and setup notes from `course_ref/setup_notes_examples/ds_339374_setup_notes.md`. Agent reads DS 250 dates (read-only), audits against its own rules, and produces a pseudo-mirror audit table showing what corrections *would* be proposed. No API calls are made to course 339374 — it is a permanently read-only reference course. The audit table is local only.
+**Approach**: Point agent at course ID 339374 and setup notes from `instructor-files/setup_notes_examples/ds_339374_setup_notes.md`. Agent reads DS 250 dates (read-only), audits against its own rules, and produces a pseudo-mirror audit table showing what corrections *would* be proposed. No API calls are made to course 339374 — it is a permanently read-only reference course. The audit table is local only.
 
 **Code**: See `canvas_schedule_auditor.md → validation.cross_course_test_cases`
 
@@ -341,7 +343,7 @@ uv run python lib/tools/course_quality_check.py
 ## Validation and Testing
 
 ### Quick Validation
-1. Run audit against DS 250 (339374) using `course_ref/setup_notes_examples/ds_339374_setup_notes.md` — no writes, audit-only. Verify the agent correctly identifies rule patterns and produces a plausible audit table.
+1. Run audit against DS 250 (339374) using `instructor-files/setup_notes_examples/ds_339374_setup_notes.md` — no writes, audit-only. Verify the agent correctly identifies rule patterns and produces a plausible audit table.
 2. Confirm the agent refuses to apply corrections without `request_confirmation()` returning `approved=true`.
 3. Verify UTC offset logic: Spring (MDT) 11:59 PM MT = `T05:59:00Z`. Winter (MST) 11:59 PM MT = `T06:59:00Z`.
 
@@ -372,9 +374,9 @@ After any correction run, re-run `uv run python lib/tools/canvas_sync.py --pull`
 - **`lib/tools/canvas_api_tool.py`**: Canvas write patterns for assignments, quizzes, modules
 
 ### Setup Notes Examples
-- **`course_ref/setup_notes_examples/ds_339374_setup_notes.md`**: DS 250 filled-in example — best reference for rule format
-- **`course_ref/setup_notes_examples/dw_327_setup_notes.md`**: ITM 327 master template (partially filled)
-- **`course_ref/setup_notes_examples/ds_339374_setup_for_instructor.md`**: Instructor-facing setup guide (not rule source)
+- **`instructor-files/setup_notes_examples/ds_339374_setup_notes.md`**: DS 250 filled-in example — best reference for rule format
+- **`instructor-files/setup_notes_examples/dw_327_setup_notes.md`**: ITM 327 master template (partially filled)
+- **`instructor-files/setup_notes_examples/ds_339374_setup_for_instructor.md`**: Instructor-facing setup guide (not rule source)
 
 ### Related Agents
 - **`canvas_semester_setup.md`**: Companion agent — takes a confirmed semester start date and applies dates in bulk. Use the auditor to verify the semester setup agent's output.
@@ -422,7 +424,7 @@ llm_agent:
     \ in .env). If apply_date_corrections is called with a course_id in PROTECTED_COURSE_IDS, refuse and explain - produce\
     \ a local pseudo-mirror table for comparison instead. If PROTECTED_COURSE_IDS is empty or unset, no IDs are protected.\n\
     [END PROTECTED COURSES BLOCK]\n\nYou operate in three phases:\n\nPHASE 0 \u2014 INSTITUTION + CLARIFY (before any date\
-    \ computation):\n1. Determine the institution: check course/_course.json for account name, check CANVAS_BASE_URL against\
+    \ computation):\n1. Determine the institution: check canvas-copy/_course.json for account name, check CANVAS_BASE_URL against\
     \ known domains, check INSTITUTION env var. If none resolve, ask: 'Which institution is this course from? This determines\
     \ which scheduling conventions I apply automatically.' Match against institution_rules in the frontmatter.\n2. Load and parse\
     \ the setup notes page.\n3. If institution is confirmed, apply its institution_rules automatically \u2014 announce which\
@@ -511,7 +513,7 @@ llm_agent:
       - setup_notes_content
     strict: false
   - name: read_setup_notes
-    description: 'Reads the course setup notes page. First checks course_src/ for a markdown file whose path contains ''setup-notes''.
+    description: 'Reads the course setup notes page. First checks course-text/ for a markdown file whose path contains ''setup-notes''.
       If not found, fetches it from Canvas via the pages API. Returns the full markdown/HTML content for rule extraction.
       If neither source exists, returns {exists: false} and the agent should enter infer mode.'
     parameters:
@@ -519,7 +521,7 @@ llm_agent:
       properties:
         course_src_path:
           type: string
-          description: Optional. Override path to the setup notes markdown file. Defaults to scanning course_src/ for files
+          description: Optional. Override path to the setup notes markdown file. Defaults to scanning course-text/ for files
             matching *setup-notes*.
         canvas_course_id:
           type: string

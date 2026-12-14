@@ -24,8 +24,19 @@ import _folders  # noqa: E402
 OLD = re.compile(r"(?<![-\w./])(course_src|course_ref|blueprint_course|"
                  r"course(?=/(?:$|[^a-z]|[\w-]*[/.])))\b")
 MARKED = re.compile(r"formerly|old (folder )?names|made before 2\.38", re.IGNORECASE)
+# Plans and records (ADRs, proposals, research notes, the roadmap, the offline sprint plan,
+# docs/implementation/) keep what was true when written, so they are not checked (#837).
 DOCS = [REPO / "AGENTS.md", REPO / "README.md", REPO / "docs" / "UPGRADING.md",
-        *sorted((REPO / "skills").rglob("*.md"))]
+        *sorted((REPO / "skills").rglob("*.md")),
+        *(REPO / "lib" / "agents" / f"{name}.md" for name in (
+            "canvas_schedule_auditor", "canvas_course_expert", "canvas_new_course_setup",
+            "canvas_blueprint_sync", "canvas_semester_setup",
+            "knowledge/toyota_gap_analysis_knowledge",
+            "knowledge/evidence_centered_design_knowledge",
+            "knowledge/outcomes_quality_knowledge")),
+        *(REPO / "docs" / f"{name}.md" for name in (
+            "offline_mode", "offline_readme", "course-design-workflow")),
+        TOOLS / "sync_context.sh"]
 NEW_FOR = {old: _folders.NEW[k] for k, old in _folders.OLD.items()}
 
 
