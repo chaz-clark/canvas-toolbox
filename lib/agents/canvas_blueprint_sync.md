@@ -13,6 +13,8 @@ runtime_data:
 
 # Canvas Blueprint Sync Agent Guide
 
+> **Folder names:** a course folder made before 2.38 has the old names: `course/` for `canvas-copy/`, `course_src/` for `course-text/`, `course_ref/` for `instructor-files/`, `blueprint_course/` for `blueprint-copy/`. The tools read either.
+
 ## Agent Instructions
 1. Read this for mission, workflow, and pitfalls.
 2. Parse `canvas_blueprint_sync.md` for endpoint schemas, field maps, and validation data.
@@ -38,7 +40,7 @@ runtime_data:
 
 1. **Verify master is current** — confirm `canvas_sync.py --status` shows nothing to push. Master must be fully synced to Canvas before blueprint sync runs.
 
-2. **Pull blueprint structure** — run `blueprint_sync.py --pull` to do a full init of `blueprint_course/` (mirroring what `canvas_sync.py --init` does for master). Fetches all items + content including current dates. Required before first push and after any module restructuring.
+2. **Pull blueprint structure** — run `blueprint_sync.py --pull` to do a full init of `blueprint-copy/` (mirroring what `canvas_sync.py --init` does for master). Fetches all items + content including current dates. Required before first push and after any module restructuring.
 
 3. **Check coverage** — run `blueprint_sync.py --status` to confirm mapping coverage and date coverage. Investigate any unmapped master items before proceeding.
 
@@ -67,12 +69,12 @@ runtime_data:
 ## Key Principles
 
 ### 1. Master Is Always Right
-**Description**: Never read blueprint content as a source of truth. Only the master `course/` folder drives the sync.
+**Description**: Never read blueprint content as a source of truth. Only the master `canvas-copy/` folder drives the sync.
 **Why**: Blueprint may have been touched directly in Canvas UI. Pulling from blueprint would corrupt the master.
-**How**: `blueprint_sync.py` reads from `course/` and `.canvas/index.json` exclusively. `blueprint_course/` is a read-only mirror of what Blueprint currently holds — it is never the source of truth.
+**How**: `blueprint_sync.py` reads from `canvas-copy/` and `.canvas/index.json` exclusively. `blueprint-copy/` is a read-only mirror of what Blueprint currently holds — it is never the source of truth.
 
 ### 2. --pull Is a Full Init, Not Just a Mapping Step
-**Description**: `--pull` fully mirrors the blueprint into `blueprint_course/` (same pattern as `canvas_sync.py --init` for master). It fetches all modules, items, and content — including current dates. `blueprint_index.json` stores canvas IDs, blueprint filepaths, and current blueprint dates for comparison.
+**Description**: `--pull` fully mirrors the blueprint into `blueprint-copy/` (same pattern as `canvas_sync.py --init` for master). It fetches all modules, items, and content — including current dates. `blueprint_index.json` stores canvas IDs, blueprint filepaths, and current blueprint dates for comparison.
 **Why**: Title-matching alone was brittle. Having a full local mirror means you can compare `index.json` (master) vs `blueprint_index.json` (blueprint) field by field, including dates. It also means --pull is the correct diagnostic tool before --update.
 **How**: Run `--pull` before every `--update`. Always re-pull after any direct Canvas edits to the Blueprint module structure.
 
@@ -132,11 +134,11 @@ Full source: `make-ai-agents/knowledge/behavioral_discipline.md`. All 10 princip
 
 | Tool | Purpose | When to use |
 |---|---|---|
-| `lib/tools/blueprint_sync.py --pull` | Full init: mirrors blueprint into `blueprint_course/`, builds mapping with IDs + dates | Before every push; required on first run and after module changes |
+| `lib/tools/blueprint_sync.py --pull` | Full init: mirrors blueprint into `blueprint-copy/`, builds mapping with IDs + dates | Before every push; required on first run and after module changes |
 | `lib/tools/blueprint_sync.py --update` | Full overwrite: master content + dates → blueprint | After any master course update |
 | `lib/tools/blueprint_sync.py --status` | Shows mapping coverage + date coverage | Before push, to confirm coverage |
 | `lib/tools/canvas_sync.py --status` | Confirms master is fully synced | Before blueprint sync |
-| `blueprint_course/` | Read-only mirror of current blueprint state (like `course/` for master) | Reference / comparison |
+| `blueprint-copy/` | Read-only mirror of current blueprint state (like `canvas-copy/` for master) | Reference / comparison |
 | `.canvas/blueprint_index.json` | master filepath → blueprint canvas ID + date mapping | Read-only reference |
 | `.canvas/blueprint_log.md` | Append-only audit trail | Review after push |
 
@@ -179,7 +181,7 @@ If master was updated after the blueprint was created (e.g., new sprint overview
 Draft-era files often have stale names that survive a `--pull` because they still have valid hashes. If you see two master index entries pointing to the same canvas_id, the old-named file needs to be deleted from disk and from `index.json`. Run `--pull` after deleting to get a clean state.
 
 ### 5. late_policy Requires Admin Token
-`PATCH /courses/:id/late_policy` returns 403 for instructor tokens. This is a Canvas permission boundary. Set late_policy manually in Blueprint → Settings → Gradebook, or ask Canvas admin to apply it. Document the desired policy in `course/_course.json` for reference.
+`PATCH /courses/:id/late_policy` returns 403 for instructor tokens. This is a Canvas permission boundary. Set late_policy manually in Blueprint → Settings → Gradebook, or ask Canvas admin to apply it. Document the desired policy in `canvas-copy/_course.json` for reference.
 
 ### 6. Blueprint Dates Are Stale from Initial Setup
 Blueprint may have semester-specific dates from when it was first created (or old semester dates). Master has the correct current dates. Always run `--update` after initial blueprint setup to get master dates into blueprint — the semester setup agent will then adjust dates for each new cloned section.
@@ -279,8 +281,8 @@ Blueprint may have semester-specific dates from when it was first created (or ol
 | Aspect | Value |
 |--------|-------|
 | **Purpose** | One-way overwrite: master course → Blueprint (content + dates) |
-| **Input** | `course/` + `.canvas/index.json` (master) + `BLUEPRINT_COURSE_ID` |
-| **Output** | Blueprint course updated in Canvas + `blueprint_course/` mirror + `blueprint_log.md` entry |
+| **Input** | `canvas-copy/` + `.canvas/index.json` (master) + `BLUEPRINT_COURSE_ID` |
+| **Output** | Blueprint course updated in Canvas + `blueprint-copy/` mirror + `blueprint_log.md` entry |
 | **Agent Type** | Python-first, agent orchestrates |
 | **Complexity** | simple |
 | **Key Files** | `lib/tools/blueprint_sync.py`, `.canvas/blueprint_index.json` |

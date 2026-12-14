@@ -14,11 +14,13 @@ runtime_data:
 
 # Canvas Course Expert Agent Guide
 
+> **Folder names:** a course folder made before 2.38 has the old names: `course/` for `canvas-copy/`, `course_src/` for `course-text/`, `course_ref/` for `instructor-files/`, `blueprint_course/` for `blueprint-copy/`. The tools read either.
+
 ## Agent Instructions
 1. Read this for mission, principles, quickstart, and pitfalls.
 2. Parse `canvas_course_expert.md` for structured data, tool definitions, validation, and API mappings.
 3. The Python tool script is `lib/tools/canvas_api_tool.py` — it handles all file I/O and Canvas REST calls.
-4. `canvas_sync.py` is the course mirror tool — use it to read the live course state from `course/`. This is the only supported way to read course content. `.imscc` export parsing is deprecated.
+4. `canvas_sync.py` is the course mirror tool — use it to read the live course state from `canvas-copy/`. This is the only supported way to read course content. `.imscc` export parsing is deprecated.
 
 ---
 
@@ -37,7 +39,7 @@ runtime_data:
 ## Agent Quickstart
 
 1. **Load**: Provide your Canvas API token + course ID via environment variables.
-2. **Parse**: Agent runs `canvas_sync.py` to mirror the live course into `course/`, then builds a structured map of all modules, pages, assignments, quizzes, and discussions from that mirror. `.imscc` export parsing is deprecated (see Agent Instructions above) — the course mirror is the only supported way to read course content.
+2. **Parse**: Agent runs `canvas_sync.py` to mirror the live course into `canvas-copy/`, then builds a structured map of all modules, pages, assignments, quizzes, and discussions from that mirror. `.imscc` export parsing is deprecated (see Agent Instructions above) — the course mirror is the only supported way to read course content.
 3. **Audit**: Agent calls `analyze_cognitive_load(course_data)` — scores the course and returns a prioritized list of issues tagged by cognitive load type, Hattie phase gap, and severity.
 4. **Gap Analysis**: For each issue, agent frames the finding as a Toyota A3 gap: current state → target state → gap → root cause → countermeasure. This is the change plan format.
 5. **Research**: For each flagged issue, agent optionally calls `fetch_byui_resources(topic)` to pull relevant guidance from teach.byui.edu.
@@ -79,7 +81,7 @@ For tool definitions and API endpoint mappings, see `canvas_course_expert.md`.
 ### 2. Local-First, API-Second
 **Description**: All changes are written to the local extracted course directory before being pushed to Canvas. The local copy is always the source of truth.
 
-**Why**: This gives instructors a local backup, enables review before publishing, and decouples analysis from delivery. The `course/` folder is the source of truth — Canvas is the sync target.
+**Why**: This gives instructors a local backup, enables review before publishing, and decouples analysis from delivery. The local files are the source of truth — Canvas is the sync target.
 
 **How**: `write_local_file()` is always called before `canvas_api()` for any modification. The agent tracks a change ledger (local path → Canvas resource ID) so the two are always in sync.
 
@@ -251,7 +253,7 @@ The agent checks for all of the above and flags deviations with a suggested fix.
 ### Prerequisites
 - Python 3.10+, uv
 - `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --popup`, never in chat)
-- `course/` folder populated via `canvas_sync.py --init` (see below)
+- `canvas-copy/` folder populated via `canvas_sync.py --init` (see below)
 
 ### Setup
 ```bash
@@ -262,10 +264,10 @@ cp .env.example .env
 
 ### Using canvas_sync.py
 
-`canvas_sync.py` is the preferred way to read course state. It pulls the live course into a local `course/` folder and tracks content hashes so the agent knows what has changed.
+`canvas_sync.py` is the preferred way to read course state. It pulls the live course into a local `canvas-copy/` folder and tracks content hashes so the agent knows what has changed.
 
 ```bash
-# First time: pull the full course into course/
+# First time: pull the full course into canvas-copy/
 uv run python lib/tools/canvas_sync.py --init
 
 # See what you've changed locally
@@ -278,12 +280,12 @@ uv run python lib/tools/canvas_sync.py --update
 uv run python lib/tools/canvas_sync.py --update "sprint-2-api-dag"
 
 # Accept a direct Canvas edit (Canvas → local)
-uv run python lib/tools/canvas_sync.py --pull course/sprint-1-setup-dag-demo/sprint-1-overview.html
+uv run python lib/tools/canvas_sync.py --pull canvas-copy/sprint-1-setup-dag-demo/sprint-1-overview.html
 ```
 
 **Folder structure after init:**
 ```
-course/
+canvas-copy/
   _course.json
   sprint-1-setup-dag-demo/
     _module.json          ← module metadata: position, published, item order
@@ -295,13 +297,13 @@ course/
     ...
 ```
 
-**Source of truth rule**: local `course/` files always win. If Canvas was edited directly, use `--pull` to accept that change before editing locally. Never edit both sides without pulling first.
+**Source of truth rule**: local files always win. If Canvas was edited directly, use `--pull` to accept that change before editing locally. Never edit both sides without pulling first.
 
 **What is NOT pulled**: gradebook, submissions, enrollments, student data — Canvas-generated, not instructor-authored.
 
 ### Prerequisites
 - `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --popup`, never in chat)
-- `course/` folder populated via `canvas_sync.py --init`
+- `canvas-copy/` folder populated via `canvas_sync.py --init`
 
 ---
 
@@ -376,7 +378,7 @@ Setting `published: false` on a module item hides it from the module view. The u
 
 **Scenario**: One week before the semester, an instructor wants to find structural issues in ITM 327. The course has already been pulled via `canvas_sync.py --init`.
 
-**What happens**: Agent reads `course/` module folders and `_module.json` files, runs all 10 CL rules against the structure, finds 2 modules missing overview pages and 3 modules with unpublished items.
+**What happens**: Agent reads `canvas-copy/` module folders and `_module.json` files, runs all 10 CL rules against the structure, finds 2 modules missing overview pages and 3 modules with unpublished items.
 
 **Output** (excerpt):
 ```
@@ -394,12 +396,12 @@ Approve all? (yes/no/select):
 
 **Scenario**: Instructor approves C-001. Agent writes the page locally and pushes to Canvas.
 
-**What happens**: Agent writes `course/sprint-5-dbt-stage-test-warehouse/sprint-5-overview.html`, calls `create_page()`, then `insert_module_item()`. Index updated with slug and module_item_id.
+**What happens**: Agent writes `canvas-copy/sprint-5-dbt-stage-test-warehouse/sprint-5-overview.html`, calls `create_page()`, then `insert_module_item()`. Index updated with slug and module_item_id.
 
 **Output**:
 ```
 Applying C-001: Creating Sprint 5 Overview...
-  Local: course/sprint-5-.../sprint-5-overview.html ✓
+  Local: canvas-copy/sprint-5-.../sprint-5-overview.html ✓
   create_page() → 200 OK, slug: sprint-5-overview-dbt-stage-test-and-warehouse-w09-w10
   insert_module_item() → 200 OK, module_item_id: 44555090
 Change ledger saved. 1/1 changes applied.
@@ -418,8 +420,8 @@ uv run python lib/tools/canvas_sync.py --status
 **Output**:
 ```
 Modified (2 files):
-  M  course/sprint-3-sftp-dag/w06-dw-lab-2-conformed-date-time-dimensions.json  [Assignment]
-  M  course/sprint-4-mongo-dag/w08-dw-lab-3-support-case-analytics.json  [Assignment]
+  M  canvas-copy/sprint-3-sftp-dag/w06-dw-lab-2-conformed-date-time-dimensions.json  [Assignment]
+  M  canvas-copy/sprint-4-mongo-dag/w08-dw-lab-3-support-case-analytics.json  [Assignment]
 
 Run --update to sync changes to Canvas.
 ```
@@ -460,7 +462,7 @@ If the instructor opens with a generic capability question — *"what can you do
 
 > I audit Canvas courses and apply approved changes. Specifically:
 >
-> 1. **Mirror your course locally** — `course/` folder is the source of truth; Canvas is the sync target.
+> 1. **Mirror your course locally** — the local files are the source of truth; Canvas is the sync target.
 > 2. **Audit against 10 instructional-design frameworks** — Cognitive Load, Hattie 3-Phase, Three Domains, BYUI Taxonomy Explorer, Experiential Learning, Designer Thinking, Toyota Gap Analysis, CLO Quality, Inverted Bloom's (AI-age assessment design).
 > 3. **Frame every finding as a Toyota A3 gap** — current state → target state → gap → root cause → countermeasure → verification. No flat to-do lists.
 > 4. **Propose before applying** — every Canvas write shows you a before/after preview and waits for approval.
@@ -514,7 +516,7 @@ See `canvas_course_expert.md` → `validation.test_cases` for:
 | Aspect | Value |
 |--------|-------|
 | **Purpose** | Audit Canvas courses against cognitive load theory, Hattie's 3-phase model, and BYUI standards; apply fixes via Toyota gap analysis |
-| **Input** | `course/` folder (from `canvas_sync.py --init`) + Canvas API credentials |
+| **Input** | `canvas-copy/` folder (from `canvas_sync.py --init`) + Canvas API credentials |
 | **Output** | Gap analysis change plan (A3 format) + applied course changes |
 | **Audit Frameworks** | Cognitive Load Theory · Hattie 3-Phase · Three Domains of Learning · BYUI Taxonomy Explorer · Experiential Learning · Designer Thinking · Course Design Language · Toyota A3 Gap Analysis |
 | **Audit Tags Emitted** | `hattie_phase` · `cognitive_load_type` · `learning_domain` · `taxonomy_source` · `sequencing` · `design_mode` · `design_coherence` · `design_principle` |
@@ -735,12 +737,12 @@ llm_agent:
     \ \u2192 Experiential Learning + Hattie.\n- 'Does the course cover affective domain?' \u2192 Three Domains (or Taxonomy\
     \ Explorer if BYUI).\n- No focus given \u2192 ask which area before running the full 12-framework audit.\n\nWHEN ASKED\
     \ 'WHAT CAN YOU DO?' (or similar capability questions) \u2014 answer with this TLDR first:\n1. Mirror your Canvas course\
-    \ locally (course/ is source of truth, Canvas is sync target).\n2. Audit against 12 instructional-design frameworks (cognitive\
+    \ locally (local files are source of truth, Canvas is sync target).\n2. Audit against 12 instructional-design frameworks (cognitive\
     \ load, Hattie 3-phase, three domains, taxonomy explorer, experiential learning, backwards design, designer thinking,\
     \ course design language, outcomes quality, assessments, inverted Bloom's, Toyota gap analysis).\n3. Frame every finding\
     \ as a Toyota A3 gap with root cause and countermeasure.\n4. Propose before applying \u2014 every Canvas write shows before/after\
     \ and waits for approval.\n5. Adapt the report to your focus \u2014 full audit, single module, or one framework axis.\n\
-    Then ask which they want to start with.\n\nWorkflow:\n1. Parse the course export ZIP (or read course/ if already mirrored)\n\
+    Then ask which they want to start with.\n\nWorkflow:\n1. Parse the course export ZIP (or read canvas-copy/ if already mirrored)\n\
     2. Confirm reporting focus (full audit vs. specific framework axis vs. single module)\n3. Run the audit against the chosen\
     \ framework set\n4. Fetch relevant BYUI best practices for flagged issues\n5. Present a Toyota A3 change plan with before/after\
     \ previews\n6. For each approved change: call request_confirmation \u2192 write_local_file \u2192 Canvas MCP write tool\n\

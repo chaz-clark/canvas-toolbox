@@ -1,5 +1,7 @@
 # Course Design Workflow — Redesign or Build From Scratch
 
+> **Folder names:** a course folder made before 2.38 has the old names: `course/` for `canvas-copy/`, `course_src/` for `course-text/`, `course_ref/` for `instructor-files/`, `blueprint_course/` for `blueprint-copy/`. The tools read either.
+
 A step-by-step walkthrough an agent (or instructor) follows to **design a course backward
 from outcomes**, in two flavors:
 
@@ -113,7 +115,7 @@ culminating performance task, draft one analytic rubric per summative, and lay o
 calendar within the Carnegie budget (`credits × ~3` hrs/week).
 
 ### B6. Stand it up
-Write the artifacts into a local `course/` working folder (your review surface), not straight to
+Write the artifacts into the course folder's `course-text/` (your review surface), not straight to
 Canvas. Build the rubric scaffold with `rubric_recommender.py`. Push to Canvas only on explicit
 approval.
 
@@ -137,8 +139,8 @@ Everything from the assessment step onward is **identical** — both converge on
 
 These come from [`AGENTS.md`](../AGENTS.md) → Working Style and apply throughout:
 
-1. **Local files are source of truth.** Write CLOs, modules, and rubrics into a local `course/`
-   working folder first. Canvas is the push *target*, never edited blind.
+1. **Local files are source of truth.** Write CLOs, modules, and rubrics into `course-text/`
+   first. Canvas is the push *target*, never edited blind.
 2. **Sandbox-first for writes.** Validate any write tool (e.g. `rubric_recommender.py --apply`)
    against `CANVAS_SANDBOX_ID` before touching a real course.
 3. **Confirm scope before any write.** Master, blueprint, and section courses have different IDs;

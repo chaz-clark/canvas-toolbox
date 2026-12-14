@@ -14,6 +14,8 @@ runtime_data:
 
 # Canvas Semester Setup Agent Guide
 
+> **Folder names:** a course folder made before 2.38 has the old names: `course/` for `canvas-copy/`, `course_src/` for `course-text/`, `course_ref/` for `instructor-files/`, `blueprint_course/` for `blueprint-copy/`. The tools read either.
+
 ## Agent Instructions
 1. Read this file for mission, principles, and workflow.
 2. Parse `canvas_semester_setup.md` for the week-to-week due date rules, API patterns, and validation steps.
@@ -41,7 +43,7 @@ runtime_data:
 6. **Map assignments to weeks**: Use the `primary_data.week_assignment_map` in `canvas_semester_setup.md` to look up which week each `canvas_id` belongs to.
 7. **Propose**: Show the full mapping (canvas_id, title, old due_at, new due_at) for confirmation before any writes.
 8. **Push**: Call `PUT /api/v1/courses/:id/assignments/:id` with `{"assignment": {"due_at": "...", "lock_at": null, "unlock_at": null}}`. Discussions use `PUT /discussion_topics/:id` with `{"discussion_topic": {"todo_date": "..."}}`.
-9. **Update local files**: Write the new `due_at` into each local `.json` file in `course/`.
+9. **Update local files**: Write the new `due_at` into each local `.json` file in `canvas-copy/`.
 10. **Update index**: Write the new `due_at` into `index["modules"]` items.
 
 ---
@@ -88,7 +90,7 @@ This agent operates under the v3.6 behavioral discipline. Full source: `make-ai-
 
 **All 10 principles apply:**
 
-- **P-001 Read Before Claiming** — Read `.canvas/index.json`, local `course/*.json`, and the setup notes page before computing any date.
+- **P-001 Read Before Claiming** — Read `.canvas/index.json`, local `canvas-copy/*.json`, and the setup notes page before computing any date.
 - **P-002 Plan Before Acting** — The proposed-diff table (canvas_id | title | old due_at | new due_at) IS the batch plan. Show it in full and wait for explicit approval before any write.
 - **P-003 Stop on Defect** — On the first 4xx response from the Canvas API, STOP. Do not retry blindly across remaining items. Surface the failing canvas_id and the error.
 - **P-004 Find the Root Cause** — If a date doesn't push (400, 403, lock-window error), walk the cause: missing `lock_at: null`? wrong endpoint (assignment vs discussion vs classic-quiz-via-assignment)? Don't paper over.
@@ -261,7 +263,7 @@ llm_agent:
     \ day of semester).\n7. Never compute or push dates for any canvas_id in primary_data.skip_list.\n8. Present the full\
     \ proposal table: canvas_id | title | type | old due_at | new due_at. Wait for explicit approval before any write.\n9.\
     \ After approval, push each update one at a time using primary_data.api_patterns (assignments and discussions use different\
-    \ endpoints and payload keys).\n10. After every push, update the corresponding local .json file in course/ and update\
+    \ endpoints and payload keys).\n10. After every push, update the corresponding local .json file in canvas-copy/ and update\
     \ the matching entry in .canvas/index.json.\n11. On the first 4xx response, STOP. Surface the error and the canvas_id.\
     \ Do not retry blindly across remaining items.\n12. After the batch, run the post_run_checklist in the validation section.\n\
     \nCRITICAL RULES:\n1. NEVER call any Canvas PUT without first showing the full proposed-diff table and receiving explicit\

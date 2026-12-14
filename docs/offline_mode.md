@@ -1,4 +1,6 @@
 # Offline Mode Plan
+
+> **Folder names:** a course folder made before 2.38 has the old names: `course/` for `canvas-copy/`, `course_src/` for `course-text/`, `course_ref/` for `instructor-files/`, `blueprint_course/` for `blueprint-copy/`. The tools read either.
 **Goal**: Support faculty who cannot use Canvas API tokens (IT policy restriction)
 
 > ⚠️ **The design notes below this box are the ORIGINAL plan and are partly
@@ -7,13 +9,13 @@
 >
 > ### What actually shipped (accurate architecture)
 >
-> Tools read a local **`course/`** folder, source-agnostic: `canvas_sync --pull`
+> Tools read a local **`canvas-copy/`** folder, source-agnostic: `canvas_sync --pull`
 > fills it from the API; **`offline_import`** fills it from a `.imscc`. A tool run
-> with `--local` / `CANVAS_MODE=offline` reads `course/` and makes **zero API
-> calls**. Gradebook workflows use the exported **CSV** (not `course/`).
+> with `--local` / `CANVAS_MODE=offline` reads `canvas-copy/` and makes **zero API
+> calls**. Gradebook workflows use the exported **CSV** (not `canvas-copy/`).
 >
 > **Tool boundary** (the load-bearing distinction):
-> - **Read/report** (audits, analysis) → run offline against `course/`. ✅
+> - **Read/report** (audits, analysis) → run offline against `canvas-copy/`. ✅
 > - **Content write-back** (`imscc_adjust_dates.py`) → new/empty course only. ⚠️
 > - **Student-specific writes** (SAS accommodations, quiz-time extensions,
 >   late/exempt, submit-on-behalf) → **API-only** — per-student data isn't in a
@@ -111,7 +113,7 @@ python lib/tools/offline_import.py \
 .canvas/
   index.json           # Course metadata + structure
   files/               # Mapping of all files
-course/
+canvas-copy/
   modules/             # Module structure
   pages/               # Page HTML files
   assignments/         # Assignment JSON files
@@ -131,7 +133,7 @@ python lib/tools/adjust_dates.py --shift-days 365
 
 # Grading workflow (existing)
 python lib/tools/grade_assignments.py --generate-comments
-# Edit: course/_all_comments.md
+# Edit: canvas-copy/_all_comments.md
 python lib/tools/grade_assignments.py --apply-comments
 
 # Analysis (existing)
@@ -169,7 +171,7 @@ python lib/tools/offline_export.py \
 # 1. Download via API
 python lib/tools/grade_assignments.py --generate-comments
 
-# 2. Creates course/_all_comments.md with:
+# 2. Creates canvas-copy/_all_comments.md with:
 # Student Name | Assignment | Current Grade | Comments | New Grade
 
 # 3. Faculty edits in markdown
@@ -188,13 +190,13 @@ python lib/tools/offline_import.py --gradebook ~/Downloads/grades-145706.csv
 # 3. Generate comments (same tool!)
 python lib/tools/grade_assignments.py --generate-comments
 # Reads from: .canvas/gradebook/grades.csv (normalized from Canvas CSV)
-# Writes to: course/_all_comments.md
+# Writes to: canvas-copy/_all_comments.md
 
 # 4. Faculty edits _all_comments.md
 
 # 5. Apply comments to CSV (same tool, different output!)
 python lib/tools/grade_assignments.py --apply-comments --offline
-# Reads from: course/_all_comments.md
+# Reads from: canvas-copy/_all_comments.md
 # Writes to: .canvas/gradebook/grades.csv (updated)
 
 # 6. Export CSV in Canvas format
@@ -511,10 +513,10 @@ $ python lib/tools/grade_assignments.py --generate-comments
 ✓ Found gradebook: ~/Downloads/grades-145706.csv
 ⚠ Real student data detected - de-identifying for local work...
 ✓ Found submissions: ~/Downloads/submissions_123.zip
-✓ Generated course/_all_comments.md (42 students, de-identified)
+✓ Generated canvas-copy/_all_comments.md (42 students, de-identified)
 
 # Edit comments:
-$ vim course/_all_comments.md
+$ vim canvas-copy/_all_comments.md
 
 # Apply comments:
 $ python lib/tools/grade_assignments.py --apply-comments

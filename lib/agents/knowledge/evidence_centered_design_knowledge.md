@@ -60,7 +60,7 @@ _Last updated: 2026-05-18_
 
 **Prerequisites:**
 - One named assessment selected (not a whole course — slide 6: "Select ONE assessment").
-- Its current intent, task, and rubric available (Canvas-pulled or instructor-supplied via `course_ref/`).
+- Its current intent, task, and rubric available (Canvas-pulled or instructor-supplied via `instructor-files/`, `course_ref/` in a course folder made before 2.38).
 - The instructor present and answering — Decisions 1–2 require their judgment; never infer the "core learning" from the task title.
 
 **Steps (the five design decisions — order matters):**

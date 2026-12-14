@@ -1,5 +1,7 @@
 # Canvas Toolbox — Offline Mode Guide
 
+> **Folder names:** a course folder made before 2.38 has the old names: `course/` for `canvas-copy/`, `course_src/` for `course-text/`, `course_ref/` for `instructor-files/`, `blueprint_course/` for `blueprint-copy/`. The tools read either.
+
 **For faculty without a Canvas API token** — work from Canvas UI downloads instead of the API.
 
 > Rewritten 2026-07-12 to match what actually shipped. Earlier drafts of this
@@ -10,17 +12,17 @@
 
 ## The core idea
 
-Almost every toolbox tool ultimately reads a course into a **local `course/` folder** and works from that. How the folder gets filled is the only thing that changes between online and offline:
+Almost every toolbox tool ultimately reads a course into a **local `canvas-copy/` folder** and works from that. How the folder gets filled is the only thing that changes between online and offline:
 
 ```
 online:   canvas_sync --pull   (Canvas API)   ─┐
-                                                ├─►  course/  ─►  tools read course/
+                                                ├─►  canvas-copy/  ─►  tools read canvas-copy/
 offline:  offline_import  (a .imscc export)    ─┘
 ```
 
-A tool run with `--local` (or `CANVAS_MODE=offline`) reads `course/` and makes **zero API calls** — so it needs no token, and it doesn't re-fetch data that's already synced. "Offline" is just "the folder was filled from a `.imscc` instead of the API."
+A tool run with `--local` (or `CANVAS_MODE=offline`) reads `canvas-copy/` and makes **zero API calls** — so it needs no token, and it doesn't re-fetch data that's already synced. "Offline" is just "the folder was filled from a `.imscc` instead of the API."
 
-The gradebook workflows are separate (they use the exported CSV, not `course/`) — see below.
+The gradebook workflows are separate (they use the exported CSV, not `canvas-copy/`) — see below.
 
 ---
 
@@ -28,7 +30,7 @@ The gradebook workflows are separate (they use the exported CSV, not `course/`) 
 
 | Category | Offline? | Notes |
 |---|---|---|
-| **Read / report** — audits & analysis | ✅ **yes** | Read `course/`, emit a report. Never touch the live course. |
+| **Read / report** — audits & analysis | ✅ **yes** | Read `canvas-copy/`, emit a report. Never touch the live course. |
 | **Gradebook** — grades, de-ID, scores → CSV | ✅ **yes** | Work from the exported gradebook CSV; upload via **Grades → Import**. |
 | **Content write-back** — `.imscc` date-shift | ⚠️ **new/empty course only** | Re-importing to a *live* section is destructive; use a new course. |
 | **Student-specific writes** — SAS accommodations, quiz-time extensions, late/exempt, submit-on-behalf | ❌ **API-only** | Per-student data isn't in a content export, and there's no safe offline write-back. Do these in the Canvas UI. |
@@ -56,17 +58,17 @@ The env var is **`CANVAS_API_TOKEN`** (online only). Helpers live in `lib/tools/
 **Download:** Canvas → Course → Settings → **Export Course Content** → Common Cartridge (`.imscc`) → `~/Downloads/`.
 
 ```bash
-# .imscc -> course/
+# .imscc -> canvas-copy/
 uv run python lib/tools/offline_import.py --imscc ~/Downloads/<course>.imscc
 
-# then any converted audit reads course/ (no API):
+# then any converted audit reads canvas-copy/ (no API):
 uv run python lib/tools/workload_audit.py        --local
 uv run python lib/tools/syllabus_audit.py        --local
 uv run python lib/tools/accessibility_audit.py   --local
 uv run python lib/tools/content_representation_audit.py --local
 ```
 
-Converted audits accept `--local` (read `course/`) or `--course-dir <dir>`. With `CANVAS_MODE=offline` set, `--local` is automatic.
+Converted audits accept `--local` (read `canvas-copy/`) or `--course-dir <dir>`. With `CANVAS_MODE=offline` set, `--local` is automatic.
 
 **Read-only:** these emit reports and never touch Canvas.
 
@@ -113,7 +115,7 @@ uv run python lib/tools/imscc_adjust_dates.py --input ~/Downloads/<course>.imscc
 ## FERPA
 
 - De-ID uses stable codes (`deid_code_for`, consistent toolbox-wide); the re-id map lives under `.canvas/` (git-ignored). De-ID tools print counts only, never names.
-- `course/` and gradebook CSVs hold real data — keep them out of git (`.canvas/` is already ignored).
+- `canvas-copy/` and gradebook CSVs hold real data — keep them out of git (`.canvas/` is already ignored).
 
 ---
 
