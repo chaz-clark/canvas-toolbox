@@ -1,0 +1,76 @@
+# What's new
+
+What each toolkit version changes for an instructor or TA, newest first. Every
+toolkit update prints the entries since the course folder's last toolkit update, and
+the AI tells you about them in plain words. Fixes are counted, not listed.
+
+<!--
+Maintainers: every version bump adds its entry here, in the same PR (test_whats_new.py
+checks). Write what an instructor would notice: a new option, a new skill, changed
+behavior, or something they need to do. A version with nothing to notice gets
+"- Plus 1 fix." (or "Plus N fixes.", "Plus 1 behind-the-scenes change."): those are
+counted, not listed. The full record is CHANGELOG.md.
+-->
+
+## 2.40.0
+- Every toolkit update now lists what's new since your course folder's last toolkit update, and the AI tells you about it in plain words.
+
+## 2.39.0
+- The rules, the skills and every tool's help use the new folder names.
+
+## 2.38.1
+- An existing course folder can move to the new folder names if you want: the AI shows what would move, and moves it only on your yes. It checks that every file is protected as before, or puts everything back.
+
+## 2.38.0
+- A new course folder gets folder names that say what they're for: `canvas-copy/` (Canvas's copy, don't edit), `course-text/` (the pages you edit) and `instructor-files/` (your own files, never sent by a course update). Existing course folders keep their names.
+
+## 2.37.2
+- The tools work with the new folder names as well as the old ones.
+
+## 2.37.1
+- Plus 1 fix.
+
+## 2.37.0
+- For each tool that changes Canvas, the AI knows whether the change goes through your course folder or straight to Canvas, so it can tell you before it starts.
+
+## 2.36.4
+- Plus 1 fix.
+
+## 2.36.3
+- Plus 1 fix.
+
+## 2.36.2
+- Plus 1 fix.
+
+## 2.36.1
+- Updating Canvas for one page sends only that page. Before, updating `week-1` could also send weeks 10 to 14. A name that matches nothing sends nothing, and the AI names every item before it asks for your yes.
+
+## 2.36.0
+- Automatic mode works in Codex too, one change per message. Trust the new hook once in Codex's `/hooks`; turning automatic mode on or off takes effect when Codex restarts.
+
+## 2.35.2
+- When you ask for help setting up an AI workflow (like AI grading), the AI asks you a few planning questions first and records your answers on the improvement board.
+
+## 2.35.1
+- If the AI ends its turn while course changes haven't gone to Canvas, Claude Code and Codex send it back to ask you, once per session. Codex asks you to trust the changed hooks once.
+
+## 2.35.0
+- The AI reminds you, at a natural break, when course changes haven't gone to Canvas yet, and asks before it sends them.
+
+## 2.34.3
+- The alignment audit shows which of your institution's learning outcomes the course serves, and flags any that are linked but not assessed.
+
+## 2.34.2
+- Your institution's learning outcomes can be kept with the course, in `OUTCOMES.md`, with the AI suggesting which course outcomes serve each and you confirming.
+
+## 2.34.1
+- When your Canvas token expires, the AI says so plainly and opens the popup for a new one.
+
+## 2.34.0
+- A new planning skill: after an audit, the AI asks you what to do about each finding, a round of questions at a time, before it changes anything.
+
+## 2.32.0
+- New option, automatic mode: if you ask for it, a Canvas change you already said yes to in chat runs without the extra click, one per message. It's off unless you turn it on. AI-drafted grades and comments always ask.
+
+## 2.31.0
+- Plus 1 behind-the-scenes change.

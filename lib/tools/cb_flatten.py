@@ -141,6 +141,7 @@ from cb_init import env_stub_content, smoke_test_canvas
 from clone_health import clone_health
 from _allow_rules import ensure_allow_rules, explain as explain_allow_rules
 from _update_ping import report_update, status_lines, version_of
+import _whats_new
 from glossary_map import ensure_glossary_map
 from cb_update import (CLAUDE_SHIM, install_claude_shim, migrate_local_only_file,
                        plan_claude_shim, print_local_only_migration,
@@ -1224,6 +1225,10 @@ def main() -> int:
         record_approval(root, pkg_id, fingerprint, approved_by)
 
     print()
+    # Before the ping step rewrites the last-version marker (#845).
+    for line in _whats_new.lines(clone, _whats_new.last_seen(root), version_of(clone)):
+        print(line)
+    _whats_new.mark_shown(root, version_of(clone))
     for line in update_ping_lines(root, clone):
         print(line)
 

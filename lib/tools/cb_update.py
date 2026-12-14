@@ -58,6 +58,7 @@ except ImportError:
     ensure_allow_rules = explain_allow_rules = None
 from glossary_map import ensure_glossary_map
 from _update_ping import report_update, status_lines, version_of
+import _whats_new
 from sync_grading_protocol import inject_grading_pointer
 
 try:
@@ -815,6 +816,8 @@ def main() -> int:
 
     print(f"cb_update (re-init) for course folder: {course_root}")
     print(f"  vendored toolkit: {toolkit_subdir}/ @ v{__version__}")
+    # Read before the refresh and the ping step rewrite the stamp and the marker (#845).
+    last_version = _whats_new.last_seen(course_root, use_stamp=True)
     print(f"  {'APPLYING' if args.apply else 'DRY RUN — pass --apply to write'}\n")
 
     for runtime in SKILL_RUNTIMES:
@@ -974,7 +977,11 @@ def main() -> int:
 
     if args.apply:
         print()
-        ping = report_update(course_root, version_of(course_root / toolkit_subdir), "nested")
+        new_version = version_of(course_root / toolkit_subdir)
+        for line in _whats_new.lines(course_root / toolkit_subdir, last_version, new_version):
+            print(line)
+        _whats_new.mark_shown(course_root, new_version)
+        ping = report_update(course_root, new_version, "nested")
         for line in status_lines(ping, f"{toolkit_subdir}/lib/tools/"):
             print(line)
 
