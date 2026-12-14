@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.40.1
+- Plus 1 fix.
+
 ## 2.40.0
 - Every toolkit update now lists what's new since your course folder's last toolkit update, and the AI tells you about it in plain words.
 

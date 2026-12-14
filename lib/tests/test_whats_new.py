@@ -74,7 +74,11 @@ def test_a_folder_on_2_30_6_hears_everything_from_2_31_0(tmp_path):
     out = w.lines(ROOT, "2.30.6", VERSION)
     body = "\n".join(out[1:])
     assert out[0].startswith("What's new since v2.30.6")
-    assert "v2.32.0" in body and f"v{VERSION}" in body and "v2.30.6" not in body
+    now = tuple(map(int, VERSION.split(".")))
+    newest_listed = max(v for v, text in w.entries(TEXT) if v <= now and not all(
+        w._COUNTED.match(ln.strip()) for ln in text.splitlines() if ln.strip()))
+    assert "v2.32.0" in body and f"v{'.'.join(map(str, newest_listed))}" in body
+    assert "v2.30.6" not in body
     assert body.splitlines()[-1].strip().startswith("Plus ")  # the fixes, counted once
 
 
