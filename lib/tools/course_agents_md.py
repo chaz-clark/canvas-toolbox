@@ -120,22 +120,52 @@ def _split(text: str) -> tuple[str, str]:
     return text[:i], after
 
 
+def _git_show(toolkit_dir: Path, ref: str) -> str | None:
+    r = subprocess.run(["git", "-C", str(toolkit_dir), "show", ref], capture_output=True)
+    if r.returncode:
+        return None
+    try:
+        return r.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _rules_at_version(version: str, toolkit_dir: Path) -> list[str]:
+    """Every AGENTS.md the toolkit had while its version was `version`: the tag's,
+    then each later change made before the version moved on. A docs-only change to
+    the rules ships without a version bump (#849), so a course copy stamped `version`
+    may hold any of them."""
+    tag = f"v{version}"
+    first = _git_show(toolkit_dir, f"{tag}:AGENTS.md")
+    if first is None:
+        return []
+    texts = [first]
+    r = subprocess.run(["git", "-C", str(toolkit_dir), "log", "--reverse", "--format=%H",
+                        f"{tag}..HEAD", "--", "AGENTS.md", "pyproject.toml"],
+                       capture_output=True, text=True)
+    for sha in (r.stdout.split() if not r.returncode else []):
+        project = _git_show(toolkit_dir, f"{sha}:pyproject.toml") or ""
+        if f'version = "{version}"' not in project:
+            break  # the version moved on: later rules carry a later stamp
+        text = _git_show(toolkit_dir, f"{sha}:AGENTS.md")
+        if text is not None and text not in texts:
+            texts.append(text)
+    return texts
+
+
 def _copy_unedited(toolkit_half: str, toolkit_dir: Path) -> bool:
-    """True only when the part above the course marker is exactly the copy its
-    stamp's toolkit version wrote (read from that version's tag in the clone).
-    Anything else, including "can't tell", means it may hold someone's edits."""
+    """True only when the part above the course marker is exactly a copy its
+    stamp's toolkit version wrote (that version's AGENTS.md, read from the clone's
+    history). Anything else, including "can't tell", means it may hold someone's edits."""
     m = _STAMP.search(toolkit_half)
     if not m:
         return False
-    r = subprocess.run(["git", "-C", str(toolkit_dir), "show", f"v{m.group(1)}:AGENTS.md"],
-                       capture_output=True)
-    if r.returncode:
-        return False
-    try:  # either command form: the course may have added or dropped its own project (#719)
-        olds = [nested_copy(r.stdout.decode("utf-8"), m.group(1), toolkit_dir.name, own)
-                for own in (False, True)]
-    except (UnicodeDecodeError, ValueError):
-        return False
+    olds = []
+    for source in _rules_at_version(m.group(1), toolkit_dir):
+        try:  # either command form: the course may have added or dropped its own project (#719)
+            olds += [nested_copy(source, m.group(1), toolkit_dir.name, own) for own in (False, True)]
+        except ValueError:
+            continue
     return toolkit_half.rstrip() in (old.rstrip() for old in olds)
 
 
