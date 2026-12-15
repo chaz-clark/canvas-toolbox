@@ -794,7 +794,7 @@ Canvas's setting for who gets an assignment: everyone, or only the students in i
 _Avoid_: Visibility, differentiation
 
 **Override**:
-A set of dates on an assignment that applies to one student, a section, or a group instead of the assignment's own; Canvas sets it under "Assign to". Not the word for getting past a check: say what is allowed, as the `--allow-*` flags do.
+A set of dates on an assignment that applies to one student, a section, a group, or the whole course instead of the assignment's own; Canvas sets it under "Assign to". A section's override covering every student, or the whole course's, leaves the assignment's own dates to no one (`assign_to_dates.py --remove-whole-course-override` removes one). An unassign override takes the work away from the students in it. Not the word for getting past a check: say what is allowed, as the `--allow-*` flags do.
 _Avoid_: Exception
 
 **Excused**:

@@ -1572,6 +1572,7 @@ CANVAS_WRITERS = {
     "apply_sas_accommodations.py": ("--apply",), "blueprint_orphan_pages.py": ("--apply",),
     "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U + ("--clear",),
     "canvas_shell_create.py": ("--apply",), "cb_snapshot.py": (),
+    "assign_to_dates.py": ("--apply",),
     "canvas_sync.py": ("--apply",) + _U + ("--upload", "--set-todo-dates"),
     "clo_catalog_import.py": ("--write",), "course_homepage_build.py": ("--apply",),
     "course_mirror.py": _U, "course_quality_check.py": ("--fix",),
@@ -1739,6 +1740,13 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
     if name == "module_settings_sync.py":
         return (f"Change module prerequisites and requirements in {c}.",
                 "Students see the new requirements right away.")
+    if name == "assign_to_dates.py":
+        dates = "Until and due dates" if given("--due") else "Until date"
+        gone = (", and remove overrides that cover every student"
+                if given("--remove-whole-course-override") else "")
+        later = ", only where the new date is later" if given("--only-later") else ""
+        return (f"Change the {dates} of the chosen assignments in {c} and of their "
+                f"overrides{later}{gone}.", "Students see the new dates right away.")
     if name == "course_quality_check.py":
         return (f"Delete duplicate items in {c}, keeping one of each; a deleted duplicate "
                 "assignment takes its submissions and grades with it.",

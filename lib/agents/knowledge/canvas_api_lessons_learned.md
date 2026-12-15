@@ -543,6 +543,7 @@ When these signals appear in audit output, route to the indicated lesson + defen
 | Module item exists but `content_id` 404s | L8 | `floating_item: true` | `course_quality_check.py` |
 | Module without items (or only NewQuiz/ExternalTool items) | L10 | `empty_module: true` | `course_quality_check.py` |
 | Quiz with `points_possible: 0` after question push | L5 | `quiz_points_drift: true` | `canvas_quiz_questions.py` |
+| An override closes before the assignment's own Until, or covers every student | L54 | `⚠ closes before the assignment's own Until` / "apply to no one" | `assign_to_report.py`, `assign_to_dates.py` |
 | Target course `total_students > 0` and write tool invoked | L12 | `guard_blocked: true` | `canvas_course_guard.py` |
 | Blueprint migration `state: completed` with non-empty `exceptions[]` | L11 | `migration_silent_skip: true` | `blueprint_exception_report.py` |
 | Multiple pages with same title in one course | L15 | `page_duplicate: true` | `course_quality_check.py --files` |
@@ -796,6 +797,18 @@ When building a new Canvas-touching tool, run through this checklist:
 **Why it matters:** when a rubric is out of date, a corrected score the ratings can't add up to needs grading from the rubric off. Editing the existing link does it; adding a link (`POST`, L44) would move the assignment onto a rubric instead. `rubric_grading_off` edits only the existing link, checks the setting in Canvas afterwards, and counts the students with marks before and after.
 
 **Provenance:** DS 250 sandbox, 2026-12-15: two fixture assignments sharing one rubric; after the edit on one, it read `use_rubric_for_grading: false` and the other still read `true`. The sandbox had no marked work, so marks surviving the edit is checked by the tool on each run rather than proven here. Issue #871.
+
+---
+
+### L54 — An override's dates win, and Canvas accepts an Until before the due date
+
+**What Canvas does:** an override (a section's, a group's, some students') sets dates that replace the assignment's own for the students in it. A section override covering every student, as a course copy or date shift can carry over, leaves the assignment's own dates to no one: `PUT /assignments/:id` with a new `lock_at` changes nothing students get. Separately, Canvas accepts an Until (`lock_at`) before the due date on an assignment or an override (200, no error), so the work closes before it's due.
+
+**Why it matters:** "the assignment's Until is X" is not "students can work until X". Read the overrides with the assignment (`include[]=overrides`, `override_assignment_dates=false`, L39) before saying work is open, and change the overrides' dates too. A tool setting an Until has to refuse one before the due date itself.
+
+**How the toolkit handles it:** `assign_to_report` shows each override and marks one closing before the assignment's own Until; `assign_to_dates` sets the new Until on the assignment and every override that sets one, refuses an Until before a due date (inherited ones too), and reads the change back.
+
+**Provenance:** a course, 2026-12-15: 16 external-tool assignments read open by their own Until, while a carried-over section override covering every student closed them a week earlier. Local Canvas, 2026-12-15: `PUT` of an assignment's `lock_at` before its `due_at`, and of an override's, both returned 200 and kept the dates. Issues #885, #886.
 
 ---
 

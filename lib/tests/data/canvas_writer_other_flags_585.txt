@@ -7,6 +7,16 @@
 # either way.
 apply_sas_accommodations.py --audit-log
 apply_sas_accommodations.py --file
+assign_to_dates.py --allow-enrolled
+assign_to_dates.py --assignment-id
+assign_to_dates.py --course-id
+assign_to_dates.py --due
+assign_to_dates.py --module
+assign_to_dates.py --only-later
+assign_to_dates.py --remove-whole-course-override
+assign_to_dates.py --title-prefix
+assign_to_dates.py --until
+assign_to_dates.py --version
 blueprint_orphan_pages.py --allow-enrolled
 blueprint_orphan_pages.py --apply-write
 blueprint_orphan_pages.py --report
