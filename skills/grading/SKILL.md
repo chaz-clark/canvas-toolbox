@@ -357,6 +357,11 @@ grader_standing.py --csv standing.csv --assignment-id <id> --update --yes --allo
 
 - `grader_fetch.py` de-identifies submissions (strips names → opaque keys) before
   anything reaches the LLM. Names live only in the gitignored keymap/master.
+- **A Classic Quiz's answer files** (a file-upload question, or a Canvas file link in
+  an essay answer) are downloaded and de-identified too (#883). Each student's quiz
+  copy lists, under each question, the de-id key of each file to read with it; a file
+  type no format adapter reads, or one Canvas wouldn't give, is named there for the
+  instructor to open in SpeedGrader. A New Quiz's files can't be downloaded.
 - **Re-identify by KEY, never by sort order.** `grader_reidentify.py` maps
   `key → user_id` via `.keymap.json`, and is duplicate-aware (`user_id → [keys]`) —
   one student legitimately has many keys across submission batches. Positional /

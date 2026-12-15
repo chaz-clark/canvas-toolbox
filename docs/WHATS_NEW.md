@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.4
+- When you grade a Classic Quiz, the files students attached to their answers (an uploaded page, a notebook, a .qmd, a PDF or Word file) are downloaded and de-identified with the typed answers, so the AI can read the work and the AI usage statement too. A file it can't read is named by question for you to open in SpeedGrader. A quiz already downloaded gets its files on the next download. For a New Quiz it now says plainly that it can't get the answers or their files, instead of downloading nothing.
+
 ## 2.42.3
 - In the de-id master window, you can copy a student's Canvas user ID or de-id code (the Copy buttons, Cmd/Ctrl+C, or a right-click) to paste to the AI or into a tool. Only that value is copied, never a name.
 

@@ -124,6 +124,7 @@ from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 from _rubric_match import rubric_grading_gaps, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX  # #665
 from _rubric_marks import marks_required  # #666
+from _quiz_kind import classify_assignment_shape  # #883
 
 import requests
 from typing import Any, Callable
@@ -186,8 +187,19 @@ def _env_canvas(course_id_override: str | None) -> tuple[str, str, str]:
     return tok, cid, base
 
 
+# File types a download may be named with. What follows the last dot of a student's
+# own filename can be part of their name ("Ann.Zzfake"), and the type is printed and
+# goes into file names, so any other is "bin" (#883).
+_KNOWN_EXTS = frozenset("""
+    html htm txt md qmd rmd pdf docx doc odt rtf tex xlsx xls ods csv tsv json xml yaml
+    yml ipynb py r sql java c cpp h js ts css dbc parquet png jpg jpeg gif heic webp svg
+    bmp tif tiff zip tar gz 7z pptx ppt odp key pages numbers mp4 mov m4a mp3 wav
+""".split())
+
+
 def _ext_from_url_or_filename(url: str, fallback_filename: str = "") -> str:
-    """Pick a file extension, preferring URL path, falling back to filename."""
+    """Pick a file extension, preferring URL path, falling back to filename; one of
+    the known file types, else "bin"."""
     for candidate in (urllib.parse.urlparse(url).path, fallback_filename):
         if not candidate:
             continue
@@ -196,7 +208,7 @@ def _ext_from_url_or_filename(url: str, fallback_filename: str = "") -> str:
             ext = name.rsplit(".", 1)[1].lower()
             # Strip any URL-style trailing junk like "?foo=bar"
             ext = re.sub(r"[^a-z0-9]+$", "", ext)
-            if 1 <= len(ext) <= 8:
+            if ext in _KNOWN_EXTS:
                 return ext
     return "bin"
 
@@ -968,6 +980,8 @@ def existing_grades_rows(raw_dir: Path, subs: list[dict], prefix: str) -> list[d
         # detection handles that surface separately).
         if m.group("prefix").lower() != prefix.lower():
             continue
+        if _ANSWER_FILE_RE.search(f.stem):
+            continue              # a file in a quiz answer (#883): graded with the quiz
         try:
             uid = int(m.group("uid"))
         except (TypeError, ValueError):
@@ -978,7 +992,7 @@ def existing_grades_rows(raw_dir: Path, subs: list[dict], prefix: str) -> list[d
         if sub.get("workflow_state") != "graded":
             continue
         rows.append({
-            "key": _key_for(f.name, prefix),
+            "key": _key_for(f.name, prefix.upper()),  # as the de-id copies are keyed
             "existing_grade": sub.get("grade") or "",
             "existing_score": "" if sub.get("score") is None else sub.get("score"),
             "workflow_state": sub.get("workflow_state", ""),
@@ -1043,10 +1057,15 @@ def render_discussion_html(entries: list[dict]) -> str:
     return "<html><body>\n" + "\n<hr/>\n".join(parts) + "\n</body></html>\n"
 
 
-def render_quiz_markdown(submission_data: list[dict], questions: dict, quiz_title: str) -> str:
+def render_quiz_markdown(submission_data: list[dict], questions: dict, quiz_title: str,
+                         files: dict[int, list[str]] | None = None) -> str:
     """Render one student's quiz submission_data as Markdown the grader can
     read. Joins each entry's question_id against the questions map to surface
-    the prompt alongside the answer."""
+    the prompt alongside the answer. `files` (#883): {question number: [a line
+    per file attached to or linked in that answer]}; a Canvas file link in an
+    answer is replaced by a pointer to that list, since its text is the file's
+    original name."""
+    files = files or {}
     if not submission_data:
         return f"# Quiz: {quiz_title}\n\n_(No submission_data recorded for this student.)_\n"
     parts = [f"# Quiz: {quiz_title}\n"]
@@ -1065,12 +1084,132 @@ def render_quiz_markdown(submission_data: list[dict], questions: dict, quiz_titl
         ans_text = (item.get("text") or "").strip()
         if not ans_text:
             ans_text = str(item.get("answer", "")).strip()
+        ans_text = _FILE_LINK_RE.sub("[a file: see Files in this answer]", ans_text)
         parts.append("\n**Student answer:**\n")
         parts.append(ans_text if ans_text else "_(blank)_")
+        if files.get(i):
+            parts.append("\n**Files in this answer:**\n")
+            parts += [f"- {line}" for line in files[i]]
         if "points" in item:
             parts.append(f"\n_(auto-points: {item.get('points')})_")
         parts.append("")
     return "\n".join(parts) + "\n"
+
+
+# #883: files a student attached to a Classic Quiz answer (a file-upload question's
+# attachment_ids) or linked in an essay answer (a Canvas file link).
+_FILE_LINK_RE = re.compile(
+    r"<a\b[^>]*\bhref=[\"'](?P<href>[^\"']*/files/(?P<id>\d+)[^\"']*)[\"'][^>]*>.*?</a>",
+    re.I | re.S)
+# File types a format adapter de-identifies; any other is left in Canvas.
+_ANSWER_FILE_EXTS = frozenset({"html", "htm", "txt", "md", "qmd", "pdf", "docx",
+                               "ipynb", "xlsx"})
+_ANSWER_FILE_RE = re.compile(r"_q\d+[a-z]?$")
+
+
+def quiz_answer_file_ids(submission_data: list[dict], base: str = "") -> dict[int, list[str]]:
+    """{question number: [Canvas file id, …]} for the files attached to or linked in
+    each answer, in order, each once. A link counts only when it is to this Canvas
+    (a relative link, or `base`'s host): `/files/123` elsewhere isn't a Canvas file."""
+    host = urllib.parse.urlparse(base).netloc.lower()
+    out: dict[int, list[str]] = {}
+    for i, item in enumerate(submission_data or [], 1):
+        ids = [str(a).strip() for a in (item.get("attachment_ids") or [])]
+        for m in _FILE_LINK_RE.finditer(str(item.get("text") or "")):
+            if urllib.parse.urlparse(m.group("href")).netloc.lower() in ("", host):
+                ids.append(m.group("id"))
+        ids = list(dict.fromkeys(a for a in ids if a.isdigit()))
+        if ids:
+            out[i] = ids
+    return out
+
+
+def answer_file_name(prefix: str, uid: str, question: int, index: int, count: int,
+                     ext: str) -> str:
+    """`<prefix>_<uid>_q<N>.<ext>`, with a, b, c … after N when an answer has more
+    than one file."""
+    letter = chr(ord("a") + index) if count > 1 else ""
+    return f"{prefix}_{uid}_q{question}{letter}.{ext}"
+
+
+def fetch_answer_files(base: str, headers: dict, raw_dir: Path, prefix: str, uid: str,
+                       submission_data: list[dict]) -> tuple[dict[int, list[str]], list[str], int]:
+    """Download the files in a student's quiz answers into raw_dir (read-only toward
+    Canvas). Returns ({question number: [a line per file for the quiz .md]}, the
+    files written, how many couldn't be downloaded). A line names the file by its
+    de-id key, never by its original name."""
+    lines: dict[int, list[str]] = {}
+    written: list[str] = []
+    failed = 0
+    deid = raw_dir.parent / "submissions_deid"
+    for old in raw_dir.glob(f"{prefix}_{uid}_q*"):
+        if _ANSWER_FILE_RE.search(old.stem):        # an earlier attempt's answer file
+            if _key_for is not None:
+                for copy in (deid / f"{_key_for(old.name, prefix.upper())}.md",
+                             deid / "_REVIEW" / f"{_key_for(old.name, prefix.upper())}.md"):
+                    copy.unlink(missing_ok=True)
+            old.unlink()
+    for q, ids in quiz_answer_file_ids(submission_data, base).items():
+        for n, fid in enumerate(ids):
+            if n >= 26:
+                lines.setdefault(q, []).append(
+                    f"{len(ids) - 26} more file(s) not downloaded; open them in SpeedGrader")
+                break
+            try:
+                r = requests.get(f"{base}/api/v1/files/{fid}", headers=headers,
+                                 timeout=_TIMEOUT)
+                r.raise_for_status()
+                meta = r.json()
+                ext = _ext_from_url_or_filename("", str(meta.get("filename")
+                                                        or meta.get("display_name") or ""))
+                if ext not in _ANSWER_FILE_EXTS:
+                    kind = "a file of another type" if ext == "bin" else f"a .{ext} file"
+                    lines.setdefault(q, []).append(
+                        f"{kind} the toolkit can't de-identify; open it in SpeedGrader")
+                    print(f"  {uid}: Q{q} answer file left in Canvas ({kind}, "
+                          "not de-identified)")
+                    continue
+                fname = answer_file_name(prefix, uid, q, n, len(ids), ext)
+                download_attachment(meta, headers, raw_dir / fname)
+            except requests.HTTPError as e:
+                failed += 1
+                lines.setdefault(q, []).append(
+                    f"a file that couldn't be downloaded (HTTP {_http_status(e)}); "
+                    "open it in SpeedGrader")
+                print(f"  {uid}: Q{q} file — SKIP, HTTP {_http_status(e)}")
+                continue
+            except Exception as e:  # noqa: BLE001 - never a traceback with a name
+                failed += 1
+                lines.setdefault(q, []).append(
+                    "a file that couldn't be downloaded; open it in SpeedGrader")
+                print(f"  {uid}: Q{q} file — SKIP, error ({type(e).__name__})")
+                continue
+            written.append(fname)
+            key = _key_for(fname, prefix.upper()) if _key_for is not None else fname
+            lines.setdefault(q, []).append(f"`{key}` (a .{ext} file, de-identified)")
+            print(f"  {uid}: {fname} (file in Q{q})")
+    return lines, written, failed
+
+
+def quiz_adapters(raw_dir: Path) -> list[str]:
+    """The format adapters a quiz folder needs, text first (the quiz .md files): an
+    answer file of another type adds its own. A Databricks .html goes last, so its
+    copy replaces the text one."""
+    files = [p for p in raw_dir.iterdir() if p.is_file() and not p.name.startswith(".")]
+    exts = {p.suffix.lower() for p in files}
+    out = ["text"]
+    out += [a for e, a in ((".pdf", "pdf"), (".docx", "docx"), (".ipynb", "jupyter"),
+                           (".xlsx", "xlsx")) if e in exts]
+    for p in files:
+        if p.suffix.lower() in (".html", ".htm"):
+            try:
+                if "__DATABRICKS_NOTEBOOK_MODEL" in p.read_text(encoding="utf-8",
+                                                                errors="replace"):
+                    out.append("databricks")
+                    break
+            except OSError:
+                continue
+    return out
 
 
 def detect_adapter(raw_dir: Path) -> str:
@@ -1179,35 +1318,36 @@ def _maybe_follow_share_urls(mode: str, cd: Path) -> int:
     return run_chain_step("follow_share_url", cmd)
 
 
-def _run_chain(adapter: str, cd: Path, prefix: str) -> int:
-    """Run deidentify → name_leak_check for the given adapter. Returns the
-    subprocess exit code; non-zero on any step failure (caller propagates).
+def _run_chain(adapter: str | list[str], cd: Path, prefix: str) -> int:
+    """Run deidentify (each given format adapter in turn) → name_leak_check. Returns
+    the subprocess exit code; non-zero on any step failure (caller propagates).
     Used by the discussion + quiz fetch branches where the adapter is known
     in advance (text); the default attachment-based fetch path inlines this
     logic with detect_adapter() instead."""
-    tool_for_adapter = {
+    tools = {
         "databricks": "grader_deidentify_databricks.py",
         "docx": "grader_deidentify_docx.py",
         "text": "grader_deidentify_text.py",
         "pdf": "grader_deidentify_pdf.py",
         "xlsx": "grader_deidentify_xlsx.py",
         "jupyter": "grader_deidentify_jupyter.py",
-    }.get(adapter)
-    if not tool_for_adapter:
-        print(f"\nChain: unknown adapter {adapter!r}.", file=sys.stderr)
-        return 4
-
-    deid_cmd = [
-        sys.executable, str(_TOOLS_DIR / tool_for_adapter),
-        "--challenge-dir", str(cd),
-        "--prefix", prefix.upper(),
-    ]
-    deid_rc = run_chain_step(f"deidentify ({adapter})", deid_cmd)
-    if deid_rc != 0:
-        print(f"\nChain stopped — deidentify exited {deid_rc}. submissions_deid/ "
-              "may be incomplete. DO NOT let the AI read it until you've "
-              "investigated and re-run successfully.", file=sys.stderr)
-        return deid_rc
+    }
+    for one in ([adapter] if isinstance(adapter, str) else adapter):
+        tool_for_adapter = tools.get(one)
+        if not tool_for_adapter:
+            print(f"\nChain: unknown format adapter {one!r}.", file=sys.stderr)
+            return 4
+        deid_cmd = [
+            sys.executable, str(_TOOLS_DIR / tool_for_adapter),
+            "--challenge-dir", str(cd),
+            "--prefix", prefix.upper(),
+        ]
+        deid_rc = run_chain_step(f"deidentify ({one})", deid_cmd)
+        if deid_rc != 0:
+            print(f"\nChain stopped — deidentify exited {deid_rc}. submissions_deid/ "
+                  "may be incomplete. DO NOT let the AI read it until you've "
+                  "investigated and re-run successfully.", file=sys.stderr)
+            return deid_rc
 
     leak_cmd = [
         sys.executable, str(_TOOLS_DIR / "grader_name_leak_check.py"),
@@ -1517,6 +1657,14 @@ def main() -> int:
 
     sub_types = asg_meta.get("submission_types") or []
 
+    # #883: a New Quiz's answers and the files in them aren't in the submissions API.
+    if classify_assignment_shape(asg_meta)[0] == "new_quiz":
+        print("This assignment is a New Quiz: Canvas doesn't give the toolkit its "
+              "answers, or the files attached to them, this way, so nothing was "
+              "downloaded. Open attached files in SpeedGrader. (Its typed answers: "
+              "grader_fetch_nq_responses.py, where Canvas allows.)", file=sys.stderr)
+        return 2
+
     # Discussion path — graded discussions store the gradeable content in the
     # discussion topic's entries (one entry per post; replies nested). We pull
     # the threaded /view, flatten per user_id, and write one .html file per
@@ -1715,7 +1863,7 @@ def main() -> int:
             except Exception:
                 pass
 
-        ok = skipped = failed = test_student_count = 0
+        ok = skipped = failed = test_student_count = files_failed = 0
         for s in subs:
             if not is_actual_submission(s):
                 continue
@@ -1748,16 +1896,23 @@ def main() -> int:
             recorded_attempt = prior_entry.get("attempt")
             recorded_submitted_at = prior_entry.get("submitted_at")
             if (not args.force
+                    and prior_entry.get("answer_files_checked")   # #883: else fetch again
                     and not needs_refetch(
                         out_path.exists(),
                         recorded_attempt, remote_attempt,
                         recorded_submitted_at, remote_submitted_at,
                     )):
                 skipped += 1
+                answer_files = list(prior_entry.get("files") or [fname])[1:]
             else:
+                # #883: each answer's files first, so the .md can point to them
+                file_lines, answer_files, n_failed = fetch_answer_files(
+                    base, headers, raw_dir, prefix, uid_s, sub_data or [])
+                files_failed += n_failed
                 try:
                     out_path.write_text(
-                        render_quiz_markdown(sub_data or [], questions, quiz_title),
+                        render_quiz_markdown(sub_data or [], questions, quiz_title,
+                                             file_lines),
                         encoding="utf-8",
                     )
                     ok += 1
@@ -1774,7 +1929,8 @@ def main() -> int:
                 new_names.append(display_name)
             fetch_log_data["entries"][uid_s] = {
                 "name": display_name,
-                "files": [fname],
+                "files": [fname, *answer_files],
+                "answer_files_checked": True,
                 "answer_count": len(sub_data or []),
                 "submission_id": s.get("id"),
                 # Issue #103: record freshness signals for next-fetch comparison
@@ -1820,6 +1976,9 @@ def main() -> int:
         print(f"\nQuiz fetch: {ok} students written, {skipped} skipped "
               f"(existing — use --force), {failed} failed. {added} new name(s) "
               f"appended to {names_file.name}.")
+        if files_failed:
+            print(f"{files_failed} answer file(s) couldn't be downloaded; each "
+                  "student's quiz file says which question, to open in SpeedGrader.")
         if args.test_student_only:
             if test_student_count == 0:
                 print("WARNING: --test-student-only set but no Test Student "
@@ -1829,12 +1988,12 @@ def main() -> int:
                   "written. Inspect, then re-run without --test-student-only.")
             return 0 if failed == 0 else 2
 
-        # Auto-chain (quiz files are .md → text adapter)
+        # Auto-chain (quiz files are .md → text adapter; answer files add theirs)
         if args.no_chain or args.deid_adapter == "none":
             print("\nChain skipped (--no-chain or --deid-adapter none).")
             return 0 if failed == 0 else 2
-        adapter = args.deid_adapter if args.deid_adapter != "auto" else "text"
-        chain_rc = _run_chain(adapter, cd, prefix)
+        chain_rc = _run_chain(args.deid_adapter if args.deid_adapter != "auto"
+                              else quiz_adapters(raw_dir), cd, prefix)
         return chain_rc if chain_rc else (0 if failed == 0 else 2)
 
     # ── Default path: regular attachment-based assignments (online_upload,
