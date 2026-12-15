@@ -64,6 +64,7 @@ except ImportError:
         pass  # No-op if _env_loader not available
 import json
 import re
+from difflib import SequenceMatcher
 import sys
 from pathlib import Path
 
@@ -120,6 +121,55 @@ def heuristic_greeting_hits(text: str) -> list[str]:
     after "Nice work"). That's the trade — better to flag for human review
     than to miss a real name leak."""
     return [m.group("name") for m in _GREETING_NAME_RE.finditer(text or "")]
+
+
+# #875: other spots a name sits in that the roster pass can't see: a short form or a
+# name Canvas doesn't list, or a transcript's own spelling. Each hit is a word where
+# names go; it's counted and never printed.
+_INTRO_RE = re.compile(r"(?i:\bmy\s+name(?:'s|\s+is)\s+)(?:\[REDACTED\]\s+)*"
+                       r"(?P<name>[A-Za-z][A-Za-z'-]+)")
+_BEFORE_REDACTED_RE = re.compile(r"\b(?P<name>[A-Z][a-z]{2,}) (?=\[REDACTED\])")
+_AFTER_REDACTED_RE = re.compile(r"(?<=\[REDACTED\] )(?P<name>[A-Z][a-z]{2,})\b")
+_LINE_START_RE = re.compile(r"^[ \t>*#_-]*(?P<name>[A-Z][a-z]{2,})[,:]", re.M)
+# Capitalized words that sit next to a removed name without being one.
+_NOT_A_NAME = frozenset("""
+    the this that these those and but for from with not thanks thank hello dear best
+    regards sincerely cheers professor prof brother sister elder president bishop mr
+    mrs miss team inc llc student students name email phone date course section week
+    module lab project assignment submitted author user users documents desktop
+    downloads home here there also just very really
+    step note answer question result results output input summary conclusion reflection
+    overall however yes first second third finally next then total part
+""".split())
+
+
+def _near(word: str, roster_parts: list[str]) -> bool:
+    """A word that is a roster name part, a short form of one (its first 3+ letters),
+    or a near-spelling of one (a transcript's)."""
+    w = word.lower()
+    for p in (x.lower() for x in roster_parts):
+        if w == p or (len(w) >= 3 and len(p) >= 5 and p.startswith(w)):
+            return True
+        if len(w) >= 4 and SequenceMatcher(None, w, p).ratio() >= 0.8:
+            return True
+    return False
+
+
+def heuristic_name_spot_hits(text: str, roster_parts: list[str]) -> int:
+    """How many words sit where names go (#875): after "my name is", next to a
+    removed name ("<first> [REDACTED]", "[REDACTED] <surname>"), or opening a line
+    before a comma or colon ("<first>, my biggest suggestion"), which counts only when
+    the word is near a roster name. A count only: the words are never returned."""
+    text = text or ""
+    hits = sum(1 for m in _INTRO_RE.finditer(text)
+               if m.group("name").lower() not in _NOT_A_NAME | {"is"})
+    for pat in (_BEFORE_REDACTED_RE, _AFTER_REDACTED_RE):
+        hits += sum(1 for m in pat.finditer(text) if m.group("name").lower() not in _NOT_A_NAME)
+    if roster_parts:
+        hits += sum(1 for m in _LINE_START_RE.finditer(text)
+                    if m.group("name").lower() not in _NOT_A_NAME
+                    and _near(m.group("name"), roster_parts))
+    return hits
 
 
 # The home-folder part of a USERPATH_RE match, so what's left starts at the login.
@@ -257,7 +307,8 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
         # separately so the operator can distinguish "roster miss" (add to
         # .known_names.txt + re-run deidentify) from "heuristic miss" (likely
         # scrubber bug OR a name pattern not yet covered).
-        heuristic = heuristic_greeting_hits(text)
+        heuristic = len(heuristic_greeting_hits(text)) + heuristic_name_spot_hits(
+            text, expand_name_terms(known_names))
         if hits:
             say(f"  {key}: {hits} possible name hit(s) — review this file locally")
             flagged += 1
@@ -268,9 +319,9 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
         elif heuristic:
             # No counts of the names themselves to stdout; just the
             # number-of-hits + a generic warning. FERPA: don't echo names.
-            say(f"  {key}: {len(heuristic)} HEURISTIC hit(s) (greeting-position "
-                f"capitalized name) — review locally; if real name, add to "
-                f".known_names.txt")
+            say(f"  {key}: {heuristic} HEURISTIC hit(s) (a word where a name goes: a "
+                f"greeting, \"my name is\", next to a removed name, or near a roster "
+                f"name) — review locally; if real name, add to .known_names.txt")
             heuristic_flagged += 1
             kinds[key] = "heuristic"
         elif HANDLE_URL_RE.search(text):

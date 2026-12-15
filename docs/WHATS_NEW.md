@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.5
+- The check that runs after names are removed now also catches a name the class list doesn't have, in the places names go: after "my name is" (as in a presentation transcript), next to a removed name, or a short form of a student's name opening a line ("Sam, my biggest suggestion…"). It names the copy by its code for you to look at; the AI never sees the word.
+
 ## 2.42.4
 - When you grade a Classic Quiz, the files students attached to their answers (an uploaded page, a notebook, a .qmd, a PDF or Word file) are downloaded and de-identified with the typed answers, so the AI can read the work and the AI usage statement too. A file it can't read is named by question for you to open in SpeedGrader. A quiz already downloaded gets its files on the next download. For a New Quiz it now says plainly that it can't get the answers or their files, instead of downloading nothing.
 

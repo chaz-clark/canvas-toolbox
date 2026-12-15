@@ -85,7 +85,12 @@ format adapter. The standalone adapters exist for direct/one-off use:
 
 `grader_name_leak_check.py` scans keyed/de-identified artifacts for any name that
 slipped through the scrub (against `.known_names.txt`). Run it before handing
-de-identified material to the LLM if you're unsure the scrub was complete.
+de-identified material to the LLM if you're unsure the scrub was complete. It also
+counts a word where a name goes, on the list or not (#875): after a greeting or "my
+name is", next to a removed name, or opening a line when it's near a class-list name
+(a short form, a transcript's spelling). Those are "heuristic" hits, by key, never
+the word: the instructor looks at the copy locally and, if it's a name, adds it to
+`.known_names.txt` and de-identifies again.
 
 ## Re-checking old copies (de-id re-check)
 
