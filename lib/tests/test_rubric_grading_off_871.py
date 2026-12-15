@@ -28,7 +28,7 @@ BOARD = """# Improvement Board — Test course
 
 ## ✅ Done
 
-- **[C-001] Update the rubric on "Old"** — src: grading 2026-10-01 · size S · risk low · rubric out of date: assignment 77
+- **[C-001] Update the rubric on "Old"** — src: session 2026-10-01 · size S · risk low · rubric out of date: assignment 77
 """
 
 
@@ -46,7 +46,7 @@ def test_a_card_goes_at_the_end_of_backlog_with_the_next_id(board):
     assert "C-002" in lines[i - 1]
     assert lines[i + 2].startswith("## ✅ Done")
     assert "rubric out of date: assignment 123" in lines[i]
-    assert '"Key Challenge 1"' in lines[i] and "src: grading 2026-12-15" in lines[i]
+    assert '"Key Challenge 1"' in lines[i] and "src: session 2026-12-15" in lines[i]
 
 
 def test_adding_again_keeps_the_one_card(board):
@@ -67,6 +67,22 @@ def test_no_board_means_no_card(tmp_path):
     noback = tmp_path / "b.md"
     noback.write_text("# Board\n\n## 🔴 Ready\n", encoding="utf-8")
     assert rood.add_card(noback, 1, "A", "2026-12-15") is None
+
+
+def test_a_crlf_board_keeps_its_line_endings(tmp_path):
+    b = tmp_path / "IMPROVEMENTS.md"
+    b.write_bytes(BOARD.replace("\n", "\r\n").encode("utf-8"))
+    assert rood.board_ready(b)
+    rood.add_card(b, 9, "A", "2026-12-15")
+    raw = b.read_bytes()
+    assert raw.count(b"\r\n") == raw.count(b"\n") and b"assignment 9\r\n" in raw
+
+
+def test_board_ready_needs_a_backlog(tmp_path, board):
+    assert rood.board_ready(board)
+    assert not rood.board_ready(tmp_path / "none.md")
+    (tmp_path / "r.md").write_text("## Ready\n", encoding="utf-8")
+    assert not rood.board_ready(tmp_path / "r.md")
 
 
 def test_a_title_cant_break_the_card(board):
@@ -207,17 +223,46 @@ def test_no_marks_is_said_plainly(canvas, capsys):
     assert "and no student had marks on it" in capsys.readouterr().out
 
 
-def test_already_off_only_adds_the_missing_card(canvas, capsys, tmp_path):
+def test_an_assignment_already_off_gets_no_card(canvas, capsys, tmp_path):
     assert rgo.main(["--assignment-id", "12", "--apply"]) == 0
     assert not canvas.puts
-    assert rood.open_cards(tmp_path / "IMPROVEMENTS.md") == {12: "C-005"}
+    assert "gets no card" in capsys.readouterr().out
+    assert rood.open_cards(tmp_path / "IMPROVEMENTS.md") == {}
 
 
-def test_no_board_says_so_and_fails(canvas, capsys, tmp_path):
+def test_no_board_stops_before_canvas_changes(canvas, capsys, tmp_path):
     (tmp_path / "IMPROVEMENTS.md").unlink()
-    assert rgo.main(["--assignment-id", "10", "--apply"]) == 1
+    assert rgo.main(["--assignment-id", "10", "--apply"]) == 2
     assert "No improvement board" in capsys.readouterr().err
-    assert canvas.grades[10] is False
+    assert not canvas.puts and canvas.grades[10] is True
+
+
+def test_no_answer_but_canvas_shows_it_off_counts_as_done(canvas, capsys, tmp_path, monkeypatch):
+    def unsure(method, url, **kw):
+        canvas.grades[10] = False
+        raise rgo._cr.UnsureWrite("no answer")
+    monkeypatch.setattr(rgo._cr, "request", unsure)
+    assert rgo.main(["--assignment-id", "10", "--apply"]) == 0
+    assert rood.open_cards(tmp_path / "IMPROVEMENTS.md") == {10: "C-005"}
+
+
+def test_no_answer_and_still_on_says_so(canvas, capsys, monkeypatch):
+    def unsure(method, url, **kw):
+        raise rgo._cr.UnsureWrite("no answer")
+    monkeypatch.setattr(rgo._cr, "request", unsure)
+    assert rgo.main(["--assignment-id", "10", "--apply"]) == 1
+    assert "still grades from its rubric (no answer from Canvas)" in capsys.readouterr().err
+
+
+def test_a_failed_check_afterwards_is_unsure_not_a_crash(canvas, capsys, monkeypatch):
+    real = canvas.get
+    def flaky(url, headers, params=None):
+        if canvas.puts:
+            raise RuntimeError("down")
+        return real(url, headers, params)
+    monkeypatch.setattr(rgo, "_get", flaky)
+    assert rgo.main(["--assignment-id", "10", "--apply"]) == 1
+    assert "unsure whether it changed" in capsys.readouterr().err
 
 
 def test_bad_ids_are_refused(canvas, capsys):

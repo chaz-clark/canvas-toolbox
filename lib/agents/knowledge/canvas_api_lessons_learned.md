@@ -793,7 +793,7 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **What Canvas does:** `PUT /courses/:id/rubric_associations/:association_id` with the link's own `rubric_id`, `association_id`, `association_type=Assignment`, `purpose=grading` and `use_for_grading=false` keeps the same link (same rubric, same id) and turns "Use this rubric for assignment grading" off: the assignment then reads `use_rubric_for_grading: false`. Another assignment on the same rubric has its own link and keeps grading from it.
 
-**Why it matters:** when a rubric is out of date, a corrected score the ratings can't add up to needs grading from the rubric off. Editing the existing link does it; adding a link (`POST`, L44) would move the assignment onto a rubric instead. `rubric_grading_off` edits only the existing link, reads the setting back, and counts the students with marks before and after.
+**Why it matters:** when a rubric is out of date, a corrected score the ratings can't add up to needs grading from the rubric off. Editing the existing link does it; adding a link (`POST`, L44) would move the assignment onto a rubric instead. `rubric_grading_off` edits only the existing link, checks the setting in Canvas afterwards, and counts the students with marks before and after.
 
 **Provenance:** DS 250 sandbox, 2026-12-15: two fixture assignments sharing one rubric; after the edit on one, it read `use_rubric_for_grading: false` and the other still read `true`. The sandbox had no marked work, so marks surviving the edit is checked by the tool on each run rather than proven here. Issue #871.
 

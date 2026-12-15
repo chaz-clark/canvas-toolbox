@@ -10,12 +10,13 @@ turns off "Use this rubric for assignment grading" so grading can go on:
      and how many students have marks on it (a count, never who).
   2. With --apply, it turns grading from the rubric off. The rubric stays on the
      assignment and the marks already given stay, visible to students as
-     feedback; their total may no longer match the score. It reads the setting and
-     the count of marked students back from Canvas.
+     feedback; their total may no longer match the score. It checks the setting
+     and the count of marked students in Canvas afterwards.
   3. It adds a card to the course's improvement board (IMPROVEMENTS.md): update
      the rubric after grading, then turn grading from it back on. Until then the
      rubric coverage audit lists the assignment as missing a rubric (out of date).
-     Running it again on an assignment already off only adds a missing card.
+     Without a board it stops before changing anything. An assignment that already
+     doesn't grade from its rubric (a peer-review one, say) is left alone, no card.
 
 Turning grading from it back on isn't part of this tool: it happens when the
 rubric is updated. It only edits the assignment's existing rubric link, never adds
@@ -41,7 +42,7 @@ except ImportError:  # pragma: no cover
         pass
 
 import _canvas_retry as _cr
-from _rubric_out_of_date import BOARD, add_card
+from _rubric_out_of_date import BOARD, add_card, board_ready
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 from canvas_course_guard import enforce as guard_enforce
 from grader_push import _env_canvas
@@ -155,57 +156,65 @@ def main(argv: list[str] | None = None) -> int:
             for s in bad) + ". Nothing was changed.", file=sys.stderr)
         return 2
     todo = [s for s in states if s["grades"]]
+    for s in states:
+        if not s["grades"]:
+            print(f"  \"{s['title']}\" already doesn't grade from its rubric, so it's left as it "
+                  "is and gets no card (a peer-review rubric doesn't grade by design).")
+    if not todo:
+        print("\nNothing to change.")
+        return 0
+    board = Path(args.board)
+    if not board_ready(board):
+        print(f"⛔ No improvement board with a Backlog column at {board}, so there'd be nowhere "
+              "to note that the rubric needs updating. Ask the instructor whether to start one "
+              "(the improve skill), then run this again. Nothing was changed.", file=sys.stderr)
+        return 2
     if not args.apply:
-        if todo:
-            print(f"\nPreview only. --apply turns grading from the rubric off on {len(todo)} "
-                  "assignment(s). The rubric and the marks already given stay, visible to "
-                  "students as feedback, but their total may no longer match the score. Each "
-                  "gets a card on the improvement board to update its rubric after grading.")
-        else:
-            print("\nNone of these grades from its rubric. --apply only adds a missing board card.")
+        print(f"\nPreview only. --apply turns grading from the rubric off on {len(todo)} "
+              "assignment(s). The rubric and the marks already given stay, visible to students "
+              "as feedback, but their total may no longer match the score. Each gets a card on "
+              "the improvement board to update its rubric after grading.")
         return 0
 
-    failed = []
+    today = date.today().isoformat()
+    problems = []
     for s in todo:
+        unsure = False
         try:
             r = _cr.request("PUT", f"{api}/rubric_associations/{s['link']['id']}",
                             headers=headers, data=off_form(s), timeout=_TIMEOUT,
                             safe_to_repeat=True, client=requests)
-            ok = r.status_code < 400
+            refused = r.status_code >= 400
         except _cr.UnsureWrite:
-            ok = False
-        after = read_state(api, headers, s["aid"])
-        if not ok or after["grades"] or after["rubric_id"] != s["rubric_id"]:
-            failed.append(f"\"{s['title']}\" still grades from its rubric")
-        elif after["marked"] != s["marked"]:
-            failed.append(f"\"{s['title']}\": {s['marked']} student(s) had marks before, "
-                          f"{after['marked']} now")
+            refused, unsure = False, True
+        try:
+            after = read_state(api, headers, s["aid"])
+        except Exception:                                  # noqa: BLE001 — reported, not raised
+            problems.append(f"\"{s['title']}\": unsure whether it changed (Canvas couldn't be "
+                            "checked afterwards)")
+            continue
+        if after["grades"] or after["rubric_id"] != s["rubric_id"]:
+            problems.append(f"\"{s['title']}\" still grades from its rubric"
+                            + (" (Canvas refused the change)" if refused else
+                               " (no answer from Canvas)" if unsure else ""))
+            continue
+        if after["marked"] != s["marked"]:
+            problems.append(f"\"{s['title']}\": {s['marked']} student(s) had marks before, "
+                            f"{after['marked']} now")
         else:
             kept = (f"the marks of all {s['marked']} student(s) are still there"
                     if s["marked"] else "no student had marks on it")
             print(f"✓ \"{s['title']}\" no longer grades from its rubric; checked in Canvas, "
                   f"and {kept}.")
-
-    board = Path(args.board)
-    today = date.today().isoformat()
-    no_board = []
-    for s in states:
-        if any(f.startswith(f"\"{s['title']}\" still") for f in failed):
-            continue
         card = add_card(board, s["aid"], s["title"], today)
-        if card:
-            print(f"  Board: {card}, update the rubric on \"{s['title']}\" after grading.")
-        else:
-            no_board.append(s["title"])
-    if no_board:
-        print(f"  ⚠ No improvement board with a Backlog column at {board}, so no card was "
-              "added. Ask the instructor whether to start one (the improve skill), then run "
-              "this again to add the card.", file=sys.stderr)
-    for f in failed:
-        print(f"⛔ {f}. Look at it in Canvas; running this again tries once more.",
+        print(f"  Board: {card}, update the rubric on \"{s['title']}\" after grading."
+              if card else f"  ⚠ The card for \"{s['title']}\" couldn't be added to {board}.")
+        if not card:
+            problems.append(f"\"{s['title']}\": no board card")
+    for f in problems:
+        print(f"⛔ {f}. Look at it in Canvas; running this again does only what's left.",
               file=sys.stderr)
-    return 1 if failed or no_board else 0
-
+    return 1 if problems else 0
 
 if __name__ == "__main__":
     raise SystemExit(main())

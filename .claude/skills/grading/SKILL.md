@@ -241,7 +241,7 @@ grades immediately) — only when the instructor asks for that. Never add either
   `rubric_grading_off.py --assignment-id <id>` (preview) → `--apply`. The rubric and the
   marks stay, visible to students as feedback; their total may no longer match the
   score, so tell the instructor. It adds a card to the improvement board to update the
-  rubric after grading, and the rubric coverage audit lists the assignment as missing a
+  rubric after grading (with no board it stops first: ask whether to start one), and the rubric coverage audit lists the assignment as missing a
   rubric until then. Then the correction goes through as a grade alone.
 - **A group member's own grade on a shared group grade is refused (#677).** Canvas
   gives a grade sent for any member to the whole group, so the update stops before

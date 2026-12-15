@@ -39,9 +39,8 @@ def _sections(text: str):
 def open_cards(board: Path) -> dict[int, str]:
     """{assignment id: card id} for each open card marking a rubric out of date.
     A missing or unreadable board means none."""
-    try:
-        text = board.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+    text = _read(board)
+    if text is None:
         return {}
     found: dict[int, str] = {}
     for head, lines in _sections(text):
@@ -54,6 +53,22 @@ def open_cards(board: Path) -> dict[int, str]:
     return found
 
 
+def _read(board: Path) -> str | None:
+    """The board's text with its own line endings, or None when it can't be read."""
+    try:
+        with open(board, encoding="utf-8", newline="") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def board_ready(board: Path) -> bool:
+    """Whether the board exists and has a Backlog column, so a card can be added."""
+    text = _read(board)
+    return text is not None and any(ln.startswith("## ") and "Backlog" in ln
+                                    for ln in text.splitlines())
+
+
 def add_card(board: Path, assignment_id: int, title: str, today: str) -> str | None:
     """Add a Backlog card to update the assignment's rubric, unless an open card
     already names it. Returns the card id (the existing one, or the new one), or None
@@ -61,10 +76,10 @@ def add_card(board: Path, assignment_id: int, title: str, today: str) -> str | N
     have = open_cards(board).get(int(assignment_id))
     if have:
         return have
-    try:
-        text = board.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+    text = _read(board)
+    if text is None:
         return None
+    eol = "\r\n" if "\r\n" in text else "\n"
     lines = text.splitlines()
     start = next((i for i, ln in enumerate(lines)
                   if ln.startswith("## ") and "Backlog" in ln), None)
@@ -78,8 +93,8 @@ def add_card(board: Path, assignment_id: int, title: str, today: str) -> str | N
     card = f"C-{(max(nums) + 1 if nums else 1):03d}"
     safe = " ".join(title.split()).replace("**", "")
     lines.insert(end, f"- **[{card}] Update the rubric on \"{safe}\" to match what it's graded "
-                      f"on, then turn grading from it back on** — src: grading {today} · size S "
+                      f"on, then turn grading from it back on** — src: session {today} · size S "
                       f"· risk low · rubric out of date: assignment {int(assignment_id)}")
-    board.write_text("\n".join(lines) + ("\n" if text.endswith("\n") else ""),
-                     encoding="utf-8")
+    with open(board, "w", encoding="utf-8", newline="") as f:
+        f.write(eol.join(lines) + (eol if text.endswith("\n") else ""))
     return card

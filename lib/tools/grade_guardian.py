@@ -1793,7 +1793,8 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
                     "Students see those assignments' grades shown in the scheme right away.")
         return (f"Create a grading scheme in {c}.", "Students see no change until it's used.")
     if name == "rubric_grading_off.py":
-        return (f"Stop the chosen assignments in {c} grading from their rubric.",
+        return (f"Stop the chosen assignments in {c} grading from their rubric, and add a card "
+                "to update it to the course's improvement board.",
                 "Students still see the rubric and their marks, and their grades don't change.")
     if name == "rubric_clone_without_criterion.py":
         return (f"Give some assignments in {c} a copy of their shared rubric without one "
