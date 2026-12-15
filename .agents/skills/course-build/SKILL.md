@@ -184,7 +184,7 @@ defends against it, but naming the target explicitly is on you.
 | Master → Blueprint propagation | `blueprint_sync.py` |
 | Validate a blueprint sync | `validate_blueprint_sync.py` + `blueprint_exception_report.py` |
 | Module prerequisites / completion | `module_settings_sync.py` |
-| Keep assignments open: set the Until (and due) date on them AND every override | `assign_to_dates.py --title-prefix "2 --" --until 2026-12-17` (preview) → `--apply`; `--only-later` never shortens a student's grace; `--remove-whole-course-override` drops an override covering everyone; same `--allow-enrolled` rule |
+| Keep assignments open: set the Until (and due) date on them AND every override | `assign_to_dates.py --title-prefix "2 --" --until 2026-12-17` (preview) → `--apply`; a student's or group's date never gets earlier; `--only-later` keeps every later date; `--remove-whole-course-override` drops an override covering everyone; same `--allow-enrolled` rule |
 | Who an assignment is assigned to, and each override's dates (read-only) | `assign_to_report.py --assignment-id 1,2` / `--module "<title>"` / `--title-prefix "2 --"` |
 | Create a custom grading scheme, optionally attach it to assignments | `grading_scheme_setup.py --preset performance-tiers [--assignment-ids 1,2] --apply` (or `--title ... --tiers ...`) |
 | Create a peer-review assignment + peer rubric (unpublished) | `peer_review_setup.py --title ... --criteria "Prepared?:yesno;Effort:1-5" --apply` — enrolled course needs `--allow-enrolled`, only on the instructor's explicit say-so |

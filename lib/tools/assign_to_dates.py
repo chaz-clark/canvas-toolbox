@@ -25,7 +25,8 @@ Dates are in the course's time zone; a date alone means 11:59 PM.
                                   to the students in its overrides: removing it would
                                   hide the work)
 An override for one student, a group or a section keeps its students; only dates it
-already sets are changed. An override that leaves a date to the assignment gets the
+already sets are changed. A student's or a group's override (a late grace) never gets
+an earlier date: to shorten one, use student_late_accommodation.py. An override that leaves a date to the assignment gets the
 assignment's new one. An unassign override is left alone. It stops, changing nothing,
 when a new Until would close the work before its due date: give --due too.
 
@@ -38,7 +39,9 @@ EXIT CODES
 from __future__ import annotations
 
 import argparse
+import re
 import sys
+import time as _time
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
@@ -65,6 +68,7 @@ except ImportError:  # pragma: no cover
     __version__ = "0.0.0+unknown"
 
 _TIMEOUT = 60
+READ_AGAIN = (5, 20)  # seconds before reading back again (P-LL6)
 LABEL = {"due_at": "Due", "unlock_at": "Available from", "lock_at": "Until"}
 
 
@@ -72,11 +76,16 @@ def parse_when(text: str, tz: ZoneInfo | None) -> str:
     """"2026-12-17", "2026-12-17 23:59" (course time zone) or a full ISO time -> UTC ISO.
     A date alone is 11:59 PM. Raises ValueError."""
     text = text.strip()
-    dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    if len(text) <= 10:
-        dt = datetime.combine(dt.date(), time(23, 59))
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        dt = datetime.combine(datetime.fromisoformat(text).date(), time(23, 59))
+    elif re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}.*", text):
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    else:  # "2026-12-17Z" would read as midnight UTC
+        raise ValueError(text)
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=tz or timezone.utc)
+        if tz is None:
+            raise ValueError("no time zone")
+        dt = dt.replace(tzinfo=tz)
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -99,6 +108,16 @@ def _new_value(old: str | None, new: str, only_later: bool) -> str | None:
     if only_later and (old is None or _dt(old) > _dt(new)):  # type: ignore[operator]
         return None
     return new
+
+
+def _shortens(k: str, old: str | None, new: str | None) -> bool:
+    """Whether `new` gives students less time than `old`: an earlier due date or Until
+    (none = never), or a later Available from."""
+    if _same(old, new):
+        return False
+    if k == "unlock_at":
+        return new is not None and (old is None or _dt(new) > _dt(old))  # type: ignore[operator]
+    return new is not None and (old is None or _dt(new) < _dt(old))  # type: ignore[operator]
 
 
 def _covers_everyone(o: dict, secs: dict, course_students: int | None) -> bool:
@@ -129,16 +148,28 @@ def plan(a: dict, until: str, due: str | None, only_later: bool, remove_whole: b
         if kind == "unassigned":
             step["note"] = "an unassign override, left alone"
         elif remove_whole and _covers_everyone(o, secs, course_students):
+            gets = {k: base_after.get(k) for k in LABEL}
+            shorter = [k for k in now if _shortens(k, now[k], gets[k])]
             if only:
                 step["note"] = ("covers everyone, but the assignment is assigned only to the "
                                 "students in its overrides, so removing it would hide the work: "
                                 "its dates are changed instead")
+            elif only_later and shorter:
+                step["note"] = ("covers everyone, but removing it would give students less "
+                                "time, so its dates are changed instead (--only-later)")
             else:
-                step.update(action="remove", note="covers everyone: removed, so the "
-                            "assignment's own dates apply")
+                step.update(action="remove", gets=gets, note="covers everyone: removed, so "
+                            "the assignment's own dates apply")
+                _check(step, gets, True)
         if step["action"] != "remove" and kind != "unassigned":
+            # a student's or group's own dates (a late grace) never get less time
+            mine = kind in ("students", "group")
             step["set"] = {k: v for k, w in wanted.items() if k in o
-                           and (v := _new_value(o.get(k), w, only_later))}
+                           and (v := _new_value(o.get(k), w, only_later or mine))}
+            if mine and not only_later and any(
+                    k in o and _new_value(o.get(k), w, False) and k not in step["set"]
+                    for k, w in wanted.items()):
+                step["note"] = "its later date is kept: a student's or group's date never gets earlier"
             if step["set"]:
                 step["action"] = "edit"
             after = {k: step["set"].get(k, o[k] if k in o else base_after.get(k))
@@ -158,9 +189,18 @@ def _check(step: dict, after: dict, changed: bool) -> None:
         return
     if due and lock < due:
         step.update(action="conflict", note="the Until it would get closes it before it's "
-                    "due (give --due too)")
+                    "due (give --due too, or --only-later to keep a later date)")
     elif unlock and lock <= unlock:
         step.update(action="conflict", note="the Until it would get closes it before it opens")
+
+
+def _less(k: str, now: dict, new: str | None) -> str:
+    """A mark on a date that gives students less time than they have now."""
+    if k not in now or not _shortens(k, now[k], new):
+        return ""
+    if k == "unlock_at":
+        return " (later than it is now)"
+    return " (earlier than it is now: none)" if now[k] is None else " (earlier than it is now)"
 
 
 def describe(a: dict, steps: list[dict], tz: ZoneInfo | None) -> str:
@@ -171,11 +211,11 @@ def describe(a: dict, steps: list[dict], tz: ZoneInfo | None) -> str:
         head = f"  {s['who'][:1].upper()}{s['who'][1:]}: {now}"
         if s["action"] == "edit":
             head += " → " + ", ".join(
-                f"{LABEL[k]} {_when(v, tz)}"
-                + (" (earlier than now)" if s["now"].get(k) and _dt(v) < _dt(s["now"][k])  # type: ignore[operator]
-                   else "") for k, v in s["set"].items())
+                f"{LABEL[k]} {_when(v, tz)}" + _less(k, s["now"], v) for k, v in s["set"].items())
         elif s["action"] == "remove":
-            head += " → removed"
+            head += " → removed; students get " + ", ".join(
+                f"{LABEL[k]} {_when(v, tz)}" + _less(k, s["now"], v)
+                for k, v in s["gets"].items())
         elif s["action"] == "conflict":
             head += "  ⛔"
         else:
@@ -194,7 +234,8 @@ def _form(step: dict, a: dict) -> list[tuple[str, object]]:
 
 
 def apply_step(api: str, headers: dict, a: dict, step: dict) -> str:
-    """Send one change: "sent", "refused" or "unsure"."""
+    """Send one change: "sent", "refused" (Canvas said no), "failed" (Canvas had an
+    error) or "unsure" (the connection dropped)."""
     if step["target"] == "assignment":
         method, url = "PUT", f"{api}/assignments/{a['id']}"
     else:
@@ -210,6 +251,8 @@ def apply_step(api: str, headers: dict, a: dict, step: dict) -> str:
         return "unsure"
     if method == "DELETE" and r.status_code == 404:
         return "sent"  # already gone; the read-back confirms
+    if r.status_code >= 500:
+        return "failed"
     return "refused" if r.status_code >= 400 else "sent"
 
 
@@ -222,7 +265,10 @@ def landed(step: dict, after: dict | None) -> bool:
     o = next((o for o in after.get("overrides") or [] if o.get("id") == step["id"]), None)
     if step["action"] == "remove":
         return o is None
-    return o is not None and all(_same(o.get(k), v) for k, v in step["set"].items())
+    if o is None:
+        return False
+    kept = sorted(step["override"].get("student_ids") or []) == sorted(o.get("student_ids") or [])
+    return kept and all(_same(o.get(k), v) for k, v in step["set"].items())
 
 
 def read_back(api: str, headers: dict, aid: int) -> dict | None:
@@ -297,8 +343,10 @@ def main(argv: list[str] | None = None) -> int:
         until = parse_when(args.until, tz)
         due = parse_when(args.due, tz) if args.due else None
     except ValueError:
-        print('⛔ A date couldn\'t be read: use "2026-12-17 23:59" or 2026-12-17. '
-              "Nothing was changed.", file=sys.stderr)
+        print('⛔ A date couldn\'t be read: use "2026-12-17 23:59" or 2026-12-17'
+              + ("" if tz else " (Canvas didn't give the course's time zone, so give the time "
+                 'with its offset, e.g. "2026-12-17T23:59-07:00")')
+              + ". Nothing was changed.", file=sys.stderr)
         return 2
     for m in missing:
         print(f'No module is called "{m}".', file=sys.stderr)
@@ -314,8 +362,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"New Until {_when(until, tz)}" + (f", new Due {_when(due, tz)}" if due else "")
           + (" (only where it's later)" if args.only_later else "") + ".\n")
     print("\n\n".join(describe(a, steps, tz) for a, steps in plans))
-    if any(a.get("submission_types") and "external_tool" in a["submission_types"]
-           for a, _ in plans):
+    if any("external_tool" in (a.get("submission_types") or [])
+           and not a.get("is_quiz_lti_assignment") for a, _ in plans):
         print("\nSome of these are in an external tool: its own due date can still close the "
               "work, and this doesn't change it.")
     conflicts = sum(1 for _, steps in plans for s in steps if s["action"] == "conflict")
@@ -334,17 +382,32 @@ def main(argv: list[str] | None = None) -> int:
 
     results: dict[str, list[str]] = {"done": [], "not done": [], "unsure": []}
     for a in {id(a): a for a, _ in todo}.values():
-        sent = [(s, apply_step(api, headers, a, s)) for aa, s in todo if aa is a]
+        sent: list[tuple[dict, str]] = []
+        for s in (s for aa, s in todo if aa is a):
+            own = next((how for x, how in sent if x["target"] == "assignment"), "sent")
+            # removing an override hands students the assignment's own dates: not
+            # unless those are the new ones
+            sent.append((s, "held" if s["action"] == "remove" and own != "sent"
+                         else apply_step(api, headers, a, s)))
         after = read_back(api, headers, a["id"])
+        for wait in READ_AGAIN:  # Canvas can show a change a little late
+            if all(landed(s, after) for s, how in sent if how != "held"):
+                break
+            _time.sleep(wait)
+            after = read_back(api, headers, a["id"])
         for s, how in sent:
             what = f'"{a.get("name")}": {s["who"]}'
-            if landed(s, after):
+            if how == "held":
+                results["not done"].append(what + " (left in place: the assignment's own "
+                                           "dates weren't changed)")
+            elif landed(s, after):
                 results["done"].append(what)
-            elif how == "refused":
-                results["not done"].append(what + " (Canvas refused it)")
+            elif after is None:
+                results["unsure"].append(what + " (couldn't read it back)")
             else:
-                results["unsure"].append(what + (" (couldn't read it back)" if after is None
-                                                  else " (the read-back doesn't show it)"))
+                results["not done"].append(what + {
+                    "refused": " (Canvas refused it)",
+                    "failed": " (Canvas had an error)"}.get(how, " (Canvas doesn't show it)"))
     print(f"\nDone: {len(results['done'])} change(s).")
     for k in ("not done", "unsure"):
         if results[k]:

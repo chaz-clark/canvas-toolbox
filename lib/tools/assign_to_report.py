@@ -206,7 +206,8 @@ def report(a: dict, secs: dict, tz: ZoneInfo | None = None,
         **{k: a.get(k) for k, _ in DATES},
         "overrides": overrides,
         "effective": effective,
-        "external_tool": "external_tool" in (a.get("submission_types") or []),
+        "external_tool": ("external_tool" in (a.get("submission_types") or [])
+                          and not a.get("is_quiz_lti_assignment")),  # a New Quiz isn't
     }
 
 
