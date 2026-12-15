@@ -90,12 +90,10 @@ it. Path checks run by default; content scans (uid→name maps, roster surnames)
 opt-in via `.claude/ferpa_scan_content`, because surname matching false-positives on
 ordinary prose. `cb_update` also reports name-bearing directories git isn't ignoring.
 
-**Verify with `wc -l`, `ls` or `deid_lookup.py` only.** To check a code, or list every
-Canvas user ID and whose enrollment is inactive, run `deid_lookup.py --code S-68BC40`
-or `deid_lookup.py --all-ids` (#853): it prints the code, user_id and withdrawn
-status, never a name. Never display raw rows. When the instructor needs to see a name,
-tell them first, then run `deid_master_view.py` in the background: the **de-id master
-window** on their screen prints nothing from it (#872). Never take a screenshot then.
+**Verify with `wc -l`, `ls` or `deid_lookup.py` only.** `deid_lookup.py --code S-68BC40`
+or `--all-ids` (#853) prints codes, user_ids and withdrawn status, never a name.
+Never display raw rows. For the instructor to see a name, tell them, then run
+`deid_master_view.py` in the background (#872); never screenshot it.
 
 **NAMED WORKING FILES — names may be present, but NEVER beside an evaluation.** This
 tier covers both files you legitimately READ that carry names, and student-facing
@@ -115,8 +113,8 @@ makes you allowed to print one** — refer to students only by `user_id` or
 Everything you write *about* a student uses codes.)
 ✅ "Reopened for user_id 900003" · ❌ "Reopened for Cid Cole (900003)"
 ✅ "FR-B75C87 earned a B+ elevated to A" · ❌ "Student 900003 (Cid Cole) …"
-If asked "who is user_id 900003?" → "I can't see names (they're local only); I'll open
-the de-id master in a window on your screen" — then run `deid_master_view.py --user-id 900003`.
+If asked "who is user_id 900003?" → offer to show it on their screen
+(`deid_master_view.py --user-id 900003`); you never see names.
 
 **In student-facing text, the convention governs the TEXT, not the file.** Refer to
 a student by given name plus last initial — never a full surname, not in headers,
