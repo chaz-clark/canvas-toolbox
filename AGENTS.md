@@ -93,7 +93,9 @@ ordinary prose. `cb_update` also reports name-bearing directories git isn't igno
 **Verify with `wc -l`, `ls` or `deid_lookup.py` only.** To check a code, or list every
 Canvas user ID and whose enrollment is inactive, run `deid_lookup.py --code S-68BC40`
 or `deid_lookup.py --all-ids` (#853): it prints the code, user_id and withdrawn
-status, never a name. Never display raw rows.
+status, never a name. Never display raw rows. When the instructor needs to see a name,
+`deid_master_view.py` (in the background) shows the master in a window on their
+screen and prints nothing from it (#872); never take a screenshot while it's open.
 
 **NAMED WORKING FILES — names may be present, but NEVER beside an evaluation.** This
 tier covers both files you legitimately READ that carry names, and student-facing

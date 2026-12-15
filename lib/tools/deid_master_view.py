@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""
+deid_master_view.py — Show the de-id master in a window on the instructor's screen (#872).
+
+The de-id master (grading/.deid_master.csv) pairs each student's de-id code with
+their name, and is local only: the AI never reads it. When the instructor needs to
+see who a code belongs to, or a student's code, this tool opens the master in a
+window on their screen, read-only, with a search box (code, Canvas user ID or name).
+The AI runs it; the instructor looks; the names never pass through the AI session.
+
+WHAT IT PRINTS (nothing else, whatever the file holds)
+  that the window opened, and that it was closed; or why it couldn't open. Never a
+  row, a name, a code or a user ID; the file is read in memory and nothing is
+  written to disk.
+
+The AI never takes a screenshot or reads the screen while the window is open.
+
+USAGE (run it in the background: it waits until the instructor closes the window)
+  uv run python lib/tools/deid_master_view.py
+  uv run python lib/tools/deid_master_view.py --code S-68BC40     # opens filtered to that code
+  uv run python lib/tools/deid_master_view.py --user-id 900003    # or to that user ID
+
+EXIT CODES
+  0  the window was shown and closed
+  2  the master is missing or can't be read
+  3  this computer can't show a window here
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import sys
+from pathlib import Path
+
+from __toolbox_version__ import __version__
+
+_DEFAULT_MASTER = Path("grading/.deid_master.csv")
+_DIGITS = re.compile(r"^\d+$")
+TITLE = "De-id master (local only, read-only)"
+
+
+class MasterError(Exception):
+    """The master can't be read. The message never holds a row."""
+
+
+class NoWindow(Exception):
+    """No window can be shown on this computer (no display, or no Tk)."""
+
+
+def load(master: Path) -> tuple[list[str], list[list[str]]]:
+    """(columns, rows) of the master, every row padded or cut to the columns."""
+    if not master.exists():
+        raise MasterError(f"The course's de-id master isn't there yet ({master}). "
+                          "Build it with build_deid_master.py.")
+    if not master.is_file():
+        raise MasterError(f"{master} isn't a file, so it isn't the de-id master.")
+    try:
+        with master.open(encoding="utf-8-sig", newline="") as fh:
+            table = list(csv.reader(fh))
+    except OSError:
+        raise MasterError(f"Couldn't open the course's de-id master ({master}).") from None
+    except (csv.Error, UnicodeDecodeError):
+        raise MasterError(f"The de-id master ({master}) isn't a readable CSV file. "
+                          "Rebuild it with build_deid_master.py --force.") from None
+    if not table:
+        raise MasterError(f"The de-id master ({master}) is empty. "
+                          "Rebuild it with build_deid_master.py --force.")
+    columns = [(h or "").strip() or f"column {i + 1}" for i, h in enumerate(table[0])]
+    rows = [(r + [""] * len(columns))[:len(columns)] for r in table[1:] if any(c.strip() for c in r)]
+    return columns, rows
+
+
+def matches(rows: list[list[str]], query: str) -> list[list[str]]:
+    """The rows holding every word of `query` (any case), each in some cell."""
+    words = query.casefold().split()
+    return [r for r in rows if all(any(w in c.casefold() for c in r) for w in words)]
+
+
+def show(columns: list[str], rows: list[list[str]], query: str, opened) -> None:
+    """The window: a search box over a read-only table. Calls `opened()` once it is on
+    screen, and returns when the instructor closes it. Raises NoWindow if it can't."""
+    try:
+        import tkinter as tk
+        from tkinter import ttk
+        root = tk.Tk()
+    except Exception:                    # noqa: BLE001 — no Tk, or no display
+        raise NoWindow() from None
+    root.title(TITLE)
+    root.geometry("900x520")
+    frame = ttk.Frame(root, padding=8)
+    frame.pack(fill="both", expand=True)
+    top = ttk.Frame(frame)
+    top.pack(fill="x")
+    ttk.Label(top, text="Search (code, user ID or name):").pack(side="left")
+    text = tk.StringVar(value=query)
+    entry = ttk.Entry(top, textvariable=text, width=40)
+    entry.pack(side="left", padx=6)
+    count = ttk.Label(top)
+    count.pack(side="left", padx=6)
+    body = ttk.Frame(frame)
+    body.pack(fill="both", expand=True, pady=(8, 0))
+    tree = ttk.Treeview(body, columns=columns, show="headings")
+    for c in columns:
+        tree.heading(c, text=c)
+        tree.column(c, width=150, stretch=True)
+    bar = ttk.Scrollbar(body, orient="vertical", command=tree.yview)
+    tree.configure(yscrollcommand=bar.set)
+    tree.pack(side="left", fill="both", expand=True)
+    bar.pack(side="right", fill="y")
+    ttk.Label(frame, text="Read-only. Nothing here is sent anywhere. Close this window "
+                          "when you're done.").pack(fill="x", pady=(8, 0))
+
+    def refresh(*_):
+        tree.delete(*tree.get_children())
+        found = matches(rows, text.get())
+        for r in found:
+            tree.insert("", "end", values=r)
+        count.configure(text=f"{len(found)} of {len(rows)} students")
+
+    text.trace_add("write", refresh)
+    refresh()
+    # In front of the AI tool's window, then an ordinary window again.
+    root.lift()
+    root.attributes("-topmost", True)
+    root.after(800, lambda: root.attributes("-topmost", False))
+    entry.focus_force()
+    root.after(0, opened)
+    root.mainloop()
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description="Show the de-id master in a read-only window on the instructor's "
+                    "screen; prints nothing from it.")
+    ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
+    which = ap.add_mutually_exclusive_group()
+    which.add_argument("--code", help="open filtered to this de-id code")
+    which.add_argument("--user-id", help="open filtered to this Canvas user ID")
+    ap.add_argument("--master", type=Path, default=_DEFAULT_MASTER,
+                    help=f"the de-id master (default {_DEFAULT_MASTER})")
+    args = ap.parse_args(argv)
+    if args.user_id is not None and not _DIGITS.match(args.user_id.strip()):
+        print("⛔ --user-id takes a Canvas user ID (digits). Nothing was shown.", file=sys.stderr)
+        return 2
+    query = (args.code or args.user_id or "").strip()
+    try:
+        columns, rows = load(args.master)
+    except MasterError as e:
+        print(f"⛔ {e} Nothing was shown.", file=sys.stderr)
+        return 2
+
+    def opened():
+        print("Opened the de-id master in a window on the instructor's screen. It stays "
+              "open until they close it.", flush=True)
+
+    try:
+        show(columns, rows, query, opened)
+    except NoWindow:
+        print("⛔ This computer can't show a window here (no screen the toolkit can open "
+              "one on). Nothing was shown. The instructor can open the de-id master "
+              f"({args.master}) themselves.", file=sys.stderr)
+        return 3
+    print("The window was closed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -236,6 +236,13 @@ tools:
   approval: none
   summary: "Checks a de-id code, or lists the course's Canvas user IDs, from the de-id master, and never shows a name."
   skill: ferpa-deid
+- id: deid-master-view
+  command: lib/tools/deid_master_view.py
+  effect: read
+  data_class: student_roster
+  approval: none
+  summary: "Shows the de-id master in a read-only window on the instructor's screen, so they can see who a code belongs to, and prints nothing from it."
+  skill: ferpa-deid
 - id: grader-deidentify-docx
   command: lib/tools/grader_deidentify_docx.py
   effect: local_write

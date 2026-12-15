@@ -72,10 +72,11 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - **Entry prompt:** `agent-packages/grading/AGENT.md`
 - **Data classes:** course_content, deidentified_student_work, none, student_evaluation, student_roster, student_submission
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID
-- **Tools (55):** 15 read, 31 local write, 2 Canvas content write, 7 Canvas grade/comment write
+- **Tools (56):** 16 read, 31 local write, 2 Canvas content write, 7 Canvas grade/comment write
 
 - `build_deid_master.py` (ferpa-deid): Builds the course's de-id master, the local-only file that pairs each student with a de-id code.
 - `deid_lookup.py` (ferpa-deid): Checks a de-id code, or lists the course's Canvas user IDs, from the de-id master, and never shows a name.
+- `deid_master_view.py` (ferpa-deid): Shows the de-id master in a read-only window on the instructor's screen, so they can see who a code belongs to, and prints nothing from it.
 - `deid_recheck.py` (ferpa-deid): Checks every grading folder's de-identified copies after the way names are removed changes, and de-identifies the flagged ones again on the instructor's yes.
 - `grader_deidentify_comments.py` (ferpa-deid): De-identifies the comment threads on submissions before the AI reads them.
 - `grader_deidentify_databricks.py` (ferpa-deid): De-identifies Databricks notebook submissions and pulls out their content for grading.
