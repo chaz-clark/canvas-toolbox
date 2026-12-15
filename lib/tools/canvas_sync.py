@@ -155,6 +155,8 @@ def _headers() -> dict:
 
 
 _LAST_GET_ERROR = ""  # Canvas's text for the last refused GET (#646)
+# What the check before sending read from Canvas for the item being sent (#856).
+_SEEN: dict = {"text": None}
 
 
 def _get(endpoint: str, params: Optional[dict] = None) -> list | dict:
@@ -295,6 +297,7 @@ def _canvas_check(kind: str, meta: dict, recorded: str) -> str:
         return "no_answer"
     if text is None:
         return "missing" if "does not exist" in _LAST_GET_ERROR.lower() else "unreadable"
+    _SEEN["text"] = text
     return "same" if _text_hash(text) == meta[recorded] else "changed"
 
 
@@ -399,6 +402,33 @@ def _left_alone(label: str, kind: str, meta: dict, overwrite: list, used: set,
 _VERSION_CHECKED = ("Page", "Assignment", "Discussion", "Quiz", "NewQuiz")
 
 
+def _frame_check(path: Path, meta: dict, canvas_text: Optional[str]) -> str:
+    """#856: an update doesn't send a page an old build stripped. A build before 2.41.4
+    rebuilt every page from its course text, dropping its page frame and any markup the
+    course text can't hold. Such a page is known by two exact tests, never by comparing
+    HTML: its local copy is exactly what a build makes from its course text (nobody
+    edited the HTML), and Canvas's page now gives that same course text (nobody edited
+    the course text). Then nothing changed: "nothing to change", not sent, and its local
+    copy becomes Canvas's again. If only the second fails (the course text was edited),
+    it's sent inside Canvas's page frame ("framed"). Anything else ("send") is sent as
+    it is: a hand edit, a new build (which keeps the frame), --overwrite."""
+    md_path = meta.get("markdown_path")
+    if not canvas_text or not md_path or not Path(md_path).is_file():
+        return "send"
+    local = path.read_text(encoding="utf-8")
+    md_text = Path(md_path).read_text(encoding="utf-8")
+    if local.strip() != _md_to_html(md_text).strip():
+        return "send"
+    if _md_body(_html_to_md(canvas_text)) == _md_body(md_text):
+        path.write_text(canvas_text, encoding="utf-8")
+        return "nothing to change"
+    framed = _keep_canvas_frame(canvas_text, local)
+    if framed.strip() == local.strip():
+        return "send"                        # Canvas's page has no frame to keep
+    path.write_text(framed, encoding="utf-8")
+    return "framed"
+
+
 def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
     if run["changed"]:
         print(f"Not tried because it was changed in Canvas since your last refresh: "
@@ -411,6 +441,10 @@ def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
         print(f"Not tried because Canvas couldn't be checked: {len(run['not_checked'])} file(s):")
         for f in run["not_checked"][:10]:
             print(f"  - {f}")
+    if run.get("frame_only"):
+        print(f"Nothing to change: {len(run['frame_only'])} page(s) an earlier build had "
+              f"only rebuilt from course text nobody edited, dropping their stylesheet and "
+              f"layout. Not sent; their local copies are Canvas's again.")
     if run["unchecked"]:
         print(f"Sent without checking for changes in Canvas: {len(run['unchecked'])} file(s) "
               f"had no recorded Canvas version (refreshed before this check existed, or "
@@ -709,7 +743,8 @@ def _md_body_hash(md_text: str) -> str:
 # The page frame (#856): what Canvas holds around a page's text that its course text
 # can't hold. A stylesheet link at the top (an institution's global stylesheet, say), a
 # <style> or <meta> there, and the <div>s wrapping the whole page (a theme's classes).
-# A build keeps it around a page whose course text was edited.
+# A build keeps it around a page whose course text was edited, and an update keeps it
+# around a page an older build stripped (_frame_check).
 _COMMENT = r"<!--.*?-->"
 _FRAME_HEAD = re.compile(r"\A\s*(?:(?:<link\b[^>]*>|<meta\b[^>]*>|<style\b[^>]*>.*?</style>|"
                          + _COMMENT + r")\s*)+", re.I | re.S)
@@ -2539,7 +2574,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     overwrite = overwrite or []
     used: set = set()  # --overwrite paths that matched an item
     # Not tried: changed in Canvas / Canvas couldn't be checked; and sent unchecked.
-    run: dict = {"changed": [], "not_checked": [], "unchecked": []}
+    run: dict = {"changed": [], "not_checked": [], "unchecked": [], "frame_only": []}
 
     index = _load_index()
     files = index.get("files", {})
@@ -2732,6 +2767,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         unsure_before = len(_UNSURE)
         no_answer = False
         if item_type in _VERSION_CHECKED:
+            _SEEN["text"] = None
             status = _ok_to_send(filepath_str, item_type, meta, overwrite, used)
             if status == "unchecked":
                 run["unchecked"].append(filepath_str)
@@ -2739,6 +2775,19 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 run["changed" if status == "changed" else "not_checked"].append(filepath_str)
                 no_answer_in_a_row = no_answer_in_a_row + 1 if status == "no_answer" else 0
                 continue
+            # #856: with what the check read from Canvas (not with --overwrite, which
+            # doesn't read it), keep the page frame a build before 2.41.4 dropped.
+            frame = (_frame_check(path, meta, _SEEN["text"]) if item_type == "Page"
+                     else "send")
+            if frame == "nothing to change":
+                index["files"][filepath_str]["hash"] = _file_hash(path)
+                run["frame_only"].append(filepath_str)
+                print("    Nothing to change in Canvas: an earlier build only rebuilt this "
+                      "page from course text nobody edited, dropping its stylesheet and "
+                      "layout. Not sent; its local copy is Canvas's again.")
+                continue
+            if frame == "framed":
+                print("    Kept the page's stylesheet and layout from Canvas (its page frame).")
 
         ok = False
         try:
@@ -2796,7 +2845,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 not_done.append(filepath_str)
 
     _save_index(index)
-    left_alone = set(run["changed"]) | set(run["not_checked"])
+    left_alone = set(run["changed"]) | set(run["not_checked"]) | set(run["frame_only"])
     _log_push(summary, comment, [f for f in push_candidates if f not in left_alone],
               direction="update")
     print(f"\nUpdated {pushed}/{len(push_candidates)} files in Canvas.")

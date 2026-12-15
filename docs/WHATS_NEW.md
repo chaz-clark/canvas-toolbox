@@ -12,9 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.41.5
+- Pages an earlier build rebuilt without their stylesheet and layout are no longer sent to Canvas when you hadn't edited them: the update says there was nothing to change and puts Canvas's page back in your course folder. A page you had edited is sent with its stylesheet and layout kept.
+
 ## 2.41.4
 - Building the Canvas copy from the course text now leaves pages whose course text you didn't edit exactly as Canvas has them, and pages you did edit keep the stylesheet and page layout they had in Canvas.
-- If pages are waiting to be sent to Canvas after an earlier build, some may only have lost that stylesheet and layout. Before saying yes, ask the AI to check them and refresh just those pages from Canvas.
 
 ## 2.41.3
 - Plus 1 fix.

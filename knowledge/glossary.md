@@ -157,6 +157,10 @@ _Avoid_: Unknown, UNSURE, maybe
 A change the run never sent: it stopped first, or a check before sending found the item changed in Canvas or couldn't read it.
 _Avoid_: Skipped (for this), pending, held back
 
+**Nothing to change**:
+A page waiting to be sent that turns out the same as Canvas's: an earlier build only rebuilt it from course text nobody edited (#856). The update doesn't send it and puts Canvas's page back in the course folder, so it isn't waiting any more.
+_Avoid_: Skipped (for this), no-op
+
 **Changed in Canvas**:
 An item Canvas holds differently from the last refresh, for example edited in Canvas since then. An update leaves it alone (Not tried) unless the instructor names it with `--overwrite`, which replaces Canvas's version.
 _Avoid_: Drift, conflict (alone), stale (for Canvas's copy)
@@ -422,7 +426,7 @@ The course's pages as Markdown, where the instructor and the AI edit (`course-te
 _Avoid_: `course_src/` (the old name), source folder, Markdown mirror
 
 **Page frame**:
-What a Canvas page holds around its text that the course text can't: a stylesheet link at the top (an institution's global stylesheet, say) and the `<div>`s wrapping the whole page (a theme's classes). A build keeps it; it leaves a page whose course text wasn't edited exactly as Canvas has it (#856).
+What a Canvas page holds around its text that the course text can't: a stylesheet link at the top (an institution's global stylesheet, say) and the `<div>`s wrapping the whole page (a theme's classes). A build keeps it, and leaves a page whose course text wasn't edited exactly as Canvas has it; an update doesn't send a page an older build stripped of it (#856).
 _Avoid_: page wrapper, page chrome
 
 **Instructor files**:
