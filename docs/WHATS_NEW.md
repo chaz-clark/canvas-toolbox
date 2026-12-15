@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.41.2
+- Plus 1 fix.
+
 ## 2.41.1
 - The name check before grading now also catches a computer login name left in a file path. If it finds one in a copy made by an older toolkit, grading stops until names are removed from that folder again.
 
