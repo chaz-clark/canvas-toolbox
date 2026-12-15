@@ -71,39 +71,45 @@ def test_no_window_says_so_and_shows_nothing(master, capsys, monkeypatch):
         assert s not in out + err
 
 
-def test_without_a_display_show_raises_no_window(master, monkeypatch):
-    import tkinter
+def _stand_in_tk(monkeypatch, Tk):
+    """A stand-in tkinter (CI's Python has no Tk): its own TclError, the given Tk, and
+    a ttk whose widgets fail, so a build reaches only what the test allows."""
+    import types
+    tk = types.ModuleType("tkinter")
+    tk.TclError = type("TclError", (Exception,), {})
+    tk.Tk = Tk
+    ttk = types.ModuleType("tkinter.ttk")
+    ttk.Frame = lambda *a, **k: (_ for _ in ()).throw(tk.TclError("x"))
+    tk.ttk = ttk
+    monkeypatch.setitem(sys.modules, "tkinter", tk)
+    monkeypatch.setitem(sys.modules, "tkinter.ttk", ttk)
+    return tk
 
+
+def test_without_a_display_show_raises_no_window(monkeypatch):
     def broken():
-        raise tkinter.TclError("no display name")
-    monkeypatch.setattr(tkinter, "Tk", broken)
+        raise tk.TclError("no display name")
+    tk = _stand_in_tk(monkeypatch, broken)
     with pytest.raises(dmv.NoWindow):
         dmv.show(["a"], [["b"]], "", lambda: None)
 
 
-def _fake_tk(monkeypatch, fail_in):
-    """A pretend Tk whose build or event loop fails with a message holding a value."""
-    import tkinter
-    from tkinter import ttk
-
+@pytest.mark.parametrize("fail_in", ["build", "loop"])
+def test_a_window_error_is_one_fixed_line(master, capsys, monkeypatch, fail_in):
     class Root:
         destroyed = False
         report_callback_exception = None
+
         def title(self, *_):
             if fail_in == "build":
-                raise tkinter.TclError("bad value S-68BC40 Cid Cole")
+                raise tk.TclError("bad value S-68BC40 Cid Cole")
+
         def destroy(self):
             Root.destroyed = True
+
         def mainloop(self):
-            self.report_callback_exception(tkinter.TclError, tkinter.TclError("Cid Cole"), None)
-    monkeypatch.setattr(tkinter, "Tk", Root)
-    monkeypatch.setattr(ttk, "Frame", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
-    return Root
-
-
-@pytest.mark.parametrize("fail_in", ["build", "loop"])
-def test_a_window_error_is_one_fixed_line(master, capsys, monkeypatch, fail_in):
-    Root = _fake_tk(monkeypatch, fail_in)
+            self.report_callback_exception(tk.TclError, tk.TclError("Cid Cole"), None)
+    tk = _stand_in_tk(monkeypatch, Root)
     if fail_in == "loop":
         monkeypatch.setattr(dmv, "_build", lambda *a: None)
     assert dmv.main(["--master", str(master)]) == 3
