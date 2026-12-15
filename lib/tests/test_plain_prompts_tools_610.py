@@ -218,6 +218,10 @@ GRADING_TOOLS = {
     "rubric_clone_without_criterion.py --rubric-id 9 --drop x --apply":
         ("Give some assignments in ABC 101 a copy of their shared rubric without one criterion.",
          "Students see the new rubric on those assignments right away."),
+    "rubric_grading_off.py --assignment-id 7 --apply":
+        ("Stop the chosen assignments in ABC 101 grading from their rubric, and add a card to "
+         "update it to the course's improvement board.",
+         "Students still see the rubric and their marks, and their grades don't change."),
     "peer_review_schedule.py --apply":
         ("Pair students for peer review in the course its schedule names, if it's inside the scheduled "
          "window.", "Students see their peer reviews to do right away."),

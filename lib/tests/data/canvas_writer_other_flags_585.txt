@@ -216,6 +216,11 @@ rubric_clone_without_criterion.py --move
 rubric_clone_without_criterion.py --rubric-id
 rubric_clone_without_criterion.py --title
 rubric_clone_without_criterion.py --version
+rubric_grading_off.py --allow-enrolled
+rubric_grading_off.py --assignment-id
+rubric_grading_off.py --board
+rubric_grading_off.py --course-id
+rubric_grading_off.py --version
 rubric_recommender.py --allow-enrolled
 rubric_recommender.py --allow-generic
 rubric_recommender.py --assignment-id

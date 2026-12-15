@@ -72,7 +72,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - **Entry prompt:** `agent-packages/grading/AGENT.md`
 - **Data classes:** course_content, deidentified_student_work, none, student_evaluation, student_roster, student_submission
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID
-- **Tools (54):** 15 read, 31 local write, 1 Canvas content write, 7 Canvas grade/comment write
+- **Tools (55):** 15 read, 31 local write, 2 Canvas content write, 7 Canvas grade/comment write
 
 - `build_deid_master.py` (ferpa-deid): Builds the course's de-id master, the local-only file that pairs each student with a de-id code.
 - `deid_lookup.py` (ferpa-deid): Checks a de-id code, or lists the course's Canvas user IDs, from the de-id master, and never shows a name.
@@ -124,6 +124,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - `grader_term_banks.py` (grading): Builds the words a student might use for each rubric criterion, so the grader doesn't miss work that's there.
 - `local_feedback_join.py` (grading): Adds student names to drafted feedback, local only, for a course with no Canvas connection.
 - `peer_review_summary.py` (grading): Shows the average points each student's peers gave them on a peer-review rubric, without changing Canvas.
+- `rubric_grading_off.py` (grading): Stops an assignment grading from its out-of-date rubric, so a corrected score can be any value, and puts updating the rubric on the improvement board.
 - `submission_history_fetch.py` (grading): Lists every attempt each student made on an assignment.
 - `sync_grading_protocol.py` (grading): Makes sure the course folder's rules point the AI to the grading protocol, so every grading session follows it.
 - `grader_print.py` (printing): Prints student work that needs a manual look, turning Word files into PDF first.

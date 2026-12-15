@@ -41,6 +41,9 @@ One line per card, compact:
 - **src** — where it came from + date, so provenance survives.
 - **size / risk** — rough, for ordering. No story points.
 - **link** — the PR/commit/handoff, added as the card moves to In Review / Done.
+- **A tool's tag** after the fields, such as `rubric out of date: assignment <id>`
+  (`rubric_grading_off.py`, #871): keep it as written while the card is open; the
+  rubric coverage audit reads it to list the assignment as missing a rubric.
 
 **An answered card** carries the instructor's decision on an indented line under it
 (the `planning-interview` skill):

@@ -87,6 +87,15 @@ tools:
   skill: grading
   canvas_route: direct
   canvas_route_why: "An update from the course folder doesn't hold or post grades."
+- id: rubric-grading-off
+  command: lib/tools/rubric_grading_off.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Stops an assignment grading from its out-of-date rubric, so a corrected score can be any value, and puts updating the rubric on the improvement board."
+  skill: grading
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send rubric settings."
 - id: grader-print
   command: lib/tools/grader_print.py
   effect: local_write

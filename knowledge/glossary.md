@@ -319,6 +319,10 @@ _Avoid_: Band, level
 The rating picked for each criterion of a rubric for one student. On an assignment that grades from its rubric in Canvas, the grade is their sum, and a grade changes by changing a mark.
 _Avoid_: Criterion scores, rubric assessment (Canvas's API name)
 
+**Out-of-date rubric**:
+A rubric that no longer fits what its assignment is graded on. Grading from it is turned off so grading can go on, and a card on the course's board says to update it after grading; until then the rubric coverage audit lists the assignment as missing a rubric. A rubric that doesn't grade by design, such as a peer-review rubric, isn't one.
+_Avoid_: Decorative rubric (the audit's older word for any rubric that doesn't grade), stale rubric, unused rubric
+
 **Outcome**:
 A learning goal tracked across assignments through rubrics.
 _Avoid_: Objective, competency (unless the course names it so)
