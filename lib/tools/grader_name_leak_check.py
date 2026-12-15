@@ -128,6 +128,7 @@ def heuristic_greeting_hits(text: str) -> list[str]:
 # names go; it's counted and never printed.
 _INTRO_RE = re.compile(r"(?i:\bmy\s+name(?:'s|\s+is)\s+)(?:\[REDACTED\]\s+)*"
                        r"(?P<name>[A-Za-z][A-Za-z'-]+)")
+_SELF_RE = re.compile(r"(?i:\b(?:i\s+am|i'm|this\s+is)\s+)(?P<name>[A-Za-z][A-Za-z'-]+)")
 _BEFORE_REDACTED_RE = re.compile(r"\b(?P<name>[A-Z][a-z]{2,}) (?=\[REDACTED\])")
 _AFTER_REDACTED_RE = re.compile(r"(?<=\[REDACTED\] )(?P<name>[A-Z][a-z]{2,})\b")
 _LINE_START_RE = re.compile(r"^[ \t>*#_-]*(?P<name>[A-Z][a-z]{2,})[,:]", re.M)
@@ -150,25 +151,31 @@ def _near(word: str, roster_parts: list[str]) -> bool:
     for p in (x.lower() for x in roster_parts):
         if w == p or (len(w) >= 3 and len(p) >= 5 and p.startswith(w)):
             return True
-        if len(w) >= 4 and SequenceMatcher(None, w, p).ratio() >= 0.8:
+        if len(w) >= 4 and len(p) >= 5 and SequenceMatcher(None, w, p).ratio() >= 0.8:
             return True
     return False
 
 
 def heuristic_name_spot_hits(text: str, roster_parts: list[str]) -> int:
-    """How many words sit where names go (#875): after "my name is", next to a
-    removed name ("<first> [REDACTED]", "[REDACTED] <surname>"), or opening a line
-    before a comma or colon ("<first>, my biggest suggestion"), which counts only when
-    the word is near a roster name. A count only: the words are never returned."""
+    """How many words sit where names go (#875). A count only: the words are never
+    returned.
+
+    - After "my name is" / "my name's": a capitalized word, or any word near a name
+      on the known-names list (a transcript may not capitalize it).
+    - After "I am" / "I'm" / "this is", next to a removed name ("<first> [REDACTED]",
+      "[REDACTED] <surname>"), or opening a line before a comma or colon ("<first>,
+      my biggest suggestion"): only a word near a name on the list. An email the
+      scrub removed is a [REDACTED] too, and those spots hold ordinary words."""
     text = text or ""
+
+    def near(word: str) -> bool:
+        return word.lower() not in _NOT_A_NAME and _near(word, roster_parts)
+
     hits = sum(1 for m in _INTRO_RE.finditer(text)
-               if m.group("name").lower() not in _NOT_A_NAME | {"is"})
-    for pat in (_BEFORE_REDACTED_RE, _AFTER_REDACTED_RE):
-        hits += sum(1 for m in pat.finditer(text) if m.group("name").lower() not in _NOT_A_NAME)
-    if roster_parts:
-        hits += sum(1 for m in _LINE_START_RE.finditer(text)
-                    if m.group("name").lower() not in _NOT_A_NAME
-                    and _near(m.group("name"), roster_parts))
+               if m.group("name").lower() not in _NOT_A_NAME | {"is"}
+               and (m.group("name")[0].isupper() or near(m.group("name"))))
+    for pat in (_SELF_RE, _BEFORE_REDACTED_RE, _AFTER_REDACTED_RE, _LINE_START_RE):
+        hits += sum(1 for m in pat.finditer(text) if near(m.group("name")))
     return hits
 
 
@@ -320,8 +327,8 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
             # No counts of the names themselves to stdout; just the
             # number-of-hits + a generic warning. FERPA: don't echo names.
             say(f"  {key}: {heuristic} HEURISTIC hit(s) (a word where a name goes: a "
-                f"greeting, \"my name is\", next to a removed name, or near a roster "
-                f"name) — review locally; if real name, add to .known_names.txt")
+                f"greeting, \"my name is\", or near a name on the known-names list) — "
+                f"review locally; if real name, add to .known_names.txt")
             heuristic_flagged += 1
             kinds[key] = "heuristic"
         elif HANDLE_URL_RE.search(text):
