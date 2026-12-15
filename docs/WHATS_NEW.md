@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.41.3
+- Plus 1 fix.
+
 ## 2.41.2
 - Plus 1 fix.
 
