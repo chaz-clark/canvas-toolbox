@@ -662,6 +662,8 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **Why it matters:** a tool that builds one student's override from those dates copies another student's. `student_late_accommodation` gave a reschedule no Until date after another student's late grace, and gave late grace another student's moved Due date. Read with `override_assignment_dates=false` whenever the dates will be written somewhere. When **one student's** dates are what matter, read `GET /users/:user_id/courses/:course_id/assignments` instead: each assignment comes back with that student's own dates (their override's, else the assignment's), and an assignment not given to them isn't listed (checked on a local Canvas; `exempt_by_date` uses it since 2.14.5, #523).
 
+**Since 2.42.9 (#894)** every tool gets this without asking: `_everyone_card.install()`, run by `_env_loader`, adds `override_assignment_dates=false` to every GET of a course's assignments or assignment groups that doesn't set it itself (`/users/:uid/courses/:cid/assignments` is left alone). Before it, a refresh from Canvas recorded one student's late-grace card as the assignment's own dates (local Canvas, 2026-12-15: Due Jan 10 and no Until instead of Due Nov 29, Until Nov 30), and a later update would have sent them to everyone. A Classic Quiz's own read (`GET /quizzes/:id`) already returns the Everyone card.
+
 **Provenance:** DS 250 sandbox and a local Canvas with two real student accounts, 2026-11-26; issue #521, fixed in 2.14.4.
 
 

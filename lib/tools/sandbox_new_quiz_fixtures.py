@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import requests
+import _everyone_card  # #894: assignment reads get the Everyone card (L39)
+_everyone_card.install()
 
 from new_quiz_crud_probe import (
     BASE_URL,

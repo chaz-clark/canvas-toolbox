@@ -61,6 +61,16 @@ import os
 import sys
 from pathlib import Path
 
+# #894: every read of a course's assignments gets the Everyone card's dates, never one
+# student's card (L39). Without requests (cb_update run without the toolkit's
+# libraries, #560) there is nothing to read with, so nothing to install.
+try:
+    from _everyone_card import install as _install_everyone_card
+except ImportError:
+    pass
+else:
+    _install_everyone_card()
+
 
 # #723: CB_TOKEN_FILE_OFF (any value) turns the token file off for this process and every
 # process it starts (the unit tests set it). The path then never exists and can't
