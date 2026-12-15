@@ -219,14 +219,104 @@ def ensure_nested_agents_md(course_root: Path, toolkit_dir: Path, version: str,
     return status
 
 
-def size_warning(course_root: Path) -> str | None:
-    """A plain warning when the course folder's AGENTS.md is past Codex's 32 KiB
-    (Codex cuts the end, which is the course's own section)."""
+# #847: Codex reads only the first 32 KiB of AGENTS.md by default and cuts the rest,
+# which is the course's own section. A folder Codex trusts can raise that in its own
+# .codex/config.toml (checked with a real Codex run, codex-cli 0.175.0).
+CODEX_CONFIG = Path(".codex") / "config.toml"
+CODEX_DOC_LIMIT = 96 * 1024
+_DOC_KEY_NAME = "project_doc_max_bytes"
+_BOM = b"\xef\xbb\xbf"
+
+
+def _parse_toml(text: str) -> dict | None:
+    """The settings as a dict, or None when they can't be read. Without tomllib
+    (Python before 3.11, #560) nothing can be read for sure, so None."""
+    try:
+        import tomllib
+    except ImportError:
+        return None
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return None
+
+
+def _codex_config(course_root: Path) -> tuple[bytes, str] | None:
+    """The settings file's BOM (or b"") and its text without it; None when it's
+    missing or can't be read."""
+    try:
+        raw = (course_root / CODEX_CONFIG).read_bytes()
+        bom = _BOM if raw.startswith(_BOM) else b""
+        return bom, raw[len(bom):].decode("utf-8")
+    except (OSError, ValueError):
+        return None
+
+
+def codex_doc_limit(course_root: Path) -> int:
+    """How much of AGENTS.md Codex reads in this course folder (when it trusts it)."""
+    read = _codex_config(course_root)
+    data = _parse_toml(read[1]) if read else None
+    value = (data or {}).get(_DOC_KEY_NAME)
+    return value if isinstance(value, int) and value > 0 else CODEX_BUDGET_BYTES
+
+
+def ensure_codex_doc_limit(course_root: Path, apply: bool) -> str:
+    """Let Codex read the whole AGENTS.md when the course uses Codex: add
+    `project_doc_max_bytes` at the top of the folder's .codex/config.toml. The rest
+    of the file is kept byte for byte (its BOM and line endings too), and a value
+    already there is the instructor's and is kept. A file that can't be read for
+    sure is left alone, and the result is checked before it's written, so Codex
+    never gets a file it can't read. Returns not used / present / added /
+    would be added / unreadable."""
+    from allow_learning import uses_codex
+    if not uses_codex(course_root):
+        return "not used"
+    path = course_root / CODEX_CONFIG
+    bom, text = b"", ""
+    if path.exists():
+        read = _codex_config(course_root)
+        data = _parse_toml(read[1]) if read else None
+        if read is None or data is None:
+            return "unreadable"
+        if _DOC_KEY_NAME in data:
+            return "present"
+        bom, text = read
+    nl = "\r\n" if "\r\n" in text else "\n"
+    head = (f"# canvas-toolbox: Codex reads the whole AGENTS.md, the course's own section "
+            f"included (#847).{nl}{_DOC_KEY_NAME} = {CODEX_DOC_LIMIT}{nl}")
+    new = head + (nl + text if text else "")
+    # Never write what Codex might not read. (Without tomllib only a missing file gets
+    # here, and the new one is just the header.)
+    if text and _parse_toml(new) != {**(_parse_toml(text) or {}), _DOC_KEY_NAME: CODEX_DOC_LIMIT}:
+        return "unreadable"
+    if not apply:
+        return "would be added"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(bom + new.encode("utf-8"))
+    return "added"
+
+
+def describe_codex_doc_limit(status: str) -> str:
+    if status == "not used":
+        return ""
+    if status == "unreadable":
+        return ("Codex: may still cut the end of AGENTS.md; its settings file couldn't be "
+                "read for sure, so it was left alone (.codex/config.toml)")
+    line = "Codex: reads the whole AGENTS.md"
+    state = "set" if status == "present" else status
+    return f"{line} ({state}) once Codex trusts this course folder, after Codex restarts."
+
+
+def size_warning(course_root: Path, limit: int | None = None) -> str | None:
+    """A plain warning when the course folder's AGENTS.md is longer than Codex reads
+    there (Codex cuts the end, which is the course's own section). `limit`: the one
+    a dry run would set, so a preview doesn't warn about what the update fixes."""
     path = course_root / "AGENTS.md"
     n = len(path.read_bytes()) if path.is_file() else 0
-    if n <= CODEX_BUDGET_BYTES:
+    limit = limit or codex_doc_limit(course_root)
+    if n <= limit:
         return None
-    return (f"  ⚠ AGENTS.md is {n:,} bytes; Codex reads only the first {CODEX_BUDGET_BYTES:,}, "
+    return (f"  ⚠ AGENTS.md is {n:,} bytes; Codex reads only the first {limit:,}, "
             "so it would miss the end of the course's own section. Shorten that section.")
 
 
