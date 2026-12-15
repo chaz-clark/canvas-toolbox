@@ -92,10 +92,14 @@ the way names are removed, older copies keep what it now removes. The toolkit up
 runs `deid_recheck.py`'s check once per such change and prints counts only. If it
 finds any, ask the instructor whether to de-identify those copies again; on a yes,
 run `deid_recheck.py --redo --apply`. It remakes just the flagged copies from the
-downloads with the same format adapter and key prefix, so every de-id key, and
-grading already done, stays the same; every other copy, including one fixed or
-reviewed by hand, is kept. A copy whose download is gone or mixed is counted, not
-changed: download it again for grading.
+downloads with the same format adapter for each file type and the same key prefix,
+so every de-id key, and grading already done, stays the same; every other copy,
+including one fixed or reviewed by hand, is kept. A copy whose download is gone, or
+whose file type no format adapter reads, is counted by reason and not changed:
+download it again for grading. The rest of its folder is still redone. A word the
+check finds that de-identifying again can't remove (a greeting-position name, or a
+word split out of an old Canvas download's filename) isn't offered for a redo; the
+name check at download still shows it, for a look locally.
 
 ## Quick command map
 
