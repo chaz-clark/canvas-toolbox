@@ -78,6 +78,7 @@ except ImportError:
 # + word-boundary matching consistent across deid AND leak check (issue #49).
 from grader_deidentify_databricks import (  # noqa: E402
     HANDLE_URL_RE,
+    USERPATH_RE,
     expand_name_terms,
     name_aware_count,
 )
@@ -119,6 +120,15 @@ def heuristic_greeting_hits(text: str) -> list[str]:
     after "Nice work"). That's the trade — better to flag for human review
     than to miss a real name leak."""
     return [m.group("name") for m in _GREETING_NAME_RE.finditer(text or "")]
+
+
+def leftover_user_paths(text: str) -> int:
+    """Count home-folder paths (C:\\Users\\<login>, /Users/<login>, /home/<login>)
+    whose login is still there. Issue #854: a copy de-identified before 2.30.1
+    widened USERPATH_RE keeps a Windows login name, and a login name is rarely a
+    roster entry, so the roster pass can't see it. A path already scrubbed to
+    [REDACTED] doesn't count."""
+    return sum(1 for m in USERPATH_RE.findall(text or "") if "[REDACTED]" not in m)
 
 
 def is_grader_fetch_naming(filename: str) -> bool:
@@ -241,7 +251,7 @@ def main() -> int:
           f"({roster_term_count} decomposed terms after first/last split) "
           f"+ filename tokens for legacy-named files.", file=sys.stderr)
 
-    clean = flagged = heuristic_flagged = url_flagged = missing = 0
+    clean = flagged = heuristic_flagged = url_flagged = path_flagged = missing = 0
     for key, fname in sorted(keymap.items()):
         md = deid_dir / f"{key}.md"
         if not md.exists():
@@ -278,16 +288,23 @@ def main() -> int:
                   f"remain (handle may be a real name) — re-run the deidentify tool, "
                   f"or review locally")
             url_flagged += 1
+        elif leftover_user_paths(text):
+            # #854: a home-folder path keeps the student's login name. Count only;
+            # never echo the path.
+            print(f"  {key}: {leftover_user_paths(text)} home-folder path(s) still hold a "
+                  f"login name — re-run the deidentify tool, or review locally")
+            path_flagged += 1
         else:
             clean += 1
 
     # Counts only — no names ever to stdout
     print(f"\n{clean} clean, {flagged} roster-flagged, {heuristic_flagged} "
-          f"heuristic-flagged, {url_flagged} URL-flagged, {missing} missing (of {len(keymap)} keys).")
+          f"heuristic-flagged, {url_flagged} URL-flagged, {path_flagged} path-flagged, "
+          f"{missing} missing (of {len(keymap)} keys).")
     # P-003 stop-on-defect: exit 2 if any flag (roster OR heuristic), 1 if
     # missing-only, 0 if clean. Heuristic hits are also leaks until the
     # operator confirms they're false positives.
-    if flagged or heuristic_flagged or url_flagged:
+    if flagged or heuristic_flagged or url_flagged or path_flagged:
         return 2
     if missing:
         return 1

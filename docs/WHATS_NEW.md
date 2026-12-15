@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.41.1
+- The check that looks for student names left in de-identified copies now also catches a computer login name left in a file path, so the AI isn't given one by mistake.
+
 ## 2.41.0
 - In Codex, the AI now reads your course's whole rules file, your course's own notes at the end included, once Codex trusts the course folder. Restart Codex after this toolkit update.
 

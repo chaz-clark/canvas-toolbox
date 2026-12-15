@@ -85,3 +85,52 @@ def test_heuristic_over_redaction_documented():
     capitalized non-name in greeting position is acceptable."""
     text = "Hi There, your code is fine"
     assert "There" in heuristic_greeting_hits(text)
+
+
+# ---------------------------------------------------------------------------
+# #854 — a home-folder path keeps a login name the roster can't see. The
+# logins below ("jdoe-fake", "fake.student") are visibly fake placeholders.
+# ---------------------------------------------------------------------------
+
+from grader_name_leak_check import leftover_user_paths  # noqa: E402
+
+
+def test_user_paths_windows_mac_linux_counted():
+    text = (r"WARNING: C:\Users\jdoe-fake\AppData\Local\Programs\Python ..."
+            "\nopen('/Users/fake.student/data.csv') and /home/jdoe-fake/x")
+    assert leftover_user_paths(text) == 3
+
+
+def test_user_paths_already_redacted_not_counted():
+    # The adapters replace the whole match; a hand fix keeps the drive prefix.
+    text = r"[REDACTED]\AppData\Local and C:\Users\[REDACTED]\AppData"
+    assert leftover_user_paths(text) == 0
+
+
+def test_user_paths_clean_and_empty():
+    assert leftover_user_paths("no paths here, just users and homes") == 0
+    assert leftover_user_paths("") == 0
+    assert leftover_user_paths(None) == 0  # type: ignore[arg-type]
+
+
+def test_main_flags_a_file_with_a_login_path(tmp_path, monkeypatch, capsys):
+    """End to end: a de-identified file with a Windows login path exits 2 and
+    the output never echoes the login."""
+    import json
+    import grader_name_leak_check as nlc
+
+    deid = tmp_path / "submissions_deid"
+    deid.mkdir()
+    (deid / "K-1.md").write_text(r"site-packages from C:\Users\jdoe-fake\AppData", encoding="utf-8")
+    (deid / "K-2.md").write_text("clean text", encoding="utf-8")
+    keymap = tmp_path / ".keymap.json"
+    keymap.write_text(json.dumps({"map": {"K-1": "m6_900001.pdf", "K-2": "m6_900002.pdf"}}))
+    names = tmp_path / ".known_names.txt"
+    names.write_text("Sarah Fakename\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["x", "--map", str(keymap), "--deid-dir", str(deid),
+                                      "--names", str(names)])
+    assert nlc.main() == 2
+    out = capsys.readouterr()
+    assert "K-1: 1 home-folder path" in out.out
+    assert "1 clean" in out.out and "1 path-flagged" in out.out
+    assert "jdoe-fake" not in out.out + out.err
