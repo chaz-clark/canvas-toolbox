@@ -39,6 +39,7 @@ def test_the_course_copy_keeps_every_rule_a_course_needs():
                     "## Continuous improvement", "## Domain terms", "## References"):
         assert heading in COPY, heading
     assert "NEW — <package>" in COPY  # an update's new Canvas-writing tool: tell the instructor
+    assert "tell the instructor in plain words what its \"What's new\" list says" in COPY  # #846
     assert "**Always run via `uv run`** (`uv run python lib/tools/…`)" in COPY  # #841
     assert "**Stay inside the glossary.**" in COPY and "A course's own words go in" in COPY
 
