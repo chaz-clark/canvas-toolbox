@@ -818,7 +818,7 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **Why it matters:** a tool downloading files linked in student work has to keep each link's `verifier` and send it, and read the ids in either shape; otherwise the files are refused or skipped. The verifier opens the file for anyone holding it: never print or write it.
 
-**How the toolkit handles it:** `grader_fetch.quiz_answer_file_access` keeps each Canvas file link's `verifier` / `location`; `fetch_answer_files` sends it and reads nested ids flat.
+**How the toolkit handles it:** `grader_fetch.quiz_answer_file_access` keeps each Canvas file link's `verifier` / `location`; `fetch_answer_files` sends it and reads nested ids flat; `render_quiz_markdown` replaces any verifier left in an answer's text. Other submission text (an online entry's body) isn't scrubbed of one yet.
 
 **Provenance:** a course, 2026-12-15: 23 of 23 quiz answer files refused (403). Local Canvas, 2026-12-15, a fake teacher's own token (an admin opens every file, so it can't show this): 403 without the verifier, 200 with it; Canvas's `AttachmentHelper#access_allowed` reads `params[:verifier]`, then `params[:location]`. Issue #891.
 

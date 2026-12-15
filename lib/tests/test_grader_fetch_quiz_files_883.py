@@ -78,7 +78,7 @@ def test_files_are_downloaded_and_named_by_key_and_question(tmp_path, monkeypatc
     assert failed == 1
     assert lines[1] == [f"`{key_for('kc3_900003_q1a.html', 'KC3')}` (a .html file, de-identified)",
                         f"`{key_for('kc3_900003_q1b.qmd', 'KC3')}` (a .qmd file, de-identified)"]
-    assert "student's own files" in lines[2][0] and "SpeedGrader" in lines[2][0]
+    assert "didn't let your account open it" in lines[2][0] and "SpeedGrader" in lines[2][0]
     out = capsys.readouterr().out
     assert "zzfakeann" not in out and "template" not in out
 
@@ -180,7 +180,7 @@ def test_a_quiz_fetch_writes_the_answer_files_and_logs_them(quiz_fetch):
     assert raw == ["kc3_900003.md", "kc3_900003_q1a.html", "kc3_900003_q1b.qmd"]
     log = json.loads((cd / ".fetch_log.json").read_text())
     assert log["entries"]["900003"]["files"] == raw
-    assert log["entries"]["900003"]["answer_files_checked"] is True
+    assert log["entries"]["900003"]["answer_files_checked"] == gf.ANSWER_FILES_CHECK
 
 
 def test_a_folder_fetched_before_answer_files_gets_them(quiz_fetch):
@@ -242,6 +242,46 @@ def test_a_refused_file_says_why_in_plain_words(tmp_path, monkeypatch, capsys):
     raw.mkdir()
     lines, _, failed = gf.fetch_answer_files("https://canvas.invalid", {}, raw, "kc3", "900003",
                                              [{"attachment_ids": ["501"]}])
-    assert failed == 1
-    assert "student's own files" in lines[1][0] and "no access code" in lines[1][0]
-    assert "fakeVER" not in capsys.readouterr().out
+    assert failed == 1                       # a file-upload answer: no claim about where it is
+    assert "didn't let your account open it" in lines[1][0]
+    assert "own files" not in lines[1][0] and lines[1][0].index("Canvas") < lines[1][0].index("HTTP")
+
+
+def test_a_refused_linked_file_never_shows_its_verifier(tmp_path, monkeypatch, capsys):
+    href = "https://canvas.invalid/users/900003/files/778/download?verifier=fakeVER"
+    data = [{"text": f'<p><a href="{href}">zzfakeann.html</a>'
+                     f'<img src="/users/900003/files/779/preview?verifier=fakeVER2"></p>'}]
+    _files(monkeypatch, {"778": 403})
+    raw = tmp_path / "submissions_raw"
+    raw.mkdir()
+    lines, _, failed = gf.fetch_answer_files("https://canvas.invalid", {}, raw, "kc3", "900003", data)
+    assert failed == 1 and "student's own files" in lines[1][0]
+    assert "missing the part" not in lines[1][0]        # its link had the verifier
+    md = gf.render_quiz_markdown(data, {}, "KC3", files=lines)
+    out = capsys.readouterr().out
+    for text in (out, " ".join(lines[1]), md):
+        assert "fakeVER" not in text
+
+
+@pytest.mark.parametrize("prior", [True, 0])   # 2.42.4-2.42.7's mark; a file that failed
+def test_a_student_checked_by_an_older_download_or_with_a_failed_file_is_fetched_again(
+        quiz_fetch, prior):
+    go, cd = quiz_fetch
+    sub = {"user_id": 900003, "workflow_state": "submitted", "submitted_at": "2026-12-01",
+           "attempt": 1, "submission_data": DATA[:1], "user": {"display_name": "Zz Fake"}}
+    raw = cd / "submissions_raw"
+    raw.mkdir(parents=True)
+    (raw / "kc3_900003.md").write_text("old")
+    (cd / ".fetch_log.json").write_text(json.dumps({"entries": {"900003": {
+        "files": ["kc3_900003.md"], "attempt": 1, "submitted_at": "2026-12-01",
+        "answer_files_checked": prior}}}))
+    files = {"501": {"filename": "a.html", "url": "u", "body": "x"}, "502": 403}
+    go({"name": "KC3", "quiz_id": 9, "submission_types": ["online_quiz"]}, [sub], files)
+    assert (raw / "kc3_900003_q1a.html").exists()
+    log = json.loads((cd / ".fetch_log.json").read_text())
+    assert log["entries"]["900003"]["answer_files_checked"] == 0      # 502 failed: next run retries
+    files["502"] = {"filename": "b.qmd", "url": "u", "body": "y"}
+    go({"name": "KC3", "quiz_id": 9, "submission_types": ["online_quiz"]}, [sub], files)
+    assert (raw / "kc3_900003_q1b.qmd").exists()
+    log = json.loads((cd / ".fetch_log.json").read_text())
+    assert log["entries"]["900003"]["answer_files_checked"] == gf.ANSWER_FILES_CHECK
