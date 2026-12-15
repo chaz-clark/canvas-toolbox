@@ -15,6 +15,12 @@ WHAT IT PRINTS (nothing else, whatever the file holds)
 
 The AI never takes a screenshot or reads the screen while the window is open.
 
+COPYING (#882)
+  The instructor can copy a row's Canvas user ID or de-id code: the Copy buttons,
+  Cmd/Ctrl+C (the user ID) or a right-click menu. Only that value goes on the
+  clipboard, never a name, and only when it's shaped like one (digits for a user ID,
+  PREFIX-HEX for a code), so a row out of place can't put a name there.
+
 USAGE (run it in the background: it waits until the instructor closes the window)
   uv run python lib/tools/deid_master_view.py
   uv run python lib/tools/deid_master_view.py --code S-68BC40     # opens filtered to that code
@@ -37,6 +43,8 @@ from __toolbox_version__ import __version__
 
 _DEFAULT_MASTER = Path("grading/.deid_master.csv")
 _DIGITS = re.compile(r"^\d+$")
+# What each copyable column may hold; nothing else is ever copied.
+COPYABLE = {"user_id": _DIGITS, "deid_code": re.compile(r"^[A-Za-z0-9]+-[0-9A-Fa-f]+$")}
 TITLE = "De-id master (local only, read-only)"
 
 
@@ -75,6 +83,15 @@ def matches(rows: list[list[str]], query: str) -> list[list[str]]:
     """The rows holding every word of `query` (any case), each in some cell."""
     words = query.casefold().split()
     return [r for r in rows if all(any(w in c.casefold() for c in r) for w in words)]
+
+
+def copy_value(columns: list[str], row: list[str], column: str) -> str | None:
+    """The row's value in `column` ("user_id" or "deid_code") when it is shaped like
+    one, else None. The only thing the window ever puts on the clipboard."""
+    if column not in COPYABLE or column not in columns:
+        return None
+    value = row[columns.index(column)].strip()
+    return value if COPYABLE[column].match(value) else None
 
 
 def show(columns: list[str], rows: list[list[str]], query: str, opened) -> None:
@@ -126,14 +143,54 @@ def _build(root, tk, ttk, columns, rows, query, opened) -> None:
     tree.configure(yscrollcommand=bar.set)
     tree.pack(side="left", fill="both", expand=True)
     bar.pack(side="right", fill="y")
-    ttk.Label(frame, text="Read-only. Nothing here is sent anywhere. Close this window "
-                          "when you're done.").pack(fill="x", pady=(8, 0))
+    shown: dict[str, list[str]] = {}     # row id -> its row, kept as text
+    status = ttk.Label(frame)
+
+    def copy(column: str, label: str) -> None:
+        chosen = tree.selection() or ((tree.focus(),) if tree.focus() else ())
+        if not chosen or chosen[0] not in shown:
+            status.configure(text="Select a student's row first.")
+            return
+        value = copy_value(columns, shown[chosen[0]], column)
+        if value is None:
+            status.configure(text=f"That row has no {label} to copy; nothing was copied.")
+            return
+        root.clipboard_clear()
+        root.clipboard_append(value)
+        root.update()                      # hand it to the system clipboard now
+        status.configure(text=f"Copied the {label}. Paste it where you need it.")
+
+    copy_uid = lambda *_: copy("user_id", "user ID")        # noqa: E731
+    copy_code = lambda *_: copy("deid_code", "de-id code")  # noqa: E731
+    buttons = ttk.Frame(frame)
+    buttons.pack(fill="x", pady=(8, 0))
+    ttk.Button(buttons, text="Copy user ID", command=copy_uid).pack(side="left")
+    ttk.Button(buttons, text="Copy de-id code", command=copy_code).pack(side="left", padx=6)
+    status.pack(in_=buttons, side="left", padx=6)
+    menu = tk.Menu(root, tearoff=0)
+    menu.add_command(label="Copy user ID", command=copy_uid)
+    menu.add_command(label="Copy de-id code", command=copy_code)
+
+    def popup(event):
+        row = tree.identify_row(event.y)
+        if row:
+            tree.selection_set(row)
+        menu.tk_popup(event.x_root, event.y_root)
+
+    mac = root.tk.call("tk", "windowingsystem") == "aqua"
+    tree.bind("<Command-c>" if mac else "<Control-c>", copy_uid)
+    for click in (("<Button-2>", "<Control-Button-1>") if mac else ("<Button-3>",)):
+        tree.bind(click, popup)
+    ttk.Label(frame, text="Read-only. Nothing here is sent anywhere. Copy puts only the "
+                          "user ID or de-id code on the clipboard, never a name. Close "
+                          "this window when you're done.").pack(fill="x", pady=(8, 0))
 
     def refresh(*_):
         tree.delete(*tree.get_children())
+        shown.clear()
         found = matches(rows, text.get())
         for r in found:
-            tree.insert("", "end", values=r)
+            shown[tree.insert("", "end", values=r)] = r
         count.configure(text=f"{len(found)} of {len(rows)} students")
 
     text.trace_add("write", refresh)

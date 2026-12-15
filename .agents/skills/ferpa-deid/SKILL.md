@@ -50,7 +50,9 @@ on their screen with a search box, and prints only that it opened and was closed
 (#872). `--code S-XXXXXX` or `--user-id N` opens it filtered to that student. Tell the
 instructor the window is opening first. Never take a screenshot or read the screen
 while it's open, and never ask them to tell you what it shows. On a computer that can't
-show a window it says so and shows nothing.
+show a window it says so and shows nothing. They can copy a row's user ID or de-id
+code from it (Copy buttons, Cmd/Ctrl+C, right-click) to paste to you; only that value
+goes on the clipboard, never a name (#882).
 
 ## De-identifying artifacts (before the LLM)
 

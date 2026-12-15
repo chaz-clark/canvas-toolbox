@@ -152,3 +152,107 @@ def test_the_guard_lets_the_tool_run_and_still_blocks_a_shell_read():
                 "grep Cole grading/.deid_master.csv", "cut -d, -f3 grading/.deid_master.csv"):
         assert gg.evaluate("Bash", {"command": cmd})
     assert gg.evaluate("Read", {"file_path": "grading/.deid_master.csv"})
+
+
+# --- #882: copy a user ID or de-id code, never a name ------------------------------
+
+def test_copy_value_gives_only_a_user_id_or_code(master):
+    columns, rows = dmv.load(master)
+    assert dmv.copy_value(columns, rows[0], "user_id") == "900003"
+    assert dmv.copy_value(columns, rows[0], "deid_code") == "S-68BC40"
+    assert dmv.copy_value(columns, rows[0], "name") is None      # never a name
+
+
+def test_a_row_out_of_place_copies_nothing():
+    # A name where the user ID should be (a stray comma in a hand-edited file).
+    columns = ["deid_code", "user_id", "name"]
+    assert dmv.copy_value(columns, ["S-68BC40", "Cid Cole", "x"], "user_id") is None
+    assert dmv.copy_value(columns, ["Cid Cole", "900003", "x"], "deid_code") is None
+    assert dmv.copy_value(["code", "name"], ["S-68BC40", "Cid"], "user_id") is None
+
+
+class _Clip:
+    """A stand-in for the window's pieces the copy path touches."""
+
+    def __init__(self):
+        self.clipboard, self.status, self.binds, self.buttons = [], [], {}, {}
+
+
+def _build_with_stand_ins(master, monkeypatch, mac):
+    """Run the real _build with stand-in Tk widgets; return what it wired up."""
+    clip = _Clip()
+
+    class W:
+        def __init__(self, *a, **k):
+            self.k = k
+            if "text" in k and "command" in k:
+                clip.buttons[k["text"]] = k["command"]
+
+        def __getattr__(self, name):
+            return lambda *a, **k: None
+
+    class Label(W):
+        def configure(self, text="", **k):
+            clip.status.append(text)
+
+    class Tree(W):
+        rows: list = []
+        sel: tuple = ()
+
+        def insert(self, *a, values=(), **k):
+            Tree.rows.append(values)
+            return f"I{len(Tree.rows)}"
+
+        def get_children(self):
+            return ()
+
+        def selection(self):
+            return Tree.sel
+
+        def focus(self):
+            return ""
+
+        def bind(self, seq, fn):
+            clip.binds[seq] = fn
+
+    class Menu(W):
+        def add_command(self, label, command):
+            clip.buttons["menu: " + label] = command
+
+    class Root(W):
+        def __init__(self):
+            self.tk = type("T", (), {"call": staticmethod(
+                lambda *a: "aqua" if mac else "win32")})()
+
+        def clipboard_clear(self):
+            clip.clipboard.clear()
+
+        def clipboard_append(self, v):
+            clip.clipboard.append(v)
+
+    import types
+    tk = types.SimpleNamespace(StringVar=lambda value="": types.SimpleNamespace(
+        get=lambda: value, trace_add=lambda *a: None), Menu=Menu)
+    ttk = types.SimpleNamespace(Frame=W, Label=Label, Entry=W, Treeview=Tree,
+                                Scrollbar=W, Button=W)
+    columns, rows = dmv.load(master)
+    dmv._build(Root(), tk, ttk, columns, rows, "", lambda: None)
+    return clip, Tree
+
+
+@pytest.mark.parametrize("mac", [True, False])
+def test_the_window_copies_the_selected_rows_user_id_only(master, monkeypatch, mac):
+    clip, Tree = _build_with_stand_ins(master, monkeypatch, mac)
+    assert set(clip.buttons) == {"Copy user ID", "Copy de-id code",
+                                 "menu: Copy user ID", "menu: Copy de-id code"}
+    assert ("<Command-c>" if mac else "<Control-c>") in clip.binds
+    clip.buttons["Copy user ID"]()
+    assert clip.clipboard == [] and clip.status[-1] == "Select a student's row first."
+    Tree.sel = ("I1",)
+    clip.binds["<Command-c>" if mac else "<Control-c>"](None)
+    assert clip.clipboard == ["900003"]
+    clip.buttons["menu: Copy de-id code"]()
+    assert clip.clipboard == ["S-68BC40"]
+    for said in clip.status:
+        for s in ("Cid", "Cole", "900003", "S-68BC40"):
+            assert s not in said
