@@ -90,10 +90,10 @@ it. Path checks run by default; content scans (uid→name maps, roster surnames)
 opt-in via `.claude/ferpa_scan_content`, because surname matching false-positives on
 ordinary prose. `cb_update` also reports name-bearing directories git isn't ignoring.
 
-**Verify with `wc -l` or `ls` only.** To confirm a code exists, filter columns:
-`grep "S-68BC40" grading/.deid_master.csv | cut -d',' -f1,2` (shows deid_code +
-user_id, never the `sortable_name` column). Redirect to `/dev/null` or `cut` to
-columns 1,2 — never display raw rows.
+**Verify with `wc -l`, `ls` or `deid_lookup.py` only.** To check a code, or list every
+Canvas user ID and whose enrollment is inactive, run `deid_lookup.py --code S-68BC40`
+or `deid_lookup.py --all-ids` (#853): it prints the code, user_id and withdrawn
+status, never a name. Never display raw rows.
 
 **NAMED WORKING FILES — names may be present, but NEVER beside an evaluation.** This
 tier covers both files you legitimately READ that carry names, and student-facing
