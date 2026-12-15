@@ -75,6 +75,7 @@ _MODIFIERS = {"--allow-enrolled", "--course-id", "--target", "--assignment-id", 
 # each tool's code, #585), or that write only to local files.
 NOT_A_WRITE_ON_ITS_OWN = {
     ("blueprint_orphan_pages.py", "--apply-write"): "needed with --apply; --apply is declared",
+    ("assign_to_dates.py", "--remove-whole-course-override"): "what to do; done only with --apply",
     ("canvas_sync.py", "--summary"): "the change log's line; Canvas changes only with --update",
     ("canvas_shell_create.py", "--draft"): "the item to create; created only with --apply",
     ("canvas_shell_create.py", "--publish"): "what to publish; published only with --apply",

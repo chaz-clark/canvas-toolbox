@@ -1585,7 +1585,7 @@ CANVAS_WRITERS = {
     "new_quiz_crud_probe.py": ("--apply",), "peer_review_assign.py": ("--apply",),
     "peer_review_schedule.py": ("--apply",), "peer_review_setup.py": ("--apply",),
     "rubric_clone_without_criterion.py": ("--apply",), "rubric_recommender.py": ("--apply",),
-    "rubric_grading_off.py": ("--apply",),
+    "rubric_grading_off.py": ("--apply",), "assign_to_dates.py": ("--apply",),
     "sandbox_new_quiz_fixtures.py": ("--apply",),
     "sandbox_rubric_fixtures.py": ("--apply", "--teardown"),
     "student_late_accommodation.py": ("--apply",), "student_quiz_time_extension.py": ("--apply",),
@@ -1739,6 +1739,13 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
     if name == "module_settings_sync.py":
         return (f"Change module prerequisites and requirements in {c}.",
                 "Students see the new requirements right away.")
+    if name == "assign_to_dates.py":
+        dates = "Until and due dates" if given("--due") else "Until date"
+        gone = (", and remove overrides that cover every student"
+                if given("--remove-whole-course-override") else "")
+        later = ", only where the new date is later" if given("--only-later") else ""
+        return (f"Change the {dates} of the chosen assignments in {c} and of their "
+                f"overrides{later}{gone}.", "Students see the new dates right away.")
     if name == "course_quality_check.py":
         return (f"Delete duplicate items in {c}, keeping one of each; a deleted duplicate "
                 "assignment takes its submissions and grades with it.",

@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.7
+- Ask the AI to keep assignments open through a date and it changes the Until (and, if you ask, the due date) on each assignment and on every override too, a section's or a student's, then checks Canvas shows it. It shows you the change first, can keep a student's later grace as it is, and won't set an Until before the due date.
+
 ## 2.42.6
 - When a student says they can't see or open an assignment, the AI can show who each assignment is assigned to and the dates every override gives (a section, a group, some students), marking any override that closes before the assignment's own Until. Students are counted, never named.
 

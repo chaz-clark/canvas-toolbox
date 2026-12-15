@@ -184,6 +184,7 @@ defends against it, but naming the target explicitly is on you.
 | Master → Blueprint propagation | `blueprint_sync.py` |
 | Validate a blueprint sync | `validate_blueprint_sync.py` + `blueprint_exception_report.py` |
 | Module prerequisites / completion | `module_settings_sync.py` |
+| Keep assignments open: set the Until (and due) date on them AND every override | `assign_to_dates.py --title-prefix "2 --" --until 2026-12-17` (preview) → `--apply`; `--only-later` never shortens a student's grace; `--remove-whole-course-override` drops an override covering everyone; same `--allow-enrolled` rule |
 | Who an assignment is assigned to, and each override's dates (read-only) | `assign_to_report.py --assignment-id 1,2` / `--module "<title>"` / `--title-prefix "2 --"` |
 | Create a custom grading scheme, optionally attach it to assignments | `grading_scheme_setup.py --preset performance-tiers [--assignment-ids 1,2] --apply` (or `--title ... --tiers ...`) |
 | Create a peer-review assignment + peer rubric (unpublished) | `peer_review_setup.py --title ... --criteria "Prepared?:yesno;Effort:1-5" --apply` — enrolled course needs `--allow-enrolled`, only on the instructor's explicit say-so |
@@ -241,6 +242,7 @@ byte-for-byte) for re-import via the Canvas UI.
 | "Update the Blueprint from the Master" | `blueprint_sync.py` |
 | "Fix module prerequisites" | `module_settings_sync.py` |
 | "A student can't see / open an assignment" | `assign_to_report.py` first: an override's dates win over the assignment's own, so its own Until isn't when students' work closes |
+| "Keep these open through Wednesday night" | `assign_to_dates.py ... --until <date>`: changing only the assignment's own Until (as `canvas_sync` does) leaves an override's earlier Until in place |
 
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
@@ -249,6 +251,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 
 | Tool | What it does | How it changes Canvas | Asks first, every time |
 |---|---|---|---|
+| `assign_to_dates.py` | Sets the Until (and due) date on chosen assignments and on every override, so the dates students get are the ones asked for. | directly in Canvas | yes |
 | `assign_to_report.py` | Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them. | doesn't | no |
 | `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | directly in Canvas | yes |
 | `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | doesn't | no |
