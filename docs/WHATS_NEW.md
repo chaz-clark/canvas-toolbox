@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.41.6
+- The AI can check a student's de-id code, or list your students' Canvas user IDs and whose enrollment is inactive, with a tool that never shows a name, instead of a shell command on your course's de-id master.
+
 ## 2.41.5
 - Pages an earlier build rebuilt without their stylesheet and layout are no longer sent to Canvas when you hadn't edited them: the update says there was nothing to change and puts Canvas's page back in your course folder. A page you had edited is sent with its stylesheet and layout kept.
 

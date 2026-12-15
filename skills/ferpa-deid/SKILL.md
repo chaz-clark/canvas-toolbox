@@ -35,6 +35,13 @@ auto-derives `.known_names.txt` (the scrub roster). Run `--force` to refresh fro
 current enrollment. This is the identity surface every keyed tool and accommodation
 consumes.
 
+## Checking a code or the Canvas user IDs
+
+`deid_lookup.py --code S-68BC40` says whether a code is in the master, and prints its
+`user_id` and `withdrawn` status. `deid_lookup.py --all-ids` prints every student's
+`user_id` and `withdrawn` status. Neither ever prints a name, whatever the file holds,
+so use it instead of any shell command on the master.
+
 ## De-identifying artifacts (before the LLM)
 
 `grader_fetch.py` de-identifies submissions automatically, dispatching to the right
@@ -73,6 +80,8 @@ de-identified material to the LLM if you're unsure the scrub was complete.
 | Ask | Command |
 |---|---|
 | "Rebuild the de-id master / student list" | `build_deid_master.py --force` |
+| "Does this code exist? Whose user id is it? Did they withdraw?" | `deid_lookup.py --code S-XXXXXX` |
+| "List the Canvas user IDs (and whose enrollment is inactive)" | `deid_lookup.py --all-ids` |
 | "De-identify these submissions" | (usually automatic via `grader_fetch.py`) |
 | "Turn the keyed results back into names" | `grader_reidentify.py --challenge-dir grading/<name>` |
 | "Check nothing leaked a name" | `grader_name_leak_check.py …` |
@@ -85,6 +94,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | Tool | What it does | How it changes Canvas | Asks first, every time |
 |---|---|---|---|
 | `build_deid_master.py` | Builds the course's de-id master, the local-only file that pairs each student with a de-id code. | doesn't | no |
+| `deid_lookup.py` | Checks a de-id code, or lists the course's Canvas user IDs, from the de-id master, and never shows a name. | doesn't | no |
 | `grader_deidentify_comments.py` | De-identifies the comment threads on submissions before the AI reads them. | doesn't | no |
 | `grader_deidentify_databricks.py` | De-identifies Databricks notebook submissions and pulls out their content for grading. | doesn't | no |
 | `grader_deidentify_docx.py` | De-identifies Word submissions before the AI reads them. | doesn't | no |
