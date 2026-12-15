@@ -1179,6 +1179,13 @@ def main() -> int:
     from allow_learning import describe_codex_asks, ensure_codex_asks  # #782
     if line := describe_codex_asks(ensure_codex_asks(root, args.apply, '')):
         print(f"  {line}")
+    from course_agents_md import (CODEX_DOC_LIMIT, describe_codex_doc_limit,
+                                  ensure_codex_doc_limit, size_warning)
+    codex_limit = ensure_codex_doc_limit(root, args.apply)  # #847
+    if line := describe_codex_doc_limit(codex_limit):
+        print(f"  {line}")
+    if warning := size_warning(root, CODEX_DOC_LIMIT if codex_limit == "would be added" else None):
+        print(warning)
     rules_status, rules_n = ensure_allow_rules(root, root, "uv run python lib/tools/",
                                                args.apply, args.allow_rules)
     from _allow_rules import status_label

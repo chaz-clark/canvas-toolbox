@@ -843,7 +843,11 @@ def main() -> int:
         toolkit_dir = course_root / toolkit_subdir
         status = cam.ensure_nested_agents_md(course_root, toolkit_dir, __version__, args.apply)
         print(f"The course folder's AGENTS.md: {cam.describe(status)}")
-        warning = cam.size_warning(course_root)
+        codex_limit = cam.ensure_codex_doc_limit(course_root, args.apply)  # #847
+        if line := cam.describe_codex_doc_limit(codex_limit):
+            print(line)
+        warning = cam.size_warning(
+            course_root, cam.CODEX_DOC_LIMIT if codex_limit == "would be added" else None)
         if warning:
             print(warning)
         venv = cam.ensure_venv_link(course_root, toolkit_dir, args.apply)
