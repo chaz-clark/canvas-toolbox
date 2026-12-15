@@ -173,10 +173,28 @@ def filename_tokens(filename: str, stop: set[str]) -> list[str]:
             if len(t) >= 4 and t.lower() not in stop]
 
 
-def _name_field(filename: str) -> str:
-    """The part of a download's name before the first underscore, lowercased: what
-    the de-id tools remove from an old Canvas download's copy."""
-    return Path(filename).stem.split("_", 1)[0].lower()
+# The part of an old Canvas download's filename before the first underscore (the
+# student's name, run together) is removed whole by each format adapter, except the
+# words it leaves alone, by file type; None: that format adapter doesn't remove it.
+# test_deid_recheck_858 keeps this in step with the format adapters (#858).
+_TEXT_SKIP = frozenset({"html", "txt", "md", "qmd", "late", "new"})
+_FIELD_SKIPPED: dict[str, frozenset[str] | None] = {
+    ".txt": _TEXT_SKIP, ".md": _TEXT_SKIP, ".qmd": _TEXT_SKIP,
+    # an .html download goes to the databricks or the text format adapter
+    ".html": _TEXT_SKIP | {"notebook"}, ".htm": _TEXT_SKIP | {"notebook"},
+    ".ipynb": frozenset({"ipynb", "notebook", "untitled"}),
+    ".pdf": frozenset({"pdf", "report", "submission"}),
+    ".xlsx": frozenset({"xlsx", "workbook", "submission"}),
+    ".docx": None,
+}
+
+
+def _field_removed(filename: str) -> str | None:
+    """The filename part a format adapter removes whole from this download's copy,
+    lowercased, or None when none is removed."""
+    skip = _FIELD_SKIPPED.get(Path(filename).suffix.lower())
+    field = Path(filename).stem.split("_", 1)[0].lower()
+    return field if skip is not None and len(field) >= 4 and field not in skip else None
 
 
 def load_known_names(path: Path) -> list[str]:
@@ -223,11 +241,12 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
         # was bare substring matching and would re-introduce false positives
         # after #47 even before #49's other fixes).
         hits = sum(name_aware_count(text, t) for t in terms)
-        # What de-identifying again removes: the roster's terms and a download
-        # name's whole name field. A piece of a name field with a hyphen or digit
-        # in it ("reflection" from "reflection-week2_…") isn't removed, so a hit
-        # only on such pieces is said here but not counted as removable (#858).
-        roster, field = set(expand_name_terms(known_names)), _name_field(fname)
+        # What de-identifying again removes: the roster's terms, and the part of an
+        # old Canvas download's filename before the first underscore, whole, where
+        # its format adapter removes it. A word split out of that part ("reflection"
+        # from "reflection-week2_…") isn't removed, so a hit only on such words is
+        # said here but not counted as removable (#858).
+        roster, field = set(expand_name_terms(known_names)), _field_removed(fname)
         removable = hits and any(name_aware_count(text, t) for t in terms
                                  if t in roster or t.lower() == field)
         # Issue #94 (FERPA): heuristic safety net — flag capitalized tokens
@@ -242,7 +261,7 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
             kinds[key] = ("flagged" if removable
                           else "url" if HANDLE_URL_RE.search(text)
                           else "path" if leftover_user_paths(text)
-                          else "name_piece")
+                          else "filename_word")
         elif heuristic:
             # No counts of the names themselves to stdout; just the
             # number-of-hits + a generic warning. FERPA: don't echo names.
@@ -279,8 +298,9 @@ def flagged_keys(cd: Path) -> tuple[set[str], int]:
 
     The same check as main(), with the folder's own known-names list. Counted: a
     known-names hit, a profile link, a login name in a file path. Not counted: a
-    greeting-position hit, or a hit only on a piece of a download's name field,
-    neither of which de-identifying again removes. A folder with no key map or
+    greeting-position hit, or a hit only on a word from an old Canvas download's
+    filename that its format adapter doesn't remove; de-identifying again removes
+    neither. A folder with no key map or
     de-id output counts as (set(), 0)."""
     mapfile, deid_dir = cd / ".keymap.json", cd / "submissions_deid"
     if not mapfile.is_file() or not deid_dir.is_dir():
@@ -292,7 +312,7 @@ def flagged_keys(cd: Path) -> tuple[set[str], int]:
     found: dict[str, str] = {}
     c = scan(keymap, deid_dir, load_known_names(cd / ".known_names.txt"),
              set(DEFAULT_STOP), say=lambda *a, **k: None, kinds=found)
-    return ({k for k, kind in found.items() if kind not in ("heuristic", "name_piece")},
+    return ({k for k, kind in found.items() if kind not in ("heuristic", "filename_word")},
             len(keymap) - c["missing"])
 
 

@@ -14,9 +14,11 @@ WHAT IT DOES
                       copies (grading/*/submissions_deid/) and prints counts only:
                       how many copies, in how many folders, still hold something
                       de-identifying again removes (a name on the known-names list,
-                      a login name in a file path, a profile link). A greeting-
-                      position hit isn't counted: de-identifying again doesn't
-                      remove it. Changes nothing.
+                      a login name in a file path, a profile link, the name an
+                      old Canvas download's filename starts with). A greeting-
+                      position hit, or a word split out of a filename, isn't
+                      counted: de-identifying again doesn't remove it. Changes
+                      nothing.
   --redo              Preview: how many of those copies it could de-identify again.
   --redo --apply      De-identifies just the flagged copies again from their
                       downloads (submissions_raw/), with the same format adapter
@@ -27,7 +29,7 @@ WHAT IT DOES
 
   A flagged copy is de-identified again when its download is still there and a
   format adapter reads its file type, in a folder whose keys share one prefix; each
-  adapter runs once for the copies it reads. Any other flagged copy is counted as
+  format adapter runs once for the copies it reads. Any other flagged copy is counted as
   needing a fresh download, by reason, and kept as it is.
 
 It prints no name and no path: folders are counted, not named, because a one-off
@@ -114,6 +116,10 @@ def _copies(n: int) -> str:
     return f"{n} cop{'y' if n == 1 else 'ies'}"
 
 
+def _their(n: int) -> str:
+    return "its" if n == 1 else "their"
+
+
 def _folders(n: int) -> str:
     return f"{n} grading folder{'' if n == 1 else 's'}"
 
@@ -125,7 +131,8 @@ def summary(flagged: list[tuple[Path, set[str]]]) -> str:
     n = sum(len(k) for _, k in flagged)
     return (f"de-identified copies: {_copies(n)} in {_folders(len(flagged))} still "
             f"{'holds' if n == 1 else 'hold'} something the current toolkit removes (a name on the known-names "
-            "list, a login name in a file path, or a profile link); grade those "
+            "list, a login name in a file path, a profile link, or the name an old "
+            "Canvas download's filename starts with); grade those "
             "folders only after they're de-identified again")
 
 
@@ -190,7 +197,7 @@ class Plan(NamedTuple):
     prefix: str
     groups: dict[str, set[str]]  # adapter -> the flagged keys it de-identifies again
     gone: int                    # flagged copies whose download is gone
-    unread: int                  # flagged copies whose file type no adapter reads
+    unread: int                  # flagged copies whose file type no format adapter reads
 
 
 def plan(cd: Path, keys: set[str]) -> Plan | str:
@@ -279,14 +286,14 @@ def _run(root: Path, redo_flag: bool, apply: bool) -> int:
     why = {
         "the download is gone": sum(p.gone for _, p in can),
         "no de-id tool reads the file type": sum(p.unread for _, p in can),
-        "their folder's de-id keys can't be matched to downloads":
+        "the folder's de-id keys can't be matched to downloads":
             sum(len(keys) for _, keys, p in plans if not isinstance(p, Plan)),
     }
     cannot = sum(why.values())
     n_can = sum(len(ks) for _, p in can for ks in p.groups.values())
     if not apply:
-        print(f"Would de-identify {_copies(n_can)} again from their downloads, keeping "
-              "their de-id keys; every other copy, including one fixed or reviewed by "
+        print(f"Would de-identify {_copies(n_can)} again from {_their(n_can)} downloads, "
+              f"keeping {_their(n_can)} de-id keys; every other copy, including one fixed or reviewed by "
               "hand, is kept.")
         _say_cannot(why, "can't be")
         return 2
@@ -296,7 +303,8 @@ def _run(root: Path, redo_flag: bool, apply: bool) -> int:
             for k, v in redo(cd, keys, adapter, p.prefix).items():
                 total[k] += v
     mark(root)
-    print(f"De-identified {_copies(total['remade'])} again, keeping their de-id keys; "
+    print(f"De-identified {_copies(total['remade'])} again, keeping "
+          f"{_their(total['remade'])} de-id keys; "
           f"{total['still']} still flagged.")
     if total["set_aside"]:
         print(f"{_copies(total['set_aside'])} now in the set-aside folder: check them "

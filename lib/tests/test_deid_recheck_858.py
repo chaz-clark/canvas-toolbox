@@ -155,7 +155,7 @@ def test_redo_replaces_only_flagged_copies_and_keeps_keys(tmp_path, capsys):
     assert lc.flagged_keys(cd)[0]  # nothing changed
     assert dr.main(["--course-root", str(tmp_path), "--redo", "--apply"]) == 0
     out = capsys.readouterr().out
-    assert "De-identified 1 copy again, keeping their de-id keys; 0 still flagged." in out
+    assert "De-identified 1 copy again, keeping its de-id keys; 0 still flagged." in out
     assert LOGIN not in out
     assert json.loads((cd / ".keymap.json").read_text())["map"] == keys_before
     assert hand_fixed.read_text() == "hello [fixed by hand]\n"  # kept
@@ -206,7 +206,7 @@ def test_one_missing_download_does_not_hold_back_the_rest(tmp_path, capsys):
     (cd / "submissions_raw" / "a1_900002.txt").unlink()
     assert dr.main(["--course-root", str(tmp_path), "--redo", "--apply"]) == 2
     out = capsys.readouterr().out
-    assert "De-identified 1 copy again, keeping their de-id keys; 0 still flagged." in out
+    assert "De-identified 1 copy again, keeping its de-id keys; 0 still flagged." in out
     assert "1 copy couldn't be de-identified again (the download is gone)" in out
     assert "1 copy still needs a look" in out
     assert lc.flagged_keys(cd)[0] == {_key("a1_900002.txt")}
@@ -239,11 +239,43 @@ def test_a_piece_of_a_download_name_is_not_offered_for_a_redo(tmp_path, capsys):
     assert c["flagged"] == 1 and "possible name hit" in said[0]
 
 
-def test_a_name_piece_copy_with_a_link_is_still_offered(tmp_path):
+def test_a_filename_word_copy_with_a_link_is_still_offered(tmp_path):
     fname = "zzreflect-week2_111_222_notes.txt"
     body = "My zzreflect: https://github.com/zzfakehandle/repo\n"
     cd = _folder(tmp_path, "lab1", {fname: (body, body)})
     assert lc.flagged_keys(cd)[0] == {_key(fname)}
+
+
+def test_keys_that_cant_be_matched_are_counted(tmp_path, capsys):
+    cd = _folder(tmp_path, "lab1", {"a1_900001.txt": (LEAKY, LEAKY)})
+    km = json.loads((cd / ".keymap.json").read_text())
+    km["map"][_key("a1_900009.txt", "B2")] = "a1_900009.txt"
+    (cd / ".keymap.json").write_text(json.dumps(km))
+    assert dr.main(["--course-root", str(tmp_path), "--redo", "--apply"]) == 2
+    assert ("1 copy couldn't be de-identified again (the folder's de-id keys can't be "
+            "matched to downloads)") in capsys.readouterr().out
+
+
+def test_a_docx_filename_start_is_not_offered(tmp_path):
+    # The docx format adapter doesn't remove it, so a redo couldn't clear it.
+    fname = "zzfakeannzzsmith_111_222_notes.docx"
+    cd = _folder(tmp_path, "lab1", {fname: ("x", "by zzfakeannzzsmith\n")})
+    assert lc.flagged_keys(cd) == (set(), 1)
+
+
+def test_the_filename_table_matches_the_format_adapters():
+    # Poka-yoke: _FIELD_SKIPPED must say what each format adapter really skips.
+    import re
+    for tool, exts in (("text", (".txt", ".md", ".qmd")), ("jupyter", (".ipynb",)),
+                       ("pdf", (".pdf",)), ("xlsx", (".xlsx",)), ("docx", (".docx",)),
+                       ("databricks", ())):
+        src = (TOOLS / f"grader_deidentify_{tool}.py").read_text(encoding="utf-8")
+        m = re.search(r"name_field not in (\{[^}]*\})", src)
+        skipped = frozenset(ast.literal_eval(m.group(1))) if m else None
+        for ext in exts:
+            assert lc._FIELD_SKIPPED[ext] == skipped, (tool, ext)
+        if tool in ("text", "databricks"):
+            assert skipped <= lc._FIELD_SKIPPED[".html"], tool
 
 
 def test_a_whole_name_field_is_still_offered(tmp_path):

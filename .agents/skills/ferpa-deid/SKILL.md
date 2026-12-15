@@ -95,8 +95,11 @@ run `deid_recheck.py --redo --apply`. It remakes just the flagged copies from th
 downloads with the same format adapter for each file type and the same key prefix,
 so every de-id key, and grading already done, stays the same; every other copy,
 including one fixed or reviewed by hand, is kept. A copy whose download is gone, or
-whose file type no adapter reads, is counted by reason and not changed: download it
-again for grading. The rest of its folder is still redone.
+whose file type no format adapter reads, is counted by reason and not changed:
+download it again for grading. The rest of its folder is still redone. A word the
+check finds that de-identifying again can't remove (a greeting-position name, or a
+word split out of an old Canvas download's filename) isn't offered for a redo; the
+name check at download still shows it, for a look locally.
 
 ## Quick command map
 
