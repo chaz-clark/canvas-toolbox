@@ -586,7 +586,7 @@ A real name that survived de-identification.
 _Avoid_: Global file, global config, credential file, settings file (that's the course's `.env`)
 
 **De-id master window**:
-The read-only window `deid_master_view.py` opens on the instructor's own screen, showing the de-id master with a search box, so they can see who a code belongs to. The AI never sees it, and never takes a screenshot while it's open.
+The read-only window `deid_master_view.py` opens on the instructor's own screen, showing the de-id master with a search box, so they can see who a code belongs to. They can copy a row's user ID or de-id code from it, never a name. The AI never sees it, and never takes a screenshot while it's open.
 _Avoid_: Roster viewer, name lookup, popup (that's the token's)
 
 **Token popup**:

@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.3
+- In the de-id master window, you can copy a student's Canvas user ID or de-id code (the Copy buttons, Cmd/Ctrl+C, or a right-click) to paste to the AI or into a tool. Only that value is copied, never a name.
+
 ## 2.42.2
 - Plus 2 fixes.
 
