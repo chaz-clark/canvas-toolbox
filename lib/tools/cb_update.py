@@ -894,6 +894,10 @@ def main() -> int:
         if pkgs:
             print(_course_packages.ASK.replace("    ", "  ", 1))
 
+    import deid_recheck  # #858: copies made before the way names are removed changed
+    for line in deid_recheck.for_update(course_root, args.apply):
+        print(line.replace("    ", "  ", 1))
+
     hook_status = ensure_guardian_hook(course_root, toolkit_subdir, args.apply)
     print(f"grade_guardian hook (.claude/settings.json): {hook_status}")
     if hook_status in ("installed", "would-install"):

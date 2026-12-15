@@ -139,7 +139,7 @@ _Avoid_: Failed, error (alone), rejected
 
 **Read back**:
 Looking in Canvas for a change after no answer, instead of sending it again.
-_Avoid_: Settle, verify (alone), re-check
+_Avoid_: Settle, verify (alone), re-check (for a change in Canvas)
 
 **Done**:
 A change the run made and Canvas confirmed, by its answer or by reading it back.
@@ -592,6 +592,10 @@ _Avoid_: Secret, token (alone, for any credential)
 **Known-names list**:
 `.known_names.txt` in a grading folder: the names de-identification removes. It is local only. `grader_fetch` fills it with every student in the course, by full name and by the name they go by in Canvas; an instructor can add nicknames by hand.
 _Avoid_: Roster (for this file), names file
+
+**De-id re-check**:
+Checking every grading folder's de-identified copies with the current name check, once after each toolkit update that changes the way names are removed (`deid_recheck.py`). Counts only. On the instructor's yes it de-identifies just the flagged copies again from their downloads, keeping every de-id key and every other copy.
+_Avoid_: Rescan, re-scrub
 
 **Set-aside folder**:
 `submissions_deid/_REVIEW/`: where a format adapter puts a file it can't safely de-identify alone, for the instructor or TA to check before grading.

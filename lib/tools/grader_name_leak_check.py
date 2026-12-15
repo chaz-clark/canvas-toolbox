@@ -198,6 +198,87 @@ def build_search_terms(fname: str, known_names: list[str], stop: set[str]) -> li
     return sorted(terms, key=len, reverse=True)
 
 
+def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
+         say=print, kinds: dict | None = None) -> dict[str, int]:
+    """Check every keyed file; say one line per flagged or missing key (keys and
+    counts only, never a name). Returns the counts by kind; `kinds`, when given,
+    gets each flagged key's kind (#858 reuses this, saying nothing)."""
+    kinds = {} if kinds is None else kinds
+    clean = flagged = heuristic_flagged = url_flagged = path_flagged = missing = 0
+    for key, fname in sorted(keymap.items()):
+        md = deid_dir / f"{key}.md"
+        if not md.exists():
+            say(f"  {key}: no de-id output")
+            missing += 1
+            continue
+        text = md.read_text(encoding="utf-8", errors="replace")
+        terms = build_search_terms(fname, known_names, stop)
+        # Word-boundary count per term (issue #49 — replaces text.count() which
+        # was bare substring matching and would re-introduce false positives
+        # after #47 even before #49's other fixes).
+        hits = sum(name_aware_count(text, t) for t in terms)
+        # Issue #94 (FERPA): heuristic safety net — flag capitalized tokens
+        # in greeting position regardless of roster membership. Reported
+        # separately so the operator can distinguish "roster miss" (add to
+        # .known_names.txt + re-run deidentify) from "heuristic miss" (likely
+        # scrubber bug OR a name pattern not yet covered).
+        heuristic = heuristic_greeting_hits(text)
+        if hits:
+            say(f"  {key}: {hits} possible name hit(s) — review this file locally")
+            flagged += 1
+            kinds[key] = "flagged"
+        elif heuristic:
+            # No counts of the names themselves to stdout; just the
+            # number-of-hits + a generic warning. FERPA: don't echo names.
+            say(f"  {key}: {len(heuristic)} HEURISTIC hit(s) (greeting-position "
+                f"capitalized name) — review locally; if real name, add to "
+                f".known_names.txt")
+            heuristic_flagged += 1
+            kinds[key] = "heuristic"
+        elif HANDLE_URL_RE.search(text):
+            # #396: a GitHub/Gist/Colab URL carries the author's handle, which is
+            # often a real name and is not a roster entry, so the roster pass above
+            # cannot see it. Count only; never echo the URL.
+            say(f"  {key}: {len(HANDLE_URL_RE.findall(text))} GitHub/Gist/Colab URL(s) "
+                f"remain (handle may be a real name) — re-run the deidentify tool, "
+                f"or review locally")
+            url_flagged += 1
+            kinds[key] = "url"
+        elif leftover_user_paths(text):
+            # #854: a home-folder path keeps the student's login name. Count only;
+            # never echo the path.
+            say(f"  {key}: {leftover_user_paths(text)} home-folder path(s) still hold a "
+                f"login name — re-run the deidentify tool, or review locally")
+            path_flagged += 1
+            kinds[key] = "path"
+        else:
+            clean += 1
+    return {"clean": clean, "flagged": flagged, "heuristic": heuristic_flagged,
+            "url": url_flagged, "path": path_flagged, "missing": missing}
+
+
+def flagged_keys(cd: Path) -> tuple[set[str], int]:
+    """(keys whose copy holds something de-identifying again removes, copies checked)
+    for one grading folder, saying nothing (#858).
+
+    The same check as main(), with the folder's own known-names list. Counted: a
+    known-names hit, a profile link, a login name in a file path. Not counted: a
+    greeting-position hit, which de-identifying again doesn't remove. A folder with
+    no key map or de-id output counts as (set(), 0)."""
+    mapfile, deid_dir = cd / ".keymap.json", cd / "submissions_deid"
+    if not mapfile.is_file() or not deid_dir.is_dir():
+        return set(), 0
+    try:
+        keymap = json.loads(mapfile.read_text(encoding="utf-8")).get("map", {})
+    except (OSError, ValueError, AttributeError):
+        return set(), 0
+    found: dict[str, str] = {}
+    c = scan(keymap, deid_dir, load_known_names(cd / ".known_names.txt"),
+             set(DEFAULT_STOP), say=lambda *a, **k: None, kinds=found)
+    return ({k for k, kind in found.items() if kind != "heuristic"},
+            len(keymap) - c["missing"])
+
+
 def main() -> int:
     force_utf8_console()  # Fix issue #123 — Windows cp1252 console crash
 
@@ -257,51 +338,9 @@ def main() -> int:
           f"({roster_term_count} decomposed terms after first/last split) "
           f"+ filename tokens for legacy-named files.", file=sys.stderr)
 
-    clean = flagged = heuristic_flagged = url_flagged = path_flagged = missing = 0
-    for key, fname in sorted(keymap.items()):
-        md = deid_dir / f"{key}.md"
-        if not md.exists():
-            print(f"  {key}: no de-id output")
-            missing += 1
-            continue
-        text = md.read_text(encoding="utf-8", errors="replace")
-        terms = build_search_terms(fname, known_names, stop)
-        # Word-boundary count per term (issue #49 — replaces text.count() which
-        # was bare substring matching and would re-introduce false positives
-        # after #47 even before #49's other fixes).
-        hits = sum(name_aware_count(text, t) for t in terms)
-        # Issue #94 (FERPA): heuristic safety net — flag capitalized tokens
-        # in greeting position regardless of roster membership. Reported
-        # separately so the operator can distinguish "roster miss" (add to
-        # .known_names.txt + re-run deidentify) from "heuristic miss" (likely
-        # scrubber bug OR a name pattern not yet covered).
-        heuristic = heuristic_greeting_hits(text)
-        if hits:
-            print(f"  {key}: {hits} possible name hit(s) — review this file locally")
-            flagged += 1
-        elif heuristic:
-            # No counts of the names themselves to stdout; just the
-            # number-of-hits + a generic warning. FERPA: don't echo names.
-            print(f"  {key}: {len(heuristic)} HEURISTIC hit(s) (greeting-position "
-                  f"capitalized name) — review locally; if real name, add to "
-                  f".known_names.txt")
-            heuristic_flagged += 1
-        elif HANDLE_URL_RE.search(text):
-            # #396: a GitHub/Gist/Colab URL carries the author's handle, which is
-            # often a real name and is not a roster entry, so the roster pass above
-            # cannot see it. Count only; never echo the URL.
-            print(f"  {key}: {len(HANDLE_URL_RE.findall(text))} GitHub/Gist/Colab URL(s) "
-                  f"remain (handle may be a real name) — re-run the deidentify tool, "
-                  f"or review locally")
-            url_flagged += 1
-        elif leftover_user_paths(text):
-            # #854: a home-folder path keeps the student's login name. Count only;
-            # never echo the path.
-            print(f"  {key}: {leftover_user_paths(text)} home-folder path(s) still hold a "
-                  f"login name — re-run the deidentify tool, or review locally")
-            path_flagged += 1
-        else:
-            clean += 1
+    c = scan(keymap, deid_dir, known_names, stop)
+    clean, flagged, heuristic_flagged = c["clean"], c["flagged"], c["heuristic"]
+    url_flagged, path_flagged, missing = c["url"], c["path"], c["missing"]
 
     # Counts only — no names ever to stdout
     print(f"\n{clean} clean, {flagged} roster-flagged, {heuristic_flagged} "

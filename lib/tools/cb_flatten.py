@@ -1150,6 +1150,9 @@ def main() -> int:
         print(_course_packages.describe(pkgs))
         if pkgs:
             print(_course_packages.ASK)
+    import deid_recheck  # #858: copies made before the way names are removed changed
+    for line in deid_recheck.for_update(root, args.apply):
+        print(line)
 
     print("\nAGENTS.md:", end=" ")
     agents_status = apply_agents_md_step(root, clone, args.apply)
