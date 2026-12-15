@@ -149,7 +149,8 @@ def test_redo_replaces_only_flagged_copies_and_keeps_keys(tmp_path, capsys):
                                     "a1_900002.txt": ("hello Zzbuddy\n", "hello [fixed by hand]\n")})
     keys_before = json.loads((cd / ".keymap.json").read_text())["map"]
     hand_fixed = cd / "submissions_deid" / f"{_key('a1_900002.txt')}.md"
-    assert dr.plan(cd, {_key("a1_900001.txt")}) == ("text", "A1")
+    assert dr.plan(cd, {_key("a1_900001.txt")}) == dr.Plan(
+        "A1", {"text": {_key("a1_900001.txt")}}, 0, 0)
     assert dr.main(["--course-root", str(tmp_path), "--redo"]) == 2  # preview
     assert lc.flagged_keys(cd)[0]  # nothing changed
     assert dr.main(["--course-root", str(tmp_path), "--redo", "--apply"]) == 0
@@ -179,23 +180,80 @@ def test_share_link_folders_are_redone_with_the_text_adapter(tmp_path):
                                     "p2_900001_external.md": (LEAKY, LEAKY)}, prefix="P2")
     (cd / "submissions_raw" / "_external_fetch_log.json").write_text("{}")
     keys = lc.flagged_keys(cd)[0]
-    assert dr.plan(cd, keys) == ("text", "P2")
+    assert dr.plan(cd, keys) == dr.Plan("P2", {"text": keys}, 0, 0)
     assert dr.main(["--course-root", str(tmp_path), "--redo", "--apply"]) == 0
     assert lc.flagged_keys(cd)[0] == set()
 
 
-def test_folders_that_cannot_be_redone_are_counted_and_left(tmp_path, capsys):
+def test_copies_that_cannot_be_redone_are_counted_by_reason_and_left(tmp_path, capsys):
     gone = _folder(tmp_path, "lab1", {"a1_900001.txt": (LEAKY, LEAKY)}, raw=False)
-    mixed = _folder(tmp_path, "lab2", {"a1_900002.txt": (LEAKY, LEAKY),
-                                       "a1_900003.pdf": (LEAKY, LEAKY)})
-    assert dr.plan(gone, lc.flagged_keys(gone)[0]) == "its downloads are gone"
-    assert dr.plan(mixed, lc.flagged_keys(mixed)[0]) == (
-        "its downloads need more than one format adapter")
+    odd = _folder(tmp_path, "lab2", {"a1_900002.zzz": (LEAKY, LEAKY)})
+    assert dr.plan(gone, lc.flagged_keys(gone)[0]) == dr.Plan("A1", {}, 1, 0)
+    assert dr.plan(odd, lc.flagged_keys(odd)[0]) == dr.Plan("A1", {}, 0, 1)
     assert dr.main(["--course-root", str(tmp_path), "--redo", "--apply"]) == 2
     out = capsys.readouterr().out
-    assert "3 copies couldn't be de-identified again" in out
-    assert "3 copies still need a look" in out
+    assert "1 copy couldn't be de-identified again (the download is gone)" in out
+    assert ("1 copy couldn't be de-identified again (no de-id tool reads the "
+            "file type)") in out
+    assert "2 copies still need a look" in out
     assert lc.flagged_keys(gone)[0]  # left as it was
+
+
+def test_one_missing_download_does_not_hold_back_the_rest(tmp_path, capsys):
+    # Field report: 52 flagged copies, 51 downloads, none redone (#858).
+    cd = _folder(tmp_path, "lab1", {"a1_900001.txt": (LEAKY, LEAKY),
+                                    "a1_900002.txt": (LEAKY, LEAKY)})
+    (cd / "submissions_raw" / "a1_900002.txt").unlink()
+    assert dr.main(["--course-root", str(tmp_path), "--redo", "--apply"]) == 2
+    out = capsys.readouterr().out
+    assert "De-identified 1 copy again, keeping their de-id keys; 0 still flagged." in out
+    assert "1 copy couldn't be de-identified again (the download is gone)" in out
+    assert "1 copy still needs a look" in out
+    assert lc.flagged_keys(cd)[0] == {_key("a1_900002.txt")}
+
+
+def test_each_format_adapter_redoes_its_own_copies(tmp_path):
+    cd = _folder(tmp_path, "lab1", {"a1_900001.txt": (LEAKY, LEAKY),
+                                    "a1_900002.md": (LEAKY, LEAKY),
+                                    "a1_900003.pdf": (LEAKY, LEAKY)})
+    p = dr.plan(cd, lc.flagged_keys(cd)[0])
+    assert p.groups == {"text": {_key("a1_900001.txt"), _key("a1_900002.md")},
+                        "pdf": {_key("a1_900003.pdf")}}
+    dr.main(["--course-root", str(tmp_path), "--redo", "--apply"])
+    # The text copies are remade; the fake .pdf isn't a PDF, so its copy is kept.
+    assert lc.flagged_keys(cd)[0] == {_key("a1_900003.pdf")}
+
+
+def test_a_piece_of_a_download_name_is_not_offered_for_a_redo(tmp_path, capsys):
+    # Field report: every copy in a folder of old Canvas downloads stayed flagged after
+    # a redo. Their name field held a hyphen and digit ("zzreflect-week2"); the check
+    # split out "zzreflect", which de-identifying never removes (#858).
+    fname = "zzreflect-week2_111_222_notes.txt"
+    body = "My zzreflect on this week.\n"
+    cd = _folder(tmp_path, "lab1", {fname: (body, body)})
+    assert lc.flagged_keys(cd) == (set(), 1)
+    # The name check itself still says it, for a look locally.
+    keymap = json.loads((cd / ".keymap.json").read_text())["map"]
+    said: list[str] = []
+    c = lc.scan(keymap, cd / "submissions_deid", [], set(lc.DEFAULT_STOP), say=said.append)
+    assert c["flagged"] == 1 and "possible name hit" in said[0]
+
+
+def test_a_name_piece_copy_with_a_link_is_still_offered(tmp_path):
+    fname = "zzreflect-week2_111_222_notes.txt"
+    body = "My zzreflect: https://github.com/zzfakehandle/repo\n"
+    cd = _folder(tmp_path, "lab1", {fname: (body, body)})
+    assert lc.flagged_keys(cd)[0] == {_key(fname)}
+
+
+def test_a_whole_name_field_is_still_offered(tmp_path):
+    # An old Canvas download's whole name field is what the de-id tools remove.
+    fname = "zzfakeannzzsmith_111_222_notes.txt"
+    body = "by zzfakeannzzsmith\n"
+    cd = _folder(tmp_path, "lab1", {fname: (body, body)})
+    assert lc.flagged_keys(cd)[0] == {_key(fname)}
+    dr.main(["--course-root", str(tmp_path), "--redo", "--apply"])
+    assert lc.flagged_keys(cd)[0] == set()
 
 
 def test_a_copy_not_made_again_is_kept(tmp_path, capsys):
@@ -203,7 +261,7 @@ def test_a_copy_not_made_again_is_kept(tmp_path, capsys):
     (cd / "submissions_raw" / "a1_900001.txt").write_text("")  # the adapter skips it
     assert dr.main(["--course-root", str(tmp_path), "--redo", "--apply"]) == 2
     out = capsys.readouterr().out
-    assert "1 copy not made again, so kept as they were." in out
+    assert "1 copy not made again, so kept as it was." in out
     assert LOGIN in (cd / "submissions_deid" / f"{_key('a1_900001.txt')}.md").read_text()
 
 

@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.2
+- Plus 2 fixes.
+
 ## 2.42.1
 - When you need to see who a de-id code belongs to (or a student's code), the AI can open your course's de-id master in a window on your screen, read-only, with a search box. You see the names; the AI never does, and nothing is copied anywhere.
 

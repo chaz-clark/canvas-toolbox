@@ -25,9 +25,10 @@ WHAT IT DOES
                       including one fixed or reviewed by hand, is kept as it is. A
                       flagged copy is replaced only once its new copy exists.
 
-  A folder is de-identified again only when the flagged copies' downloads are all
-  still there, one format adapter fits them, and its keys share one prefix. Any
-  other folder is counted as needing a fresh download.
+  A flagged copy is de-identified again when its download is still there and a
+  format adapter reads its file type, in a folder whose keys share one prefix; each
+  adapter runs once for the copies it reads. Any other flagged copy is counted as
+  needing a fresh download, by reason, and kept as it is.
 
 It prints no name and no path: folders are counted, not named, because a one-off
 grading folder's name can be a student's.
@@ -54,6 +55,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 try:
     from __toolbox_version__ import __version__
@@ -122,7 +124,7 @@ def summary(flagged: list[tuple[Path, set[str]]]) -> str:
         return "de-identified copies: none hold anything the current toolkit removes"
     n = sum(len(k) for _, k in flagged)
     return (f"de-identified copies: {_copies(n)} in {_folders(len(flagged))} still "
-            "hold something the current toolkit removes (a name on the known-names "
+            f"{'holds' if n == 1 else 'hold'} something the current toolkit removes (a name on the known-names "
             "list, a login name in a file path, or a profile link); grade those "
             "folders only after they're de-identified again")
 
@@ -172,44 +174,49 @@ def for_update(course_root: Path, apply: bool) -> list[str]:
 
 # --- de-identifying flagged copies again -------------------------------------------
 
-def _adapter(raw: Path, files: list[str]) -> str | None:
-    """The one format adapter that fits every file, or None."""
-    kinds = set()
-    for f in files:
-        ext = Path(f).suffix.lower()
-        if ext in (".html", ".htm"):
-            try:
-                head = (raw / f).read_text(encoding="utf-8", errors="replace")[:200_000]
-            except OSError:
-                return None
-            kinds.add("databricks" if "__DATABRICKS_NOTEBOOK_MODEL" in head else "text")
-        else:
-            kinds.add(_BY_EXT.get(ext, ""))
-    return kinds.pop() if len(kinds) == 1 and "" not in kinds else None
+def _adapter(path: Path) -> str | None:
+    """The format adapter that reads this download, or None."""
+    ext = path.suffix.lower()
+    if ext in (".html", ".htm"):
+        try:
+            head = path.read_text(encoding="utf-8", errors="replace")[:200_000]
+        except OSError:
+            return None
+        return "databricks" if "__DATABRICKS_NOTEBOOK_MODEL" in head else "text"
+    return _BY_EXT.get(ext)
 
 
-def plan(cd: Path, keys: set[str]) -> tuple[str, str] | str:
-    """(adapter, prefix) to de-identify `keys` in `cd` again, or the plain reason
-    it can't be."""
+class Plan(NamedTuple):
+    prefix: str
+    groups: dict[str, set[str]]  # adapter -> the flagged keys it de-identifies again
+    gone: int                    # flagged copies whose download is gone
+    unread: int                  # flagged copies whose file type no adapter reads
+
+
+def plan(cd: Path, keys: set[str]) -> Plan | str:
+    """How to de-identify `keys` in `cd` again, or the plain reason none can be."""
     raw = cd / "submissions_raw"
     try:
         keymap = json.loads((cd / ".keymap.json").read_text(encoding="utf-8")).get("map", {})
     except (OSError, ValueError, AttributeError):
         return "its key map can't be read"
-    files = [str(keymap.get(k, "")) for k in sorted(keys)]
-    present = [f for f in files if f and (raw / f).is_file()]
-    if not present:
-        return "its downloads are gone"
-    if len(present) < len(files):
-        return "some of its downloads are gone"
     matches = [_KEY.match(k) for k in keymap]
     prefixes = {m.group("prefix") if m else None for m in matches}
     if len(prefixes) != 1 or None in prefixes:
         return "its de-id keys don't share one prefix"
-    adapter = _adapter(raw, files)
-    if adapter is None:
-        return "its downloads need more than one format adapter"
-    return adapter, str(prefixes.pop())
+    groups: dict[str, set[str]] = {}
+    gone = unread = 0
+    for k in sorted(keys):
+        f = str(keymap.get(k, ""))
+        if not f or not (raw / f).is_file():
+            gone += 1
+            continue
+        adapter = _adapter(raw / f)
+        if adapter is None:
+            unread += 1
+        else:
+            groups.setdefault(adapter, set()).add(k)
+    return Plan(str(prefixes.pop()), groups, gone, unread)
 
 
 def redo(cd: Path, keys: set[str], adapter: str, prefix: str) -> dict[str, int]:
@@ -268,21 +275,26 @@ def _run(root: Path, redo_flag: bool, apply: bool) -> int:
         return 2
 
     plans = [(cd, keys, plan(cd, keys)) for cd, keys in flagged]
-    can = [(cd, keys, p) for cd, keys, p in plans if isinstance(p, tuple)]
-    cannot = sum(len(keys) for cd, keys, p in plans if not isinstance(p, tuple))
-    n_can = sum(len(keys) for _, keys, _ in can)
+    can = [(cd, p) for cd, _, p in plans if isinstance(p, Plan)]
+    why = {
+        "the download is gone": sum(p.gone for _, p in can),
+        "no de-id tool reads the file type": sum(p.unread for _, p in can),
+        "their folder's de-id keys can't be matched to downloads":
+            sum(len(keys) for _, keys, p in plans if not isinstance(p, Plan)),
+    }
+    cannot = sum(why.values())
+    n_can = sum(len(ks) for _, p in can for ks in p.groups.values())
     if not apply:
         print(f"Would de-identify {_copies(n_can)} again from their downloads, keeping "
               "their de-id keys; every other copy, including one fixed or reviewed by "
               "hand, is kept.")
-        if cannot:
-            print(f"{_copies(cannot)} can't be (their downloads are gone or mixed); "
-                  "download those again for grading.")
+        _say_cannot(why, "can't be")
         return 2
     total = {"remade": 0, "set_aside": 0, "not_made": 0, "still": 0}
-    for cd, keys, (adapter, prefix) in can:
-        for k, v in redo(cd, keys, adapter, prefix).items():
-            total[k] += v
+    for cd, p in can:
+        for adapter, keys in sorted(p.groups.items()):
+            for k, v in redo(cd, keys, adapter, p.prefix).items():
+                total[k] += v
     mark(root)
     print(f"De-identified {_copies(total['remade'])} again, keeping their de-id keys; "
           f"{total['still']} still flagged.")
@@ -290,15 +302,22 @@ def _run(root: Path, redo_flag: bool, apply: bool) -> int:
         print(f"{_copies(total['set_aside'])} now in the set-aside folder: check them "
               "before grading.")
     if total["not_made"]:
-        print(f"{_copies(total['not_made'])} not made again, so kept as they were.")
-    if cannot:
-        print(f"{_copies(cannot)} couldn't be de-identified again (their downloads are "
-              "gone or mixed); download those again for grading.")
+        print(f"{_copies(total['not_made'])} not made again, so kept as "
+              f"{'it was' if total['not_made'] == 1 else 'they were'}.")
+    _say_cannot(why, "couldn't be")
     left = total["still"] + total["not_made"] + cannot
     if left:
-        print(f"{_copies(left)} still need a look before grading those folders "
-              "(the name check names them by key).")
+        print(f"{_copies(left)} still {'needs' if left == 1 else 'need'} a look before "
+              "grading those folders (the name check names them by key).")
     return 2 if left or total["set_aside"] else 0
+
+
+def _say_cannot(why: dict[str, int], verb: str) -> None:
+    """One line per reason a flagged copy can't be de-identified again."""
+    for reason, n in why.items():
+        if n:
+            print(f"{_copies(n)} {verb} de-identified again ({reason}); download "
+                  f"{'that one' if n == 1 else 'those'} again for grading.")
 
 
 def main(argv=None) -> int:
