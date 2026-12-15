@@ -66,7 +66,7 @@ def test_no_window_says_so_and_shows_nothing(master, capsys, monkeypatch):
     monkeypatch.setattr(dmv, "show", no_window)
     assert dmv.main(["--master", str(master)]) == 3
     out, err = capsys.readouterr()
-    assert "can't show a window" in err and "Opened" not in out
+    assert "couldn't be shown" in err and "Opened" not in out
     for s in SECRETS:
         assert s not in out + err
 
@@ -81,6 +81,38 @@ def test_without_a_display_show_raises_no_window(master, monkeypatch):
         dmv.show(["a"], [["b"]], "", lambda: None)
 
 
+def _fake_tk(monkeypatch, fail_in):
+    """A pretend Tk whose build or event loop fails with a message holding a value."""
+    import tkinter
+    from tkinter import ttk
+
+    class Root:
+        destroyed = False
+        report_callback_exception = None
+        def title(self, *_):
+            if fail_in == "build":
+                raise tkinter.TclError("bad value S-68BC40 Cid Cole")
+        def destroy(self):
+            Root.destroyed = True
+        def mainloop(self):
+            self.report_callback_exception(tkinter.TclError, tkinter.TclError("Cid Cole"), None)
+    monkeypatch.setattr(tkinter, "Tk", Root)
+    monkeypatch.setattr(ttk, "Frame", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
+    return Root
+
+
+@pytest.mark.parametrize("fail_in", ["build", "loop"])
+def test_a_window_error_is_one_fixed_line(master, capsys, monkeypatch, fail_in):
+    Root = _fake_tk(monkeypatch, fail_in)
+    if fail_in == "loop":
+        monkeypatch.setattr(dmv, "_build", lambda *a: None)
+    assert dmv.main(["--master", str(master)]) == 3
+    out, err = capsys.readouterr()
+    assert Root.destroyed and "Nothing from the de-id master was shown here." in err
+    for s in SECRETS:
+        assert s not in out + err
+
+
 @pytest.mark.parametrize("content", [None, "", b"\xff\xfe\x00bad"])
 def test_a_master_it_cant_read_names_no_row(tmp_path, capsys, content):
     p = tmp_path / ".deid_master.csv"
@@ -89,7 +121,8 @@ def test_a_master_it_cant_read_names_no_row(tmp_path, capsys, content):
     elif content is not None:
         p.write_text(content, encoding="utf-8")
     assert dmv.main(["--master", str(p)]) == 2
-    assert "Nothing was shown." in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "Nothing was shown." in err and str(tmp_path) not in err
 
 
 def test_a_folder_isnt_the_master(tmp_path, capsys):
@@ -109,6 +142,7 @@ def test_the_guard_lets_the_tool_run_and_still_blocks_a_shell_read():
                 "uv run python lib/tools/deid_master_view.py --master grading/.deid_master.csv"):
         assert gg.evaluate("Bash", {"command": cmd}) is None
         assert gg.ask_reason("Bash", {"command": cmd}) is None
-    for cmd in ("cat grading/.deid_master.csv", "head grading/.deid_master.csv"):
+    for cmd in ("cat grading/.deid_master.csv", "head grading/.deid_master.csv",
+                "grep Cole grading/.deid_master.csv", "cut -d, -f3 grading/.deid_master.csv"):
         assert gg.evaluate("Bash", {"command": cmd})
     assert gg.evaluate("Read", {"file_path": "grading/.deid_master.csv"})

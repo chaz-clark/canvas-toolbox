@@ -10,8 +10,8 @@ The AI runs it; the instructor looks; the names never pass through the AI sessio
 
 WHAT IT PRINTS (nothing else, whatever the file holds)
   that the window opened, and that it was closed; or why it couldn't open. Never a
-  row, a name, a code or a user ID; the file is read in memory and nothing is
-  written to disk.
+  row, a name, a code, a user ID or a path; a window error is one fixed line, never
+  Tk's own message. The file is read in memory and nothing is written to disk.
 
 The AI never takes a screenshot or reads the screen while the window is open.
 
@@ -23,7 +23,7 @@ USAGE (run it in the background: it waits until the instructor closes the window
 EXIT CODES
   0  the window was shown and closed
   2  the master is missing or can't be read
-  3  this computer can't show a window here
+  3  this computer can't show a window here, or the window hit a problem
 """
 from __future__ import annotations
 
@@ -51,20 +51,20 @@ class NoWindow(Exception):
 def load(master: Path) -> tuple[list[str], list[list[str]]]:
     """(columns, rows) of the master, every row padded or cut to the columns."""
     if not master.exists():
-        raise MasterError(f"The course's de-id master isn't there yet ({master}). "
+        raise MasterError("The course's de-id master isn't there yet. "
                           "Build it with build_deid_master.py.")
     if not master.is_file():
-        raise MasterError(f"{master} isn't a file, so it isn't the de-id master.")
+        raise MasterError("That isn't a file, so it isn't the de-id master.")
     try:
         with master.open(encoding="utf-8-sig", newline="") as fh:
             table = list(csv.reader(fh))
     except OSError:
-        raise MasterError(f"Couldn't open the course's de-id master ({master}).") from None
+        raise MasterError("Couldn't open the course's de-id master.") from None
     except (csv.Error, UnicodeDecodeError):
-        raise MasterError(f"The de-id master ({master}) isn't a readable CSV file. "
+        raise MasterError("The de-id master isn't a readable CSV file. "
                           "Rebuild it with build_deid_master.py --force.") from None
     if not table:
-        raise MasterError(f"The de-id master ({master}) is empty. "
+        raise MasterError("The de-id master is empty. "
                           "Rebuild it with build_deid_master.py --force.")
     columns = [(h or "").strip() or f"column {i + 1}" for i, h in enumerate(table[0])]
     rows = [(r + [""] * len(columns))[:len(columns)] for r in table[1:] if any(c.strip() for c in r)]
@@ -86,6 +86,24 @@ def show(columns: list[str], rows: list[list[str]], query: str, opened) -> None:
         root = tk.Tk()
     except Exception:                    # noqa: BLE001 — no Tk, or no display
         raise NoWindow() from None
+    broke = []
+
+    def failed(*_):                      # never Tk's traceback: it could hold a value
+        broke.append(True)
+        root.destroy()
+
+    root.report_callback_exception = failed
+    try:
+        _build(root, tk, ttk, columns, rows, query, opened)
+    except Exception:                    # noqa: BLE001 — a fixed line, never the error
+        root.destroy()
+        raise NoWindow() from None
+    root.mainloop()
+    if broke:
+        raise NoWindow()
+
+
+def _build(root, tk, ttk, columns, rows, query, opened) -> None:
     root.title(TITLE)
     root.geometry("900x520")
     frame = ttk.Frame(root, padding=8)
@@ -126,7 +144,6 @@ def show(columns: list[str], rows: list[list[str]], query: str, opened) -> None:
     root.after(800, lambda: root.attributes("-topmost", False))
     entry.focus_force()
     root.after(0, opened)
-    root.mainloop()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -157,9 +174,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         show(columns, rows, query, opened)
     except NoWindow:
-        print("⛔ This computer can't show a window here (no screen the toolkit can open "
-              "one on). Nothing was shown. The instructor can open the de-id master "
-              f"({args.master}) themselves.", file=sys.stderr)
+        print("⛔ The window couldn't be shown, or hit a problem and closed (this computer "
+              "may have no screen the toolkit can open one on). Nothing from the de-id master "
+              "was shown here.", file=sys.stderr)
         return 3
     print("The window was closed.")
     return 0

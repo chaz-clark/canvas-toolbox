@@ -585,6 +585,10 @@ A real name that survived de-identification.
 `~/.canvas/config` in the instructor's user profile: the Canvas token and Canvas address, shared by every course folder, owner-only, and never read by the AI. Tools load it in-process; `cb_enter_token.py --popup` puts the token there.
 _Avoid_: Global file, global config, credential file, settings file (that's the course's `.env`)
 
+**De-id master window**:
+The read-only window `deid_master_view.py` opens on the instructor's own screen, showing the de-id master with a search box, so they can see who a code belongs to. The AI never sees it, and never takes a screenshot while it's open.
+_Avoid_: Roster viewer, name lookup, popup (that's the token's)
+
 **Token popup**:
 The small password window `cb_enter_token.py --popup` opens on the instructor's own screen, where they paste their Canvas token; the script checks it and saves it to the token file. The AI never sees it.
 _Avoid_: Password box, dialog, token window

@@ -94,8 +94,8 @@ ordinary prose. `cb_update` also reports name-bearing directories git isn't igno
 Canvas user ID and whose enrollment is inactive, run `deid_lookup.py --code S-68BC40`
 or `deid_lookup.py --all-ids` (#853): it prints the code, user_id and withdrawn
 status, never a name. Never display raw rows. When the instructor needs to see a name,
-`deid_master_view.py` (in the background) shows the master in a window on their
-screen and prints nothing from it (#872); never take a screenshot while it's open.
+tell them first, then run `deid_master_view.py` in the background: the **de-id master
+window** on their screen prints nothing from it (#872). Never take a screenshot then.
 
 **NAMED WORKING FILES — names may be present, but NEVER beside an evaluation.** This
 tier covers both files you legitimately READ that carry names, and student-facing
@@ -115,8 +115,8 @@ makes you allowed to print one** — refer to students only by `user_id` or
 Everything you write *about* a student uses codes.)
 ✅ "Reopened for user_id 900003" · ❌ "Reopened for Cid Cole (900003)"
 ✅ "FR-B75C87 earned a B+ elevated to A" · ❌ "Student 900003 (Cid Cole) …"
-If asked "who is user_id 900003?" → "I don't have the name mapping (it's local only);
-check `grading/.deid_master.csv` locally."
+If asked "who is user_id 900003?" → "I can't see names (they're local only); I'll open
+the de-id master in a window on your screen" — then run `deid_master_view.py --user-id 900003`.
 
 **In student-facing text, the convention governs the TEXT, not the file.** Refer to
 a student by given name plus last initial — never a full surname, not in headers,
