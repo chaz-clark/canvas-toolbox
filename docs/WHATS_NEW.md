@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.8
+- Downloading a Classic Quiz's answers now gets the files students linked from their own Canvas files and the files they uploaded to a file-upload question; before, these were refused or missed. A file Canvas still won't open says why in plain words.
+
 ## 2.42.7
 - Ask the AI to keep assignments open through a date and it changes the Until (and, if you ask, the due date) on each assignment and on every override too, a section's or a student's, then checks Canvas shows it. It shows you the change first, never cuts a student's later grace, and won't set an Until before the due date.
 

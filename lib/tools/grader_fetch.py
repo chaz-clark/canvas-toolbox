@@ -114,6 +114,7 @@ except ImportError:
     def force_utf8_console() -> None:
         pass  # No-op if _env_loader not available
 import csv
+import html
 import json
 import os
 import re
@@ -1111,16 +1112,45 @@ def quiz_answer_file_ids(submission_data: list[dict], base: str = "") -> dict[in
     """{question number: [Canvas file id, …]} for the files attached to or linked in
     each answer, in order, each once. A link counts only when it is to this Canvas
     (a relative link, or `base`'s host): `/files/123` elsewhere isn't a Canvas file."""
-    host = urllib.parse.urlparse(base).netloc.lower()
     out: dict[int, list[str]] = {}
     for i, item in enumerate(submission_data or [], 1):
-        ids = [str(a).strip() for a in (item.get("attachment_ids") or [])]
-        for m in _FILE_LINK_RE.finditer(str(item.get("text") or "")):
-            if urllib.parse.urlparse(m.group("href")).netloc.lower() in ("", host):
-                ids.append(m.group("id"))
+        ids = [str(a).strip() for a in _flat(item.get("attachment_ids") or [])]
+        ids += [fid for fid, _ in _canvas_file_links(item, base)]
         ids = list(dict.fromkeys(a for a in ids if a.isdigit()))
         if ids:
             out[i] = ids
+    return out
+
+
+def _flat(ids) -> list:
+    """A file-upload answer's ids, flat: some Canvases send [["44"]] (#891)."""
+    out: list = []
+    for a in ids if isinstance(ids, list) else [ids]:
+        out += _flat(a) if isinstance(a, list) else [a]
+    return out
+
+
+def _canvas_file_links(item: dict, base: str) -> list[tuple[str, dict[str, str]]]:
+    """(file id, the link's access parameters) for each link to this Canvas's files
+    in an answer. A file in the student's own files opens for the instructor only with
+    the link's `verifier` (or `location`): without it Canvas answers 403 (#891)."""
+    host = urllib.parse.urlparse(base).netloc.lower()
+    out = []
+    for m in _FILE_LINK_RE.finditer(str(item.get("text") or "")):
+        url = urllib.parse.urlparse(html.unescape(m.group("href")))
+        if url.netloc.lower() in ("", host):
+            q = urllib.parse.parse_qs(url.query)
+            out.append((m.group("id"), {k: q[k][0] for k in ("verifier", "location") if q.get(k)}))
+    return out
+
+
+def quiz_answer_file_access(submission_data: list[dict], base: str = "") -> dict[str, dict[str, str]]:
+    """{file id: the access parameters its link carries}, for the files linked with one."""
+    out: dict[str, dict[str, str]] = {}
+    for item in submission_data or []:
+        for fid, params in _canvas_file_links(item, base):
+            if params and fid not in out:
+                out[fid] = params
     return out
 
 
@@ -1149,6 +1179,7 @@ def fetch_answer_files(base: str, headers: dict, raw_dir: Path, prefix: str, uid
                              deid / "_REVIEW" / f"{_key_for(old.name, prefix.upper())}.md"):
                     copy.unlink(missing_ok=True)
             old.unlink()
+    access = quiz_answer_file_access(submission_data, base)
     for q, ids in quiz_answer_file_ids(submission_data, base).items():
         for n, fid in enumerate(ids):
             if n >= 26:
@@ -1157,7 +1188,7 @@ def fetch_answer_files(base: str, headers: dict, raw_dir: Path, prefix: str, uid
                 break
             try:
                 r = requests.get(f"{base}/api/v1/files/{fid}", headers=headers,
-                                 timeout=_TIMEOUT)
+                                 params=access.get(fid) or None, timeout=_TIMEOUT)
                 r.raise_for_status()
                 meta = r.json()
                 ext = _ext_from_url_or_filename("", str(meta.get("filename")
@@ -1173,10 +1204,13 @@ def fetch_answer_files(base: str, headers: dict, raw_dir: Path, prefix: str, uid
                 download_attachment(meta, headers, raw_dir / fname)
             except requests.HTTPError as e:
                 failed += 1
+                status = _http_status(e)
+                why = (("Canvas didn't let your account open it: it's in the student's own "
+                        "files" + ("" if fid in access else ", and its link carries no access "
+                                   "code")) if status in (401, 403) else f"HTTP {status}")
                 lines.setdefault(q, []).append(
-                    f"a file that couldn't be downloaded (HTTP {_http_status(e)}); "
-                    "open it in SpeedGrader")
-                print(f"  {uid}: Q{q} file — SKIP, HTTP {_http_status(e)}")
+                    f"a file that couldn't be downloaded ({why}); open it in SpeedGrader")
+                print(f"  {uid}: Q{q} file — SKIP ({why})")
                 continue
             except Exception as e:  # noqa: BLE001 - never a traceback with a name
                 failed += 1
