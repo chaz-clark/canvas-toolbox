@@ -279,6 +279,10 @@ _Avoid_: Due (for ungraded items)
 One student's (or group's) turned-in work for one assignment, across all their attempts.
 _Avoid_: Upload, turn-in, artifact
 
+**Answer file**:
+A file a student attached to a Classic Quiz answer (a file-upload question) or linked in an essay answer. `grader_fetch` downloads it with the quiz and de-identifies it like any submission; the student's quiz copy names it by de-id key under its question.
+_Avoid_: Quiz attachment, upload
+
 **Comment**:
 A note on a submission, from the instructor, a TA, or the student. A comment is sent; posting is only for grades.
 _Avoid_: Feedback (for the Canvas object), post (a comment)

@@ -154,8 +154,11 @@ def is_grader_fetch_naming(filename: str) -> bool:
     if len(parts) == 2:
         return parts[1].isdigit()
     if len(parts) == 3:
-        # multi-attachment suffix: <prefix>_<userid>_a (or _b, _c, …)
-        return parts[1].isdigit() and len(parts[2]) == 1 and parts[2].isalpha()
+        # multi-attachment suffix: <prefix>_<userid>_a (or _b, _c, …), or a file in
+        # a quiz answer: <prefix>_<userid>_q3 (or _q3a, _q3b, …) (#883)
+        return parts[1].isdigit() and (
+            (len(parts[2]) == 1 and parts[2].isalpha())
+            or re.fullmatch(r"q\d+[a-z]?", parts[2]) is not None)
     return False  # 4+ parts → old Canvas naming with a real name field
 
 

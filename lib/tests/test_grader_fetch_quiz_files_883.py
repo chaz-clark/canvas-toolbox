@@ -1,0 +1,157 @@
+"""#883: grader_fetch downloads the files students attach to Classic Quiz answers (a
+file-upload question's attachment_ids, a Canvas file link in an essay answer),
+names them by user ID and question, and the quiz file points to each by de-id key.
+Names and file names here are visibly fake."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import grader_fetch as gf  # noqa: E402
+import grader_name_leak_check as lc  # noqa: E402
+from grader_deidentify_databricks import key_for  # noqa: E402
+
+LINK = ('<p>My work: <a class="instructure_file_link" '
+        'href="https://canvas.invalid/courses/1/files/555/download?verifier=x">'
+        'zzfakeann_kc3.html</a></p>')
+DATA = [
+    {"question_id": 11, "text": "", "attachment_ids": ["501", 502]},
+    {"question_id": 12, "text": LINK},
+    {"question_id": 13, "text": "<p>plain</p>", "attachment_ids": None},
+]
+
+
+class _R:
+    def __init__(self, body, status=200):
+        self._b, self.status_code = body, status
+
+    def json(self):
+        return self._b
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            e = requests.HTTPError(f"HTTP {self.status_code}")
+            e.response = self
+            raise e
+
+
+def test_file_ids_come_from_attachments_and_file_links():
+    assert gf.quiz_answer_file_ids(DATA) == {1: ["501", "502"], 2: ["555"]}
+    dup = [{"text": LINK + LINK, "attachment_ids": ["555", "x"]}]
+    assert gf.quiz_answer_file_ids(dup) == {1: ["555"]}
+
+
+def test_answer_file_names_are_the_toolkits():
+    assert gf.answer_file_name("kc3", "900003", 2, 0, 1, "html") == "kc3_900003_q2.html"
+    assert gf.answer_file_name("kc3", "900003", 1, 1, 2, "qmd") == "kc3_900003_q1b.qmd"
+    for name in ("kc3_900003_q2.html", "kc3_900003_q12b.qmd", "kc3_900003_a.pdf"):
+        assert lc.is_grader_fetch_naming(name)
+    assert not lc.is_grader_fetch_naming("kc3_900003_quiz.html")
+
+
+def _files(monkeypatch, metas: dict[str, object]):
+    """Stand-in Canvas files API and download: metas {file id: meta dict | status}."""
+    def get(url, **k):
+        meta = metas[url.rsplit("/", 1)[1]]
+        return _R({}, meta) if isinstance(meta, int) else _R(meta)
+    monkeypatch.setattr(gf.requests, "get", get)
+    monkeypatch.setattr(gf, "download_attachment",
+                        lambda meta, h, path: path.write_text(meta["body"]) or 1)
+
+
+def test_files_are_downloaded_and_named_by_key_and_question(tmp_path, monkeypatch, capsys):
+    _files(monkeypatch, {
+        "501": {"filename": "zzfakeann_KC3.html", "url": "u", "body": "<p>code</p>"},
+        "502": {"filename": "template.qmd", "url": "u", "body": "x"},
+        "555": 403,
+    })
+    lines, written, failed = gf.fetch_answer_files("https://canvas.invalid", {}, tmp_path,
+                                                   "kc3", "900003", DATA)
+    assert written == ["kc3_900003_q1a.html", "kc3_900003_q1b.qmd"]
+    assert (tmp_path / "kc3_900003_q1a.html").read_text() == "<p>code</p>"
+    assert failed == 1
+    assert lines[1] == [f"`{key_for('kc3_900003_q1a.html', 'KC3')}` (a .html file, de-identified)",
+                        f"`{key_for('kc3_900003_q1b.qmd', 'KC3')}` (a .qmd file, de-identified)"]
+    assert "HTTP 403" in lines[2][0] and "SpeedGrader" in lines[2][0]
+    out = capsys.readouterr().out
+    assert "zzfakeann" not in out and "template" not in out
+
+
+def test_a_file_type_no_format_adapter_reads_is_left_in_canvas(tmp_path, monkeypatch):
+    _files(monkeypatch, {"501": {"filename": "photo.png", "url": "u", "body": "x"},
+                         "502": {"filename": "a.pdf", "url": "u", "body": "x"}})
+    lines, written, failed = gf.fetch_answer_files("https://canvas.invalid", {}, tmp_path,
+                                                   "kc3", "900003", DATA[:1])
+    assert written == ["kc3_900003_q1b.pdf"] and failed == 0
+    assert "a .png file the toolkit can't de-identify" in lines[1][0]
+    assert not (tmp_path / "kc3_900003_q1a.png").exists()
+
+
+def test_the_quiz_file_points_to_each_answers_files_without_the_link_text():
+    md = gf.render_quiz_markdown(DATA, {}, "KC3", {2: ["`KC3-ABC123` (a .html file)"]})
+    assert "zzfakeann" not in md and "[a file: see Files in this answer]" in md
+    assert "**Files in this answer:**" in md and "- `KC3-ABC123` (a .html file)" in md
+
+
+def test_the_chain_runs_each_format_adapter_the_files_need(tmp_path):
+    for name, body in (("kc3_1.md", "q"), ("kc3_1_q1.qmd", "x"), ("kc3_1_q2.pdf", "x"),
+                       ("kc3_2_q1.html", "__DATABRICKS_NOTEBOOK_MODEL = 'x'"),
+                       ("kc3_3_q1.html", "<p>plain</p>")):
+        (tmp_path / name).write_text(body)
+    assert gf.quiz_adapters(tmp_path) == ["text", "pdf", "databricks"]
+
+
+def test_answer_files_are_not_graded_on_their_own_and_keys_are_upper_case(tmp_path):
+    for name in ("kc3_900003.md", "kc3_900003_q1.html"):
+        (tmp_path / name).write_text("x")
+    subs = [{"user_id": 900003, "workflow_state": "graded", "grade": "9", "score": 9}]
+    rows = gf.existing_grades_rows(tmp_path, subs, "kc3")
+    assert [r["key"] for r in rows] == [key_for("kc3_900003.md", "KC3")]
+
+
+@pytest.fixture
+def quiz_fetch(monkeypatch, tmp_path):
+    cd = tmp_path / "grading" / "kc3"
+    monkeypatch.setattr(gf, "_env_canvas", lambda *a: ("fake", "1", "https://canvas.invalid"))
+    monkeypatch.setattr(gf, "resolve_challenge_dir", lambda p, **k: cd)
+    monkeypatch.setattr(gf, "fetch_roster", lambda *a: [])
+    monkeypatch.setattr(gf, "ensure_deid_master", lambda *a: "present")
+
+    def go(meta, subs=(), files=None):
+        monkeypatch.setattr(gf, "fetch_assignment_metadata", lambda *a: meta)
+        monkeypatch.setattr(gf, "fetch_quiz_questions", lambda *a: {})
+        monkeypatch.setattr(gf, "fetch_submissions", lambda *a: list(subs))
+        _files(monkeypatch, files or {})
+        monkeypatch.setattr(sys, "argv", ["grader_fetch.py", "--challenge-dir", str(cd),
+                                          "--assignment-id", "77", "--no-chain"])
+        return gf.main()
+    return go, cd
+
+
+def test_a_quiz_fetch_writes_the_answer_files_and_logs_them(quiz_fetch):
+    go, cd = quiz_fetch
+    sub = {"user_id": 900003, "workflow_state": "submitted", "submitted_at": "2026-12-01",
+           "attempt": 1, "submission_data": DATA[:1], "user": {"display_name": "Zz Fake"}}
+    rc = go({"name": "KC3", "quiz_id": 9, "submission_types": ["online_quiz"]}, [sub],
+            {"501": {"filename": "a.html", "url": "u", "body": "<p>x</p>"},
+             "502": {"filename": "b.qmd", "url": "u", "body": "y"}})
+    assert rc == 0
+    raw = sorted(p.name for p in (cd / "submissions_raw").iterdir())
+    assert raw == ["kc3_900003.md", "kc3_900003_q1a.html", "kc3_900003_q1b.qmd"]
+    log = json.loads((cd / ".fetch_log.json").read_text())
+    assert log["entries"]["900003"]["files"] == raw
+    assert key_for("kc3_900003_q1a.html", "KC3") in (cd / "submissions_raw" / "kc3_900003.md").read_text()
+
+
+def test_a_new_quiz_says_plainly_it_cant(quiz_fetch, capsys):
+    go, cd = quiz_fetch
+    meta = {"name": "NQ", "submission_types": ["external_tool"],
+            "external_tool_tag_attributes": {"url": "https://x.quiz-lti.invalid/launch"}}
+    assert go(meta) == 2
+    err = capsys.readouterr().err
+    assert "New Quiz" in err and "SpeedGrader" in err and "Nothing was downloaded" in err
