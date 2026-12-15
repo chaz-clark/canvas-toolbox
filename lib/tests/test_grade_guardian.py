@@ -486,16 +486,31 @@ def test_bash_blocks_raw_read_of_zone2():
         assert evaluate("Bash", {"command": cmd}) is not None, cmd
 
 
-def test_bash_allows_metadata_and_filtered_zone2_access():
-    """The constitution PERMITS wc/ls/stat and the filtered `grep <code> … | cut -f1,2`
-    verification — none dump raw rows, so they must still pass. And git HEAD is not `head`."""
+def test_bash_allows_metadata_zone2_access():
+    """The constitution PERMITS wc/ls/stat — none show rows, so they must still pass.
+    And git HEAD is not `head`."""
     for cmd in (
         "wc -l grading/.deid_master.csv",
         "ls -la grading/kc3/submissions_raw/",
-        "grep S-68BC40 grading/.deid_master.csv | cut -d',' -f1,2",
         "git log HEAD..main -- grading/.deid_master.csv",   # HEAD != head; metadata verb
     ):
         assert evaluate("Bash", {"command": cmd}) is None, cmd
+
+
+def test_bash_blocks_a_text_filter_on_a_local_only_file():
+    """#872: grep prints the whole row, name included; cut/sed/awk print columns. The
+    old `grep <code> … | cut -f1,2` check is deid_lookup.py now (#853)."""
+    for cmd in (
+        "grep Cole grading/.deid_master.csv",
+        "grep S-68BC40 grading/.deid_master.csv | cut -d',' -f1,2",
+        "rg -i cole grading/.deid_master.csv",
+        "cut -d, -f3 grading/.deid_master.csv",
+        "sed -n 2p grading/.deid_master.csv",
+        "awk -F, '{print $3}' grading/.deid_master.csv",
+        "grep -h user grading/kc3/.keymap.json",
+        "egrep x grading/.known_names.txt",
+    ):
+        assert evaluate("Bash", {"command": cmd}) is not None, cmd
 
 
 def test_bash_exempts_sanctioned_reidentify_reading_keymap():

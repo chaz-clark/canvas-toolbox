@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.1
+- When you need to see who a de-id code belongs to (or a student's code), the AI can open your course's de-id master in a window on your screen, read-only, with a search box. You see the names; the AI never does, and nothing is copied anywhere.
+
 ## 2.42.0
 - When a rubric is out of date and a corrected score is one its ratings can't add up to, the AI can stop that assignment grading from its rubric, on your yes, so grading can go on. The rubric and the marks already given stay, visible to students. A card goes on your course's improvement board to update the rubric after grading, and the rubric audit lists the assignment as missing a rubric until then.
 

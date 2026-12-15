@@ -42,6 +42,16 @@ consumes.
 `user_id` and `withdrawn` status. Neither ever prints a name, whatever the file holds,
 so use it instead of any shell command on the master.
 
+## Showing the instructor who a code belongs to
+
+When the instructor needs to see a name (who a code belongs to, or a student's code),
+run `deid_master_view.py` in the background: it opens the master in a read-only window
+on their screen with a search box, and prints only that it opened and was closed
+(#872). `--code S-XXXXXX` or `--user-id N` opens it filtered to that student. Tell the
+instructor the window is opening first. Never take a screenshot or read the screen
+while it's open, and never ask them to tell you what it shows. On a computer that can't
+show a window it says so and shows nothing.
+
 ## De-identifying artifacts (before the LLM)
 
 `grader_fetch.py` de-identifies submissions automatically, dispatching to the right
@@ -94,6 +104,7 @@ changed: download it again for grading.
 | "Rebuild the de-id master / student list" | `build_deid_master.py --force` |
 | "Does this code exist? Whose user id is it? Did they withdraw?" | `deid_lookup.py --code S-XXXXXX` |
 | "List the Canvas user IDs (and whose enrollment is inactive)" | `deid_lookup.py --all-ids` |
+| "Who is this code? / What's this student's code?" (the instructor looks) | `deid_master_view.py [--code S-XXXXXX]`, in the background |
 | "De-identify these submissions" | (usually automatic via `grader_fetch.py`) |
 | "Turn the keyed results back into names" | `grader_reidentify.py --challenge-dir grading/<name>` |
 | "Check nothing leaked a name" | `grader_name_leak_check.py …` |
@@ -108,6 +119,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 |---|---|---|---|
 | `build_deid_master.py` | Builds the course's de-id master, the local-only file that pairs each student with a de-id code. | doesn't | no |
 | `deid_lookup.py` | Checks a de-id code, or lists the course's Canvas user IDs, from the de-id master, and never shows a name. | doesn't | no |
+| `deid_master_view.py` | Shows the de-id master in a read-only window on the instructor's screen, so they can see who a code belongs to, and prints nothing from it. | doesn't | no |
 | `deid_recheck.py` | Checks every grading folder's de-identified copies after the way names are removed changes, and de-identifies the flagged ones again on the instructor's yes. | doesn't | no |
 | `grader_deidentify_comments.py` | De-identifies the comment threads on submissions before the AI reads them. | doesn't | no |
 | `grader_deidentify_databricks.py` | De-identifies Databricks notebook submissions and pulls out their content for grading. | doesn't | no |

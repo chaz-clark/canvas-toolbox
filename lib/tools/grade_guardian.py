@@ -21,8 +21,8 @@ WHAT IT DENIES
     Zone-2 file in the shell (`cat`/`head`/`tail`/`less`/python `open()` on
     .keymap.json et al.) — the Read-tool block below doesn't cover `cat`, so an agent
     denied Read reached for the shell to reconstruct the code↔user_id map (#270).
-    Metadata (`wc`/`ls`/`stat`) and the sanctioned `grep <code> … | cut -f1,2`
-    verification are not raw-display verbs and still pass. Only the part of a
+    Metadata (`wc`/`ls`/`stat`) is not a read and still passes; a text filter
+    (`grep`, `cut`, `sed`, `awk`) on a local-only file is one (#872). Only the part of a
     command that runs a lib/tools/ script is exempt from the shell checks (#738).
   - Write/Edit: creating/editing a file (outside lib/tools/) whose contents carry
     that same Canvas-write signature — this catches the bypass SCRIPT at creation,
@@ -436,8 +436,9 @@ _METADATA_ONLY = re.compile(r"^\s*(wc|ls|stat|file|du)\b")
 # ~/.canvas/config` prints every line, token included — so "it's only a grep" was
 # never safe, and `cut -d= -f2-` is precisely how you'd extract a token. These are
 # denied on a credential file unless the segment matched the sanctioned key-name
-# form above. Not applied to Zone-2 files, where the constitution explicitly
-# permits the filtered `grep <code> … | cut -f1,2` verification.
+# form above. On a local-only (Zone-2) file they are reads too (#872): `grep <code>`
+# prints the whole row, name included, and `cut -f3` the names; the old filtered
+# `grep <code> … | cut -f1,2` check is deid_lookup.py now (#853).
 _CONTENT_FILTER = re.compile(r"\b(grep|egrep|fgrep|rg|ag|awk|sed|cut|tr|xargs)\b")
 
 
@@ -701,6 +702,8 @@ _RAW_READ = re.compile(  # case-sensitive: match the `head` command, not git `HE
     r"\b(cat|bat|head|tail|less|more|nl|xxd|od|strings|base64)\b"
     r"|\bopen\s*\(|\.read(?:_text|lines)?\s*\(|\bjson\.load\b"
 )
+# On a local-only file, a text filter shows its contents as surely as `cat` (#872).
+_LOCAL_ONLY_READ = re.compile(_RAW_READ.pattern + r"|\b(grep|egrep|fgrep|rg|ag|awk|sed|cut)\b")
 
 
 # Stdin-only display filters. After a pipe these read the PREVIOUS command's output,
@@ -1218,8 +1221,8 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
         # from Read otherwise reaches for `cat`; reading the code↔user_id map into
         # context IS the re-identification the two-zone model prevents. Sanctioned tools
         # that legitimately read these (grader_reidentify) run via lib/tools/ → exempt.
-        # Metadata (`wc`/`ls`/`stat`) and the sanctioned `grep <code> … | cut -f1,2`
-        # verification aren't raw-display verbs, so they still pass.
+        # Metadata (`wc`/`ls`/`stat`) still passes; a text filter on the file is a
+        # read (#872), since deid_lookup.py replaced the `grep | cut` check.
         # Credentials (#288) — same raw-display test, different reason. A token
         # printed into a transcript is exposed even if the transcript is private,
         # and this fires on the python `open()`/`.read_text()` forms too, which is
@@ -1232,7 +1235,7 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
                 "via _env_loader.load_env() and never surface the value. To see WHICH "
                 "keys are set without values: grep -o '^[A-Z_]*=' <file>"
             )
-        hit = zone2_read(cmd, _RAW_READ, _FERPA_FILE)
+        hit = zone2_read(cmd, _LOCAL_ONLY_READ, _FERPA_FILE)
         if hit:
             read_m, file_m = hit
             return (
@@ -1240,7 +1243,8 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
                 "discipline). It maps de-id codes ↔ names/user_ids; reading it into context "
                 "IS the re-identification the two-zone model prevents. Verify with `wc -l` / "
                 "`ls` only; to check a de-id code or list Canvas user IDs, run "
-                "deid_lookup.py (it never prints a name). To re-identify, run grader_reidentify.py (it reads the keymap "
+                "deid_lookup.py (it never prints a name); for the instructor to see a name, "
+                "deid_master_view.py shows the master in a window on their screen. To re-identify, run grader_reidentify.py (it reads the keymap "
                 "internally, never surfacing it) — do NOT reconstruct the map by hand. "
                 f"[matched read `{read_m.group(0).strip()}` + local-only path "
                 f"`{file_m.group(0)}` in the same step (or via a variable / xargs from "
