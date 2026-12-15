@@ -107,6 +107,14 @@ def test_user_paths_already_redacted_not_counted():
     assert leftover_user_paths(text) == 0
 
 
+def test_user_paths_redacted_elsewhere_on_the_line_still_counted():
+    # Review of #859: [REDACTED] later in the match, or only part of the login
+    # scrubbed by an old name scrub, must not hide the login.
+    assert leftover_user_paths(r"saved to C:\Users\jdoe-fake by [REDACTED] today") == 1
+    assert leftover_user_paths(r"C:\Users\jdoe-[REDACTED]\AppData") == 1
+    assert leftover_user_paths("/Users/[REDACTED]/x and /home/[REDACTED]/y") == 0
+
+
 def test_user_paths_clean_and_empty():
     assert leftover_user_paths("no paths here, just users and homes") == 0
     assert leftover_user_paths("") == 0

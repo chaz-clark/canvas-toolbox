@@ -122,13 +122,19 @@ def heuristic_greeting_hits(text: str) -> list[str]:
     return [m.group("name") for m in _GREETING_NAME_RE.finditer(text or "")]
 
 
+# The home-folder part of a USERPATH_RE match, so what's left starts at the login.
+_HOME_PREFIX_RE = re.compile(r"^(?:(?i:[A-Z]:(?:\\+|/)users(?:\\+|/))|(?i:/users/)|/home/)")
+
+
 def leftover_user_paths(text: str) -> int:
     """Count home-folder paths (C:\\Users\\<login>, /Users/<login>, /home/<login>)
     whose login is still there. Issue #854: a copy de-identified before 2.30.1
     widened USERPATH_RE keeps a Windows login name, and a login name is rarely a
-    roster entry, so the roster pass can't see it. A path already scrubbed to
-    [REDACTED] doesn't count."""
-    return sum(1 for m in USERPATH_RE.findall(text or "") if "[REDACTED]" not in m)
+    roster entry, so the roster pass can't see it. A path whose login is already
+    [REDACTED] doesn't count; one with [REDACTED] later on the line, or only part
+    of the login scrubbed, still does."""
+    return sum(1 for m in USERPATH_RE.findall(text or "")
+               if not _HOME_PREFIX_RE.sub("", m).startswith("[REDACTED]"))
 
 
 def is_grader_fetch_naming(filename: str) -> bool:
