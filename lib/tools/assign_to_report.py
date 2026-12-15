@@ -64,12 +64,13 @@ def _get_all(url: str, headers: dict, params: dict | None = None) -> list:
     out: list = []
     params = {**(params or {}), "per_page": 100}
     seen: set[str] = set()
-    while url and url not in seen:
-        seen.add(url)
-        r = _read(url, headers, params)
+    nxt: str | None = url
+    while nxt and nxt not in seen:
+        seen.add(nxt)
+        r = _read(nxt, headers, params)
         page = r.json()
         out += page if isinstance(page, list) else [page]
-        url = r.links.get("next", {}).get("url")
+        nxt = r.links.get("next", {}).get("url")
         params = None
     return out
 
