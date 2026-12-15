@@ -1163,6 +1163,10 @@ def _touches_switch(text: str, tool_name: str) -> bool:
     its file named outright or in pieces, a file in .git/ about it, its functions
     called from improvised code, or the switch tool or Codex's hook edited (#817).
     For a file tool, `text` is the file's path or a Codex patch."""
+    # A commit message, or an issue or PR text, that only names the switch (#860),
+    # by the same strict test as a grading step that's only named (#779).
+    if tool_name == "Bash" and _only_records_text(text):
+        return False
     low = text.lower()
     # Glued from pieces ('auto'+'matic', os.path.join, ''.join): read without the glue.
     # Only the glue goes, never plain spaces or line breaks, or prose like
@@ -1506,6 +1510,10 @@ def _only_records_text(cmd: str) -> bool:
             if tok == "&&":
                 pieces.append([])
         else:
+            if not word and tok.startswith("#"):
+                # A word starting with # starts a comment: the shell drops the rest of
+                # the line, a `<<EOF` there included, and runs the lines after it (#860).
+                return False
             word += tok
     if word:
         pieces[-1].append(word)
