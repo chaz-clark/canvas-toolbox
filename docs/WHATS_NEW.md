@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.6
+- When a student says they can't see or open an assignment, the AI can show who each assignment is assigned to and the dates every override gives (a section, a group, some students), marking any override that closes before the assignment's own Until. Students are counted, never named.
+
 ## 2.42.5
 - The check that runs after names are removed now also catches a name your known-names list doesn't have, in the places names go: after "my name is" (as in a presentation transcript), and a short form or misspelling of a listed name after "I'm", next to a removed name, or opening a line ("<first name>, my biggest suggestion…"). It names the copy by its code for you to look at; the AI never sees the word.
 

@@ -11,7 +11,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - **Entry prompt:** `agent-packages/course-design/AGENT.md`
 - **Data classes:** course_configuration, course_content, course_metadata
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID, MASTER_COURSE_ID, BLUEPRINT_COURSE_ID, S1_COURSE_ID, S2_COURSE_ID, S3_COURSE_ID, CANVAS_SANDBOX_ID
-- **Tools (49):** 19 read, 5 local write, 24 Canvas content write, 1 change outside Canvas
+- **Tools (50):** 20 read, 5 local write, 24 Canvas content write, 1 change outside Canvas
 
 - `accessibility_audit.py` (audit): Checks the course's content for accessibility problems against WCAG 2.1 AA.
 - `blueprint_exception_report.py` (audit): Lists each Course Section's Blueprint exceptions.
@@ -31,6 +31,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `sandbox_rubric_fixtures.py` (audit): Fills a sandbox course with known rubric examples to check the rubric audits against.
 - `syllabus_audit.py` (audit): Checks the syllabus for the parts it should have.
 - `workload_audit.py` (audit): Shows how student workload is spread across the weeks of the term.
+- `assign_to_report.py` (course-build): Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them.
 - `blueprint_orphan_pages.py` (course-build): Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them.
 - `blueprint_presync_check.py` (course-build): Checks that the Blueprint's items are locked as expected before Course Sections are updated from it.
 - `blueprint_sync.py` (course-build): Updates the Blueprint so it matches the Master's course folder.

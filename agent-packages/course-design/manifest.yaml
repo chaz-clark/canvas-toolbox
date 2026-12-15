@@ -216,6 +216,13 @@ tools:
   skill: course-build
   canvas_route: direct
   canvas_route_why: "An update from the course folder doesn't send peer-review settings or pairings."
+- id: assign-to-report
+  command: lib/tools/assign_to_report.py
+  effect: read
+  data_class: course_configuration
+  approval: none
+  summary: "Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them."
+  skill: course-build
 - id: module-settings-sync
   command: lib/tools/module_settings_sync.py
   effect: canvas_content_write

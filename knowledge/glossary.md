@@ -789,6 +789,10 @@ _Avoid_: Late accommodation, reopen, late pass
 Moving one student's Available from, Due and Until dates by the same number of days.
 _Avoid_: Shift, extension (alone), late grace (that keeps the due date)
 
+**Assign to**:
+Canvas's setting for who gets an assignment: everyone, or only the students in its overrides, with each override's dates. `assign_to_report.py` shows it, counting students.
+_Avoid_: Visibility, differentiation
+
 **Override**:
 A set of dates on an assignment that applies to one student, a section, or a group instead of the assignment's own; Canvas sets it under "Assign to". Not the word for getting past a check: say what is allowed, as the `--allow-*` flags do.
 _Avoid_: Exception
