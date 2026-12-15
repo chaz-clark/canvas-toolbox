@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.41.7
+- When your course folder keeps its own list of Python packages, the toolkit update now says which ones are older than the toolkit's (older ones can miss security fixes), and on your yes brings them up to the toolkit's versions.
+
 ## 2.41.6
 - The AI can check a student's de-id code, or list your students' Canvas user IDs and whose enrollment is inactive, with a tool that never shows a name, instead of a shell command on your course's de-id master.
 

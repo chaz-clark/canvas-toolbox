@@ -755,6 +755,10 @@ def main() -> int:
                     help="make sure nothing new in the grading area goes into git when "
                          "its .gitignore keeps out only the files it lists (#659). Ask "
                          "the instructor first; this flag records their yes.")
+    ap.add_argument("--catch-up-packages", action="store_true",
+                    help="bring the course folder's own Python packages that are older "
+                         "than the toolkit's up to the toolkit's versions (#858). Ask the "
+                         "instructor first; this flag records their yes.")
     ap.add_argument("--no-token-check", action="store_true",
                     help="skip the read-only GET /users/self that verifies the Canvas "
                          "token still works (the only network call cb_update makes).")
@@ -784,6 +788,8 @@ def main() -> int:
             argv.append("--allow-rules")
         if args.tighten_grading:
             argv.append("--tighten-grading")
+        if args.catch_up_packages:
+            argv.append("--catch-up-packages")
         old_argv, sys.argv = sys.argv, [sys.argv[0], *argv]
         try:
             return _cb_flatten.main()
@@ -875,6 +881,18 @@ def main() -> int:
     print(describe(ga))
     if ga == "selective":
         print(SELECTIVE_ASK.replace("    ", "  ", 1))
+
+    import _course_packages  # #858
+    toolkit_dir = course_root / toolkit_subdir
+    if not _course_packages.own_lock(course_root, toolkit_dir):
+        pass  # the course folder uses the toolkit's packages
+    elif args.catch_up_packages:
+        print(_course_packages.catch_up(course_root, toolkit_dir, args.apply))
+    else:
+        pkgs = _course_packages.older(course_root, toolkit_dir)
+        print(_course_packages.describe(pkgs))
+        if pkgs:
+            print(_course_packages.ASK.replace("    ", "  ", 1))
 
     hook_status = ensure_guardian_hook(course_root, toolkit_subdir, args.apply)
     print(f"grade_guardian hook (.claude/settings.json): {hook_status}")
