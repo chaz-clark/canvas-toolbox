@@ -130,7 +130,9 @@ def test_a_build_after_the_move_finds_every_page(course):
                          capture_output=True, text=True, timeout=60,
                          env={"PATH": "/usr/bin:/bin", "HOME": str(course)})
     assert out.returncode == 0, out.stderr
-    assert "1 page(s) built" in out.stdout
+    # found: built, or left as Canvas has it when its course text wasn't edited (#856)
+    assert "1 page(s) built" in out.stdout or "1 page(s) left" in out.stdout
+    assert "skipped" not in out.stdout
     assert not (course / "course").exists()
 
 

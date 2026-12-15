@@ -421,6 +421,10 @@ _Avoid_: `course/` (the old name), course mirror
 The course's pages as Markdown, where the instructor and the AI edit (`course-text/`, formerly `course_src/`); built into the Canvas copy before an update.
 _Avoid_: `course_src/` (the old name), source folder, Markdown mirror
 
+**Page frame**:
+What a Canvas page holds around its text that the course text can't: a stylesheet link at the top (an institution's global stylesheet, say) and the `<div>`s wrapping the whole page (a theme's classes). A build keeps it; it leaves a page whose course text wasn't edited exactly as Canvas has it (#856).
+_Avoid_: page wrapper, page chrome
+
 **Instructor files**:
 The instructor's own files kept with the course, such as answer keys, drafts, teaching notes, templates and helper scripts (`instructor-files/`, formerly `course_ref/`). A course update never sends them.
 _Avoid_: `course_ref/` (the old name), reference folder
