@@ -68,7 +68,9 @@ _WRITE_VERB_EXACT = re.compile(r"[\"'](PUT|POST|DELETE|PATCH)[\"']")
 # Known, checked: asks Canvas to generate a quiz report; changes no content or grade.
 _KNOWN_NON_CHANGING = {"lib/tools/grader_fetch_nq_responses.py": 1,
                        # its _get() sends only GET through the retry rules (#616)
-                       "lib/tools/grader_deidentify_comments.py": 1}
+                       "lib/tools/grader_deidentify_comments.py": 1,
+                       # its _get_all() sends only GET through the retry rules (#855)
+                       "lib/tools/grader_fetch_resubmissions.py": 1}
 # Read-only helpers an allowed tool may import from a tool that changes Canvas.
 _KNOWN_HELPERS = {
     "grader_push": {"_env_canvas", "classify_submission_state", "validate_grade_for_grading_type",

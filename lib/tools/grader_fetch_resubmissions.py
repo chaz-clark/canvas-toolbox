@@ -19,7 +19,7 @@ WHY THIS EXISTS
     2. Canvas's needs_grading_count includes them but doesn't explain WHY
     3. No built-in "show me resubmissions" filter in Canvas UI
 
-  Real-world impact: In ITM327 Spring 2026, 21 resubmissions across 10
+  Real-world impact: in one course, 21 resubmissions across 10
   assignments went unnoticed for weeks because only new/ungraded submissions
   were being checked. This tool prevents that.
 
@@ -100,36 +100,64 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Dict
 
+import _canvas_retry as _cr  # retry through a dropped connection (#445)
+
+try:
+    from _env_loader import load_env  # the course's .env and the token file (#462)
+    load_env()
+except ImportError:
+    pass
+
 # Single source of truth for "is this a resubmission" — shared with the
 # grader_push.py --regrade gate so detection and the re-grade action agree.
 from grader_push import classify_submission_state
 
-# Canvas API setup
-BASE_URL_DEFAULT = 'https://byui.instructure.com'
+class CanvasReadError(Exception):
+    """A read from Canvas failed, so the check can't say what needs grading (#855)."""
+
+
+def normalize_base_url(base: str) -> str:
+    """The Canvas address as the other tools take it: `https://` added when missing (#855)."""
+    base = (base or '').strip().rstrip('/')
+    if base and not base.startswith('http'):
+        base = 'https://' + base
+    return base
 
 
 def get_canvas_config():
-    """Get Canvas API token and base URL from environment."""
+    """The Canvas token and address, from the token file or the course's .env."""
     token = os.getenv('CANVAS_API_TOKEN')
     if not token:
-        print("Error: CANVAS_API_TOKEN environment variable not set", file=sys.stderr)
-        print("Set it with: export CANVAS_API_TOKEN='your-token-here'", file=sys.stderr)
+        print("No Canvas token is set up on this computer, so nothing was checked. "
+              "(CANVAS_API_TOKEN; cb_enter_token.py --popup saves one.)", file=sys.stderr)
         sys.exit(1)
+    return token, normalize_base_url(os.getenv('CANVAS_BASE_URL', ''))
 
-    base_url = os.getenv('CANVAS_BASE_URL', BASE_URL_DEFAULT)
-    return token, base_url
+
+def _get_all(url: str, headers: dict, params: dict | None = None):
+    """Every page of a Canvas list (a page-one-only read missed students and
+    assignments past the 100th, #855); raises CanvasReadError on any failure."""
+    out: list = []
+    params = {**(params or {}), 'per_page': 100}
+    try:
+        while url:
+            response = _cr.request('GET', url, headers=headers, params=params, timeout=30,
+                                   client=requests)
+            response.raise_for_status()
+            page = response.json()
+            if not isinstance(page, list):
+                return page
+            out.extend(page)
+            url = (getattr(response, 'links', None) or {}).get('next', {}).get('url')
+            params = None  # the next link carries them
+    except (requests.exceptions.RequestException, ValueError) as e:
+        raise CanvasReadError(str(e)) from e
+    return out
 
 
 def fetch_assignment_info(course_id: int, assignment_id: int, headers: dict, base_url: str) -> Dict:
     """Fetch assignment name and metadata."""
-    url = f'{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}'
-    try:
-        response = requests.get(url, headers=headers, timeout=30)
-        response.raise_for_status()
-        return response.json()
-    except requests.exceptions.RequestException as e:
-        print(f"Error fetching assignment {assignment_id}: {e}", file=sys.stderr)
-        return {'name': f'Unknown Assignment {assignment_id}', 'id': assignment_id}
+    return _get_all(f'{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}', headers)
 
 
 def fetch_resubmissions(course_id: int, assignment_id: int, headers: dict, base_url: str) -> List[Dict]:
@@ -142,16 +170,7 @@ def fetch_resubmissions(course_id: int, assignment_id: int, headers: dict, base_
     """
     url = f'{base_url}/api/v1/courses/{course_id}/assignments/{assignment_id}/submissions'
     # #667: with the rubric, so a rubric filled in with no grade is reported as --regrade sees it.
-    params: dict = {'per_page': 100, 'include[]': 'rubric_assessment'}
-
-    try:
-        response = requests.get(url, headers=headers, params=params, timeout=30)
-        response.raise_for_status()
-    except requests.exceptions.RequestException as e:
-        print(f"Error fetching submissions: {e}", file=sys.stderr)
-        return []
-
-    submissions = response.json()
+    submissions = _get_all(url, headers, {'include[]': 'rubric_assessment'})
     resubmissions = []
 
     for s in submissions:
@@ -188,17 +207,7 @@ def fetch_resubmissions(course_id: int, assignment_id: int, headers: dict, base_
 
 def get_assignments_needing_grading(course_id: int, headers: dict, base_url: str) -> List[Dict]:
     """Fetch all assignments with needs_grading_count > 0."""
-    url = f'{base_url}/api/v1/courses/{course_id}/assignments'
-    params = {'per_page': 100}
-
-    try:
-        response = requests.get(url, headers=headers, params=params, timeout=30)
-        response.raise_for_status()
-    except requests.exceptions.RequestException as e:
-        print(f"Error fetching assignments: {e}", file=sys.stderr)
-        return []
-
-    assignments = response.json()
+    assignments = _get_all(f'{base_url}/api/v1/courses/{course_id}/assignments', headers)
 
     needs_grading = []
     for a in assignments:
@@ -319,7 +328,7 @@ Examples:
     parser.add_argument('--output-dir', type=str, default='.',
                        help='Output directory for reports (default: current directory)')
     parser.add_argument('--base-url', type=str,
-                       help=f'Canvas base URL (default: {BASE_URL_DEFAULT} or CANVAS_BASE_URL env var)')
+                       help='Canvas address (default: CANVAS_BASE_URL from the token file or .env)')
 
     args = parser.parse_args()
 
@@ -329,13 +338,25 @@ Examples:
     # Get Canvas API config
     token, base_url = get_canvas_config()
     if args.base_url:
-        base_url = args.base_url
+        base_url = normalize_base_url(args.base_url)
+    if not base_url:
+        print("No Canvas address is set up, so nothing was checked. "
+              "(CANVAS_BASE_URL in the token file, or --base-url.)", file=sys.stderr)
+        sys.exit(1)
+    try:
+        _check(args, headers_for(token), base_url)
+    except CanvasReadError as e:
+        # #855: a failed read never reads as "nothing to grade".
+        print("Couldn't read the course from Canvas, so this did NOT check what needs "
+              f"grading. Nothing was changed. ({e})", file=sys.stderr)
+        sys.exit(2)
 
-    headers = {
-        'Authorization': f'Bearer {token}',
-        'Content-Type': 'application/json'
-    }
 
+def headers_for(token: str) -> dict:
+    return {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+
+
+def _check(args, headers: dict, base_url: str) -> None:
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
