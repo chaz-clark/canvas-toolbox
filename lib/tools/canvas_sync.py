@@ -692,6 +692,59 @@ def _html_to_md(html: str, title: str = "", canvas_id: int = 0, page_url: str = 
     return frontmatter + md_body
 
 
+def _md_body(md_text: str) -> str:
+    """The Markdown without its frontmatter: what a build turns into the page."""
+    md_text = md_text.replace("\r\n", "\n")
+    if md_text.startswith("---"):
+        end = md_text.find("---", 3)
+        if end != -1:
+            return md_text[end + 3:].strip()
+    return md_text.strip()
+
+
+def _md_body_hash(md_text: str) -> str:
+    return _text_hash(_md_body(md_text))
+
+
+# The page frame (#856): what Canvas holds around a page's text that its course text
+# can't hold. A stylesheet link at the top (an institution's global stylesheet, say), a
+# <style> or <meta> there, and the <div>s wrapping the whole page (a theme's classes).
+# A build keeps it around a page whose course text was edited.
+_COMMENT = r"<!--.*?-->"
+_FRAME_HEAD = re.compile(r"\A\s*(?:(?:<link\b[^>]*>|<meta\b[^>]*>|<style\b[^>]*>.*?</style>|"
+                         + _COMMENT + r")\s*)+", re.I | re.S)
+_FRAME_DIV = re.compile(r"\A\s*(?:" + _COMMENT + r"\s*)*(<div\b[^>]*>)", re.I | re.S)
+
+
+def _only_child_div(html: str):
+    """The one <div> holding everything in `html` (comments and space aside), or None."""
+    from bs4 import BeautifulSoup, Comment
+    top = [n for n in BeautifulSoup(html, "html.parser").contents
+           if not isinstance(n, Comment) and (getattr(n, "name", None) or str(n).strip())]
+    return top[0] if len(top) == 1 and getattr(top[0], "name", None) == "div" else None
+
+
+def _keep_canvas_frame(old_html: str, new_html: str) -> str:
+    """The built page inside the page frame it had in Canvas (#856)."""
+    head_m = _FRAME_HEAD.match(old_html)
+    head = head_m.group(0).strip() if head_m else ""
+    rest = old_html[head_m.end():] if head_m else old_html
+    wrappers: list[str] = []
+    while (div := _only_child_div(rest)) is not None:
+        opening = _FRAME_DIV.match(rest)
+        if not opening:
+            break
+        wrappers.append(opening.group(1))
+        rest = div.decode_contents()
+    body = new_html.strip()
+    for tag in reversed(wrappers):
+        if not body.startswith(tag):
+            body = f"{tag}\n{body}\n</div>"
+    if head and not body.startswith(head):
+        body = f"{head}\n{body}"
+    return body + old_html[len(old_html.rstrip()):]
+
+
 def _md_to_html(md_text: str) -> str:
     """Convert markdown (with optional YAML frontmatter) to Canvas-ready HTML."""
     try:
@@ -1111,10 +1164,9 @@ def cmd_init():
                     src_mod_dir = COURSE_SRC_DIR / mod_slug
                     src_mod_dir.mkdir(parents=True, exist_ok=True)
                     md_path = src_mod_dir / f"{item_slug}.md"
-                    md_path.write_text(
-                        _html_to_md(body, title=item_title, canvas_id=content_id, page_url=page_url),
-                        encoding="utf-8",
-                    )
+                    md_text = _html_to_md(body, title=item_title, canvas_id=content_id,
+                                          page_url=page_url)
+                    md_path.write_text(md_text, encoding="utf-8")
 
                     index["files"][str(filepath)] = {
                         "canvas_id": content_id,
@@ -1128,6 +1180,7 @@ def cmd_init():
                         "canvas_hash": _text_hash(_item_text("Page", body)),  # #646
                         "published": published,
                         "markdown_path": str(md_path),
+                        "markdown_hash": _md_body_hash(md_text),  # #856
                     }
                     _vprint(f"      [page] {filename}")
 
@@ -2905,6 +2958,8 @@ def cmd_build():
     index = _load_index()
     built = 0
     skipped = 0
+    unchanged = 0
+    recorded_any = False
 
     for filepath_str, meta in index.get("files", {}).items():
         if meta.get("type") != "Page":
@@ -2920,12 +2975,32 @@ def cmd_build():
         html_path = Path(filepath_str)
         html_path.parent.mkdir(parents=True, exist_ok=True)
         md_content = md_path.read_text(encoding="utf-8")
+        old_html = html_path.read_text(encoding="utf-8") if html_path.is_file() else ""
+        md_hash = _md_body_hash(md_content)
+        # #856: a page whose Markdown nobody edited stays exactly as Canvas has it. A
+        # rebuild of every page dropped what Markdown can't hold (the stylesheet link,
+        # the page's wrapper), and the next update would have sent that to Canvas.
+        recorded = meta.get("markdown_hash")
+        if html_path.is_file() and (recorded == md_hash if recorded else
+                                    _md_body(_html_to_md(old_html)) == _md_body(md_content)):
+            if recorded != md_hash:
+                meta["markdown_hash"] = md_hash
+                recorded_any = True
+            unchanged += 1
+            continue
         html_content = _md_to_html(md_content)
+        if old_html:
+            html_content = _keep_canvas_frame(old_html, html_content)
         html_path.write_text(html_content, encoding="utf-8")
+        meta["markdown_hash"] = md_hash
         _vprint(f"  [built] {filepath_str}")
         built += 1
 
-    print(f"Build complete. {built} page(s) built from markdown.")
+    if built or recorded_any:
+        _save_index(index)
+    print(f"Build complete. {built} page(s) built from the course text.")
+    if unchanged:
+        print(f"  {unchanged} page(s) left as Canvas has them: their course text wasn't edited.")
     if skipped:
         print(f"  {skipped} page(s) skipped — markdown source missing (run --pull first)")
     if built:
@@ -2978,6 +3053,21 @@ def cmd_pull(target: str):
         path.write_text(text, encoding="utf-8")
         entry["hash"] = _file_hash(path)
         entry["canvas_hash"] = _text_hash(text)  # #646
+        if item_type == "Page" and entry.get("markdown_path"):
+            # #856: the page's course text too, as a full refresh does, so the next
+            # build doesn't put the old text back over Canvas's version.
+            md_text = _html_to_md(text, title=entry.get("title", ""),
+                                  canvas_id=entry.get("canvas_id", 0),
+                                  page_url=entry.get("page_url", ""))
+            md_file = Path(entry["markdown_path"])
+            if md_file.is_file() and _md_body(md_file.read_text(encoding="utf-8")) != _md_body(md_text):
+                kept = REMOVED_DIR / md_file      # an edit not sent yet: kept, never lost
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                md_file.replace(kept)
+                print(f"  Its earlier course text is kept at {kept}")
+            md_file.parent.mkdir(parents=True, exist_ok=True)
+            md_file.write_text(md_text, encoding="utf-8")
+            entry["markdown_hash"] = _md_body_hash(md_text)
         if sidecar is not None:
             side = Path(meta["settings_path"])
             side.write_text(sidecar, encoding="utf-8")
