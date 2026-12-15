@@ -171,6 +171,13 @@ tools:
   approval: none
   summary: "Shows which assignments a grading setup points at, for the instructor to check before grading starts."
   skill: grading
+- id: deid-recheck
+  command: lib/tools/deid_recheck.py
+  effect: local_write
+  data_class: student_submission
+  approval: none
+  summary: "Checks every grading folder's de-identified copies after the way names are removed changes, and de-identifies the flagged ones again on the instructor's yes."
+  skill: ferpa-deid
 - id: grader-name-leak-check
   command: lib/tools/grader_name_leak_check.py
   effect: read

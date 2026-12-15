@@ -75,6 +75,18 @@ format adapter. The standalone adapters exist for direct/one-off use:
 slipped through the scrub (against `.known_names.txt`). Run it before handing
 de-identified material to the LLM if you're unsure the scrub was complete.
 
+## Re-checking old copies (de-id re-check)
+
+Copies are de-identified once, when work is downloaded. When a toolkit update changes
+the way names are removed, older copies keep what it now removes. The toolkit update
+runs `deid_recheck.py`'s check once per such change and prints counts only. If it
+finds any, ask the instructor whether to de-identify those copies again; on a yes,
+run `deid_recheck.py --redo --apply`. It remakes just the flagged copies from the
+downloads with the same format adapter and key prefix, so every de-id key, and
+grading already done, stays the same; every other copy, including one fixed or
+reviewed by hand, is kept. A copy whose download is gone or mixed is counted, not
+changed: download it again for grading.
+
 ## Quick command map
 
 | Ask | Command |
@@ -85,6 +97,7 @@ de-identified material to the LLM if you're unsure the scrub was complete.
 | "De-identify these submissions" | (usually automatic via `grader_fetch.py`) |
 | "Turn the keyed results back into names" | `grader_reidentify.py --challenge-dir grading/<name>` |
 | "Check nothing leaked a name" | `grader_name_leak_check.py …` |
+| "Re-check every grading folder's de-identified copies" | `deid_recheck.py` (then `--redo --apply` on a yes) |
 
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work
@@ -95,6 +108,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 |---|---|---|---|
 | `build_deid_master.py` | Builds the course's de-id master, the local-only file that pairs each student with a de-id code. | doesn't | no |
 | `deid_lookup.py` | Checks a de-id code, or lists the course's Canvas user IDs, from the de-id master, and never shows a name. | doesn't | no |
+| `deid_recheck.py` | Checks every grading folder's de-identified copies after the way names are removed changes, and de-identifies the flagged ones again on the instructor's yes. | doesn't | no |
 | `grader_deidentify_comments.py` | De-identifies the comment threads on submissions before the AI reads them. | doesn't | no |
 | `grader_deidentify_databricks.py` | De-identifies Databricks notebook submissions and pulls out their content for grading. | doesn't | no |
 | `grader_deidentify_docx.py` | De-identifies Word submissions before the AI reads them. | doesn't | no |

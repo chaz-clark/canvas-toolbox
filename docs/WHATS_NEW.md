@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.41.8
+- After a toolkit update that changes the way names are removed from student work, the update checks the copies already de-identified in your grading folders (counts only) and, on your yes, de-identifies just the flagged ones again from the downloads, keeping their de-id keys and any copy you fixed by hand.
+
 ## 2.41.7
 - When your course folder keeps its own list of Python packages, the toolkit update now says which ones are older than the toolkit's (older ones can miss security fixes), and on your yes brings them up to the toolkit's versions.
 
