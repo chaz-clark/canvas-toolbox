@@ -413,6 +413,10 @@ _Avoid_: Launcher, installer (that's uv's)
 Bringing a course folder's toolkit to its newest version.
 _Avoid_: Update (alone), upgrade
 
+**Course folder's Python packages**:
+The Python packages a course folder with its own `pyproject.toml` installs for itself, pinned in its own `uv.lock`, apart from the toolkit's. A toolkit update names the ones the toolkit also uses that are older than the toolkit's, and on the instructor's yes brings them up to the toolkit's versions (`--catch-up-packages`).
+_Avoid_: Packages (alone: an agent package is something else), dependencies (in prose), upgrade
+
 **Course folder**:
 One course's own folder (a git repository underneath): one course, one folder, one settings file, one editor window.
 _Avoid_: Course repo, consumer repo, consumer

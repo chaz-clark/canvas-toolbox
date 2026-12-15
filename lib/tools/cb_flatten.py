@@ -1027,6 +1027,12 @@ def main() -> int:
              ".gitignore keeps out only the files it lists (#659). Ask the instructor "
              "first; this flag records their yes.",
     )
+    ap.add_argument(
+        "--catch-up-packages", action="store_true",
+        help="bring the course folder's own Python packages that are older than the "
+             "toolkit's up to the toolkit's versions (#858). Ask the instructor first; "
+             "this flag records their yes.",
+    )
     args = ap.parse_args()
 
     root: Path = args.course_root
@@ -1134,6 +1140,16 @@ def main() -> int:
 
     _, pyproject_msg = report_pyproject_deps(root, clone, args.apply)
     print(f"pyproject.toml (existing host identity never overwritten): {pyproject_msg}")
+    import _course_packages  # #858
+    if not _course_packages.own_lock(root, clone):
+        pass  # the course folder uses the toolkit's packages
+    elif args.catch_up_packages:
+        print(_course_packages.catch_up(root, clone, args.apply))
+    else:
+        pkgs = _course_packages.older(root, clone)
+        print(_course_packages.describe(pkgs))
+        if pkgs:
+            print(_course_packages.ASK)
 
     print("\nAGENTS.md:", end=" ")
     agents_status = apply_agents_md_step(root, clone, args.apply)

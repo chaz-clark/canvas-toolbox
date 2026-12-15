@@ -509,6 +509,8 @@ means no. Don't offer the whole set (`--allow-rules`) unless they ask for it, an
 add or widen a rule on your own judgment.
 If it says the **grading area** keeps out only the files it lists, ask the same way; on a
 yes, run it again with `--tighten-grading` (#659).
+If it says **the course folder's Python packages** are older than the toolkit's, ask the
+same way; on a yes, run it again with `--catch-up-packages --apply` (#858).
 If it says **update pings: not asked yet**, ask once per session in the words it gives; on a yes
 or a no run `cb_update_pings.py` with their answer. No answer means no, and never
 answer for them.
