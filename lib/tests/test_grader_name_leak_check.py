@@ -3,7 +3,8 @@
 Source: lib/tools/grader_name_leak_check.py (issue #94 — heuristic safety
 net for off-roster greeting-position names).
 
-These tests cover the PURE-LOGIC helper `heuristic_greeting_hits()` only.
+These tests cover the PURE-LOGIC helpers `heuristic_greeting_hits()` and
+`heuristic_name_spot_hits()` (#875), and `scan()`'s count.
 The CLI main() loop is exercised end-to-end via the existing sprint
 tests (gated on CANVAS_SANDBOX_ID) and via manual end-to-end runs.
 
@@ -17,6 +18,8 @@ PLACEHOLDER-NAME CONVENTION (per AGENTS.md → Working Style):
   them for real names.
 """
 import sys
+
+import pytest
 from pathlib import Path
 
 _TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
@@ -142,3 +145,56 @@ def test_main_flags_a_file_with_a_login_path(tmp_path, monkeypatch, capsys):
     assert "K-1: 1 home-folder path" in out.out
     assert "1 clean" in out.out and "1 path-flagged" in out.out
     assert "jdoe-fake" not in out.out + out.err
+
+
+# --- #875: names in other spots, roster or not (fake names) -------------------------
+from grader_name_leak_check import heuristic_name_spot_hits  # noqa: E402
+
+ROSTER = ["Zzannabelle", "Zzsmithers", "Zzannabelle Zzsmithers", "Dan", "Hill"]
+
+
+@pytest.mark.parametrize("text", [
+    "Hello everyone, my name is Zzann Zzsmyth and today",      # a transcript's spelling
+    "um so my name is [REDACTED] Zzsmyth and",                 # partly removed
+])
+def test_a_name_after_my_name_is_is_counted_without_a_known_names_list(text):
+    assert heuristic_name_spot_hits(text, []) >= 1
+
+
+@pytest.mark.parametrize("text", [
+    "Zzann [REDACTED], 5 out of 5",                            # self-rating
+    "presented by [REDACTED] Zzsmythers",
+    "Hi, I'm Zzann and this is our project",
+    "my name is zzannabel and",                                # lower case, near the list
+])
+def test_a_word_near_a_known_name_in_a_name_spot_is_counted(text):
+    assert heuristic_name_spot_hits(text, ROSTER) >= 1
+
+
+def test_a_short_form_opening_a_line_counts_when_near_a_roster_name():
+    text = "Zzann, my biggest suggestion is more examples."
+    assert heuristic_name_spot_hits(text, ROSTER) == 1
+    assert heuristic_name_spot_hits(text, []) == 0                 # no roster, no guess
+    assert heuristic_name_spot_hits("Zzanabele: great job", ROSTER) == 1   # misspelled
+
+
+@pytest.mark.parametrize("text", [
+    "Contact me at [REDACTED] Monday", "Email [REDACTED] Python questions",
+    "I worked with [REDACTED] Tuesday night", "Dear [REDACTED] Committee",
+    "my name's going to be on it", "I am Going to run it", "Dang, that failed",
+    "Hilly, the plot", "This is Spark",
+    "Overall, the lab went well.", "Step: load the data", "Thanks [REDACTED], see you",
+    "The [REDACTED] team met", "See [LINK REDACTED] Python docs", "my name is [REDACTED]",
+    "Note: this is the output", "[REDACTED] [REDACTED], 5 out of 5",
+])
+def test_ordinary_words_are_not_counted(text):
+    assert heuristic_name_spot_hits(text, ROSTER) == 0
+
+
+def test_the_scan_counts_it_as_heuristic_and_never_prints_the_word(tmp_path):
+    from grader_name_leak_check import scan
+    (tmp_path / "K-1.md").write_text("Zzann [REDACTED], 5 out of 5\n")
+    said, kinds = [], {}
+    c = scan({"K-1": "kc_1.md"}, tmp_path, ["Zzannabelle Zzsmithers"], set(), said.append, kinds)
+    assert c["heuristic"] == 1 and kinds == {"K-1": "heuristic"}
+    assert "Zzann" not in said[0] and "HEURISTIC" in said[0]
