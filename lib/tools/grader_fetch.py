@@ -114,6 +114,7 @@ except ImportError:
     def force_utf8_console() -> None:
         pass  # No-op if _env_loader not available
 import csv
+import html
 import json
 import os
 import re
@@ -1085,6 +1086,8 @@ def render_quiz_markdown(submission_data: list[dict], questions: dict, quiz_titl
         if not ans_text:
             ans_text = str(item.get("answer", "")).strip()
         ans_text = _FILE_LINK_RE.sub("[a file: see Files in this answer]", ans_text)
+        # a verifier opens a student's file for anyone holding it (an <img>, say): L55
+        ans_text = _VERIFIER_RE.sub(r"\g<k>removed", ans_text)
         parts.append("\n**Student answer:**\n")
         parts.append(ans_text if ans_text else "_(blank)_")
         if files.get(i):
@@ -1098,6 +1101,10 @@ def render_quiz_markdown(submission_data: list[dict], questions: dict, quiz_titl
 
 # #883: files a student attached to a Classic Quiz answer (a file-upload question's
 # attachment_ids) or linked in an essay answer (a Canvas file link).
+# The answer-file download a fetch log entry records; raise it when the download
+# gets files an earlier one missed, so folders fetched before get them (#891).
+ANSWER_FILES_CHECK = 2
+_VERIFIER_RE = re.compile(r"(?P<k>[?&](?:amp;)?(?:verifier|sf_verifier)=)[^&\"'\s<>]+", re.I)
 _FILE_LINK_RE = re.compile(
     r"<a\b[^>]*\bhref=[\"'](?P<href>[^\"']*/files/(?P<id>\d+)[^\"']*)[\"'][^>]*>.*?</a>",
     re.I | re.S)
@@ -1111,16 +1118,61 @@ def quiz_answer_file_ids(submission_data: list[dict], base: str = "") -> dict[in
     """{question number: [Canvas file id, …]} for the files attached to or linked in
     each answer, in order, each once. A link counts only when it is to this Canvas
     (a relative link, or `base`'s host): `/files/123` elsewhere isn't a Canvas file."""
-    host = urllib.parse.urlparse(base).netloc.lower()
     out: dict[int, list[str]] = {}
     for i, item in enumerate(submission_data or [], 1):
-        ids = [str(a).strip() for a in (item.get("attachment_ids") or [])]
-        for m in _FILE_LINK_RE.finditer(str(item.get("text") or "")):
-            if urllib.parse.urlparse(m.group("href")).netloc.lower() in ("", host):
-                ids.append(m.group("id"))
+        ids = [str(a).strip() for a in _flat(item.get("attachment_ids") or [])]
+        ids += [fid for fid, _ in _canvas_file_links(item, base)]
         ids = list(dict.fromkeys(a for a in ids if a.isdigit()))
         if ids:
             out[i] = ids
+    return out
+
+
+def _flat(ids) -> list:
+    """A file-upload answer's ids, flat: some Canvases send [["44"]] (#891)."""
+    out: list = []
+    for a in ids if isinstance(ids, list) else [ids]:
+        out += _flat(a) if isinstance(a, list) else [a]
+    return out
+
+
+def _canvas_file_links(item: dict, base: str, with_owner: bool = False) -> list:
+    """(file id, the link's access parameters) for each link to this Canvas's files
+    in an answer; with_owner adds whether it's in a user's own files (/users/:id/files).
+    A file in the student's own files opens for the instructor only with the link's
+    `verifier` (or `location`): without it Canvas answers 403 (#891, L55)."""
+    host = urllib.parse.urlparse(base).netloc.lower()
+    out: list = []
+    for m in _FILE_LINK_RE.finditer(str(item.get("text") or "")):
+        url = urllib.parse.urlparse(html.unescape(m.group("href")))
+        if url.netloc.lower() in ("", host):
+            q = urllib.parse.parse_qs(url.query)
+            params = {k: q[k][0] for k in ("verifier", "location") if q.get(k)}
+            mine = bool(re.match(r"/users/\d+/files/", url.path))
+            out.append((m.group("id"), params, mine) if with_owner else (m.group("id"), params))
+    return out
+
+
+def _refused_why(status: object, own: bool, linked_with_code: bool) -> str:
+    """Why a file couldn't be downloaded, in plain words, the code after."""
+    if status in (401, 403):
+        if own and not linked_with_code:
+            return ("Canvas didn't let your account open it: it's in the student's own files, "
+                    "and the link to it is missing the part that lets you open it; HTTP "
+                    f"{status}")
+        if own:
+            return f"Canvas didn't let your account open it: it's in the student's own files; HTTP {status}"
+        return f"Canvas didn't let your account open it; HTTP {status}"
+    return f"Canvas couldn't send it; HTTP {status}"
+
+
+def quiz_answer_file_access(submission_data: list[dict], base: str = "") -> dict[str, dict[str, str]]:
+    """{file id: the access parameters its link carries}, for the files linked with one."""
+    out: dict[str, dict[str, str]] = {}
+    for item in submission_data or []:
+        for fid, params in _canvas_file_links(item, base):
+            if params and fid not in out:
+                out[fid] = params
     return out
 
 
@@ -1149,6 +1201,9 @@ def fetch_answer_files(base: str, headers: dict, raw_dir: Path, prefix: str, uid
                              deid / "_REVIEW" / f"{_key_for(old.name, prefix.upper())}.md"):
                     copy.unlink(missing_ok=True)
             old.unlink()
+    access = quiz_answer_file_access(submission_data, base)
+    own = {fid for item in submission_data or [] for fid, _, mine in
+           _canvas_file_links(item, base, with_owner=True) if mine}
     for q, ids in quiz_answer_file_ids(submission_data, base).items():
         for n, fid in enumerate(ids):
             if n >= 26:
@@ -1157,7 +1212,7 @@ def fetch_answer_files(base: str, headers: dict, raw_dir: Path, prefix: str, uid
                 break
             try:
                 r = requests.get(f"{base}/api/v1/files/{fid}", headers=headers,
-                                 timeout=_TIMEOUT)
+                                 params=access.get(fid) or None, timeout=_TIMEOUT)
                 r.raise_for_status()
                 meta = r.json()
                 ext = _ext_from_url_or_filename("", str(meta.get("filename")
@@ -1173,10 +1228,10 @@ def fetch_answer_files(base: str, headers: dict, raw_dir: Path, prefix: str, uid
                 download_attachment(meta, headers, raw_dir / fname)
             except requests.HTTPError as e:
                 failed += 1
+                why = _refused_why(_http_status(e), fid in own, fid in access)
                 lines.setdefault(q, []).append(
-                    f"a file that couldn't be downloaded (HTTP {_http_status(e)}); "
-                    "open it in SpeedGrader")
-                print(f"  {uid}: Q{q} file — SKIP, HTTP {_http_status(e)}")
+                    f"a file that couldn't be downloaded ({why}); open it in SpeedGrader")
+                print(f"  {uid}: Q{q} file — SKIP ({why})")
                 continue
             except Exception as e:  # noqa: BLE001 - never a traceback with a name
                 failed += 1
@@ -1896,7 +1951,9 @@ def main() -> int:
             recorded_attempt = prior_entry.get("attempt")
             recorded_submitted_at = prior_entry.get("submitted_at")
             if (not args.force
-                    and prior_entry.get("answer_files_checked")   # #883: else fetch again
+                    # #883/#891: fetched by this version's answer-file download, every
+                    # file downloaded; else fetch again (True from 2.42.4-2.42.7 is 1)
+                    and prior_entry.get("answer_files_checked", 0) >= ANSWER_FILES_CHECK
                     and not needs_refetch(
                         out_path.exists(),
                         recorded_attempt, remote_attempt,
@@ -1904,11 +1961,13 @@ def main() -> int:
                     )):
                 skipped += 1
                 answer_files = list(prior_entry.get("files") or [fname])[1:]
+                checked = prior_entry["answer_files_checked"]
             else:
                 # #883: each answer's files first, so the .md can point to them
                 file_lines, answer_files, n_failed = fetch_answer_files(
                     base, headers, raw_dir, prefix, uid_s, sub_data or [])
                 files_failed += n_failed
+                checked = ANSWER_FILES_CHECK if not n_failed else 0   # a failed file: retry
                 try:
                     out_path.write_text(
                         render_quiz_markdown(sub_data or [], questions, quiz_title,
@@ -1930,7 +1989,7 @@ def main() -> int:
             fetch_log_data["entries"][uid_s] = {
                 "name": display_name,
                 "files": [fname, *answer_files],
-                "answer_files_checked": True,
+                "answer_files_checked": checked,
                 "answer_count": len(sub_data or []),
                 "submission_id": s.get("id"),
                 # Issue #103: record freshness signals for next-fetch comparison

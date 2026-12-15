@@ -78,7 +78,7 @@ def test_files_are_downloaded_and_named_by_key_and_question(tmp_path, monkeypatc
     assert failed == 1
     assert lines[1] == [f"`{key_for('kc3_900003_q1a.html', 'KC3')}` (a .html file, de-identified)",
                         f"`{key_for('kc3_900003_q1b.qmd', 'KC3')}` (a .qmd file, de-identified)"]
-    assert "HTTP 403" in lines[2][0] and "SpeedGrader" in lines[2][0]
+    assert "didn't let your account open it" in lines[2][0] and "SpeedGrader" in lines[2][0]
     out = capsys.readouterr().out
     assert "zzfakeann" not in out and "template" not in out
 
@@ -180,7 +180,7 @@ def test_a_quiz_fetch_writes_the_answer_files_and_logs_them(quiz_fetch):
     assert raw == ["kc3_900003.md", "kc3_900003_q1a.html", "kc3_900003_q1b.qmd"]
     log = json.loads((cd / ".fetch_log.json").read_text())
     assert log["entries"]["900003"]["files"] == raw
-    assert log["entries"]["900003"]["answer_files_checked"] is True
+    assert log["entries"]["900003"]["answer_files_checked"] == gf.ANSWER_FILES_CHECK
 
 
 def test_a_folder_fetched_before_answer_files_gets_them(quiz_fetch):
@@ -206,3 +206,82 @@ def test_a_new_quiz_says_plainly_it_cant(quiz_fetch, capsys):
     assert go(meta) == 2
     err = capsys.readouterr().err
     assert "New Quiz" in err and "SpeedGrader" in err and "nothing was downloaded" in err
+
+
+# --- #891: a file in the student's own files opens only with its link's verifier ---
+
+def test_nested_file_upload_ids_are_read():
+    assert gf.quiz_answer_file_ids([{"attachment_ids": [["44"]]}]) == {1: ["44"]}
+
+
+def test_a_links_verifier_is_kept_for_the_download(tmp_path, monkeypatch):
+    href = "/users/900003/files/777/download?verifier=fakeVER&amp;wrap=1"
+    data = [{"text": f'<a href="{href}">zzfakeann.html</a>'}]
+    assert gf.quiz_answer_file_access(data, "https://canvas.invalid") == {"777": {"verifier": "fakeVER"}}
+    seen = {}
+
+    def get(url, params=None, **k):
+        seen[url.rsplit("/", 1)[1]] = params
+        if not (params or {}).get("verifier"):
+            return _R({}, 403)
+        return _R({"filename": "zzfakeann.html", "url": "u", "body": "<p>x</p>"})
+    monkeypatch.setattr(gf.requests, "get", get)
+    monkeypatch.setattr(gf, "download_attachment",
+                        lambda meta, h, path: path.write_text(meta["body"]) or 1)
+    raw = tmp_path / "submissions_raw"
+    raw.mkdir()
+    lines, written, failed = gf.fetch_answer_files("https://canvas.invalid", {}, raw, "kc3",
+                                                   "900003", data)
+    assert seen["777"] == {"verifier": "fakeVER"} and failed == 0
+    assert written == ["kc3_900003_q1.html"]
+
+
+def test_a_refused_file_says_why_in_plain_words(tmp_path, monkeypatch, capsys):
+    _files(monkeypatch, {"501": 403})
+    raw = tmp_path / "submissions_raw"
+    raw.mkdir()
+    lines, _, failed = gf.fetch_answer_files("https://canvas.invalid", {}, raw, "kc3", "900003",
+                                             [{"attachment_ids": ["501"]}])
+    assert failed == 1                       # a file-upload answer: no claim about where it is
+    assert "didn't let your account open it" in lines[1][0]
+    assert "own files" not in lines[1][0] and lines[1][0].index("Canvas") < lines[1][0].index("HTTP")
+
+
+def test_a_refused_linked_file_never_shows_its_verifier(tmp_path, monkeypatch, capsys):
+    href = "https://canvas.invalid/users/900003/files/778/download?verifier=fakeVER"
+    data = [{"text": f'<p><a href="{href}">zzfakeann.html</a>'
+                     f'<img src="/users/900003/files/779/preview?verifier=fakeVER2"></p>'}]
+    _files(monkeypatch, {"778": 403})
+    raw = tmp_path / "submissions_raw"
+    raw.mkdir()
+    lines, _, failed = gf.fetch_answer_files("https://canvas.invalid", {}, raw, "kc3", "900003", data)
+    assert failed == 1 and "student's own files" in lines[1][0]
+    assert "missing the part" not in lines[1][0]        # its link had the verifier
+    md = gf.render_quiz_markdown(data, {}, "KC3", files=lines)
+    out = capsys.readouterr().out
+    for text in (out, " ".join(lines[1]), md):
+        assert "fakeVER" not in text
+
+
+@pytest.mark.parametrize("prior", [True, 0])   # 2.42.4-2.42.7's mark; a file that failed
+def test_a_student_checked_by_an_older_download_or_with_a_failed_file_is_fetched_again(
+        quiz_fetch, prior):
+    go, cd = quiz_fetch
+    sub = {"user_id": 900003, "workflow_state": "submitted", "submitted_at": "2026-12-01",
+           "attempt": 1, "submission_data": DATA[:1], "user": {"display_name": "Zz Fake"}}
+    raw = cd / "submissions_raw"
+    raw.mkdir(parents=True)
+    (raw / "kc3_900003.md").write_text("old")
+    (cd / ".fetch_log.json").write_text(json.dumps({"entries": {"900003": {
+        "files": ["kc3_900003.md"], "attempt": 1, "submitted_at": "2026-12-01",
+        "answer_files_checked": prior}}}))
+    files = {"501": {"filename": "a.html", "url": "u", "body": "x"}, "502": 403}
+    go({"name": "KC3", "quiz_id": 9, "submission_types": ["online_quiz"]}, [sub], files)
+    assert (raw / "kc3_900003_q1a.html").exists()
+    log = json.loads((cd / ".fetch_log.json").read_text())
+    assert log["entries"]["900003"]["answer_files_checked"] == 0      # 502 failed: next run retries
+    files["502"] = {"filename": "b.qmd", "url": "u", "body": "y"}
+    go({"name": "KC3", "quiz_id": 9, "submission_types": ["online_quiz"]}, [sub], files)
+    assert (raw / "kc3_900003_q1b.qmd").exists()
+    log = json.loads((cd / ".fetch_log.json").read_text())
+    assert log["entries"]["900003"]["answer_files_checked"] == gf.ANSWER_FILES_CHECK
