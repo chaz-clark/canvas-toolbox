@@ -41,7 +41,8 @@ class _R:
 
 
 def test_file_ids_come_from_attachments_and_file_links():
-    assert gf.quiz_answer_file_ids(DATA) == {1: ["501", "502"], 2: ["555"]}
+    assert gf.quiz_answer_file_ids(DATA, "https://canvas.invalid") == {1: ["501", "502"],
+                                                                        2: ["555"]}
     dup = [{"text": LINK + LINK, "attachment_ids": ["555", "x"]}]
     assert gf.quiz_answer_file_ids(dup) == {1: ["555"]}
 
@@ -90,6 +91,40 @@ def test_a_file_type_no_format_adapter_reads_is_left_in_canvas(tmp_path, monkeyp
     assert written == ["kc3_900003_q1b.pdf"] and failed == 0
     assert "a .png file the toolkit can't de-identify" in lines[1][0]
     assert not (tmp_path / "kc3_900003_q1a.png").exists()
+
+
+@pytest.mark.parametrize("filename", ["Ann.Zzfake", "Lab 3 by Ann Zzfake", "x.zzfakeann"])
+def test_a_file_type_from_a_students_filename_is_never_shown(tmp_path, monkeypatch, capsys,
+                                                             filename):
+    _files(monkeypatch, {"501": {"filename": filename, "url": "u", "body": "x"},
+                         "502": {"filename": "a.pdf", "url": "u", "body": "x"}})
+    lines, _, _ = gf.fetch_answer_files("https://canvas.invalid", {}, tmp_path,
+                                        "kc3", "900003", DATA[:1])
+    assert lines[1][0].startswith("a file of another type")
+    out = capsys.readouterr().out + "".join(lines[1])
+    assert "zzfake" not in out.lower() and "ann" not in out.lower()
+    assert gf._ext_from_url_or_filename("", filename) == "bin"
+
+
+def test_a_link_off_canvas_isnt_a_canvas_file():
+    off = [{"text": '<a href="https://elsewhere.invalid/files/777">x</a>'
+                    '<a href="/courses/1/files/778/download">y</a>'}]
+    assert gf.quiz_answer_file_ids(off, "https://canvas.invalid") == {1: ["778"]}
+
+
+def test_a_refetch_removes_the_earlier_attempts_answer_files(tmp_path, monkeypatch):
+    raw, deid = tmp_path / "submissions_raw", tmp_path / "submissions_deid"
+    raw.mkdir(); deid.mkdir()
+    (raw / "kc3_900003_q1a.html").write_text("old")
+    (raw / "kc3_900003_q1b.qmd").write_text("old")
+    (raw / "kc3_900003.md").write_text("quiz")
+    old_copy = deid / f"{key_for('kc3_900003_q1a.html', 'KC3')}.md"
+    old_copy.write_text("old copy")
+    _files(monkeypatch, {"501": {"filename": "a.html", "url": "u", "body": "new"}})
+    gf.fetch_answer_files("https://canvas.invalid", {}, raw, "kc3", "900003",
+                          [{"attachment_ids": ["501"]}])
+    assert sorted(p.name for p in raw.iterdir()) == ["kc3_900003.md", "kc3_900003_q1.html"]
+    assert not old_copy.exists()
 
 
 def test_the_quiz_file_points_to_each_answers_files_without_the_link_text():
@@ -145,6 +180,22 @@ def test_a_quiz_fetch_writes_the_answer_files_and_logs_them(quiz_fetch):
     assert raw == ["kc3_900003.md", "kc3_900003_q1a.html", "kc3_900003_q1b.qmd"]
     log = json.loads((cd / ".fetch_log.json").read_text())
     assert log["entries"]["900003"]["files"] == raw
+    assert log["entries"]["900003"]["answer_files_checked"] is True
+
+
+def test_a_folder_fetched_before_answer_files_gets_them(quiz_fetch):
+    go, cd = quiz_fetch
+    sub = {"user_id": 900003, "workflow_state": "submitted", "submitted_at": "2026-12-01",
+           "attempt": 1, "submission_data": DATA[:1], "user": {"display_name": "Zz Fake"}}
+    raw = cd / "submissions_raw"
+    raw.mkdir(parents=True)
+    (raw / "kc3_900003.md").write_text("old")
+    (cd / ".fetch_log.json").write_text(json.dumps({"entries": {"900003": {
+        "files": ["kc3_900003.md"], "attempt": 1, "submitted_at": "2026-12-01"}}}))
+    go({"name": "KC3", "quiz_id": 9, "submission_types": ["online_quiz"]}, [sub],
+       {"501": {"filename": "a.html", "url": "u", "body": "x"},
+        "502": {"filename": "b.qmd", "url": "u", "body": "y"}})
+    assert (raw / "kc3_900003_q1a.html").exists()
     assert key_for("kc3_900003_q1a.html", "KC3") in (cd / "submissions_raw" / "kc3_900003.md").read_text()
 
 
@@ -154,4 +205,4 @@ def test_a_new_quiz_says_plainly_it_cant(quiz_fetch, capsys):
             "external_tool_tag_attributes": {"url": "https://x.quiz-lti.invalid/launch"}}
     assert go(meta) == 2
     err = capsys.readouterr().err
-    assert "New Quiz" in err and "SpeedGrader" in err and "Nothing was downloaded" in err
+    assert "New Quiz" in err and "SpeedGrader" in err and "nothing was downloaded" in err
