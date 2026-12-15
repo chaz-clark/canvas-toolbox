@@ -65,10 +65,11 @@ from pathlib import Path
 # student's card (L39). Without requests (cb_update run without the toolkit's
 # libraries, #560) there is nothing to read with, so nothing to install.
 try:
-    from _everyone_card import install as _install_everyone_card
+    import requests as _requests  # noqa: F401
 except ImportError:
     pass
 else:
+    from _everyone_card import install as _install_everyone_card  # missing = an error
     _install_everyone_card()
 
 

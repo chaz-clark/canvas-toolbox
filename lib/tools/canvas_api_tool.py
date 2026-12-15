@@ -31,6 +31,10 @@ import anthropic
 import requests
 from bs4 import BeautifulSoup
 
+import _everyone_card  # #894: assignment reads get the Everyone card (L39)
+
+_everyone_card.install()
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------

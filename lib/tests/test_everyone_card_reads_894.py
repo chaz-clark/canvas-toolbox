@@ -25,6 +25,7 @@ B = "https://canvas.invalid/api/v1"
 @pytest.mark.parametrize("url", [
     f"{B}/courses/5/assignments", f"{B}/courses/5/assignments/77",
     f"{B}/courses/5/assignment_groups", f"{B}/courses/sis_course_id:X/assignments/77/",
+    f"{B}/courses/5/assignment_groups/3/assignments",
 ])
 def test_assignment_reads_get_the_everyone_card(url):
     assert ec.wants_everyone_card("GET", url, None)
@@ -77,9 +78,13 @@ def test_install_wraps_once():
 
 # --- every tool that reads assignments loads _env_loader (or _everyone_card) ---
 
-READ = re.compile(r"""/(?:assignments(?:/\{[^}]+\})?|assignment_groups)["'?]""")
+# any string naming these paths, however the URL is built ("/assignments/" + id,
+# "%s/assignments", "assignments", a discussion's embedded assignment)
+READ = re.compile(r"""["'][^"'\n]*\b(?:assignments|assignment_groups|discussion_topics)\b""")
 LOADS = re.compile(r"^\s*(?:from|import)\s+_(?:env_loader|everyone_card)\b", re.M)
-NOT_CANVAS = {"_course_loader.py": "reads the course folder's saved files, not Canvas"}
+NOT_CANVAS = {"_course_loader.py": "reads the course folder's saved files, not Canvas",
+              "_folders.py": "names course folders; the word is in a message",
+              "grade_guardian.py": "a hook: matches commands and reads the saved index"}
 
 
 def test_every_tool_that_reads_assignments_installs_the_everyone_card():
@@ -90,11 +95,25 @@ def test_every_tool_that_reads_assignments_installs_the_everyone_card():
         if name in NOT_CANVAS or name in loads or not READ.search(src):
             continue
         # a helper module is covered by the tools that import it
-        importers = [n for n, s in srcs.items()
-                     if re.search(rf"^\s*(?:from|import)\s+{Path(name).stem}\b", s, re.M)]
+        importers = [n for n, s in srcs.items() if n != name
+                     and re.search(rf"^\s*(?:from|import)\s+{Path(name).stem}\b", s, re.M)]
         if importers and all(n in loads for n in importers):
             continue
         bad.append(name)
     assert not bad, ("These read a course's assignments without loading _env_loader, so a "
                      "read can return one student's card as everyone's (L39, #894): "
                      + ", ".join(sorted(bad)))
+
+
+def test_a_discussions_dates_come_from_its_assignment_read(monkeypatch):
+    """A discussion's own read gives one student's card in `assignment` (local Canvas,
+    2026-12-15), whatever it's asked; its assignment read gives the Everyone card."""
+    import blueprint_sync as bs
+    reads = {"/courses/1/discussion_topics/6": {
+                 "id": 6, "title": "D", "assignment_id": 154,
+                 "assignment": {"due_at": "2027-01-10T06:59:00Z", "lock_at": None}},
+             "/courses/1/assignments/154": {
+                 "due_at": "2026-12-20T06:59:00Z", "lock_at": "2026-12-21T06:59:00Z"}}
+    monkeypatch.setattr(bs, "_get", lambda path, params=None: reads[path])
+    d = bs._pull_discussion("1", 6)
+    assert (d["due_at"], d["lock_at"]) == ("2026-12-20T06:59:00Z", "2026-12-21T06:59:00Z")

@@ -21,7 +21,8 @@ import urllib.parse
 import requests
 
 PARAM = "override_assignment_dates"
-_PATH = re.compile(r"/api/v1/courses/[^/]+/(?:assignments|assignment_groups)(?:/\d+)?/?$")
+_PATH = re.compile(r"/api/v1/courses/[^/]+/(?:assignments(?:/\d+)?"
+                   r"|assignment_groups(?:/\d+(?:/assignments)?)?)/?$")
 
 
 def wants_everyone_card(method: str, url: str, params) -> bool:

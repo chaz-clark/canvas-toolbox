@@ -49,6 +49,8 @@ def test_a_child_process_cannot_read_the_token_file(tmp_path):
     tools = tmp_path / "tools"            # a copy, so no .env above it is found
     tools.mkdir()
     shutil.copy(Path(_env_loader.__file__), tools / "_env_loader.py")
+    shutil.copy(Path(_env_loader.__file__).with_name("_everyone_card.py"),
+                tools / "_everyone_card.py")    # _env_loader installs it (#894)
     work = tmp_path / "work"
     work.mkdir()
     out = subprocess.run(

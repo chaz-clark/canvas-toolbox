@@ -46,8 +46,6 @@ import time
 from typing import Optional
 
 import _canvas_retry as _cr  # Canvas's slow-down answer, 429 or its throttle 403 (#574)
-import _everyone_card  # #894: assignment reads get the Everyone card (L39)
-_everyone_card.install()
 
 _TIMEOUT = 30
 _MAX_RETRIES = 3
