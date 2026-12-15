@@ -194,7 +194,10 @@ def plan_rubric_marks(rows, index, current_by_uid, canvas_rubric, cells_by_key):
                     fatal.append(f"user {uid}: this assignment grades from its rubric, so a "
                                  f"new grade needs new marks. The marks in Canvas add up to "
                                  f"{pts(sum(p for _, p in now.values()))} ({before}). Give the "
-                                 f"marks that make {grade}, one column per criterion.")
+                                 f"marks that make {grade}, one column per criterion. If "
+                                 "no marks can make it because the rubric is out of date, "
+                                 "rubric_grading_off.py stops the assignment grading from it "
+                                 "(on the instructor's yes).")
             else:
                 out.append((raw_key, grade, comment))
             continue

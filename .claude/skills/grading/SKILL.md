@@ -235,6 +235,14 @@ grades immediately) — only when the instructor asks for that. Never add either
   cells blank (keep the column): each becomes the marks' sum. A grade alone stops and shows the sum the marks in
   Canvas give; ask the instructor which marks change. Show them the marks before and
   after from the preview before the update.
+- **A score no marks can make: the rubric is out of date (#871).** When the instructor
+  wants a score the rubric's ratings can't add up to (the rubric no longer fits what
+  the work is graded on), ask whether to stop the assignment grading from its rubric:
+  `rubric_grading_off.py --assignment-id <id>` (preview) → `--apply`. The rubric and the
+  marks stay, visible to students as feedback; their total may no longer match the
+  score, so tell the instructor. It adds a card to the improvement board to update the
+  rubric after grading, and the rubric coverage audit lists the assignment as missing a
+  rubric until then. Then the correction goes through as a grade alone.
 - **A group member's own grade on a shared group grade is refused (#677).** Canvas
   gives a grade sent for any member to the whole group, so the update stops before
   anything is sent and names the member. Ask the instructor: clear that grade (they get
@@ -472,6 +480,7 @@ grade displays as a letter is refused with the reason, and nothing changes.
 | Re-grade a resubmission | add `--regrade` |
 | Update the "your grade" column | `grader_standing.py --csv <f> --assignment-id <id> --update` |
 | Correct already-graded grades to exact values (up or down) | `grader_correct.py --csv <f> --assignment-id <id>` (preview) → `--update --allow-change` |
+| Stop an assignment grading from its out-of-date rubric (board card added) | `rubric_grading_off.py --assignment-id <id>` (preview) → `--apply` |
 | Bring an assignment's Canvas rubric into `RUBRIC.md` | `grader_rubric_fetch.py --assignment-id <id> --challenge-dir grading/<name>` (preview) → `--apply` |
 | Rebuild the de-id master | `build_deid_master.py --force` |
 | Mirror the live gradebook locally (feeds standing/reconcile) | `grader_fetch_gradebook.py` |
@@ -524,6 +533,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `grader_term_banks.py` | Builds the words a student might use for each rubric criterion, so the grader doesn't miss work that's there. | doesn't | no |
 | `local_feedback_join.py` | Adds student names to drafted feedback, local only, for a course with no Canvas connection. | doesn't | no |
 | `peer_review_summary.py` | Shows the average points each student's peers gave them on a peer-review rubric, without changing Canvas. | doesn't | no |
+| `rubric_grading_off.py` | Stops an assignment grading from its out-of-date rubric, so a corrected score can be any value, and puts updating the rubric on the improvement board. | directly in Canvas | yes |
 | `submission_history_fetch.py` | Lists every attempt each student made on an assignment. | doesn't | no |
 | `sync_grading_protocol.py` | Makes sure the course folder's rules point the AI to the grading protocol, so every grading session follows it. | doesn't | yes |
 <!-- /canvas-toolbox:tools -->

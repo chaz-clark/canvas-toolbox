@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.0
+- When a rubric is out of date and a corrected score is one its ratings can't add up to, the AI can stop that assignment grading from its rubric, on your yes, so grading can go on. The rubric and the marks already given stay, visible to students. A card goes on your course's improvement board to update the rubric after grading, and the rubric audit lists the assignment as missing a rubric until then.
+
 ## 2.41.8
 - After a toolkit update that changes the way names are removed from student work, the update checks the copies already de-identified in your grading folders (counts only) and, on your yes, de-identifies just the flagged ones again from the downloads, keeping their de-id keys and any copy you fixed by hand.
 

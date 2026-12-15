@@ -1581,6 +1581,7 @@ CANVAS_WRITERS = {
     "new_quiz_crud_probe.py": ("--apply",), "peer_review_assign.py": ("--apply",),
     "peer_review_schedule.py": ("--apply",), "peer_review_setup.py": ("--apply",),
     "rubric_clone_without_criterion.py": ("--apply",), "rubric_recommender.py": ("--apply",),
+    "rubric_grading_off.py": ("--apply",),
     "sandbox_new_quiz_fixtures.py": ("--apply",),
     "sandbox_rubric_fixtures.py": ("--apply", "--teardown"),
     "student_late_accommodation.py": ("--apply",), "student_quiz_time_extension.py": ("--apply",),
@@ -1791,6 +1792,9 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
             return (f"Create a grading scheme in {c} and use it on the chosen assignments.",
                     "Students see those assignments' grades shown in the scheme right away.")
         return (f"Create a grading scheme in {c}.", "Students see no change until it's used.")
+    if name == "rubric_grading_off.py":
+        return (f"Stop the chosen assignments in {c} grading from their rubric.",
+                "Students still see the rubric and their marks, and their grades don't change.")
     if name == "rubric_clone_without_criterion.py":
         return (f"Give some assignments in {c} a copy of their shared rubric without one "
                 "criterion.", "Students see the new rubric on those assignments right away.")

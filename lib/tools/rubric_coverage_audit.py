@@ -23,6 +23,10 @@ Classifications per assignment:
                           (rubric optional; surfaced for review)
   - has_rubric          — assignment carries a graded rubric (no gap)
 
+  An assignment whose rubric doesn't grade and that an open card on the course's
+  improvement board marks "rubric out of date" (rubric_grading_off.py, #871) is
+  counted as missing_rubric, tagged with its card, until the rubric is updated.
+
 Endpoints used (all GET, read-only):
   GET /courses/:id?include[]=total_students    (safety guard, advisory)
   GET /courses/:id/blueprint_subscriptions     (safety guard, advisory)
@@ -80,6 +84,7 @@ import requests
 from dotenv import load_dotenv
 
 import canvas_course_guard as guard
+from _rubric_out_of_date import BOARD, open_cards
 from __toolbox_version__ import __version__
 
 # ~/.canvas/config holds the shared, rotating token and ONLY _env_loader
@@ -271,6 +276,22 @@ def classify(assignment: dict) -> str:
     return MISSING_RUBRIC
 
 
+def move_out_of_date(buckets: dict[str, list[dict]], cards: dict[int, str]) -> None:
+    """An assignment whose rubric doesn't grade and that an open board card marks out
+    of date (#871) is missing a rubric until the rubric is updated; it is tagged
+    with its card. A rubric that doesn't grade by design has no card and stays."""
+    keep, moved = [], []
+    for a in buckets[DECORATIVE_RUBRIC]:
+        card = cards.get(int(a.get("id") or 0))
+        if card:
+            a["_out_of_date"] = card
+            moved.append(a)
+        else:
+            keep.append(a)
+    buckets[DECORATIVE_RUBRIC] = keep
+    buckets[MISSING_RUBRIC][:0] = moved   # first, so a short listing shows them
+
+
 # ---------------------------------------------------------------------------
 # Rendering
 # ---------------------------------------------------------------------------
@@ -291,6 +312,11 @@ def _summary_lines(buckets: dict[str, list[dict]]) -> list[str]:
     return out
 
 
+def _out_of_date_note(a: dict) -> str:
+    card = a.get("_out_of_date")
+    return f"  — rubric out of date, not grading; on the board as {card}" if card else ""
+
+
 def _bucket_lines(
     title: str, bucket: list[dict], mod_idx: dict[int, str],
     detailed: bool,
@@ -302,7 +328,7 @@ def _bucket_lines(
         for a in bucket[:10]:
             name = a.get("name") or "<untitled>"
             pts = a.get("points_possible")
-            out.append(f"  • {name}  ({pts} pts)")
+            out.append(f"  • {name}  ({pts} pts){_out_of_date_note(a)}")
         if len(bucket) > 10:
             out.append(f"  … and {len(bucket) - 10} more (use --detailed to see all)")
         return out
@@ -312,7 +338,7 @@ def _bucket_lines(
         pts = a.get("points_possible")
         sub_types = ",".join(a.get("submission_types") or []) or "<none>"
         loc = mod_idx.get(a.get("id"), "<not in any module>")
-        out.append(f"  • {name}")
+        out.append(f"  • {name}{_out_of_date_note(a)}")
         out.append(f"      id={a.get('id')}  points={pts}  submission_types=[{sub_types}]")
         out.append(f"      module: {loc}")
         rs = a.get("rubric_settings") or {}
@@ -388,6 +414,7 @@ def _render_json(
             "module_location": mod_idx.get(a.get("id")),
             "use_rubric_for_grading": a.get("use_rubric_for_grading"),
             "rubric_id": (a.get("rubric_settings") or {}).get("id"),
+            "rubric_out_of_date_card": a.get("_out_of_date"),
         }
     return {
         "tool": "rubric_coverage_audit",
@@ -474,6 +501,9 @@ def main() -> None:
     ap.add_argument("--course-dir", default=None,
                     help="Folder to read (implies --local). Default: Canvas's copy, canvas-copy/ "
                          "(course/ by the old names)")
+    ap.add_argument("--board", default=BOARD,
+                    help=f"the course's improvement board (default {BOARD}); an assignment an "
+                         "open card marks 'rubric out of date' counts as missing a rubric (#871)")
     args = ap.parse_args()
 
     use_local = args.local or bool(args.course_dir) or _is_offline()
@@ -535,6 +565,7 @@ def main() -> None:
     }
     for a in assignments:
         buckets[classify(a)].append(a)
+    move_out_of_date(buckets, open_cards(Path(args.board)))
 
     # Module location index (best-effort). Always fetch for JSON output
     # (downstream consumers may want it); for prose only fetch when --detailed.
