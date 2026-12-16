@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.9
+- When one student has their own dates on an assignment (a late grace, say), the toolkit no longer mistakes them for the whole class's. Refreshing the course from Canvas keeps the class's dates, so a later update to Canvas can't hand that student's dates to everyone.
+
 ## 2.42.8
 - Downloading a Classic Quiz's answers now gets the files students linked from their own Canvas files and the files they uploaded to a file-upload question; before, these were refused or missed. A file Canvas still won't open says why in plain words. A quiz you already downloaded gets the missed files the next time you download it.
 

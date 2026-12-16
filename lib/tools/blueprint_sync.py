@@ -297,6 +297,11 @@ def _pull_discussion(course_id: str, topic_id: int) -> Optional[dict]:
     if not data or isinstance(data, list):
         return None
     assignment = data.get("assignment") or {}
+    if data.get("assignment_id"):
+        # A discussion's own read gives one student's Assign-to card as its dates,
+        # whatever it's asked; the assignment read gives the Everyone card (#894, L39).
+        own = _get(f"/courses/{course_id}/assignments/{data['assignment_id']}")
+        assignment = own if isinstance(own, dict) else {}
     return {
         "canvas_id": data.get("id"),
         "title": data.get("title"),

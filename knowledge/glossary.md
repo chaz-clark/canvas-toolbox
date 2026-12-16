@@ -793,6 +793,13 @@ _Avoid_: Shift, extension (alone), late grace (that keeps the due date)
 Canvas's setting for who gets an assignment: everyone, or only the students in its overrides, with each override's dates. `assign_to_report.py` shows it, counting students.
 _Avoid_: Visibility, differentiation
 
+**Assign-to card**:
+One box in Canvas's "Assign to" for an assignment: the Everyone card, or an override (a section's, a group's, some students'). Say "Assign-to card": a bare "card" is a card on the improvement board.
+
+**Everyone card**:
+The assignment's own dates under "Assign to": what every student not in an override gets. A class change edits the Everyone card; a student's accommodation is always its own override, a new Assign-to card. One Assign-to card's dates are never the class's: the toolkit reads the Everyone card with `override_assignment_dates=false` (L39, #894).
+_Avoid_: Base dates, default dates
+
 **Override**:
 A set of dates on an assignment that applies to one student, a section, a group, or the whole course instead of the assignment's own; Canvas sets it under "Assign to". A section's override covering every student, or the whole course's, leaves the assignment's own dates to no one (`assign_to_dates.py --remove-whole-course-override` removes one). An unassign override takes the work away from the students in it. Not the word for getting past a check: say what is allowed, as the `--allow-*` flags do.
 _Avoid_: Exception
