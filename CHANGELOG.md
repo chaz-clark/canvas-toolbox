@@ -14,6 +14,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Fixed
+- **The color-only check reads the text's own color (2.42.14, #823).** `accessibility_audit`'s WCAG 1.4.1 check matched `color:` inside `background-color:`, and its "red-ish" pattern took any color starting `ff`, white included, so a white card holding "must" or "note" was a HIGH finding. It now reads only the text's `color:` and counts a color as a signal when it's a clear red, orange, yellow or green (hue, saturation and brightness from hex, `rgb()`/`rgba()` or a named color); white, near-white, grey, black and blue aren't. On 95 real course pages: 18 findings before, all white, and 0 after.
 - **Quiz answer file links written other ways are found (2.42.13, #891 follow-up).** A Classic Quiz answer's link to a Canvas file was found only with a quoted `href` naming `/files/<id>`. It is now found with an unquoted `href`, or when only Canvas's `data-api-endpoint` names the file (the access code still comes from the `href`). Such files download, and the quiz page shows the link as a file, as for the others. A link to another site's `/files/` is still left alone for downloading.
 
 ### Changed
