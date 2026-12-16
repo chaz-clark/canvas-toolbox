@@ -13,6 +13,9 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ## [Unreleased]
 
+### Changed
+- **The rules say how Assign-to cards are used (2.42.12, #894 ask 4).** The course-build skill: a class change edits the Everyone card (the item's dates in the course folder, then an update); the other Assign-to cards keep their dates unless the instructor wants them moved (`assign_to_dates.py`); one card's dates are never reported as the class's. The accommodations skill: an accommodation is its own Assign-to card, never the Everyone card or a shared one; a change meant for everyone is a class change, not an accommodation.
+
 ### Fixed
 - **A file link's access code is removed from every de-identified copy (2.42.11).** A link to a file in a student's own Canvas files carries an access code; 2.42.8 (#891) removed it from the quiz page only. `redact_handle_urls`, the link step all seven de-identifiers run (comments, databricks, docx, jupyter, pdf, text, xlsx), now removes the code and keeps the rest of the link (`VERIFIER_RE`, shared with the quiz page). The name check flags a copy still holding one (counted with profile links, never echoed), and not one whose code is already removed (a copy with a greeting-position word and a link is offered the redo too). The code is found where a PDF breaks the line after `?`, in HTML entities, JSON's `\u0026` and percent-encoded inside another link. Comment copies (`_comments.json`) aren't in a folder's key map, so the recheck can't see them: download the comments again to clean an older one, and `deid_recheck.SCRUB_VERSION` is 2.42.11, so each course's next update offers to de-identify such copies again.
 

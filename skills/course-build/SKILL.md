@@ -48,9 +48,17 @@ no Until has no Until). No `assign_to` means its cards weren't read (an ungraded
 a refresh before 2.42.10, or a read that failed), not that there are none. Read it before
 saying when work is due or open: a student in another Assign-to card gets that card's
 dates. An update never sends `assign_to`, and an Assign-to card added in Canvas since
-the refresh doesn't stop the update. To change the dates on every Assign-to card, use
-`assign_to_dates.py`; to give one student their own dates, the accommodations tools
-(a new Assign-to card, never the Everyone card).
+the refresh doesn't stop the update.
+
+**A class change edits the Everyone card; an accommodation is its own Assign-to card.**
+A change for the whole class (a new due date, a later Until for everyone) goes on the
+Everyone card: edit the item's dates in the course folder and update Canvas. The other
+Assign-to cards keep their own dates; say so, and if the instructor wants them moved
+too, `assign_to_dates.py` changes every card (it never makes a student's earlier).
+A change for one student or a few is never a class change: it's their own Assign-to
+card, made with the accommodations tools, never the Everyone card. Never report one
+Assign-to card's dates as the class's: "due Jan 10" for the class, when only one
+student's card says Jan 10, is the mistake this rule exists for.
 
 **Don't let changes sit (#805).** At a natural break in the work (a module's edits
 finished, a step of the plan done), run `update_reminder.py --check`; at the start of a
