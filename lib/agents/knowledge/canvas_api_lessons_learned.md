@@ -826,6 +826,18 @@ When building a new Canvas-touching tool, run through this checklist:
 
 ---
 
+### L56 — A Classic question bank can be read with a token but not changed
+
+**What Canvas does:** `GET /api/v1/question_banks?context_type=Course&context_id=:id` lists a course's banks, and `GET /api/v1/question_banks/:id/questions` (paged) returns each question in the quiz-question shape (`question_text`, `answers`, comments). A teacher's token reads both. `GET /api/v1/courses/:cid/quizzes/:qid/groups` lists a quiz's question groups wrapped as `{"quiz_groups": [...]}`, each with the `assessment_question_bank_id` it draws from. A question is changed only through the page route Canvas's own screens use (`PUT /courses/:cid/question_banks/:bid/assessment_questions/:id`). Canvas takes an access token only on `/api/` routes (`AuthenticationMethods#load_pseudonym_from_access_token`), so that route answers 422 and changes nothing. No API or GraphQL route writes a bank question.
+
+**Why it matters:** a broken link in a banked question can be found by a tool but must be fixed in Canvas, by the instructor. A fix in the bank reaches every quiz whose question group draws from it. A quiz's own question is a separate copy, kept in Canvas's "Unfiled Questions" bank too, and a fix in a bank doesn't change it. Canvas updates that Unfiled copy only while it's tied to the quiz question (`AssessmentQuestion#editable_by?`), so it can keep the old text after the quiz is fixed. A quiz's group can draw from a bank outside the course (an account's bank); the bank list for the course doesn't include it.
+
+**How the toolkit handles it:** `question_bank_find.py` reads every bank (and any outside bank a quiz draws from, if the account can) and every Classic Quiz's own questions and groups, finds text in them as stored and as a student reads it (`&amp;` as `&`), marks an Unfiled Questions hit as a quiz's copy, and links to the bank or quiz in Canvas for the fix; `--save` writes the banks to `canvas-copy/question_banks/`, which a refresh leaves. It changes nothing in Canvas.
+
+**Provenance:** a course, 2026-12-15: a broken dataset link in a banked coding-challenge question, fixed by hand. Local Canvas, 2026-12-16, a fake bank and a quiz drawing from it: both reads worked with a fake teacher's token, and the page route answered 422 with the question unchanged. Issue #888. Not yet checked on a hosted Canvas: an older one may not have the groups list, and the tool then says so.
+
+---
+
 ## References
 
 Full provenance per fact in the frontmatter's `provenance.sources` — each lesson cites its discovery issue, the production incident (if any), and the defending tool.

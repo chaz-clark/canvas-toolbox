@@ -85,6 +85,10 @@ _Avoid_: NewQuiz (in prose), quiz engine 2
 A quiz in Canvas's original engine, Classic Quizzes, which the toolkit can read and write.
 _Avoid_: Old quiz, legacy quiz
 
+**Question bank**:
+A Classic Quizzes store of questions in a course; a quiz's question group can draw questions from it, so a fix in the bank reaches every quiz drawing from it. The toolkit can read and search banks (`question_bank_find`) but can't change one: Canvas has no API for that (L56). A New Quizzes item bank is a different thing.
+_Avoid_: Quiz bank, question pool
+
 ### Changing Canvas
 
 The words for how every tool that changes Canvas checks first, asks, and says what happened.
@@ -434,7 +438,7 @@ One course's own folder (a git repository underneath): one course, one folder, o
 _Avoid_: Course repo, consumer repo, consumer
 
 **Canvas copy**:
-Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. Don't edit it; edit the course text. A course folder uses the new folder names or the old ones, never both (#824).
+Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. Don't edit it; edit the course text. Its `question_banks/` folder is the exception: `question_bank_find --save` writes it, a refresh leaves it, and an update never sends it (#888). A course folder uses the new folder names or the old ones, never both (#824).
 _Avoid_: `course/` (the old name), course mirror
 
 **Course text**:
