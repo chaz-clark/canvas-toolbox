@@ -1087,7 +1087,8 @@ def render_quiz_markdown(submission_data: list[dict], questions: dict, quiz_titl
         ans_text = (item.get("text") or "").strip()
         if not ans_text:
             ans_text = str(item.get("answer", "")).strip()
-        ans_text = _FILE_LINK_RE.sub("[a file: see Files in this answer]", ans_text)
+        ans_text = _ANCHOR_RE.sub(lambda a: "[a file: see Files in this answer]"
+                                  if _file_link(a) else a.group(0), ans_text)
         # a verifier opens a student's file for anyone holding it (an <img>, say): L55
         ans_text = _VERIFIER_RE.sub(r"\g<k>removed", ans_text)
         parts.append("\n**Student answer:**\n")
@@ -1106,9 +1107,26 @@ def render_quiz_markdown(submission_data: list[dict], questions: dict, quiz_titl
 # The answer-file download a fetch log entry records; raise it when the download
 # gets files an earlier one missed, so folders fetched before get them (#891).
 ANSWER_FILES_CHECK = 2
-_FILE_LINK_RE = re.compile(
-    r"<a\b[^>]*\bhref=[\"'](?P<href>[^\"']*/files/(?P<id>\d+)[^\"']*)[\"'][^>]*>.*?</a>",
-    re.I | re.S)
+# A link in an answer: <a …>…</a>. It's a file link when its href, quoted or not, or
+# Canvas's data-api-endpoint names /files/<id>; the access code is in the href.
+_ANCHOR_RE = re.compile(r"<a\b(?P<attrs>[^>]*)>.*?</a>", re.I | re.S)
+_LINK_ATTR_RE = re.compile(
+    r"""(?<![\w-])(?P<name>href|data-api-endpoint)\s*=\s*"""
+    r"""(?:"(?P<d>[^"]*)"|'(?P<s>[^']*)'|(?P<u>[^\s"'>]+))""", re.I)
+_FILE_ID_RE = re.compile(r"/files/(?P<id>\d+)")
+
+
+def _file_link(anchor: re.Match) -> tuple[str, str, str] | None:
+    """(file id, the URL that names it, the href) for a link to a Canvas file, else None."""
+    attrs = {m.group("name").lower(): m.group("d") or m.group("s") or m.group("u") or ""
+             for m in _LINK_ATTR_RE.finditer(anchor.group("attrs"))}
+    for name in ("href", "data-api-endpoint"):
+        found = _FILE_ID_RE.search(attrs.get(name, ""))
+        if found:
+            return found.group("id"), attrs[name], attrs.get("href", "")
+    return None
+
+
 # File types a format adapter de-identifies; any other is left in Canvas.
 _ANSWER_FILE_EXTS = frozenset({"html", "htm", "txt", "md", "qmd", "pdf", "docx",
                                "ipynb", "xlsx"})
@@ -1144,13 +1162,17 @@ def _canvas_file_links(item: dict, base: str, with_owner: bool = False) -> list:
     `verifier` (or `location`): without it Canvas answers 403 (#891, L55)."""
     host = urllib.parse.urlparse(base).netloc.lower()
     out: list = []
-    for m in _FILE_LINK_RE.finditer(str(item.get("text") or "")):
-        url = urllib.parse.urlparse(html.unescape(m.group("href")))
+    for a in _ANCHOR_RE.finditer(str(item.get("text") or "")):
+        link = _file_link(a)
+        if not link:
+            continue
+        fid, where, href = link
+        url = urllib.parse.urlparse(html.unescape(where))
         if url.netloc.lower() in ("", host):
-            q = urllib.parse.parse_qs(url.query)
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(html.unescape(href)).query)
             params = {k: q[k][0] for k in ("verifier", "location") if q.get(k)}
-            mine = bool(re.match(r"/users/\d+/files/", url.path))
-            out.append((m.group("id"), params, mine) if with_owner else (m.group("id"), params))
+            mine = bool(re.search(r"/users/\d+/files/", url.path))
+            out.append((fid, params, mine) if with_owner else (fid, params))
     return out
 
 
