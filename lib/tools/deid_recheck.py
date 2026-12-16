@@ -14,7 +14,8 @@ WHAT IT DOES
                       copies (grading/*/submissions_deid/) and prints counts only:
                       how many copies, in how many folders, still hold something
                       de-identifying again removes (a name on the known-names list,
-                      a login name in a file path, a profile link, the name an
+                      a login name in a file path, a profile link, a file
+                      link's access code, the name an
                       old Canvas download's filename starts with). A greeting-
                       position hit, or a word split out of a filename, isn't
                       counted: de-identifying again doesn't remove it. Changes
@@ -65,10 +66,10 @@ except ImportError:
     __version__ = "0.0.0+unknown"
 
 # The toolkit version that last changed how names are removed from de-identified
-# copies (USERPATH_RE, HANDLE_URL_RE, the name scrub). Maintainers: bump it in the
+# copies (USERPATH_RE, HANDLE_URL_RE, VERIFIER_RE, the name scrub). Maintainers: bump it in the
 # same PR as such a change, so every course folder's next toolkit update checks its
 # copies once. test_deid_recheck_858.py pins those patterns and fails until you do.
-SCRUB_VERSION = "2.30.1"
+SCRUB_VERSION = "2.42.11"  # 2.42.11: a file link's access code
 # In grading/, the local-only area that holds the copies (its .gitignore is `*`),
 # so the record is there whenever there are copies, in every layout.
 MARKER = ".canvas-toolbox-deid-checked"
@@ -131,7 +132,8 @@ def summary(flagged: list[tuple[Path, set[str]]]) -> str:
     n = sum(len(k) for _, k in flagged)
     return (f"de-identified copies: {_copies(n)} in {_folders(len(flagged))} still "
             f"{'holds' if n == 1 else 'hold'} something the current toolkit removes (a name on the known-names "
-            "list, a login name in a file path, a profile link, or the name an old "
+            "list, a login name in a file path, a profile link, a file link's access "
+            "code, or the name an old "
             "Canvas download's filename starts with); grade those "
             "folders only after they're de-identified again")
 

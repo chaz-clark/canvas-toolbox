@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.11
+- De-identified copies no longer keep the access code from a link to a file in a student's own Canvas files. After updating, you'll be asked whether to de-identify again any older copy that still holds one. Older de-identified comments are cleaned by downloading the comments again.
+
 ## 2.42.10
 - Refreshing the course from Canvas now notes, for each assignment, quiz and graded discussion, who gets the class's dates and every other Assign-to card (a section's, a group's, some students'), with how many students and their dates. The AI sees that two students have their own dates instead of guessing. Students are counted, never named.
 

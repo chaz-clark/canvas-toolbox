@@ -80,6 +80,7 @@ except ImportError:
 from grader_deidentify_databricks import (  # noqa: E402
     HANDLE_URL_RE,
     USERPATH_RE,
+    VERIFIER_RE,
     expand_name_terms,
     name_aware_count,
 )
@@ -320,7 +321,7 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
             say(f"  {key}: {hits} possible name hit(s) — review this file locally")
             flagged += 1
             kinds[key] = ("flagged" if removable
-                          else "url" if HANDLE_URL_RE.search(text)
+                          else "url" if HANDLE_URL_RE.search(text) or VERIFIER_RE.search(text)
                           else "path" if leftover_user_paths(text)
                           else "filename_word")
         elif heuristic:
@@ -330,7 +331,10 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
                 f"greeting, \"my name is\", or near a name on the known-names list) — "
                 f"review locally; if real name, add to .known_names.txt")
             heuristic_flagged += 1
-            kinds[key] = "heuristic"
+            # A link de-identifying again would clean still makes the copy one to
+            # redo; the heuristic hit is said either way.
+            kinds[key] = ("url" if HANDLE_URL_RE.search(text) or VERIFIER_RE.search(text)
+                          else "heuristic")
         elif HANDLE_URL_RE.search(text):
             # #396: a GitHub/Gist/Colab URL carries the author's handle, which is
             # often a real name and is not a roster entry, so the roster pass above
@@ -338,6 +342,13 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
             say(f"  {key}: {len(HANDLE_URL_RE.findall(text))} GitHub/Gist/Colab URL(s) "
                 f"remain (handle may be a real name) — re-run the deidentify tool, "
                 f"or review locally")
+            url_flagged += 1
+            kinds[key] = "url"
+        elif VERIFIER_RE.search(text):
+            # A link to a student's own Canvas file keeps its access code. Count
+            # only; never echo the link or the code.
+            say(f"  {key}: {len(VERIFIER_RE.findall(text))} file-link access code(s) "
+                f"remain — re-run the deidentify tool, or review locally")
             url_flagged += 1
             kinds[key] = "url"
         elif leftover_user_paths(text):
@@ -358,7 +369,8 @@ def flagged_keys(cd: Path) -> tuple[set[str], int]:
     for one grading folder, saying nothing (#858).
 
     The same check as main(), with the folder's own known-names list. Counted: a
-    known-names hit, a profile link, a login name in a file path. Not counted: a
+    known-names hit, a profile link, a file link's access code, a login name in a file
+    path. Not counted: a
     greeting-position hit, or a hit only on a word from an old Canvas download's
     filename that its format adapter doesn't remove; de-identifying again removes
     neither. A folder with no key map or
