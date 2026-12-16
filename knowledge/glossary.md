@@ -283,6 +283,10 @@ _Avoid_: Upload, turn-in, artifact
 A file a student attached to a Classic Quiz answer (a file-upload question) or linked in an essay answer. `grader_fetch` downloads it with the quiz and de-identifies it like any submission; the student's quiz copy names it by de-id key under its question.
 _Avoid_: Quiz attachment, upload
 
+**Comment attachment**:
+A file a student attached to their own comment on a submission (a revised notebook sent as a reply) rather than as a new attempt. `grader_fetch --comment-attachments` downloads it beside the submissions, keyed by user_id, and de-identifies it like any submission. An instructor's or TA's attachment isn't one.
+_Avoid_: Comment file, reply file, feedback file
+
 **Comment**:
 A note on a submission, from the instructor, a TA, or the student. A comment is sent; posting is only for grades.
 _Avoid_: Feedback (for the Canvas object), post (a comment)

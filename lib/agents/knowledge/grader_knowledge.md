@@ -162,6 +162,12 @@ grader_fetch.py --challenge-dir grading/<asg> --assignment-id <aid>
 
         Output: submissions_deid/_comments.json (keyed) + _comments_summary.md.
         The raw `submission_comments` payload never reaches AI context.
+
+        One exception reads the payload without that tool: `grader_fetch
+        --comment-attachments` (#902) uses only each comment's author_id
+        (the student's own comments) and its attachments, saving the FILES
+        into submissions_raw/ keyed by user_id for STEP C. The comment text and
+        author_name stay in memory, never written or printed.
 ```
 
 **Why the roster pre-fetch is non-negotiable.** Round-1 KC1 surfaced cases where a submitter referenced a non-submitting peer by name (e.g., "I worked on this with Alex" where Alex didn't submit). The submitter-only roster missed Alex; the peer-mention scrub had nothing to redact. Pre-fetching the full enrolled roster closes that gap.

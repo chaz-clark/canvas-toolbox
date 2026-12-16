@@ -74,3 +74,38 @@ def test_a_folder_of_notebooks_and_a_pdf_runs_both_adapters(tmp_path):
     assert gf.folder_adapters(tmp_path) == ["pdf", "jupyter"]
     (tmp_path / "CC_900005.html").write_text("<p>x</p>")
     assert gf.folder_adapters(tmp_path)[0] == "text"
+
+
+def test_the_name_check_reads_a_comment_attachment_as_a_toolkit_name():
+    """A prefix word ("week", "three") was taken for a student's name and stopped the chain."""
+    import grader_name_leak_check as lc
+    assert lc.is_grader_fetch_naming("week-three_900001_c71.ipynb")
+    assert lc.is_grader_fetch_naming("week-three_900001_q2b.pdf")
+    assert not lc.is_grader_fetch_naming("smithjane_900001_55_lab.ipynb")
+
+
+def test_a_failed_download_leaves_nothing_and_force_downloads_again(monkeypatch, tmp_path):
+    def broken(att, headers, out):
+        out.write_bytes(b"PARTIAL")
+        raise requests.ConnectionError("dropped")
+    monkeypatch.setattr(gf, "download_attachment", broken)
+    *_, failed = gf.fetch_comment_attachments(SUBS[:1], {}, tmp_path, "CC")
+    assert failed == 2 and not list(tmp_path.iterdir())
+    (tmp_path / "CC_900001_c71.ipynb").write_text("old")
+    _stub(monkeypatch)
+    _, ok, kept, _ = gf.fetch_comment_attachments(SUBS[:1], {}, tmp_path, "CC", force=True)
+    assert (ok, kept) == (2, 0) and (tmp_path / "CC_900001_c71.ipynb").read_bytes() == b"x"
+
+
+def test_a_file_with_no_deidentified_copy_is_found(tmp_path):
+    raw = tmp_path / "submissions_raw"
+    raw.mkdir()
+    for n in ("CC_900001.ipynb", "CC_900001_c75.py"):
+        (raw / n).write_text("x")
+    (tmp_path / ".keymap.json").write_text('{"map": {"CC-AAAAAA": "CC_900001.ipynb"}}')
+    assert [p.name for p in gf.files_without_copy(tmp_path, raw)] == ["CC_900001_c75.py"]
+
+
+def test_a_groups_shared_grade_comes_from_the_submission_not_a_comment_file():
+    keys = gr.build_user_to_keys({"K1": "CC_900001_c72.pdf", "K2": "CC_900001.ipynb"})
+    assert keys == {900001: ["K2", "K1"]}

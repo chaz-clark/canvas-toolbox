@@ -87,6 +87,9 @@ _FILENAME_UID_RE = re.compile(
 )
 
 
+_COMMENT_FILE_RE = re.compile(r"_c\d+\.[A-Za-z0-9.]+$")
+
+
 def build_user_to_keys(keymap: dict[str, str]) -> dict[int, list[str]]:
     """Issue #100: invert the keymap from key→filename to user_id→[keys].
 
@@ -104,6 +107,10 @@ def build_user_to_keys(keymap: dict[str, str]) -> dict[int, list[str]]:
         except (TypeError, ValueError):
             continue
         out.setdefault(uid, []).append(key)
+    # A file attached to a comment (#902) goes after the submission's own files, so
+    # "the first attachment" (a group's shared grade) is never a comment's file.
+    for keys in out.values():
+        keys.sort(key=lambda k: _COMMENT_FILE_RE.search(keymap.get(k) or "") is not None)
     return out
 
 

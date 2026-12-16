@@ -54,10 +54,15 @@ a timestamped CSV:
 - **`grader_fetch.py`** re-fetches an assignment's submissions; when in doubt, re-run it
   rather than reusing an old fetch. When a student replied to feedback with a file
   attached to a comment (a revised notebook, a PDF) instead of a new attempt, add
-  `--comment-attachments` (#902): their comment files are saved beside the
+  `--comment-attachments` (#902): their comment attachments are saved beside the
   submissions as `<prefix>_<user_id>_c<attachment id>.<ext>` and de-identified with
   the rest. Only files the student attached to their own comments; instructor and TA
-  comments are skipped. Never download them any other way.
+  comments are skipped. Never download them any other way. A file it can't
+  de-identify (a `.py`, a `.zip`) is counted and the run doesn't end as complete:
+  tell the instructor to look at it in Canvas. Every comment attachment is in the
+  folder on each run, not only new ones, so ask which reply to regrade. A comment
+  isn't a new attempt, so `grader_push --regrade` refuses it: the instructor decides
+  the new grade, and it goes to Canvas with `grader_correct.py` (their exact value).
 
 If a course keeps a *computed* file (final grades, standings), regenerate it from a
 fresh fetch each run — never read a cached custom CSV whose age you can't see.
@@ -488,6 +493,7 @@ grade displays as a letter is refused with the reason, and nothing changes.
 | Confirm the review | `grader_push.py --challenge-dir grading/<name> --mark-reviewed` |
 | Update feedback in Canvas | `grader_push.py --challenge-dir grading/<name> --update` |
 | Re-grade a resubmission | add `--regrade` |
+| Include files students attached to their comments | `grader_fetch.py … --comment-attachments` |
 | Update the "your grade" column | `grader_standing.py --csv <f> --assignment-id <id> --update` |
 | Correct already-graded grades to exact values (up or down) | `grader_correct.py --csv <f> --assignment-id <id>` (preview) → `--update --allow-change` |
 | Stop an assignment grading from its out-of-date rubric (board card added) | `rubric_grading_off.py --assignment-id <id>` (preview) → `--apply` |

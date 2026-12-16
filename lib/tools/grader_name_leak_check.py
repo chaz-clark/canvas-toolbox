@@ -202,6 +202,8 @@ def is_grader_fetch_naming(filename: str) -> bool:
     Patterns we recognize as grader_fetch shape:
       - <prefix>_<digits>.<ext>      (2 underscore parts; e.g. p1t1_900003.html)
       - <prefix>_<digits>_<a-z>.<ext> (3 parts, single-letter 3rd for multi-attachment)
+      - <prefix>_<digits>_q<N>.<ext> (a quiz answer's file, #883) or
+        <prefix>_<digits>_c<attachment id>.<ext> (a file attached to a comment, #902)
 
     Old Canvas downloads have the shape `<name>_<subid>_<attid>_<title>.<ext>`
     (4+ parts), so they're distinguishable and keep the legacy name-extraction
@@ -216,7 +218,7 @@ def is_grader_fetch_naming(filename: str) -> bool:
         # a quiz answer: <prefix>_<userid>_q3 (or _q3a, _q3b, …) (#883)
         return parts[1].isdigit() and (
             (len(parts[2]) == 1 and parts[2].isalpha())
-            or re.fullmatch(r"q\d+[a-z]?", parts[2]) is not None)
+            or re.fullmatch(r"q\d+[a-z]?|c\d+", parts[2]) is not None)
     return False  # 4+ parts → old Canvas naming with a real name field
 
 
