@@ -223,6 +223,13 @@ tools:
   approval: none
   summary: "Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them."
   skill: course-build
+- id: question-bank-find
+  command: lib/tools/question_bank_find.py
+  effect: read
+  data_class: course_content
+  approval: none
+  summary: "Finds text (a broken link, say) in the course's question banks and quizzes, shows the quizzes drawing from each bank, and saves the banks to the course folder."
+  skill: course-build
 - id: assign-to-dates
   command: lib/tools/assign_to_dates.py
   effect: canvas_content_write

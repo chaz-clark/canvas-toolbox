@@ -85,6 +85,10 @@ _Avoid_: NewQuiz (in prose), quiz engine 2
 A quiz in Canvas's original engine, Classic Quizzes, which the toolkit can read and write.
 _Avoid_: Old quiz, legacy quiz
 
+**Question bank**:
+A Classic Quizzes store of questions in a course; a quiz's question group can draw questions from it, so a fix in the bank reaches every quiz drawing from it. The toolkit can read and search banks (`question_bank_find`) but can't change one: Canvas has no API for that (L56). A New Quizzes item bank is a different thing.
+_Avoid_: Quiz bank, question pool
+
 ### Changing Canvas
 
 The words for how every tool that changes Canvas checks first, asks, and says what happened.
