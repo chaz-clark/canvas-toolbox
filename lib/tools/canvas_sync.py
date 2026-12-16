@@ -59,6 +59,7 @@ from typing import Any, Optional
 
 import requests
 
+import _assign_to_cards  # #894: each item's Assign-to cards, students counted
 import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
@@ -246,6 +247,10 @@ def _item_text(kind: str, data) -> str:
     """The text a refresh writes for an item: a page's body, or the fields as JSON."""
     if kind in ("Page", "homepage", "syllabus"):
         return data
+    # An item's Assign-to cards are recorded but not part of what an update checks: a
+    # student's new card isn't a change to the item's own content (#894).
+    if isinstance(data, dict) and "assign_to" in data:
+        data = {k: v for k, v in data.items() if k != "assign_to"}
     return json.dumps(data, indent=2, default=str)
 
 
@@ -977,6 +982,37 @@ def _pull_quiz(course_id: str, quiz_id: int) -> Optional[dict]:
     }
 
 
+def _read_assign_to_cards(course_id: str):
+    """{(item type, content id): its Assign-to cards} for every assignment, quiz and
+    graded discussion; None when Canvas couldn't be read, so nothing is recorded
+    rather than "no other cards" (#894)."""
+    global _LAST_GET_ERROR
+    _LAST_GET_ERROR = ""
+    listing = _get(f"/courses/{course_id}/assignments",
+                   {"per_page": 100, "include[]": "overrides"})
+    if _LAST_GET_ERROR or not isinstance(listing, list):
+        print("  Couldn't read who each assignment is assigned to; its Assign-to cards "
+              "aren't recorded this time.")
+        return None
+    secs = {}
+    if any(o.get("course_section_id") for a in listing for o in a.get("overrides") or []):
+        sections = _get(f"/courses/{course_id}/sections", {"per_page": 100,
+                                                            "include[]": "total_students"})
+        secs = {int(s["id"]): (s.get("name") or f"section {s['id']}", s.get("total_students"))
+                for s in sections or [] if isinstance(s, dict) and s.get("id")}
+    return {key: _assign_to_cards.cards(a, secs)
+            for key, a in _assign_to_cards.by_item(listing).items()}
+
+
+def _with_cards(data: Optional[dict], item_cards, kind: str, content_id) -> Optional[dict]:
+    """The item's data with its Assign-to cards, when they were read (#894)."""
+    if data and item_cards is not None:
+        found = item_cards.get((kind, int(content_id)))
+        if found is not None:
+            data["assign_to"] = found
+    return data
+
+
 def _check_env():
     """Fail fast if required env vars are missing."""
     missing = [v for v in ("CANVAS_API_TOKEN", "CANVAS_BASE_URL", "CANVAS_COURSE_ID") if not os.environ.get(v)]
@@ -1140,6 +1176,7 @@ def cmd_init():
 
     # Modules
     modules = _get(f"/courses/{course_id}/modules", params={"per_page": 50, "include[]": "items"})
+    item_cards = _read_assign_to_cards(course_id)  # #894
     print(f"Pulling {len(modules)} modules...")
 
     for mod in modules:
@@ -1222,7 +1259,8 @@ def cmd_init():
             elif item_type == "Assignment" and content_id:
                 filename = f"{item_slug}.json"
                 filepath = mod_dir / filename
-                data = _pull_assignment(course_id, content_id)
+                data = _with_cards(_pull_assignment(course_id, content_id), item_cards,
+                                   "Assignment", content_id)
                 if data:
                     filepath.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
                     for fid in _extract_file_refs(data.get("description") or ""):
@@ -1281,7 +1319,8 @@ def cmd_init():
             elif item_type == "Discussion" and content_id:
                 filename = f"{item_slug}.json"
                 filepath = mod_dir / filename
-                data = _pull_discussion(course_id, content_id)
+                data = _with_cards(_pull_discussion(course_id, content_id), item_cards,
+                                   "Discussion", content_id)
                 if data:
                     filepath.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
                     for fid in _extract_file_refs(data.get("message") or ""):
@@ -1319,7 +1358,8 @@ def cmd_init():
             elif item_type == "Quiz" and content_id:
                 filename = f"{item_slug}.json"
                 filepath = mod_dir / filename
-                data = _pull_quiz(course_id, content_id)
+                data = _with_cards(_pull_quiz(course_id, content_id), item_cards,
+                                   "Quiz", content_id)
                 if data:
                     filepath.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
                     for fid in _extract_file_refs(data.get("description") or ""):
