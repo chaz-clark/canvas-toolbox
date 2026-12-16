@@ -80,6 +80,7 @@ except ImportError:
 from grader_deidentify_databricks import (  # noqa: E402
     HANDLE_URL_RE,
     USERPATH_RE,
+    VERIFIER_RE,
     expand_name_terms,
     name_aware_count,
 )
@@ -320,7 +321,7 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
             say(f"  {key}: {hits} possible name hit(s) — review this file locally")
             flagged += 1
             kinds[key] = ("flagged" if removable
-                          else "url" if HANDLE_URL_RE.search(text)
+                          else "url" if HANDLE_URL_RE.search(text) or VERIFIER_RE.search(text)
                           else "path" if leftover_user_paths(text)
                           else "filename_word")
         elif heuristic:
@@ -338,6 +339,13 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
             say(f"  {key}: {len(HANDLE_URL_RE.findall(text))} GitHub/Gist/Colab URL(s) "
                 f"remain (handle may be a real name) — re-run the deidentify tool, "
                 f"or review locally")
+            url_flagged += 1
+            kinds[key] = "url"
+        elif VERIFIER_RE.search(text):
+            # A link to a student's own Canvas file keeps its access code. Count
+            # only; never echo the link or the code.
+            say(f"  {key}: {len(VERIFIER_RE.findall(text))} file-link access code(s) "
+                f"remain — re-run the deidentify tool, or review locally")
             url_flagged += 1
             kinds[key] = "url"
         elif leftover_user_paths(text):

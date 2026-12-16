@@ -108,8 +108,16 @@ HANDLE_URL_RE = re.compile(
 )
 
 
+# A link to a file in a student's own Canvas files carries its access code
+# (verifier=, sf_verifier=; &amp; in HTML); the code never belongs in a copy the AI
+# reads. Only the code goes: the rest of the link stays.
+VERIFIER_RE = re.compile(r"(?P<k>[?&](?:amp;)?(?:sf_)?verifier=)[^&\"'\s<>]+", re.IGNORECASE)
+
+
 def redact_handle_urls(text: str) -> tuple[str, int]:
-    return HANDLE_URL_RE.subn("[LINK REDACTED]", text)
+    text, n = HANDLE_URL_RE.subn("[LINK REDACTED]", text)
+    text, k = VERIFIER_RE.subn(r"\g<k>[REDACTED]", text)
+    return text, n + k
 
 
 # Credentials that must never reach the cloud (not FERPA, but students hardcode tokens/keys)
