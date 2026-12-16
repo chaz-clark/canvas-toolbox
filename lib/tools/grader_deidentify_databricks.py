@@ -110,8 +110,14 @@ HANDLE_URL_RE = re.compile(
 
 # A link to a file in a student's own Canvas files carries its access code
 # (verifier=, sf_verifier=; &amp; in HTML); the code never belongs in a copy the AI
-# reads. Only the code goes: the rest of the link stays.
-VERIFIER_RE = re.compile(r"(?P<k>[?&](?:amp;)?(?:sf_)?verifier=)[^&\"'\s<>]+", re.IGNORECASE)
+# reads. Only the code goes: the rest of the link stays. A code already removed
+# ("[REDACTED]" here, "removed" in a quiz page since 2.42.8) isn't matched again, so
+# the name check doesn't flag a copy that's clean.
+# Also in the forms it takes elsewhere: a PDF line break after "?" or "&amp;", HTML
+# entities, JSON's \u0026, and percent-encoded inside another link (%26verifier%3D).
+VERIFIER_RE = re.compile(
+    r"(?P<k>(?:[?&;]|%26|%3F|&#0*38;|&#x0*26;|\\u0026)(?:amp;)*\s*(?:sf_)?verifier(?:=|%3D))"
+    r"(?!(?:\[REDACTED\]|removed)(?![\w.-]))[^&\"'\s<>)`%]+", re.IGNORECASE)
 
 
 def redact_handle_urls(text: str) -> tuple[str, int]:

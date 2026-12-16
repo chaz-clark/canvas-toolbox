@@ -152,6 +152,8 @@ try:
     from grader_deidentify_databricks import key_for as _key_for
 except ImportError:  # pragma: no cover — adapter missing is a packaging failure
     _key_for = None  # type: ignore[assignment]
+# A file link's access code: one pattern with the de-identifiers (2.42.11).
+from grader_deidentify_databricks import VERIFIER_RE as _VERIFIER_RE  # noqa: E402
 
 _TIMEOUT = 30
 _TEST_STUDENT_NAME = "Test Student"  # Canvas's standard test-user display name
@@ -1104,7 +1106,6 @@ def render_quiz_markdown(submission_data: list[dict], questions: dict, quiz_titl
 # The answer-file download a fetch log entry records; raise it when the download
 # gets files an earlier one missed, so folders fetched before get them (#891).
 ANSWER_FILES_CHECK = 2
-_VERIFIER_RE = re.compile(r"(?P<k>[?&](?:amp;)?(?:verifier|sf_verifier)=)[^&\"'\s<>]+", re.I)
 _FILE_LINK_RE = re.compile(
     r"<a\b[^>]*\bhref=[\"'](?P<href>[^\"']*/files/(?P<id>\d+)[^\"']*)[\"'][^>]*>.*?</a>",
     re.I | re.S)

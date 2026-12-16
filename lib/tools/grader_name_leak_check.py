@@ -331,7 +331,10 @@ def scan(keymap: dict, deid_dir: Path, known_names: list[str], stop: set[str],
                 f"greeting, \"my name is\", or near a name on the known-names list) — "
                 f"review locally; if real name, add to .known_names.txt")
             heuristic_flagged += 1
-            kinds[key] = "heuristic"
+            # A link de-identifying again would clean still makes the copy one to
+            # redo; the heuristic hit is said either way.
+            kinds[key] = ("url" if HANDLE_URL_RE.search(text) or VERIFIER_RE.search(text)
+                          else "heuristic")
         elif HANDLE_URL_RE.search(text):
             # #396: a GitHub/Gist/Colab URL carries the author's handle, which is
             # often a real name and is not a roster entry, so the roster pass above
@@ -366,7 +369,8 @@ def flagged_keys(cd: Path) -> tuple[set[str], int]:
     for one grading folder, saying nothing (#858).
 
     The same check as main(), with the folder's own known-names list. Counted: a
-    known-names hit, a profile link, a login name in a file path. Not counted: a
+    known-names hit, a profile link, a file link's access code, a login name in a file
+    path. Not counted: a
     greeting-position hit, or a hit only on a word from an old Canvas download's
     filename that its format adapter doesn't remove; de-identifying again removes
     neither. A folder with no key map or

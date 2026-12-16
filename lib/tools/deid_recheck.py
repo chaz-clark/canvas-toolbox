@@ -132,7 +132,8 @@ def summary(flagged: list[tuple[Path, set[str]]]) -> str:
     n = sum(len(k) for _, k in flagged)
     return (f"de-identified copies: {_copies(n)} in {_folders(len(flagged))} still "
             f"{'holds' if n == 1 else 'hold'} something the current toolkit removes (a name on the known-names "
-            "list, a login name in a file path, a profile link, or the name an old "
+            "list, a login name in a file path, a profile link, a file link's access "
+            "code, or the name an old "
             "Canvas download's filename starts with); grade those "
             "folders only after they're de-identified again")
 

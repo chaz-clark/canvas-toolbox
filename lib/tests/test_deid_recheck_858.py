@@ -319,7 +319,7 @@ def test_scan_says_the_same_as_the_name_check(tmp_path):
 # Poka-yoke: the way names are removed, pinned to SCRUB_VERSION. If this fails you
 # changed it: bump deid_recheck.SCRUB_VERSION to the new toolkit version, so every
 # course folder's next update checks its copies, then put the new fingerprint here.
-SCRUB_FINGERPRINT = {"2.30.1": "44ebf9f16478e51d", "2.42.11": "0e2ddad3b85f1320"}
+SCRUB_FINGERPRINT = {"2.30.1": "44ebf9f16478e51d", "2.42.11": "c9bd4d7048a325ac"}
 
 
 def test_a_change_to_the_scrub_bumps_scrub_version():
