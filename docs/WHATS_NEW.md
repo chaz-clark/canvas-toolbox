@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.12
+- The AI's rules now say it plainly: a change for the whole class goes on the class's dates (the Everyone card), and extra time or a late grace for one student is always that student's own Assign-to card. One student's dates are never reported as the class's.
+
 ## 2.42.11
 - De-identified copies no longer keep the access code from a link to a file in a student's own Canvas files. After updating, you'll be asked whether to de-identify again any older copy that still holds one. Older de-identified comments are cleaned by downloading the comments again.
 
