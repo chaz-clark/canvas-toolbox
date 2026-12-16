@@ -13,6 +13,9 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **Quiz answer file links written other ways are found (2.42.13, #891 follow-up).** A Classic Quiz answer's link to a Canvas file was found only with a quoted `href` naming `/files/<id>`. It is now found with an unquoted `href`, or when only Canvas's `data-api-endpoint` names the file (the access code still comes from the `href`). Such files download, and the quiz page shows the link as a file, as for the others. A link to another site's `/files/` is still left alone for downloading.
+
 ### Changed
 - **The rules say how Assign-to cards are used (2.42.12, #894 ask 4).** The course-build skill: a class change edits the Everyone card (the item's dates in the course folder, then an update); the other Assign-to cards keep their dates unless the instructor wants them moved (`assign_to_dates.py`); one card's dates are never reported as the class's. The accommodations skill: an accommodation is its own Assign-to card, never the Everyone card or a shared one; a change meant for everyone is a class change, not an accommodation.
 

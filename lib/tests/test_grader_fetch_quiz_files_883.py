@@ -285,3 +285,21 @@ def test_a_student_checked_by_an_older_download_or_with_a_failed_file_is_fetched
     assert (raw / "kc3_900003_q1b.qmd").exists()
     log = json.loads((cd / ".fetch_log.json").read_text())
     assert log["entries"]["900003"]["answer_files_checked"] == gf.ANSWER_FILES_CHECK
+
+
+def test_file_links_written_other_ways_are_found():
+    """An unquoted href, and a link that names the file only in Canvas's
+    data-api-endpoint, are file links too; other links and other hosts aren't."""
+    base = "https://canvas.invalid"
+    text = ('<a href=https://canvas.invalid/users/9/files/501/preview?verifier=fakeA>a</a> '
+            '<a href="#" data-api-endpoint="https://canvas.invalid/api/v1/files/502">b</a> '
+            "<a data-api-endpoint='/api/v1/files/503' href='/courses/1/files/503?verifier=fakeC'>c</a> "
+            '<a href="https://example.invalid/files/504">d</a> '
+            '<a href="https://canvas.invalid/courses/1/pages/x">e</a>')
+    got = gf._canvas_file_links({"text": text}, base, with_owner=True)
+    assert got == [("501", {"verifier": "fakeA"}, True), ("502", {}, False),
+                   ("503", {"verifier": "fakeC"}, False)]
+    md = gf.render_quiz_markdown([{"question_id": 1, "text": text}], {}, "KC3", files={})
+    # the quiz page replaces every /files/ link, another site's too, as before
+    assert md.count("[a file: see Files in this answer]") == 4
+    assert "fakeA" not in md and "fakeC" not in md
