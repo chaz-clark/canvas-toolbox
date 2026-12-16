@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.14
+- The accessibility check no longer reports a white box, or white text, as color used to signal meaning. Only clearly red, orange, yellow or green text counts.
+
 ## 2.42.13
 - A quiz answer's file links are found however they're written, so those files download for grading too.
 

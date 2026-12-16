@@ -138,6 +138,7 @@ PAIRS WITH
 from __future__ import annotations
 
 import argparse
+import colorsys
 
 try:
     from _env_loader import force_utf8_console
@@ -549,13 +550,41 @@ def check_document_language(soup: BeautifulSoup, surface_label: str) -> list[dic
     }]
 
 
-_COLOR_SIGNAL_RE = re.compile(
-    r"color\s*:\s*(red|#[fF]{2}[0-9a-fA-F]{2}[0-9a-fA-F]{2}|#[fF]00|"
-    r"green|#0[fF]{2}[0-9a-fA-F]{2}|#0[fF]0|"
-    r"orange|yellow|#[fF]{2}[a-fA-F]+00|"
-    r"rgb\s*\(\s*(255|2[3-5]\d)\s*,\s*[0-9]+\s*,\s*[0-9]+\s*\))",
-    re.I,
-)
+# The text's own color (`color:`, never `background-color:`), #823.
+_TEXT_COLOR_RE = re.compile(r"(?<![-\w])color\s*:\s*(?P<v>[^;]+)", re.I)
+_SIGNAL_COLOR_NAMES = {"red", "darkred", "crimson", "firebrick", "maroon", "orange",
+                       "darkorange", "orangered", "gold", "yellow", "green", "darkgreen",
+                       "lime", "limegreen", "forestgreen"}
+
+
+def _rgb(value: str) -> tuple[int, int, int] | None:
+    """#rgb, #rrggbb (or #rrggbbaa) or rgb()/rgba() as (r, g, b); None otherwise."""
+    m = re.fullmatch(r"#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})", value)
+    if m:
+        h = m.group(1)
+        h = "".join(c * 2 for c in h) if len(h) == 3 else h[:6]
+        return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    m = re.fullmatch(r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,[^)]*)?\)", value)
+    if m:
+        return tuple(min(int(x), 255) for x in m.groups())  # type: ignore[return-value]
+    return None
+
+
+def _signal_color(style: str) -> bool:
+    """Whether an inline style sets the TEXT to a warning-like color: a clear red,
+    orange, yellow or green. White, near-white, grey, black and blue aren't (#823)."""
+    for m in _TEXT_COLOR_RE.finditer(style):
+        v = m.group("v").lower().replace("!important", "").strip()
+        if v in _SIGNAL_COLOR_NAMES:
+            return True
+        rgb = _rgb(v)
+        if rgb:
+            hue, sat, val = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
+            if sat >= 0.5 and val >= 0.35 and (hue * 360 <= 160 or hue * 360 >= 330):
+                return True
+    return False
+
+
 _MEANING_WORD_RE = re.compile(
     r"\b(required|warning|important|critical|note|caution|attention|do not|don't|must|alert|"
     r"forbidden|prohibited|never|always|deadline)\b",
@@ -573,7 +602,7 @@ def check_color_only_signaling(soup: BeautifulSoup, surface_label: str) -> list[
     findings: list[dict] = []
     for el in soup.find_all(style=True):
         style = el.get("style", "")
-        if not _COLOR_SIGNAL_RE.search(style):
+        if not _signal_color(str(style)):
             continue
         text = el.get_text() or ""
         if not _MEANING_WORD_RE.search(text):
