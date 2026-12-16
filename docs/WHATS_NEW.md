@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.10
+- Refreshing the course from Canvas now notes, for each assignment, quiz and graded discussion, who gets the class's dates and every other Assign-to card (a section's, a group's, some students'), with how many students and their dates. The AI sees that two students have their own dates instead of guessing. Students are counted, never named.
+
 ## 2.42.9
 - When one student has their own dates on an assignment (a late grace, say), the toolkit no longer mistakes them for the whole class's. Refreshing the course from Canvas keeps the class's dates, so a later update to Canvas can't hand that student's dates to everyone.
 

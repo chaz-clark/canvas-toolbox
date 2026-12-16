@@ -47,6 +47,7 @@ except ImportError:  # pragma: no cover
         pass
 
 import _canvas_retry as _cr
+from _assign_to_cards import override_who
 from canvas_course_guard import enforce as guard_enforce
 from grader_push import _env_canvas
 
@@ -132,25 +133,6 @@ def sections(api: str, headers: dict) -> dict[int, tuple[str, int | None]]:
     """{section id: (name, how many students)}."""
     return {int(s["id"]): (s.get("name") or f"section {s['id']}", s.get("total_students"))
             for s in _get_all(f"{api}/sections", headers, {"include[]": "total_students"})}
-
-
-def override_who(o: dict, secs: dict[int, tuple[str, int | None]]) -> tuple[str, str]:
-    """(kind, who in plain words) for one override; students are counted, never named."""
-    if o.get("unassign_item"):
-        return "unassigned", "unassigns the work for the students it covers"
-    if o.get("course_section_id"):
-        name, n = secs.get(int(o["course_section_id"]), (f"section {o['course_section_id']}", None))
-        return "section", f'the section "{name}"' + (f" ({n} students)" if n is not None else "")
-    if o.get("group_id"):
-        return "group", f"a group (Canvas group {o['group_id']})"
-    if o.get("course_id"):
-        return "course", "everyone in the course"
-    if "student_ids" in o:
-        n = len(o.get("student_ids") or [])
-        if not n:
-            return "empty", "no students (an override with nobody in it)"
-        return "students", f"{n} student{'' if n == 1 else 's'}"
-    return "other", "students Canvas didn't describe"
 
 
 def _when(value: str | None, tz: ZoneInfo | None) -> str:
