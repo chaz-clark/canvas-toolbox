@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.15
+- When a student replies to your feedback with a file attached to a comment (a revised notebook, a PDF) instead of submitting again, the download can now save those files with the rest of the work, without names, ready to regrade. Ask the AI to include comment attachments.
+
 ## 2.42.14
 - The accessibility check no longer reports a white box, or white text, as color used to signal meaning. Only clearly red, orange, yellow or green text counts.
 

@@ -52,7 +52,12 @@ a timestamped CSV:
   `--max-age-hours` (default 6)** — `--force` always refreshes. Use it (or its cache)
   as the source of truth for gradebook-wide reasoning.
 - **`grader_fetch.py`** re-fetches an assignment's submissions; when in doubt, re-run it
-  rather than reusing an old fetch.
+  rather than reusing an old fetch. When a student replied to feedback with a file
+  attached to a comment (a revised notebook, a PDF) instead of a new attempt, add
+  `--comment-attachments` (#902): their comment files are saved beside the
+  submissions as `<prefix>_<user_id>_c<attachment id>.<ext>` and de-identified with
+  the rest. Only files the student attached to their own comments; instructor and TA
+  comments are skipped. Never download them any other way.
 
 If a course keeps a *computed* file (final grades, standings), regenerate it from a
 fresh fetch each run — never read a cached custom CSV whose age you can't see.
