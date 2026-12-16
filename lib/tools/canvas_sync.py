@@ -1744,7 +1744,7 @@ def _cleanup_stale_files(course_dir: Path, tracked_paths: set, meta_paths: set) 
                 continue  # metadata sidecar (see docstring) — never Canvas content
             if f.name.endswith(".questions.json"):
                 continue  # local-only quiz push source — never Canvas-backed
-            if "question_banks" in f.parts:
+            if f.relative_to(course_dir).parts[:1] == ("question_banks",):
                 continue  # question_bank_find --save writes these; it keeps them current (#888)
             if f.name.endswith(".newquiz.json"):
                 continue  # New Quiz sidecar — tracked separately, not in index["files"]

@@ -225,7 +225,7 @@ tools:
   skill: course-build
 - id: question-bank-find
   command: lib/tools/question_bank_find.py
-  effect: read
+  effect: local_write
   data_class: course_content
   approval: none
   summary: "Finds text (a broken link, say) in the course's question banks and quizzes, shows the quizzes drawing from each bank, and saves the banks to the course folder."

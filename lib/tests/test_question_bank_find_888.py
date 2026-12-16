@@ -65,3 +65,104 @@ def test_a_refresh_leaves_the_saved_banks(tmp_path):
     d.mkdir(parents=True)
     (d / "20.json").write_text("{}")
     assert cs._cleanup_stale_files(tmp_path, set(), set()) == []
+
+
+def test_a_link_with_an_ampersand_is_found_as_the_instructor_copies_it():
+    q = {"id": 1, "question_text": '<a href="https://x.invalid/d?a=1&amp;b=2">d</a> at&nbsp;fake data'}
+    bank = [{"id": 3, "title": "B", "questions": [q]}]
+    for term in ("a=1&b=2", "a=1&amp;b=2", "at fake data"):
+        assert [n for *_x, n, _d in qbf.find(term, bank, [])["banks"]] == [1], term
+
+
+def test_an_unfiled_hit_is_called_a_quiz_copy_not_a_place_to_fix():
+    unfiled = {"id": 9, "title": "Unfiled Questions",
+               "questions": [{"id": 5, "question_text": OLD}]}
+    text = qbf.describe("old-fake", qbf.find("old-fake", [unfiled], QUIZZES), "b", "1", True)
+    assert "Canvas's copy of a quiz's own question: fix it in the quiz" in text
+    assert "question_banks/9" not in text
+
+
+def test_a_bank_outside_the_course_is_searched_or_named(monkeypatch):
+    quizzes = [{"id": 15, "title": "Fake Quiz", "questions": [],
+                "groups": [{"name": "G", "assessment_question_bank_id": 777},
+                           {"name": "H", "assessment_question_bank_id": 6}]}]
+
+    class R:
+        def __init__(self, body, status=200):
+            self.body, self.status_code, self.links = body, status, {}
+
+        def json(self):
+            return self.body
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise qbf.requests.HTTPError(response=self)
+
+    def fake(method, url, **kw):
+        if url.endswith("/question_banks/777"):
+            return R({"id": 777, "title": "Account Bank", "context_type": "Account",
+                      "context_id": 2})
+        if url.endswith("/question_banks/777/questions"):
+            return R([{"id": 70, "question_text": OLD}])
+        raise AssertionError(url)
+
+    monkeypatch.setattr(qbf._cr, "request", fake)
+    outside = qbf.read_outside_banks("https://canvas.invalid", {}, BANKS, quizzes)
+    text = qbf.describe("old-fake", qbf.find("old-fake", BANKS + outside, quizzes),
+                        "https://canvas.invalid", "1", True)
+    assert '"Account Bank" (outside this course)' in text
+    assert "https://canvas.invalid/accounts/2/question_banks/777" in text
+
+    monkeypatch.setattr(qbf._cr, "request", lambda m, url, **kw: R({}, 403))
+    outside = qbf.read_outside_banks("https://canvas.invalid", {}, BANKS, quizzes)
+    text = qbf.describe("nowhere", qbf.find("nowhere", BANKS + outside, quizzes), "b", "1", True)
+    assert "not found" in text and 'Not searched: "Fake Quiz" draws from a question bank' in text
+
+
+def test_groups_inside_an_object_are_read_across_pages(monkeypatch):
+    pages = {"u1": ({"quiz_groups": [{"id": 1}]}, {"next": {"url": "u2"}}),
+             "u2": ({"quiz_groups": [{"id": 2}]}, {})}
+
+    class R:
+        def __init__(self, url):
+            self.body, self.links = pages[url]
+            self.status_code = 200
+
+        def json(self):
+            return self.body
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(qbf._cr, "request", lambda m, url, **kw: R(url))
+    assert qbf._get_all("u1", {}, key="quiz_groups") == [{"id": 1}, {"id": 2}]
+
+
+def test_save_never_removes_the_instructors_own_files(tmp_path):
+    (tmp_path / "canvas-copy").mkdir()
+    top = qbf.save(BANKS, tmp_path)
+    (top / "fake-bank-6" / "notes.json").write_text("{}")
+    mine = top / "my-notes-2024"
+    mine.mkdir()
+    (mine / "draft.json").write_text("{}")
+    qbf.save([], tmp_path)
+    assert (top / "fake-bank-6" / "notes.json").exists() and (mine / "draft.json").exists()
+    assert not (top / "fake-bank-6" / "20.json").exists()
+
+
+def test_json_output_is_json_alone(monkeypatch, capsys):
+    monkeypatch.setattr(qbf, "_env_canvas", lambda: ("t", "1", "https://canvas.invalid"))
+    monkeypatch.setattr(qbf, "guard_enforce", lambda *a, **k: None)
+    monkeypatch.setattr(qbf, "read_banks", lambda *a: [dict(b) for b in BANKS])
+    monkeypatch.setattr(qbf, "read_quizzes", lambda *a: (QUIZZES, True))
+    assert qbf.main(["--find", "old-fake", "--format", "json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["results"]["old-fake"]["banks"][0]["link"].endswith("/question_banks/6")
+
+
+def test_the_refresh_skip_is_only_the_top_question_banks_folder(tmp_path):
+    import canvas_sync as cs
+    d = tmp_path / "_files" / "question_banks"
+    d.mkdir(parents=True)
+    (d / "x.html").write_text("")
+    assert cs._cleanup_stale_files(tmp_path, set(), set()) == [str(d / "x.html")]

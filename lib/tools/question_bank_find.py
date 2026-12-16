@@ -10,10 +10,18 @@ every Classic Quiz's own questions, and for each search term shows:
   - each quiz's own question that holds it (its own copy: a fix in a bank doesn't
     change it).
 
---save also writes each bank to the course folder, one file per question:
+A quiz drawing from a bank outside the course (an account's bank) has that bank
+searched too, or is named if it can't be read. Text is matched as written and as a
+student reads it, so "a=1&b=2" finds a link stored as "a=1&amp;b=2". Canvas keeps a
+copy of each quiz's own question in its "Unfiled Questions" bank, and that copy can
+keep the old text after the quiz is fixed: the output says so.
+
+--save also writes the course's banks to the course folder, one file per question:
   canvas-copy/question_banks/<bank>-<id>/<question id>.json (and _bank.json)
 so the questions can be searched there too. A refresh from Canvas leaves them; run
---save again to bring them up to date.
+--save again to bring them up to date, which removes a bank or question Canvas no
+longer has (only files the tool wrote: <question id>.json in a folder with a
+_bank.json).
 
 Read-only: Canvas has no API that changes a bank's question (only the pages Canvas's
 own screens use, which an access token can't reach), so a fix is made in Canvas; the
@@ -24,11 +32,13 @@ output links to each bank. New Quizzes' item banks aren't read.
   uv run python lib/tools/question_bank_find.py --save
 
 EXIT CODES
-  0  done (whether or not anything matched)    2  Canvas couldn't be read, or no ask
+  0  done (whether or not anything matched)
+  2  Canvas couldn't be read, or neither --find nor --save was given
 """
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import re
 import sys
@@ -55,7 +65,7 @@ except ImportError:  # pragma: no cover
 
 _TIMEOUT = 60
 # The parts of a question a student sees, or the instructor wrote for them.
-_TEXT_KEYS = ("question_text", "correct_comments_html", "incorrect_comments_html",
+_TEXT_KEYS = ("question_name", "question_text", "correct_comments_html", "incorrect_comments_html",
               "neutral_comments_html", "correct_comments", "incorrect_comments",
               "neutral_comments")
 _ANSWER_KEYS = ("text", "html", "comments", "comments_html", "left", "right")
@@ -69,42 +79,69 @@ def _read(url: str, headers: dict, params: dict | None = None) -> requests.Respo
     return r
 
 
-def _get_all(url: str, headers: dict, params: dict | None = None) -> list:
-    """Every page of a list."""
+def _get_all(url: str, headers: dict, params: dict | None = None,
+             key: str | None = None) -> list:
+    """Every page of a list (P-LL7); `key` unwraps a list Canvas sends inside an
+    object, like {"quiz_groups": [...]}."""
     out: list = []
     nxt: str | None = url
-    while nxt:
-        r = _read(nxt, headers, params)
-        out += r.json()
-        nxt = r.links.get("next", {}).get("url")
+    seen: set[str] = set()
+    params = {"per_page": 100, **(params or {})}
+    while nxt and nxt not in seen:
+        seen.add(nxt)
+        got = _read(nxt, headers, params)
+        body = got.json()
+        out += body.get(key, []) if key and isinstance(body, dict) else body
+        nxt = got.links.get("next", {}).get("url")
         params = None  # the next page's URL carries them
     return out
 
 
 def read_banks(base: str, headers: dict, cid: str) -> list[dict]:
     """The course's question banks, each with its questions under "questions"."""
-    banks = _read(f"{base}/api/v1/question_banks", headers,
-                  {"context_type": "Course", "context_id": cid}).json()
+    banks = _get_all(f"{base}/api/v1/question_banks", headers,
+                     {"context_type": "Course", "context_id": cid})
     for b in banks:
         b["questions"] = _get_all(f"{base}/api/v1/question_banks/{b['id']}/questions",
-                                  headers, {"per_page": 100})
+                                  headers)
     return banks
+
+
+def read_outside_banks(base: str, headers: dict, banks: list[dict],
+                       quizzes: list[dict]) -> list[dict]:
+    """The banks the quizzes draw from that aren't the course's own (an account's, or
+    another course's): read if this account can, else kept with "unreadable"."""
+    own = {int(b["id"]) for b in banks}
+    out = []
+    for bid in sorted({int(g["assessment_question_bank_id"]) for qz in quizzes
+                       for g in qz.get("groups") or []
+                       if g.get("assessment_question_bank_id")} - own):
+        try:
+            b = _read(f"{base}/api/v1/question_banks/{bid}", headers).json()
+            b["questions"] = _get_all(f"{base}/api/v1/question_banks/{bid}/questions",
+                                      headers)
+        except requests.HTTPError as e:
+            if getattr(e.response, "status_code", None) not in (401, 403, 404):
+                raise
+            b = {"id": bid, "title": None, "questions": [], "unreadable": True}
+        b["outside"] = True
+        out.append(b)
+    return out
 
 
 def read_quizzes(base: str, headers: dict, cid: str) -> tuple[list[dict], bool]:
     """The course's Classic Quizzes, each with its own questions and its question
     groups; and whether the groups could be read (an older Canvas has no list)."""
     api = f"{base}/api/v1/courses/{cid}"
-    quizzes = _get_all(f"{api}/quizzes", headers, {"per_page": 100})
+    quizzes = _get_all(f"{api}/quizzes", headers)
     groups_ok = True
     for q in quizzes:
-        q["questions"] = _get_all(f"{api}/quizzes/{q['id']}/questions", headers,
-                                  {"per_page": 100})
+        q["questions"] = _get_all(f"{api}/quizzes/{q['id']}/questions", headers)
         q["groups"] = []
         if groups_ok:
             try:
-                got = _read(f"{api}/quizzes/{q['id']}/groups", headers).json()
-                q["groups"] = got.get("quiz_groups", []) if isinstance(got, dict) else got
+                q["groups"] = _get_all(f"{api}/quizzes/{q['id']}/groups", headers,
+                                       key="quiz_groups")
             except requests.HTTPError as e:
                 if getattr(e.response, "status_code", None) != 404:
                     raise
@@ -117,7 +154,17 @@ def searchable(q: dict) -> str:
     parts = [str(q.get(k) or "") for k in _TEXT_KEYS]
     for a in q.get("answers") or []:
         parts += [str(a.get(k) or "") for k in _ANSWER_KEYS]
+    parts += [str(m.get("text") or "") for m in q.get("matches") or []
+              if isinstance(m, dict)]
     return "\n".join(parts)
+
+
+def count(pat: re.Pattern, q: dict) -> int:
+    """Matches in a question as stored and as a student reads it (entities like &amp;
+    and &nbsp; turned into their characters), whichever finds more."""
+    raw = searchable(q)
+    shown = html.unescape(raw).replace("\xa0", " ")
+    return max(len(pat.findall(raw)), len(pat.findall(shown)))
 
 
 def find(term: str, banks: list[dict], quizzes: list[dict]) -> dict:
@@ -129,15 +176,16 @@ def find(term: str, banks: list[dict], quizzes: list[dict]) -> dict:
         for g in qz.get("groups") or []:
             if g.get("assessment_question_bank_id"):
                 drawing.setdefault(int(g["assessment_question_bank_id"]), []).append((qz, g))
-    out: dict[str, list] = {"banks": [], "quizzes": []}
+    out: dict[str, list] = {"banks": [], "quizzes": [], "unread": [
+        (b, drawing.get(int(b["id"]), [])) for b in banks if b.get("unreadable")]}
     for b in banks:
         for q in b.get("questions") or []:
-            n = len(pat.findall(searchable(q)))
+            n = count(pat, q)
             if n:
                 out["banks"].append((b, q, n, drawing.get(int(b["id"]), [])))
     for qz in quizzes:
         for q in qz.get("questions") or []:
-            n = len(pat.findall(searchable(q)))
+            n = count(pat, q)
             if n:
                 out["quizzes"].append((qz, q, n))
     return out
@@ -147,14 +195,36 @@ def _name(q: dict) -> str:
     return q.get("question_name") or f"question {q.get('id')}"
 
 
+def is_unfiled(b: dict) -> bool:
+    """Canvas's "Unfiled Questions" bank, where it keeps a copy of each quiz's own
+    question (L56)."""
+    return (b.get("title") or "").strip().lower() == "unfiled questions"
+
+
+def bank_link(b: dict, base: str, cid: str) -> str:
+    """The bank's page in Canvas: under its course, or its account."""
+    ctx = (b.get("context_type") or "Course").lower() + "s"
+    return f"{base}/{ctx}/{b.get('context_id') or cid}/question_banks/{b['id']}"
+
+
 def describe(term: str, found: dict, base: str, cid: str, groups_ok: bool) -> str:
     lines = [f'"{term}" (capitals ignored):']
+    unread = ["  Not searched: " + "; ".join(f'"{qz.get("title")}"' for qz, _g in dr)
+              + f" draw{'s' if len(dr) == 1 else ''} from a question bank outside this "
+              "course that this account can't open, so its questions weren't searched."
+              for _b, dr in found.get("unread", [])]
     if not (found["banks"] or found["quizzes"]):
-        return lines[0] + " not found in any question bank or quiz."
+        return "\n".join([lines[0] + " not found in any question bank or quiz.", *unread])
     for b, q, n, drawing in found["banks"]:
-        lines.append(f'  Question bank "{b.get("title")}": question "{_name(q)}" '
+        where = " (outside this course)" if b.get("outside") else ""
+        lines.append(f'  Question bank "{b.get("title")}"{where}: question "{_name(q)}" '
                      f'({n} time{"s" if n != 1 else ""})')
-        lines.append(f"    Fix it in Canvas: {base}/courses/{cid}/question_banks/{b['id']}")
+        if is_unfiled(b):
+            lines.append("    Canvas's copy of a quiz's own question: fix it in the quiz "
+                         "(listed below if it's still there). This copy can keep the old "
+                         "text after the quiz is fixed.")
+            continue
+        lines.append(f"    Fix it in Canvas: {bank_link(b, base, cid)}")
         if drawing:
             lines.append("    Quizzes that draw from this bank (the fix reaches them): "
                          + "; ".join(f'"{qz.get("title")}" (group "{g.get("name")}")'
@@ -166,6 +236,7 @@ def describe(term: str, found: dict, base: str, cid: str, groups_ok: bool) -> st
                      f'({n} time{"s" if n != 1 else ""}): a copy, so a fix in a bank '
                      f"doesn't change it; fix it in the quiz")
         lines.append(f"    {base}/courses/{cid}/quizzes/{qz['id']}/edit")
+    lines += unread
     if not groups_ok:
         lines.append("  (This Canvas doesn't list a quiz's question groups, so the quizzes "
                      "drawing from each bank aren't shown.)")
@@ -175,6 +246,9 @@ def describe(term: str, found: dict, base: str, cid: str, groups_ok: bool) -> st
 def _slug(text: str | None) -> str:
     s = re.sub(r"[^\w\s-]", "", (text or "").lower())
     return re.sub(r"[-\s_]+", "-", s).strip("-")[:60] or "bank"
+
+
+_QUESTION_FILE = re.compile(r"^\d+\.json$")
 
 
 def save(banks: list[dict], root: Path) -> Path:
@@ -197,12 +271,13 @@ def save(banks: list[dict], root: Path) -> Path:
             (d / f"{q['id']}.json").write_text(
                 json.dumps(q, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         for f in d.glob("*.json"):
-            if f.name != "_bank.json" and f.name not in ids:
+            if _QUESTION_FILE.match(f.name) and f.name not in ids:
                 f.unlink()
     for d in top.iterdir():
-        if d.is_dir() and d not in keep and re.search(r"-\d+$", d.name):
+        if d.is_dir() and d not in keep and (d / "_bank.json").is_file():
             for f in d.glob("*.json"):
-                f.unlink()
+                if _QUESTION_FILE.match(f.name) or f.name == "_bank.json":
+                    f.unlink()
             if not any(d.iterdir()):
                 d.rmdir()
     return top
@@ -239,28 +314,39 @@ def main(argv: list[str] | None = None) -> int:
     try:
         banks = read_banks(base, headers, cid)
         quizzes, groups_ok = read_quizzes(base, headers, cid) if args.find else ([], True)
+        outside = read_outside_banks(base, headers, banks, quizzes)
     except requests.RequestException as e:
         status = getattr(getattr(e, "response", None), "status_code", None)
         print(f"⛔ Canvas couldn't be read ({f'HTTP {status}' if status else 'no connection'}),"
               " so nothing was searched or saved. Try again in a minute.", file=sys.stderr)
         return 2
+    # In JSON form only the JSON goes to standard output, so it can be read as JSON.
+    note = sys.stderr if args.format == "json" else sys.stdout
     n_q = sum(len(b["questions"]) for b in banks)
     print(f"{len(banks)} question bank(s), {n_q} question(s)"
-          + (f"; {len(quizzes)} Classic Quiz(zes)" if args.find else "") + ".")
+          + (f"; {len(quizzes)} Classic Quiz(zes)" if args.find else "")
+          + (f"; {len(outside)} bank(s) outside this course that quizzes draw from"
+             if outside else "") + ".", file=note)
     if args.save:
         top = save(banks, Path("."))
-        print(f"Saved to {top}/.")
-    results = {t: find(t, banks, quizzes) for t in args.find}
+        print(f"Saved to {top}/.", file=note)
+    results = {t: find(t, banks + outside, quizzes) for t in args.find}
     if args.format == "json":
-        print(json.dumps({t: {
+        print(json.dumps({"quiz_groups_listed": groups_ok, "results": {t: {
             "banks": [{"bank_id": b["id"], "bank": b.get("title"), "question_id": q["id"],
                        "question": _name(q), "count": n,
+                       "outside_course": bool(b.get("outside")),
+                       "copy_of_quiz_question": is_unfiled(b),
+                       "link": bank_link(b, base, cid),
                        "quizzes": [{"quiz_id": qz["id"], "quiz": qz.get("title"),
                                     "group": g.get("name")} for qz, g in dr]}
                       for b, q, n, dr in r["banks"]],
             "quizzes": [{"quiz_id": qz["id"], "quiz": qz.get("title"), "question_id": q["id"],
-                         "question": _name(q), "count": n} for qz, q, n in r["quizzes"]]}
-            for t, r in results.items()}, indent=2, ensure_ascii=False))
+                         "question": _name(q), "count": n,
+                         "link": f"{base}/courses/{cid}/quizzes/{qz['id']}/edit"}
+                        for qz, q, n in r["quizzes"]],
+            "not_searched_bank_ids": [b["id"] for b, _dr in r["unread"]]}
+            for t, r in results.items()}}, indent=2, ensure_ascii=False))
     else:
         for t, r in results.items():
             print("\n" + describe(t, r, base, cid, groups_ok))
