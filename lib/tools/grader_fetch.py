@@ -38,10 +38,13 @@ WHAT IT DOES (default chain — opt out with --no-chain)
      Each student's Canvas display name (often a preferred name) is added too.
   2. Lists the assignment's submissions via
      GET /courses/:id/assignments/:aid/submissions?include[]=user
-        &include[]=submission_history
+        &include[]=submission_history (and &include[]=submission_comments with
+     --comment-attachments, #902: only each comment's author_id and attachments
+     are used; the comment text and author_name are never written or printed)
   3. For each actual submission (skips no-shows), downloads attachments
      to `<challenge-dir>/submissions_raw/<prefix>_<userid>.<ext>` — NO
-     NAME in the filename, EVER.
+     NAME in the filename, EVER. With --comment-attachments, also the files a
+     student attached to their own comments, as `<prefix>_<userid>_c<id>.<ext>`.
   4. Fetches the display name from the included `user` object and uses
      it ONLY to:
        - write the local fetch keymap (`.fetch_log.json` — gitignored,
@@ -54,6 +57,8 @@ WHAT IT DOES (default chain — opt out with --no-chain)
   6. AUTO-CHAIN (default): detects the submission file type and runs:
        a. grader_deidentify_docx.py    (if .docx submissions)
        b. grader_deidentify_databricks.py  (if .html with Databricks marker)
+     (with --comment-attachments a folder of several types runs each adapter in
+     turn, and a downloaded file left with no de-identified copy is said, #902)
      followed by grader_name_leak_check.py. Any leak surface beyond the
      known set → non-zero exit; the operator MUST investigate before
      letting the AI read submissions_deid/.
@@ -419,8 +424,10 @@ def fetch_quiz_questions(base: str, cid: str, headers: dict, quiz_id: str) -> di
     return out
 
 
-def fetch_submissions(base: str, cid: str, headers: dict, aid: str) -> list[dict]:
-    """Paginate all submissions for the assignment, including the user object."""
+def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
+                      comments: bool = False) -> list[dict]:
+    """Paginate all submissions for the assignment, including the user object (and
+    the submission comments, for their attached files, #902)."""
     subs: list[dict] = []
     page = 1
     while True:
@@ -430,7 +437,8 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str) -> list[dict
             params=dict[str, Any]({
                 "per_page": 100,
                 "page": page,
-                "include[]": ["user", "submission_history"],
+                "include[]": ["user", "submission_history"]
+                + (["submission_comments"] if comments else []),
             }),
             timeout=_TIMEOUT,
         )
@@ -514,6 +522,88 @@ def download_attachment(att: dict, headers: dict, out_path: Path) -> int:
                     f.write(chunk)
                     total += len(chunk)
     return total
+
+
+def comment_attachment_name(prefix: str, uid: str, att: dict) -> str:
+    """`<prefix>_<uid>_c<attachment id>.<ext>`: re-identification reads the user_id
+    as for any other file, and the id keeps each name unique and unchanging (#902)."""
+    ext = _ext_from_url_or_filename(att.get("url", ""), att.get("filename", ""))
+    return f"{prefix}_{uid}_c{att['id']}.{ext}"
+
+
+def fetch_comment_attachments(subs: list[dict], headers: dict, raw_dir: Path, prefix: str,
+                              test_student_only: bool = False, force: bool = False
+                              ) -> tuple[dict[str, list[str]], int, int, int]:
+    """Download the files a student attached to their own submission comments (#902).
+    An instructor's or TA's comment is skipped: only a comment the student wrote.
+    Returns ({user_id: file names}, downloaded, already there, failed); prints
+    user_ids and the keyed file names only, never a name or the file's own name.
+    A file already downloaded isn't downloaded again (an attachment never changes)
+    unless force; a download that fails leaves nothing behind."""
+    files: dict[str, list[str]] = {}
+    ok = kept = failed = 0
+    for s in subs:
+        uid = s.get("user_id")
+        if not uid:
+            continue
+        uid_s = str(uid)
+        is_test = ((s.get("user") or {}).get("display_name") or "").strip() == _TEST_STUDENT_NAME
+        if test_student_only and not is_test:
+            continue
+        for c in s.get("submission_comments") or []:
+            if str(c.get("author_id")) != uid_s:
+                continue
+            for att in c.get("attachments") or []:
+                if not att.get("id") or not att.get("url"):
+                    continue
+                fname = comment_attachment_name(prefix, uid_s, att)
+                out = raw_dir / fname
+                if out.exists() and not force:
+                    files.setdefault(uid_s, []).append(fname)
+                    kept += 1
+                    continue
+                part = out.with_name(out.name + ".part")  # renamed only once complete
+                try:
+                    download_attachment(att, headers, part)
+                    part.replace(out)
+                except requests.HTTPError as e:
+                    part.unlink(missing_ok=True)
+                    print(f"  {uid_s}: SKIP — Canvas couldn't send a file attached to a "
+                          f"comment; HTTP {_http_status(e)}")
+                    failed += 1
+                    continue
+                except Exception as e:  # never let a traceback print a name
+                    part.unlink(missing_ok=True)
+                    print(f"  {uid_s}: SKIP — a file attached to a comment ({type(e).__name__})")
+                    failed += 1
+                    continue
+                files.setdefault(uid_s, []).append(fname)
+                ok += 1
+                print(f"  {uid_s}: {fname} (attached to a comment)")
+    return files, ok, kept, failed
+
+
+def folder_adapters(raw_dir: Path) -> list[str]:
+    """The format adapters a folder holding several file types needs, each run in
+    turn: the quiz folder's list, without the text adapter when no file is text."""
+    has_text = any(p.suffix.lower() in _TEXT_EXTS for p in raw_dir.iterdir()
+                   if p.is_file() and not p.name.startswith("."))
+    return [a for a in quiz_adapters(raw_dir) if a != "text" or has_text]
+
+
+_TEXT_EXTS = frozenset({".txt", ".md", ".qmd", ".html", ".htm"})
+
+
+def files_without_copy(cd: Path, raw_dir: Path) -> list[Path]:
+    """Downloaded files with no de-identified copy in the folder's key map: a type no
+    format adapter reads, or one the chosen adapter skipped (#902)."""
+    try:
+        mapped = set(json.loads((cd / ".keymap.json").read_text(encoding="utf-8"))
+                     .get("map", {}).values())
+    except (OSError, ValueError, AttributeError):
+        mapped = set()
+    return sorted(p for p in raw_dir.iterdir() if p.is_file() and not p.name.startswith(".")
+                  and not p.name.endswith(".part") and p.name not in mapped)
 
 
 def write_body_file(body: str, out_path: Path) -> int:
@@ -1396,7 +1486,7 @@ def _maybe_follow_share_urls(mode: str, cd: Path) -> int:
     return run_chain_step("follow_share_url", cmd)
 
 
-def _run_chain(adapter: str | list[str], cd: Path, prefix: str) -> int:
+def _run_chain(adapter: str | list[str], cd: Path, prefix: str, say_done: bool = True) -> int:
     """Run deidentify (each given format adapter in turn) → name_leak_check. Returns
     the subprocess exit code; non-zero on any step failure (caller propagates).
     Used by the discussion + quiz fetch branches where the adapter is known
@@ -1440,7 +1530,8 @@ def _run_chain(adapter: str | list[str], cd: Path, prefix: str) -> int:
               "exits 0.", file=sys.stderr)
         return leak_rc
 
-    print("\nChain complete: submissions_deid/ ready for the grader.")
+    if say_done:
+        print("\nChain complete: submissions_deid/ ready for the grader.")
     return 0
 
 
@@ -1552,6 +1643,12 @@ def main() -> int:
                          "fetch the transcript. 'auto' (default) detects URL-only "
                          "submissions and chains the follow step transparently. "
                          "'never' skips. 'always' runs the follow step regardless.")
+    ap.add_argument("--comment-attachments", action="store_true",
+                    help="#902: also download the files students attached to their own "
+                         "submission comments (a revised notebook sent as a reply), into "
+                         "submissions_raw/ as <prefix>_<user_id>_c<attachment id>.<ext>, "
+                         "de-identified with the rest. Instructor and TA comments are "
+                         "skipped. Regular assignments only.")
     args = ap.parse_args()
 
     tok, cid, base = _env_canvas(args.course_id)
@@ -1748,6 +1845,9 @@ def main() -> int:
     # the threaded /view, flatten per user_id, and write one .html file per
     # student containing their aggregated entries. Downstream the text adapter
     # picks this up (bare HTML, no Databricks marker).
+    if args.comment_attachments and {"discussion_topic", "online_quiz"} & set(sub_types):
+        print("Note: files attached to comments are downloaded for regular assignments "
+              "only; this one is a quiz or a discussion, so they aren't (#902).")
     if "discussion_topic" in sub_types:
         topic_id = (asg_meta.get("discussion_topic") or {}).get("id")
         if not topic_id:
@@ -2081,7 +2181,8 @@ def main() -> int:
     # ── Default path: regular attachment-based assignments (online_upload,
     # online_text_entry, online_url) — what grader_fetch shipped with.
     try:
-        subs = fetch_submissions(base, cid, headers, args.assignment_id)
+        subs = fetch_submissions(base, cid, headers, args.assignment_id,
+                                 comments=args.comment_attachments)
     except requests.HTTPError as e:
         print(f"Canvas API error: {_http_status(e)} on assignment "
               f"{args.assignment_id}. Check CANVAS_COURSE_ID + token scope.",
@@ -2249,6 +2350,29 @@ def main() -> int:
             "submitted_at": s.get("submitted_at"),
         }
 
+    if args.comment_attachments:  # #902: files students attached to their comments
+        print("\nFiles students attached to their comments:")
+        by_uid, c_ok, c_kept, c_failed = fetch_comment_attachments(
+            subs, headers, raw_dir, prefix, args.test_student_only, args.force)
+        ok, skipped, failed = ok + c_ok, skipped + c_kept, failed + c_failed
+        if args.test_student_only:  # its comment file counts as its work
+            test_student_count += sum(1 for u in by_uid
+                                      if not any(str(s.get("user_id")) == u and
+                                                 is_actual_submission(s) for s in subs))
+        for s in subs:
+            uid_s = str(s.get("user_id"))
+            if uid_s not in by_uid:
+                continue
+            entry = fetch_log_data["entries"].setdefault(uid_s, {
+                "name": ((s.get("user") or {}).get("display_name") or "").strip(),
+                "files": [], "submission_id": s.get("id")})
+            entry["files"] = list(dict.fromkeys((entry.get("files") or []) + by_uid[uid_s]))
+            name = entry.get("name") or ""
+            if name and name != _TEST_STUDENT_NAME:
+                new_names.append(name)
+        print(f"  {c_ok} downloaded, {c_kept} already here, {c_failed} failed, "
+              f"for {len(by_uid)} student(s).")
+
     # Update .known_names.txt (peer-mention scrub roster) — dedup case-insensitively
     added = update_known_names(names_file, new_names) if new_names else 0
 
@@ -2352,6 +2476,23 @@ def _after_download(args, cd: Path, raw_dir: Path, prefix: str, ok: int, skipped
         return fetch_exit
 
     adapter = args.deid_adapter if args.deid_adapter != "auto" else detect_adapter(raw_dir)
+    if getattr(args, "comment_attachments", False):
+        # #902: a file attached to a comment can be another type than the
+        # submissions (a PDF beside notebooks): each format adapter runs in turn.
+        # Any downloaded file left with no de-identified copy is said, and the run
+        # doesn't end as complete: a student's reply would go ungraded unseen.
+        rc = _run_chain(folder_adapters(raw_dir) if adapter == "mixed_or_unknown"
+                        else adapter, cd, prefix, say_done=False)
+        left = files_without_copy(cd, raw_dir)
+        if not rc and not left:
+            print("\nChain complete: submissions_deid/ ready for the grader.")
+        if left:
+            kinds = ", ".join(sorted({p.suffix.lower() or "(no type)" for p in left}))
+            print(f"\n{len(left)} downloaded file(s) have no de-identified copy ({kinds}): "
+                  "a type the toolkit can't de-identify, or one the chosen adapter "
+                  "skipped. Those students' work isn't in submissions_deid/; look at it "
+                  "in Canvas (SpeedGrader) yourself.", file=sys.stderr)
+        return rc or (2 if left else fetch_exit)
     if adapter == "mixed_or_unknown":
         print("\nChain: could not auto-detect a single de-id adapter for "
               f"{raw_dir.name}/. Mixed file types, mixed HTML (some Databricks, "
