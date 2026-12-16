@@ -248,7 +248,7 @@ def _item_text(kind: str, data) -> str:
     if kind in ("Page", "homepage", "syllabus"):
         return data
     # An item's Assign-to cards are recorded but not part of what an update checks: a
-    # student's new card isn't a change to the item's own content (#894).
+    # student's new Assign-to card isn't a change to the item's own content (#894).
     if isinstance(data, dict) and "assign_to" in data:
         data = {k: v for k, v in data.items() if k != "assign_to"}
     return json.dumps(data, indent=2, default=str)
@@ -994,13 +994,19 @@ def _read_assign_to_cards(course_id: str):
         print("  Couldn't read who each assignment is assigned to; its Assign-to cards "
               "aren't recorded this time.")
         return None
+    overrides = [o for a in listing for o in a.get("overrides") or []]
     secs = {}
-    if any(o.get("course_section_id") for a in listing for o in a.get("overrides") or []):
+    if any(o.get("course_section_id") for o in overrides):
         sections = _get(f"/courses/{course_id}/sections", {"per_page": 100,
                                                             "include[]": "total_students"})
         secs = {int(s["id"]): (s.get("name") or f"section {s['id']}", s.get("total_students"))
                 for s in sections or [] if isinstance(s, dict) and s.get("id")}
-    return {key: _assign_to_cards.cards(a, secs)
+    groups = {}
+    for gid in {int(o["group_id"]) for o in overrides if o.get("group_id")}:
+        g = _get(f"/groups/{gid}")
+        if isinstance(g, dict) and g.get("members_count") is not None:
+            groups[gid] = g["members_count"]
+    return {key: _assign_to_cards.cards(a, secs, groups)
             for key, a in _assign_to_cards.by_item(listing).items()}
 
 
@@ -1011,6 +1017,10 @@ def _with_cards(data: Optional[dict], item_cards, kind: str, content_id) -> Opti
         if found is not None:
             data["assign_to"] = found
     return data
+
+
+_CARD_KINDS = {"Assignment": "Assignment", "NewQuiz": "Assignment", "Quiz": "Quiz",
+               "Discussion": "Discussion"}
 
 
 def _check_env():
@@ -3121,6 +3131,7 @@ def cmd_pull(target: str):
         print(f"No tracked file matching: {target}")
         return
 
+    cards = None  # each item's Assign-to cards, read once when needed (#894)
     for filepath_str, meta in matches.items():
         path = Path(filepath_str)
         item_type = meta.get("type")
@@ -3139,7 +3150,18 @@ def cmd_pull(target: str):
         if text is None:
             print(f"  ERROR — could not read it from Canvas; local file unchanged")
             continue
-        path.write_text(text, encoding="utf-8")
+        if item_type in _CARD_KINDS:  # its Assign-to cards too, as a full refresh (#894)
+            if cards is None:
+                try:
+                    cards = _read_assign_to_cards(CANVAS_COURSE_ID) or {}
+                except _cr.requests.RequestException:
+                    print("  Canvas didn't answer when asked who it's assigned to; its "
+                          "Assign-to cards aren't recorded this time.")
+                    cards = {}
+            data = _with_cards(json.loads(text), cards, _CARD_KINDS[item_type], meta["canvas_id"])
+            path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+        else:
+            path.write_text(text, encoding="utf-8")
         entry["hash"] = _file_hash(path)
         entry["canvas_hash"] = _text_hash(text)  # #646
         if item_type == "Page" and entry.get("markdown_path"):

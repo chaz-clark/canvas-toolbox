@@ -38,14 +38,19 @@ in Canvas by hand break the chain. The rule for the instructor, in plain languag
    lives in two places, and neither is the live Course Section students are using.
 
 **An item's dates are the Everyone card's (#894).** In the course folder, an
-assignment's, quiz's or graded discussion's `due_at` / `unlock_at` / `lock_at` are its
-own dates: the Everyone card. Its `assign_to` (written by each refresh) says who that
-card is for and lists every other Assign-to card (a section's, a group's, some
-students') with its kind, student count and the dates it sets. Read it before saying
-when work is due or open: a student in another card gets that card's dates. An update
-never sends `assign_to`, and a card added in Canvas since the refresh doesn't stop the
-update. To change dates on the other cards, use `assign_to_dates.py`; to give one
-student their own dates, the accommodations tools (a new card, never the Everyone card).
+assignment's or quiz's `due_at` / `unlock_at` / `lock_at` are its own dates: the
+Everyone card. Its `assign_to` (written by each refresh, a graded discussion's too)
+says who the Everyone card is for, gives its dates (`everyone_card_dates`; a graded
+discussion's file has no others), and lists every other Assign-to card (a section's, a
+group's, some students') with its kind, student count and only the dates it sets: a
+date it leaves out is the Everyone card's, one set to null is none (a late grace with
+no Until has no Until). No `assign_to` means its cards weren't read (an ungraded quiz,
+a refresh before 2.42.10, or a read that failed), not that there are none. Read it before
+saying when work is due or open: a student in another Assign-to card gets that card's
+dates. An update never sends `assign_to`, and an Assign-to card added in Canvas since
+the refresh doesn't stop the update. To change the dates on every Assign-to card, use
+`assign_to_dates.py`; to give one student their own dates, the accommodations tools
+(a new Assign-to card, never the Everyone card).
 
 **Don't let changes sit (#805).** At a natural break in the work (a module's edits
 finished, a step of the plan done), run `update_reminder.py --check`; at the start of a

@@ -30,7 +30,7 @@ def test_each_override_says_who_by_count_and_marks_an_earlier_until():
     assert kinds == [("section", 'the section "Fake Section A" (20 students)', True),
                      ("students", "2 students", False),
                      ("empty", "no students (an override with nobody in it)", False),
-                     ("group", "a group (Canvas group 55)", False)]
+                     ("group", "a group", False)]
     assert r["effective"] == "students not in an override get the assignment's own dates"
 
 

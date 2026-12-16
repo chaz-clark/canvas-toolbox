@@ -47,7 +47,7 @@ except ImportError:  # pragma: no cover
         pass
 
 import _canvas_retry as _cr
-from _assign_to_cards import override_who  # noqa: F401  (assign_to_dates imports it here)
+from _assign_to_cards import override_who
 from canvas_course_guard import enforce as guard_enforce
 from grader_push import _env_canvas
 

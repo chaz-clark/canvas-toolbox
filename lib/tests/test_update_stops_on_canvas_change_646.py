@@ -259,6 +259,7 @@ def _pull_one(monkeypatch, tmp_path, index, target, canvas):
     monkeypatch.setattr(cs, "_save_index", lambda i: saved.update(json.loads(json.dumps(i))))
     monkeypatch.setattr(cs, "_log_push", lambda *a, **k: None)
     monkeypatch.setattr(cs, "_canvas_text", lambda kind, meta: canvas[kind])
+    monkeypatch.setattr(cs, "_read_assign_to_cards", lambda c: None)  # #894, its own tests
     monkeypatch.setattr("builtins.input", lambda *a: "")
     cs.cmd_pull(target)
     return saved
