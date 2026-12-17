@@ -467,6 +467,13 @@ use `grader_quiz_clear_pending.py`: it posts a 0 to the 0-point manual question 
 clear the flag — and it *can't change a grade* because it only ever touches 0-point
 questions. If the pending question is worth points, that's real grading → SpeedGrader.
 
+**A blank attempt (since 2.42.26, #930):** if a Classic Quiz attempt waits on essay or
+file-upload questions worth points that the student left **blank** (no text, no file),
+`--quiz-id <id> --blank-answers-zero --user-id <user_id>` (preview, then `--apply`)
+scores just those blank answers 0, which can't change the grade. It refuses the whole
+attempt if any waiting answer has anything in it, names the question, and leaves that
+to SpeedGrader. Tell the instructor first which students and quiz it will clear.
+
 **New Quizzes (since 2.16.0, #427)** show the same To-Do item differently: the whole
 submission is waiting (`pending_review`), and no API scores one question. The same
 command handles it. When every essay or file-upload question is worth 0, no question
@@ -501,6 +508,7 @@ grade displays as a letter is refused with the reason, and nothing changes.
 | Rebuild the de-id master | `build_deid_master.py --force` |
 | Mirror the live gradebook locally (feeds standing/reconcile) | `grader_fetch_gradebook.py` |
 | Clear an auto-scored quiz (Classic or New) stuck on a 0-point manual question | `grader_quiz_clear_pending.py --assignment-id <id>` (preview) → `--apply` |
+| Clear a Classic Quiz attempt whose essay answers are all blank | `grader_quiz_clear_pending.py --quiz-id <id> --blank-answers-zero --user-id <uid>` (preview) → `--apply` |
 | Review in SpeedGrader before students see anything | automatic: `grader_push --update` holds first; then `grader_post_policy.py --assignment-id <id> --release --apply` |
 | Join names into code-keyed feedback (no-Canvas-API course) | `local_feedback_join.py --roster <csv> --results <csv> --output <csv> --apply` |
 
@@ -537,7 +545,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `grader_pull_ta_grades.py` | Brings a TA's grades for an assignment into the course folder. | doesn't | no |
 | `grader_push.py` | Updates grades and comments in Canvas from reviewed feedback, after the instructor confirms the review. | directly in Canvas | yes |
 | `grader_push_comments.py` | Sends reviewed comments to students' submissions in Canvas. | directly in Canvas | yes |
-| `grader_quiz_clear_pending.py` | Stops a quiz showing as waiting when the only thing holding it is a question worth zero points. | directly in Canvas | yes |
+| `grader_quiz_clear_pending.py` | Stops a quiz showing as waiting when the only thing holding it is a question worth zero points, or a named student's blank answers. | directly in Canvas | yes |
 | `grader_reconcile.py` | Checks the grades students say they earned against the real gradebook, without names. | doesn't | no |
 | `grader_rubric.py` | Reads an assignment's rubric in its grading folder and lists how each criterion can be checked. | doesn't | no |
 | `grader_rubric_fetch.py` | Saves an assignment's Canvas rubric into its grading folder. | doesn't | no |

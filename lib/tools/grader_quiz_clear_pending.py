@@ -39,10 +39,22 @@ NEW QUIZZES (#427) — it holds any grade that would change
   bank's essay is worth points), and so is a quiz whose grade displays as anything
   but points or percentage. The New Quiz's own grading view still shows the
   0-point essay as not graded; only the Canvas To-Do and gradebook are cleared.
+
+BLANK ANSWERS (#930) — Classic Quizzes, named students only, opt-in
+  --blank-answers-zero --user-id N scores 0 each hand-graded question still waiting
+  in student N's latest attempt, but only when every one of them is blank: no text
+  once tags and spaces are removed, no file, no picture or link. A blank answer
+  earns nothing, so its score is 0 whatever the question is worth, and the quiz's
+  score can't change. If any waiting answer has anything in it, the whole attempt
+  is refused, naming the question: that's grading, in SpeedGrader. Also refused:
+  the grade in Canvas isn't the quiz's own score (an instructor's grade would be
+  replaced by the quiz's score). After writing it reads the grade back and reports
+  any change. The answers themselves are never printed.
 """
 from __future__ import annotations
 
 import argparse
+import html
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 import re
 from decimal import ROUND_HALF_UP, Decimal
@@ -177,6 +189,35 @@ def _same_grade(a, b) -> bool:
     return _cents(_pts(a)) == _cents(_pts(b))
 
 
+_HAS_CONTENT = re.compile(r"<\s*(img|iframe|video|audio|object|embed|a|math)\b", re.I)
+
+
+def answer_is_blank(answer: dict) -> bool:
+    """True only when a quiz answer holds nothing: no file, no picture, link or media,
+    and no text once tags, entities and spaces are removed. Anything else counts as
+    answered (#930)."""
+    if answer.get("attachment_ids"):
+        return False
+    text = answer.get("text") or ""
+    if not isinstance(text, str) or _HAS_CONTENT.search(text):
+        return False
+    plain = html.unescape(re.sub(r"<[^>]*>", " ", text))
+    return not plain.replace("\xa0", " ").strip()
+
+
+def blank_answer_plan(attempt_answers: list[dict]) -> tuple[list[int], list[int]]:
+    """(blank, answered): the question ids of an attempt's answers still waiting for
+    a hand score ("correct" is "undefined" in Canvas), split by whether they're
+    blank. Only when `answered` is empty may the blank ones be scored 0."""
+    blank: list[int] = []
+    answered: list[int] = []
+    for a in attempt_answers:
+        if a.get("correct") != "undefined" or a.get("question_id") is None:
+            continue
+        (blank if answer_is_blank(a) else answered).append(int(a["question_id"]))
+    return blank, answered
+
+
 def pending_submissions(submissions: list[dict]) -> list[dict]:
     """Quiz submissions awaiting manual review (the ones cluttering the To-Do)."""
     return [s for s in submissions
@@ -305,6 +346,99 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
     return 1 if failed else 0
 
 
+def clear_blank_answers(base, cid, headers, qid, user_ids, apply, allow_enrolled) -> int:
+    """Classic Quiz path for blank attempts (#930): score 0 each waiting answer of the
+    named students, only when every waiting answer in the attempt is blank."""
+    quiz = requests.get(f"{base}/api/v1/courses/{cid}/quizzes/{qid}", headers=headers,
+                        timeout=_TIMEOUT)
+    quiz.raise_for_status()
+    aid = (quiz.json() or {}).get("assignment_id")
+    if not aid:
+        print(f"⛔ quiz {qid} has no assignment (a practice quiz or survey). Nothing was changed.",
+              file=sys.stderr)
+        return 1
+    names = {int(q["id"]): q.get("question_name") or f"question {q['id']}"
+             for q in _get(base, cid, headers, f"/quizzes/{qid}/questions") if q.get("id")}
+    subs = _get(base, cid, headers, f"/quizzes/{qid}/submissions", key="quiz_submissions")
+    by_user = {int(s["user_id"]): s for s in subs if s.get("user_id") is not None}
+
+    ready = []
+    for uid in user_ids:
+        qs = by_user.get(uid)
+        if not qs or (qs.get("workflow_state") or "") != "pending_review":
+            print(f"  [skip ] Canvas user ID {uid}: no attempt waiting for grading on this quiz.")
+            continue
+        resp = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
+                            headers=headers, params={"include[]": "submission_history"},
+                            timeout=_TIMEOUT)
+        resp.raise_for_status()
+        sub = resp.json() or {}
+        attempt = next((h for h in sub.get("submission_history") or []
+                        if h.get("attempt") == qs.get("attempt")), None)
+        blank, answered = blank_answer_plan((attempt or {}).get("submission_data") or [])
+        if attempt is None or not (blank or answered):
+            print(f"  [hold ] Canvas user ID {uid}: Canvas didn't give attempt "
+                  f"{qs.get('attempt')}'s answers. Not changed.")
+            continue
+        if answered:
+            listed = ", ".join(names.get(q, f"question {q}") for q in answered)
+            print(f"  [hold ] Canvas user ID {uid}: not changed, because {len(answered)} "
+                  f"question(s) have an answer ({listed}). That's grading, in SpeedGrader.")
+            continue
+        if not _same_grade(qs.get("kept_score", qs.get("score")), sub.get("score")):
+            print(f"  [hold ] Canvas user ID {uid}: not changed, because the grade in Canvas "
+                  f"({sub.get('score')}) isn't the quiz's own score ({qs.get('kept_score')}); "
+                  "scoring the quiz would replace it. Clear it in SpeedGrader instead.")
+            continue
+        listed = ", ".join(names.get(q, f"question {q}") for q in blank)
+        print(f"  [{'apply' if apply else 'dry '}] Canvas user ID {uid}, attempt "
+              f"{qs.get('attempt')}: score 0 on {len(blank)} blank question(s) ({listed}); "
+              f"the grade stays {sub.get('grade')} ({sub.get('score')}).")
+        ready.append((uid, qs, blank, sub))
+
+    if not ready:
+        print("\nNothing to clear. Nothing was changed.")
+        return 0
+    if not apply:
+        print("\nDry run — nothing written. Add --apply to score the blank answers 0.")
+        return 0
+
+    guard_enforce(base, headers, cid, mode="write", allow_override=allow_enrolled)
+
+    cleared, failed = 0, 0
+    for uid, qs, blank, before in ready:
+        body = {"quiz_submissions": [{"attempt": qs.get("attempt"),
+                                      "questions": {str(q): {"score": 0} for q in blank}}]}
+        r = requests.put(f"{base}/api/v1/courses/{cid}/quizzes/{qid}/submissions/{qs.get('id')}",
+                         headers=headers, json=body, timeout=_TIMEOUT)
+        if r.status_code >= 400:
+            print(f"  ⛔ Canvas user ID {uid}: HTTP {r.status_code}. Not changed.", file=sys.stderr)
+            failed += 1
+            continue
+        back = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
+                            headers=headers, timeout=_TIMEOUT)
+        after = (back.json() or {}) if back.ok else {}
+        if not after:
+            print(f"  ⛔ Canvas user ID {uid}: sent, but the grade couldn't be read back. "
+                  "Unsure: check SpeedGrader.", file=sys.stderr)
+            failed += 1
+        elif (not _same_grade(after.get("score"), before.get("score"))
+              or after.get("grade") != before.get("grade")):
+            print(f"  ⛔ Canvas user ID {uid}: the grade changed from {before.get('grade')} "
+                  f"({before.get('score')}) to {after.get('grade')} ({after.get('score')}). "
+                  "Check SpeedGrader.", file=sys.stderr)
+            failed += 1
+        elif (after.get("workflow_state") or "") == "pending_review":
+            print(f"  ⛔ Canvas user ID {uid}: still waiting for grading after the scores were "
+                  "sent.", file=sys.stderr)
+            failed += 1
+        else:
+            print(f"  cleared Canvas user ID {uid} (grade unchanged at {after.get('grade')})")
+            cleared += 1
+    print(f"\nCleared {cleared}, failed {failed}. Re-check your Canvas To-Do.")
+    return 1 if failed else 0
+
+
 def main() -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(
@@ -319,8 +453,15 @@ def main() -> int:
     add_write_flag(ap, "--apply", action="store_true", help="actually post the 0s (else dry-run)")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="bypass canvas_course_guard for your own enrolled course")
+    ap.add_argument("--blank-answers-zero", action="store_true",
+                    help="Classic Quizzes: score 0 the hand-graded questions a named student "
+                         "left blank, only when every waiting answer is blank (#930)")
+    ap.add_argument("--user-id", type=int, action="append", default=[],
+                    help="with --blank-answers-zero: the student's Canvas user ID (repeatable)")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     args = ap.parse_args()
+    if args.blank_answers_zero != bool(args.user_id):
+        ap.error("--blank-answers-zero and --user-id go together: name each student")
 
     tok, env_cid, base = _env_canvas()
     cid = args.course_id or env_cid
@@ -333,6 +474,13 @@ def main() -> int:
     kind, qid = resolve_quiz_id(base, cid, headers, args.assignment_id, args.quiz_id)
     if kind is None:
         return 1
+    if args.blank_answers_zero:
+        if kind != "classic":
+            print("⛔ --blank-answers-zero is for Classic Quizzes; a New Quiz question "
+                  "can't be scored through the API. Nothing was changed.", file=sys.stderr)
+            return 1
+        return clear_blank_answers(base, cid, headers, qid, args.user_id, args.apply,
+                                   args.allow_enrolled)
     if kind == "new":
         return clear_new_quiz(base, cid, headers, qid, args.apply, args.allow_enrolled)
 

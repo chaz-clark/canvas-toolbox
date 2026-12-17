@@ -74,7 +74,7 @@ tools:
   effect: canvas_grade_comment_write
   data_class: student_evaluation
   approval: always
-  summary: "Stops a quiz showing as waiting when the only thing holding it is a question worth zero points."
+  summary: "Stops a quiz showing as waiting when the only thing holding it is a question worth zero points, or a named student's blank answers."
   skill: grading
   canvas_route: direct
   canvas_route_why: "An update from the course folder doesn't change a quiz's grading state."

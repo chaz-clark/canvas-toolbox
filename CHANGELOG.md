@@ -14,6 +14,19 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **Clearing a blank Classic Quiz attempt from the To-Do (2.42.26, #930).** `grader_quiz_clear_pending.py --quiz-id <id> --blank-answers-zero --user-id <uid>`, repeatable, previews first, and `--apply` writes.
+  - **What it scores:** 0 on each hand-graded question still waiting in the named student's latest attempt, only when every one of those answers is blank. Blank means no file, no picture, link or media, and no text once tags, entities and spaces are removed. A blank answer earns nothing, so the quiz's score, and the grade, can't change.
+  - **What it refuses:**
+    - **An answered question:** the whole attempt, naming the question.
+    - **A grade that isn't the quiz's own score:** a typed grade would be replaced.
+    - **A New Quiz:** the API can't score one question.
+  - **Afterwards:** it reads the grade back and reports any change, or an attempt still waiting.
+  - **Privacy:** answers are never printed.
+  - **Checked on a local Canvas with fake students:**
+    - a blank attempt, including an essay of only `<p>&nbsp;</p>`, was cleared with the grade unchanged, on a points quiz and a letter-grade quiz;
+    - an attempt with one answer was refused by name;
+    - a second run found nothing.
+    - A grade typed in Canvas finishes the attempt itself, so a typed grade never leaves it waiting.
 - **A weekly check of Canvas's API docs (2.42.25, #922).**
   - **When it runs:** `.github/workflows/canvas-api-watch.yml`, every Monday and on demand. Canvas releases monthly, to beta about a month before production (a Saturday, usually the third), so a Monday run catches each within days.
   - **What it reads:** `scripts/canvas_api_watch.py` fetches the API reference pages listed in `scripts/canvas_api_watch_pages.txt`, 32 to start: quizzes and question banks, New Quizzes, assignments, pages, modules, courses, migrations, rubrics, grading standards, and more. It keeps each page's main content as text: no sidebar, and no daily "Generated on" date.
