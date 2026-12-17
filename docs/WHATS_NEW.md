@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.22
+- Plus 1 fix.
+
 ## 2.42.21
 - The home page built from your schedule now goes into your course folder, and reaches Canvas with your course's update, like the rest of the course. If the course has no home page in Canvas yet, the update makes it the front page. A refresh no longer deletes a home page you built but haven't sent. Screen readers still hear "(this week)" on the current week's button; Canvas had been removing a hidden marker for it.
 

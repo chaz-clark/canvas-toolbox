@@ -126,6 +126,28 @@ def course_constitution(text: str) -> str:
         rest = rest[j + len(TOOLKIT_ONLY_END):].removeprefix("\n")
 
 
+def repaired(merged: str, source: str, backup: str | None) -> str | None:
+    """#916: a toolkit update from before 2.30.13, run in a flat course folder, wrote
+    the toolkit's full AGENTS.md (toolkit-only sections kept) where the course copy
+    belongs. When `merged`'s toolkit half still has toolkit-only sections, return the
+    file rebuilt as `source` (the course copy) plus a course section: the file's own
+    when it has one (written since), else the backup's. None when nothing to repair.
+    Only the toolkit half is replaced; judging the course half stays the merge's."""
+    toolkit_half, course = split_merged(merged)
+    if TOOLKIT_ONLY_START not in toolkit_half:
+        return None
+    if not (course and course.strip()) and backup:
+        course = split_merged(backup)[1]
+    if course and course.strip():
+        return f"{source.rstrip()}\n\n{COURSE_MARKER}\n\n{course.strip()}\n{COURSE_END}\n"
+    return source
+
+
+REPAIR_NOTE = ("A toolkit update from before 2.30.13 had written the toolkit's full rules "
+               "here, maintainers' sections included. They're now the course's copy, "
+               "keeping the course's own section (#916).")
+
+
 def default_course_content(*, flat: bool, own_project: bool = False) -> str:
     """The starter course-half body for a FIRST-TIME AGENTS.md — no prior course
     content exists to merge, so `apply_agents_md_step`'s "fresh" case (cb_flatten.py)
@@ -408,6 +430,16 @@ def main() -> int:
 
     if backup is None:
         print(f"merge_cleanup: no {BACKUP_NAME} — verifying current {TARGET_NAME}.")
+
+    fixed = repaired(merged, source, backup)
+    if fixed is not None:
+        if args.check:
+            print(f"merge_cleanup: {TARGET_NAME} holds the toolkit's full rules (#916); "
+                  "run without --check to replace them with the course's copy.")
+        else:
+            target.write_text(fixed, encoding="utf-8")
+            merged = fixed
+            print(f"merge_cleanup: {REPAIR_NOTE}")
 
     known = historical_lines(source_path.parent)
     results = verify(merged, source, backup, known)
