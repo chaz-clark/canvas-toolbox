@@ -233,10 +233,13 @@ def find_existing(course_id: str, title: str) -> dict | None:
     """A standard already carrying this title, if any. Account-level standards are
     visible here too and are reused rather than shadowed by a course-level copy of
     the same name — two same-named scales is a support ticket waiting to happen.
-    Raises ReadFailed if the list can't be read."""
-    found = _get(f"/courses/{course_id}/grading_standards")
-    if not isinstance(found, list):
-        raise ReadFailed("couldn't read the course's grading schemes")
+    Reads every page: the list includes the account's schemes, and past one page a
+    scheme on a later page would be missed and created again (#910). Raises
+    ReadFailed if any page can't be read."""
+    try:
+        found = _get_all(f"/courses/{course_id}/grading_standards")
+    except ReadFailed:
+        raise ReadFailed("couldn't read the course's grading schemes") from None
     for s in found:
         if isinstance(s, dict) and (s.get("title") or "").strip() == title.strip():
             return s
