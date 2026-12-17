@@ -724,11 +724,56 @@ def folder_copies(root: Path, kind: str, item: dict) -> list[str]:
             and str(m.get(key)) == str(value)]
 
 
-def unsent(root: Path, files: list[str]) -> list[str]:
-    """Those with changes in the course folder that Canvas doesn't have yet."""
+def _marked_only(path: Path, meta: dict) -> bool:
+    """A copy whose only change from what Canvas had is `"published": true`: a mark
+    left by a publish run that was stopped before it could take the mark off."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict) or data.get("published") is not True:
+        return False
+    for was in (False, None):
+        trial = dict(data)
+        if was is None:
+            trial.pop("published")
+        else:
+            trial["published"] = was
+        text = json.dumps(trial, indent=2, default=str)
+        if _text_hash(text) == meta.get("hash"):
+            return True
+    return False
+
+
+def _text_hash(text: str) -> str:
+    """As `_file_hash` hashes a file that holds `text`."""
+    import hashlib
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def unsent(root: Path, kind: str, files: list[str]) -> list[str]:
+    """Those with changes in the course folder that Canvas doesn't have yet. A mark
+    left by a stopped publish run isn't one of them."""
     files_meta = _index(root).get("files", {})
     return [f for f in files if (root / f).is_file()
-            and _file_hash(root / f) != files_meta[f].get("hash")]
+            and _file_hash(root / f) != files_meta[f].get("hash")
+            and not (kind != "page" and _marked_only(root / f, files_meta[f]))]
+
+
+def folder_problem(root: Path, kind: str, files: list[str]) -> str | None:
+    """Why the course folder can't publish this item, or None. Each would make the
+    course's update send something other than the item the instructor checked."""
+    files_meta = _index(root).get("files", {})
+    missing = [f for f in files if not (root / f).is_file()]
+    if missing:
+        return ("its file is missing from the course folder (" + ", ".join(missing) +
+                "). Refresh from Canvas to bring it back, then publish.")
+    unchecked = [f for f in files if not files_meta[f].get("canvas_hash")]
+    if unchecked:
+        return ("the course folder has no record of Canvas's version of it, so the "
+                "update couldn't check it for changes made in Canvas. Refresh it from "
+                "Canvas, then publish (" + ", ".join(unchecked) + ").")
+    return None
 
 
 def mark_published(root: Path, kind: str, files: list[str]) -> dict[str, bytes]:
@@ -753,54 +798,60 @@ def mark_published(root: Path, kind: str, files: list[str]) -> dict[str, bytes]:
     return before
 
 
-def recorded_as_sent(root: Path, kind: str, files: list[str]) -> bool:
-    """Whether the course folder records every copy as sent, published."""
+def _unsent_copies(root: Path, kind: str, files: list[str]) -> list[str]:
     files_meta = _index(root).get("files", {})
-    for f in files:
-        meta = files_meta.get(f, {})
-        if kind == "page":
-            if meta.get("publish") or not meta.get("published"):
-                return False
-        elif _file_hash(root / f) != meta.get("hash"):
-            return False
-    return True
-
-
-def undo_unsent_marks(root: Path, kind: str, files: list[str],
-                      before: dict[str, bytes]) -> None:
-    """Take the mark off every copy the update didn't send, so a later, unrelated
-    update can't publish the item by surprise."""
     if kind == "page":
-        index_path = root / ".canvas" / "index.json"
-        index = _index(root)
-        for f in files:
-            index["files"].get(f, {}).pop("publish", None)
-        index_path.write_text(json.dumps(index, indent=2, default=str), encoding="utf-8")
+        return [f for f in files if files_meta.get(f, {}).get("publish")]
+    return [f for f in files if _file_hash(root / f) != files_meta.get(f, {}).get("hash")]
+
+
+def settle_marks(root: Path, kind: str, files: list[str], before: dict[str, bytes],
+                 published: bool) -> None:
+    """Make every copy the update didn't send agree with Canvas. Canvas published: the
+    copy is recorded as published, so a later update of it can't unpublish the item.
+    Not published (or unknown): the mark comes off, so a later, unrelated update can't
+    publish it by surprise."""
+    left = _unsent_copies(root, kind, files)
+    if not left:
         return
-    files_meta = _index(root).get("files", {})
-    for f in files:
-        path = root / f
-        if _file_hash(path) != files_meta.get(f, {}).get("hash") and str(path) in before:
-            path.write_bytes(before[str(path)])
+    index_path = root / ".canvas" / "index.json"
+    index = _index(root)
+    for f in left:
+        meta = index["files"][f]
+        if kind == "page":
+            meta.pop("publish", None)
+            if published:
+                meta["published"] = True
+        elif published:
+            meta["hash"] = _file_hash(root / f)  # the same item Canvas now shows published
+            meta["published"] = True
+        elif str(root / f) in before:
+            (root / f).write_bytes(before[str(root / f)])
+    index_path.write_text(json.dumps(index, indent=2, default=str), encoding="utf-8")
 
 
-def publish_through_course_folder(root: Path, kind: str, files: list[str],
-                                  allow_enrolled: bool) -> bool:
+def send_through_course_folder(root: Path, kind: str, files: list[str],
+                               allow_enrolled: bool, read_back) -> bool | None:
     """Mark the item published in the course folder and send each copy with the
     course's update, which leaves alone an item changed in Canvas since the last
-    refresh (#646). True when the course folder records every copy as sent."""
+    refresh (#646). Canvas's read-back decides: True published, False not, None
+    unknown. Whatever happens, even an interruption, each copy the update didn't send
+    is made to agree with Canvas."""
     before = mark_published(root, kind, files)
-    for f in files:
-        cmd = [sys.executable, str(Path(__file__).with_name("canvas_sync.py")),
-               "--update", f, "--summary", f"Published the {kind}"]
-        if allow_enrolled:
-            cmd.append("--allow-enrolled")
-        sys.stdout.flush()  # its output after ours, in order
-        subprocess.run(cmd, cwd=root, check=False)
-    if recorded_as_sent(root, kind, files):
-        return True
-    undo_unsent_marks(root, kind, files, before)
-    return False
+    published: bool | None = None
+    try:
+        for f in files:
+            cmd = [sys.executable, str(Path(__file__).with_name("canvas_sync.py")),
+                   "--update", f, "--summary", f"Published the {kind}"]
+            if allow_enrolled:
+                cmd.append("--allow-enrolled")
+            sys.stdout.flush()  # its output after ours, in order
+            subprocess.run(cmd, cwd=root, check=False)
+        back = read_back()
+        published = back.get("published") is True if isinstance(back, dict) else None
+    finally:
+        settle_marks(root, kind, files, before, published is True)
+    return published
 
 
 def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
@@ -838,13 +889,37 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
     print(f"\n  Found the unpublished {kind} ({id_field} {ident}). Publishing it makes "
           "it visible to students.")
 
-    # Through the course folder when it tracks the item (#920); direct otherwise.
+    # Through the course folder when it has the item (#920); directly otherwise.
     root = _folders.course_root()
-    env_cid = os.environ.get("CANVAS_COURSE_ID", "").strip()
-    copies = (folder_copies(root, kind, existing)
-              if root and (not env_cid or env_cid == str(course_id)) else [])
+    copies: list[str] = []
+    why_direct = "there's no course folder here"
+    if root:
+        folder_course = str((_index(root).get("course") or {}).get("canvas_id") or "")
+        if folder_course and folder_course != str(course_id):
+            why_direct = f"the course folder here is for course {folder_course}"
+        else:
+            copies = folder_copies(root, kind, existing)
+            subs = existing.get("submission_types") or []
+            why_direct = (
+                "a New Quiz is published on its assignment, which the course folder "
+                "keeps as quiz settings" if subs == ["external_tool"] else
+                "it's a Classic Quiz or graded discussion, which the course folder keeps "
+                "as a quiz or discussion (publish it with --publish quiz or --publish "
+                "discussion to go through the course folder)"
+                if kind == "assignment" and subs in (["online_quiz"], ["discussion_topic"])
+                else "the course folder doesn't have it: a refresh keeps the items in "
+                     "modules, and this one isn't in a module, or was added after the "
+                     "last refresh")
     if copies and root:
-        waiting = unsent(root, copies)
+        problem = folder_problem(root, kind, copies)
+        waiting = [] if problem else unsent(root, kind, copies)
+        stale = [f for f in copies if (
+            _index(root)["files"][f].get("published") if kind == "page" else
+            json.loads((root / f).read_text(encoding="utf-8")).get("published") is True)
+            and f not in waiting] if not problem else []
+        if problem:
+            print(f"\n  Stopped: {problem} Nothing was published.")
+            return 1
         if waiting:
             print(f"\n  Stopped: the course folder has changes to this {kind} that Canvas "
                   "doesn't have yet, and publishing would show students those too, not "
@@ -854,16 +929,18 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
             for f in waiting:
                 print(f"    - {f}")
             return 1
-        print(f"  Through the course folder: it's marked published there "
-              f"({', '.join(copies)}) and sent with the course's update.")
-    elif root:
-        why = ("a New Quiz is published on its assignment, which the course folder keeps "
-               "as quiz settings" if kind == "assignment" and
-               existing.get("submission_types") == ["external_tool"] else
-               "the course folder doesn't have it yet (a refresh from Canvas brings in a "
-               "new item; a page in no module isn't kept)")
-        print(f"  Directly in Canvas: {why}. The course folder shows it published after "
-              "the next refresh.")
+        if stale and not any(kind != "page" and _marked_only(root / f, _index(root)["files"][f])
+                             for f in stale):
+            print(f"\n  Stopped: the course folder says this {kind} is published, but "
+                  "Canvas says it isn't, so it was unpublished in Canvas since the last "
+                  "refresh. Refresh it from Canvas, then publish. Nothing was published.")
+            return 1
+        print("  It goes through the course folder: marked published there, then sent "
+              "with the course's update.")
+        for f in copies:
+            print(f"    - {f}")
+    else:
+        print(f"  It's published directly in Canvas: {why_direct}.")
 
     if not apply:
         print("\nAdd --apply to publish it.")
@@ -871,22 +948,21 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
 
     endpoint = f"/courses/{course_id}{_KIND_ENDPOINT[kind]}/{ident}"
     if copies and root:
-        recorded = publish_through_course_folder(root, kind, copies, allow_enrolled)
-        back = _get(endpoint)
-        if recorded and isinstance(back, dict) and back.get("published"):
+        published = send_through_course_folder(root, kind, copies, allow_enrolled,
+                                               lambda: _get(endpoint))
+        if published:
             print(f"  Done: the {kind} is published (confirmed by reading it back), and "
                   "the course folder records it.")
             return 0
-        if recorded:
-            print("  Unsure: the course's update reports it sent, but reading it back "
-                  "from Canvas " + ("shows it unpublished." if isinstance(back, dict)
-                                    else "failed.") + " Check it in Canvas.")
+        if published is None:
+            print("  Unsure: reading it back from Canvas failed. Check in Canvas whether "
+                  "it's published, then refresh from Canvas. The course folder's mark was "
+                  "taken off, so a later update won't publish it by surprise.")
             return 1
-        print(f"  Not done: the course's update didn't publish the {kind}; the lines "
+        print(f"  Not done: reading it back shows the {kind} still unpublished; the lines "
               "above say why. The course folder's mark was taken off again, so a later "
               "update won't publish it by surprise.")
         return 1
-
     outcome, detail = _put_form(endpoint, build_publish_payload(kind))
     back = _get(endpoint)
     if isinstance(back, dict) and back.get("published"):

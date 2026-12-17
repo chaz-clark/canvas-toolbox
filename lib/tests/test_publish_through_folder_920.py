@@ -32,11 +32,12 @@ def _course_folder(root: Path) -> None:
     (root / LAB).write_text(json.dumps({"name": "Lab 3 (fake)", "published": False},
                                        indent=2), encoding="utf-8")
     (root / PAGE).write_text("<p>Fake week 3</p>", encoding="utf-8")
-    index = {"files": {
+    index = {"course": {"canvas_id": 1}, "files": {
         LAB: {"canvas_id": 9, "type": "Assignment", "hash": _sync_state._file_hash(root / LAB),
-              "published": False},
+              "published": False, "canvas_hash": "fake"},
         PAGE: {"canvas_id": 4, "type": "Page", "page_url": "week-3-fake",
-               "hash": _sync_state._file_hash(root / PAGE), "published": False},
+               "hash": _sync_state._file_hash(root / PAGE), "published": False,
+               "canvas_hash": "fake"},
         "canvas-copy/week-1/quiz-fake.json": {"canvas_id": 12, "type": "NewQuiz"},
     }}
     (root / ".canvas" / "index.json").write_text(json.dumps(index), encoding="utf-8")
@@ -47,16 +48,19 @@ def _index(root):
 
 
 def _fake_update(root, sent, lands=True):
-    """canvas_sync --update <file>, as far as the course folder sees it."""
+    """canvas_sync --update <file>, as far as the course folder sees it. `lands`: True,
+    False, or a set of the files that land."""
     def run(cmd, cwd, check):
         f = cmd[cmd.index("--update") + 1]
         sent.append((f, cwd, cmd[cmd.index("--summary") + 1]))
-        if lands:
+        if lands is True or (isinstance(lands, set) and f in lands):
             index = _index(root)
             meta = index["files"][f]
             meta["hash"] = _sync_state._file_hash(root / f)
             if meta.pop("publish", None):
                 meta["published"] = True
+            elif f.endswith(".json"):
+                meta["published"] = json.loads((root / f).read_text())["published"]
             (root / ".canvas" / "index.json").write_text(json.dumps(index), encoding="utf-8")
         return type("R", (), {"returncode": 0})()
     return run
@@ -101,7 +105,7 @@ def test_a_preview_marks_nothing(tmp_path, monkeypatch, capsys):
                             matches=[{"id": 9, "published": False}], cwd=tmp_path)
     assert rc == 0 and puts == []
     assert ((tmp_path / LAB).read_bytes(), _index(tmp_path)) == before
-    assert "Through the course folder" in capsys.readouterr().out
+    assert "goes through the course folder" in capsys.readouterr().out
 
 
 def test_unsent_changes_in_the_course_folder_stop_it(tmp_path, monkeypatch, capsys):
@@ -194,3 +198,128 @@ def test_an_update_publishes_an_unchanged_page_a_build_could_have_made(
     assert sent == [{"wiki_page": {"body": body, "published": True}}]
     meta = json.loads(Path(".canvas/index.json").read_text())["files"][str(page)]
     assert meta["published"] is True and "publish" not in meta
+
+
+def _two_copies(root: Path) -> str:
+    """The lab sits in a second module too: a second copy of the same item."""
+    second = "canvas-copy/week-2/lab-3-fake.json"
+    (root / second).parent.mkdir(parents=True)
+    (root / second).write_bytes((root / LAB).read_bytes())
+    index = _index(root)
+    index["files"][second] = dict(index["files"][LAB])
+    (root / ".canvas" / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    return second
+
+
+def test_a_copy_the_update_didnt_send_is_recorded_as_canvas_shows_it(
+        tmp_path, monkeypatch, capsys):
+    """Copy 1 lands, copy 2 doesn't, Canvas shows the item published: Done, and copy 2
+    is recorded as published, so a later update of it can't unpublish the item."""
+    _course_folder(tmp_path)
+    second = _two_copies(tmp_path)
+    monkeypatch.setenv("CANVAS_COURSE_ID", "1")
+    sent: list = []
+    monkeypatch.setattr(sc.subprocess, "run", _fake_update(tmp_path, sent, lands={LAB}))
+    rc, puts = _run_publish(monkeypatch, ["--publish", "assignment", "--title", "Lab 3 (fake)",
+                                          "--apply"],
+                            matches=[{"id": 9, "published": False}], cwd=tmp_path)
+    assert rc == 0 and puts == [] and [s[0] for s in sent] == [LAB, second]
+    for f in (LAB, second):
+        assert json.loads((tmp_path / f).read_text())["published"] is True
+        meta = _index(tmp_path)["files"][f]
+        assert meta["hash"] == _sync_state._file_hash(tmp_path / f) and meta["published"]
+    assert "Done" in capsys.readouterr().out
+
+
+def test_an_unreadable_canvas_is_unsure_and_takes_the_marks_off(tmp_path, monkeypatch, capsys):
+    _course_folder(tmp_path)
+    monkeypatch.setenv("CANVAS_COURSE_ID", "1")
+    before = (tmp_path / LAB).read_bytes()
+    monkeypatch.setattr(sc.subprocess, "run", _fake_update(tmp_path, [], lands=False))
+    rc, _ = _run_publish(monkeypatch, ["--publish", "assignment", "--title", "Lab 3 (fake)",
+                                       "--apply"],
+                         matches=[{"id": 9, "published": False}], back_published=None,
+                         cwd=tmp_path)
+    assert rc == 1 and "Unsure" in capsys.readouterr().out
+    assert (tmp_path / LAB).read_bytes() == before
+
+
+def test_an_interrupted_run_takes_the_marks_off(tmp_path, monkeypatch):
+    _course_folder(tmp_path)
+    monkeypatch.setenv("CANVAS_COURSE_ID", "1")
+    before = (tmp_path / LAB).read_bytes()
+
+    def interrupted(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(sc.subprocess, "run", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        _run_publish(monkeypatch, ["--publish", "page", "--title", "Week 3 (fake)", "--apply"],
+                     matches=[{"url": "week-3-fake", "published": False}], cwd=tmp_path)
+    assert "publish" not in _index(tmp_path)["files"][PAGE]
+    with pytest.raises(KeyboardInterrupt):
+        _run_publish(monkeypatch, ["--publish", "assignment", "--title", "Lab 3 (fake)",
+                                   "--apply"],
+                     matches=[{"id": 9, "published": False}], cwd=tmp_path)
+    assert (tmp_path / LAB).read_bytes() == before
+
+
+def test_a_mark_left_by_a_killed_run_isnt_taken_for_unsent_changes(tmp_path, monkeypatch):
+    _course_folder(tmp_path)
+    data = json.loads((tmp_path / LAB).read_text())
+    data["published"] = True
+    (tmp_path / LAB).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    assert sc.unsent(tmp_path, "assignment", [LAB]) == []
+    data["name"] = "Lab 3 (fake), edited"
+    (tmp_path / LAB).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    assert sc.unsent(tmp_path, "assignment", [LAB]) == [LAB]
+
+
+@pytest.mark.parametrize("change,said", [
+    ("published in the folder", "unpublished in Canvas since the last refresh"),
+    ("missing file", "missing from the course folder"),
+    ("no Canvas version", "no record of Canvas's version"),
+])
+def test_what_would_send_the_wrong_thing_stops_it(tmp_path, monkeypatch, capsys, change, said):
+    _course_folder(tmp_path)
+    monkeypatch.setenv("CANVAS_COURSE_ID", "1")
+    index = _index(tmp_path)
+    if change == "published in the folder":
+        index["files"][PAGE]["published"] = True
+    elif change == "missing file":
+        (tmp_path / PAGE).unlink()
+    else:
+        index["files"][PAGE].pop("canvas_hash")
+    (tmp_path / ".canvas" / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    monkeypatch.setattr(sc.subprocess, "run", lambda *a, **k: pytest.fail("sent"))
+    rc, puts = _run_publish(monkeypatch, ["--publish", "page", "--title", "Week 3 (fake)",
+                                          "--apply"],
+                            matches=[{"url": "week-3-fake", "published": False}], cwd=tmp_path)
+    out = capsys.readouterr().out
+    assert rc == 1 and puts == [] and said in out and "Nothing was published" in out
+
+
+def test_a_course_folder_for_another_course_is_never_used(tmp_path, monkeypatch, capsys):
+    _course_folder(tmp_path)
+    index = _index(tmp_path)
+    index["course"]["canvas_id"] = 2
+    (tmp_path / ".canvas" / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    monkeypatch.setattr(sc.subprocess, "run", lambda *a, **k: pytest.fail("sent"))
+    rc, puts = _run_publish(monkeypatch, ["--publish", "page", "--title", "Week 3 (fake)",
+                                          "--apply"],
+                            matches=[{"url": "week-3-fake", "published": False}], cwd=tmp_path)
+    assert rc == 0 and puts == [("/courses/1/pages/week-3-fake", {"wiki_page[published]": "true"})]
+    assert "for course 2" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("kind,folder_type", [("quiz", "Quiz"), ("discussion", "Discussion")])
+def test_a_classic_quiz_or_discussion_is_marked_in_its_file(tmp_path, kind, folder_type):
+    _course_folder(tmp_path)
+    f = f"canvas-copy/week-1/{kind}-fake.json"
+    (tmp_path / f).write_text(json.dumps({"title": f"{kind} (fake)"}), encoding="utf-8")
+    index = _index(tmp_path)
+    index["files"][f] = {"canvas_id": 30, "type": folder_type, "canvas_hash": "fake",
+                         "hash": _sync_state._file_hash(tmp_path / f)}
+    (tmp_path / ".canvas" / "index.json").write_text(json.dumps(index), encoding="utf-8")
+    assert sc.folder_copies(tmp_path, kind, {"id": 30}) == [f]
+    sc.mark_published(tmp_path, kind, [f])
+    assert json.loads((tmp_path / f).read_text())["published"] is True

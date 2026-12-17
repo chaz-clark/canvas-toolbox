@@ -15,17 +15,44 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ### Added
 - **Publishing goes through the course folder (2.42.23, #920).**
-  - `canvas_shell_create --publish` finds the item's copies in the course folder by its Canvas id: one per module it's in; for a page, by its address.
-    - It marks each one published: `"published": true` in the file for an assignment, a Classic Quiz or a discussion. A page's file is its HTML, so a page gets a `publish` mark in its index entry, which the update sends and then clears.
-    - It sends each copy with `canvas_sync --update <file>`, so an item changed in Canvas since the last refresh is left alone (#646).
-    - It reports done only when the course folder records every copy as sent and Canvas reads the item back as published. A mark the update didn't send is taken off again, so a later, unrelated update can't publish the item by surprise.
-  - It stops if the course folder has changes to the item that Canvas doesn't have yet: publishing would show students those too, not only what the instructor checked.
-  - Direct publishing stays for what the course folder doesn't have: an item not refreshed since it was made, a page in no module, or a New Quiz. The run says why.
-  - The status check and the update reminder count a page marked to publish as a change waiting.
-  - The update's check for pages an old build stripped (#856) runs only when the page's file changed. On a local Canvas, a simple page's HTML was exactly what a build makes from its course text, so a page sent only to publish it was taken for one and not sent.
-  - Run on a local Canvas: a fake unpublished page and assignment in a module, refreshed, then published through the course folder. Canvas read both back as published, and after another refresh the course folder still recorded them as published, with nothing waiting to update.
-  - The course folder finder moved to `_folders.course_root`, shared with `course_homepage_build`.
-  - The publish tests now run from an empty folder. A maintainer's checkout with a leftover course copy had made them find a real course folder; the run stopped before sending anything.
+  - **Finding the item.** `canvas_shell_create --publish` finds the item's copies in the course folder by its Canvas id (by its address for a page), one copy per module it's in. It uses the course folder only when the folder is for the same course.
+  - **Marking it.** Each copy is marked published: `"published": true` in the file for an assignment, a Classic Quiz or a discussion. A page's file is its HTML, so a page gets a `publish` mark in its index entry instead, which the update sends and then clears.
+  - **Sending it.** Each copy goes with `canvas_sync --update <file>`, so an item changed in Canvas since the last refresh is left alone (#646).
+  - **The result comes from reading Canvas back.**
+    - Published: Done. A copy the update didn't send is recorded as published too, so a later update of it can't unpublish the item.
+    - Still unpublished: Not done, and the marks come off.
+    - Canvas unreadable: Unsure, and the marks come off.
+    - The marks come off even when the run is interrupted. A mark left by a killed run isn't taken for an unsent change.
+  - **It stops, sending nothing, when:**
+    - the course folder has changes to the item that Canvas doesn't have yet, which publishing would show students too;
+    - a copy's file is missing;
+    - the course folder has no record of Canvas's version of the item, so the update couldn't check it;
+    - the course folder says the item is published while Canvas says it isn't (it was unpublished in Canvas since the refresh).
+  - **Direct publishing stays for what the course folder can't publish, and the run says which case it is:**
+    - outside a course folder;
+    - a course folder for another course;
+    - an item in no module, or added after the last refresh;
+    - a New Quiz;
+    - a Classic Quiz's or graded discussion's assignment (publish the quiz or discussion instead).
+  - **The update** now records the published state it sent for an assignment, quiz or discussion in the index, so the index agrees with Canvas until the next refresh. A page sent only to publish it, its file unchanged, skips the check for pages an old build stripped (#856). On a local Canvas, a simple page's HTML was exactly what a build makes from its course text, so it had been taken for one and not sent.
+  - **The status check and the update reminder** count a page marked to publish as a change waiting.
+  - **The manifest** keeps `canvas_route: direct`, because creating an item stays direct and the validator refuses a reason on a `folder` route. Its reason names the publishing cases that stay direct. `_folders.course_root` is shared with `course_homepage_build`.
+  - **The publish tests** run from an empty folder. A maintainer's checkout with a leftover course copy had made them find a real course folder; that run stopped before sending anything.
+
+  **Run on a local Canvas**, with a fake page, assignment and discussion in a module:
+  - Each was published through the course folder. Canvas read it back as published, and after a refresh the course folder agreed, with nothing waiting.
+  - An assignment unpublished in Canvas after the refresh was refused, with the reason.
+
+  **The two-question review** (Standards and Spec) found these, all fixed:
+  - "Not done" was printed without reading Canvas back. An item in two modules could end up published in Canvas while a copy in the course folder said unpublished, so a later edit to that copy would unpublish it.
+  - An interrupted run left marks for a later update to send.
+  - A course folder for another course wasn't checked.
+  - Items with no recorded Canvas version were sent unchecked.
+  - Several direct-case reasons were wrong.
+  - A missing copy broke the run halfway.
+  - Paths sat in the middle of a sentence.
+  - The manifest's reason didn't name the direct cases.
+
 - **The home page goes through the course folder (2.42.21, #912).**
   - `course_homepage_build` writes the course folder's home page by default: the one a refresh recorded, else `canvas-copy/homepage.html`. It finds the course folder from any subfolder, as the `.env` is found. A preview (`--date` without `--apply`) prints instead, and outside a course folder the page prints, as before.
   - `--apply` sends the page with `canvas_sync --update <that file>`, so a home page changed in Canvas since the last refresh is left alone (#646). It exits 0 only when the course folder then records the page as Canvas's. A schedule or `--course-id` naming another course than the folder's is refused. Outside a course folder, `--apply` still writes the front page directly: the documented exception.
