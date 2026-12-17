@@ -117,7 +117,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - `grader_pull_ta_grades.py` (grading): Brings a TA's grades for an assignment into the course folder.
 - `grader_push.py` (grading): Updates grades and comments in Canvas from reviewed feedback, after the instructor confirms the review.
 - `grader_push_comments.py` (grading): Sends reviewed comments to students' submissions in Canvas.
-- `grader_quiz_clear_pending.py` (grading): Stops a quiz showing as waiting when the only thing holding it is a question worth zero points.
+- `grader_quiz_clear_pending.py` (grading): Stops a quiz showing as waiting when the only thing holding it is a question worth zero points, or a named student's blank answers.
 - `grader_reconcile.py` (grading): Checks the grades students say they earned against the real gradebook, without names.
 - `grader_rubric.py` (grading): Reads an assignment's rubric in its grading folder and lists how each criterion can be checked.
 - `grader_rubric_fetch.py` (grading): Saves an assignment's Canvas rubric into its grading folder.

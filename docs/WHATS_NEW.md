@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.26
+- A Classic Quiz a student turned in with every essay left blank can now come off your To-Do list without opening SpeedGrader for each question. The AI scores only the blank answers 0, so the grade can't change. If any answer has something in it, that attempt is left for you to grade.
+
 ## 2.42.25
 - Plus 1 behind-the-scenes change.
 

@@ -156,8 +156,10 @@ grader_push_comments.py --version
 grader_push_comments.py --yes
 grader_quiz_clear_pending.py --allow-enrolled
 grader_quiz_clear_pending.py --assignment-id
+grader_quiz_clear_pending.py --blank-answers-zero
 grader_quiz_clear_pending.py --course-id
 grader_quiz_clear_pending.py --quiz-id
+grader_quiz_clear_pending.py --user-id
 grader_quiz_clear_pending.py --version
 grader_quiz_mirror.py --allow-enrolled
 grader_quiz_mirror.py --filter-extra

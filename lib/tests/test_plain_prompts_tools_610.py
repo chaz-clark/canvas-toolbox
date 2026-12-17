@@ -219,6 +219,9 @@ GRADING_TOOLS = {
     "grader_quiz_clear_pending.py --apply":
         ("Clear quizzes left waiting in ABC 101 on a question worth no points.",
          "Scores normally don't change; any that do are reported."),
+    "grader_quiz_clear_pending.py --quiz-id 5 --blank-answers-zero --user-id 9 --apply":  # #930
+        ("Score 0 on the blank essay answers of the named students on one quiz in ABC 101, so "
+         "it leaves your To-Do.", "Grades don't change; any that do are reported."),
     "grader_quiz_mirror.py --spec s.json --create":
         ("Create unpublished Classic copies of New Quizzes in ABC 101.",
          "Students can't see the new copies until they're published."),
