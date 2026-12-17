@@ -44,3 +44,16 @@ def test_the_flag_needs_a_named_student(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         g.main()
     assert "--user-id" in capsys.readouterr().err
+
+
+def test_the_version_to_score_is_sent_only_when_attempts_line_up():
+    # One saved version per attempt: version N is attempt N.
+    assert g.attempt_version([{"attempt": 2}, {"attempt": 1}], 2) == 2
+    assert g.attempt_version([{"attempt": 1}], 1) == 1
+    # A regrade added a second version of attempt 1: attempt 2 is version 3, so hold.
+    assert g.attempt_version([{"attempt": 2}, {"attempt": 1}, {"attempt": 1}], 2) is None
+    # Only the latest attempt is scored.
+    assert g.attempt_version([{"attempt": 2}, {"attempt": 1}], 1) is None
+    # A version Canvas couldn't show (null entry), or no history at all: hold.
+    assert g.attempt_version([{"attempt": 2}, None], 2) is None
+    assert g.attempt_version([], 1) is None

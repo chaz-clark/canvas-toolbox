@@ -1795,6 +1795,10 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
         return (f"Send stuck grades again, unchanged, in {c}, so Canvas marks them graded.",
                 "Students see no change: one the current late policy would change is left alone.")
     if name == "grader_quiz_clear_pending.py":
+        if given("--blank-answers-zero"):  # #930
+            return (f"Score 0 on the blank essay answers of the named students on one quiz "
+                    f"in {c}, so it leaves your To-Do.",
+                    "Grades don't change; any that do are reported.")
         return (f"Clear quizzes left waiting in {c} on a question worth no points.",
                 "Scores normally don't change; any that do are reported.")
     if name == "grader_quiz_mirror.py":
