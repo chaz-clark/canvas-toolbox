@@ -248,7 +248,12 @@ assignment isn't visible to students until it's also a module item.
 
 New items are created **unpublished** and matched by **title**, never by id (#349):
 `canvas_shell_create` makes one, `--place` puts it in modules, and `--publish` publishes
-it once the instructor has checked it (2.21.15).
+it once the instructor has checked it (2.21.15). When the course folder has the item
+(after a refresh), `--publish` marks it published there and sends it with the course's
+update (#920). It stops if the course folder has changes to the item that Canvas doesn't
+have yet: update Canvas with those first, so students see what the instructor checked.
+An item the course folder doesn't have yet (or a New Quiz) is published in Canvas
+directly, and the run says so.
 
 ## Offline mode (v1.7)
 
@@ -284,7 +289,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `blueprint_sync.py` | Updates the Blueprint so it matches the Master's course folder. | in another course | yes |
 | `canvas_pages.py` | Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page. | in another course | yes |
 | `canvas_quiz_questions.py` | Replaces or lists a Classic Quiz's questions from a questions file in the course folder. | directly in Canvas | yes |
-| `canvas_shell_create.py` | Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it. | directly in Canvas | yes |
+| `canvas_shell_create.py` | Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it (through the course folder when it has the item). | directly in Canvas | yes |
 | `canvas_sync.py` | Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh. | from the course folder | yes |
 | `cb_snapshot.py` | Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from. | directly in Canvas | yes |
 | `clo_catalog_import.py` | Reads the course's learning outcomes from the institution's catalog and creates them as outcomes in Canvas. | directly in Canvas | yes |

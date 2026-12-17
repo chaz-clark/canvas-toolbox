@@ -97,6 +97,6 @@ def pending_changes(index: Optional[dict] = None) -> dict:
         path = Path(filepath_str)
         if not path.exists():
             missing.append(filepath_str)
-        elif _file_hash(path) != meta.get("hash"):
+        elif _file_hash(path) != meta.get("hash") or meta.get("publish"):  # #920
             changed.append((filepath_str, meta))
     return {"changed": changed, "missing": missing, "special": _special_file_changes(index)}

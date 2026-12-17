@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.23
+- Publishing an item you've checked now goes through your course folder, which records it as published, and reaches Canvas with your course's update. If the course folder has changes to that item that Canvas doesn't have yet, it stops and asks you to update Canvas with them first, so students see what you checked. An item the course folder doesn't have yet is still published in Canvas directly.
+
 ## 2.42.22
 - Plus 1 fix.
 

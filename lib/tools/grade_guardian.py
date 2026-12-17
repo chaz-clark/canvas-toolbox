@@ -1728,7 +1728,8 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
                 "updated from the Blueprint.")
     if name == "canvas_shell_create.py":
         if given("--publish"):
-            return (f"Publish an item in {c}.", "Students can see it right away.")
+            return (f"Publish an item in {c}, through the course folder when it has the "
+                    "item.", "Students can see it right away.")
         if given("--place"):
             return (f"Place an existing item into modules in {c}.",
                     "Students see it there if it's published.")

@@ -7,6 +7,7 @@ duplicates or edits an existing object.
 """
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -567,7 +568,9 @@ def test_create_apply_into_two_modules(monkeypatch, tmp_path):
 # a lost reply is checked in Canvas, never claimed done or re-sent blindly.
 
 def _run_publish(monkeypatch, argv, matches=(), outcome="ok", back_published=True,
-                 guard_calls=None):
+                 guard_calls=None, cwd=None):
+    # Never a course folder by accident: publishing goes through one when it's found (#920).
+    monkeypatch.chdir(cwd or tempfile.mkdtemp())
     puts = []
     monkeypatch.setattr(sc, "CANVAS_API_TOKEN", "t")
     monkeypatch.setattr(sc, "CANVAS_BASE_URL", "https://x")

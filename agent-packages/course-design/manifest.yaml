@@ -46,10 +46,10 @@ tools:
   effect: canvas_content_write
   data_class: course_content
   approval: always
-  summary: "Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it."
+  summary: "Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it (through the course folder when it has the item)."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "An update from the course folder only changes items Canvas already has, so a new item is created, placed and published here."
+  canvas_route_why: "An update only changes items Canvas already has, so a new item is created and placed here; publishing goes through the course folder when it has the item (#920)."
 - id: course-mirror
   command: lib/tools/course_mirror.py
   effect: canvas_content_write
