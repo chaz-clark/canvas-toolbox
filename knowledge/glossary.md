@@ -438,7 +438,7 @@ One course's own folder (a git repository underneath): one course, one folder, o
 _Avoid_: Course repo, consumer repo, consumer
 
 **Canvas copy**:
-Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. Don't edit it; edit the course text. Its `question_banks/` folder is the exception: `question_bank_find --save` writes it, a refresh leaves it, and an update never sends it (#888). A course folder uses the new folder names or the old ones, never both (#824).
+Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. Don't edit it; edit the course text. Its `question_banks/` folder is the exception: `question_bank_find --save` writes it, a refresh leaves it, and an update never sends it (#888). Its `homepage.html` may also be written by the home page builder (`course_homepage_build`), from the schedule; an update sends it like a refreshed one, making it the front page if Canvas has none, and a refresh keeps it until then (#912). A course folder uses the new folder names or the old ones, never both (#824).
 _Avoid_: `course/` (the old name), course mirror
 
 **Course text**:

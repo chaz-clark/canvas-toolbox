@@ -451,11 +451,17 @@ def test_cli_has_allow_enrolled_and_title_flags(capsys, monkeypatch):
 
 # Attributes Canvas's page sanitizer keeps (canvas_sanitize.rb, read 2026-12-17): it
 # dropped aria-current in a local round trip (#912), so only these are written.
-_CANVAS_KEEPS_ATTRS = {"href", "class", "style", "id", "aria-label"}
+_CANVAS_KEEPS_ATTRS = {"href", "class", "style", "id", "aria-label", "aria-hidden", "src",
+                      "alt"}
 
 
 def test_every_attribute_written_is_one_canvas_keeps():
-    schedule = {"course": _MINIMAL_VALID_SCHEDULE["course"], "weeks": _THREE_WEEKS}
+    """With every option the example schedule shows: banner, quick links with icons."""
+    example = Path(__file__).resolve().parents[1] / "agents" / "templates" / \
+        "course_homepage" / "schedule.example.yml"
+    schedule = chb.yaml.safe_load(example.read_text())
+    schedule["course"]["banner_url"] = "https://example.invalid/banner.png"
+    assert schedule.get("quick_links"), "the example lost its quick links"
     html = render_homepage(schedule, date(2026, 5, 5))
     used = set(re.findall(r'\s([a-z-]+)="', html))
     assert used and used <= _CANVAS_KEEPS_ATTRS, used - _CANVAS_KEEPS_ATTRS

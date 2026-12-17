@@ -139,14 +139,21 @@ uv run python lib/tools/course_homepage_build.py \
 ```
 
 **Through the course folder (#912).** In a course folder, the page is written to the
-course folder's home page (`canvas-copy/homepage.html`), and `--apply` sends it with
-the course's update (`canvas_sync --update` for that one file). So, like any item:
+course folder's home page (`canvas-copy/homepage.html`). The folder is found from any
+subfolder, as the `.env` is. A preview (`--date` without `--apply`) prints instead.
+`--apply` sends the page with the course's update (`canvas_sync --update` for that one
+file), and reports success only when Canvas took it. A schedule or `--course-id` naming
+another course than the folder's is refused. So, like any item:
 
 - A home page changed in Canvas since the last refresh is left alone and said so (#646).
 - A refresh afterwards shows nothing changed.
 - If Canvas has no front page, the update makes this page the front page, titled
-  "Home". A front page made in Canvas since the last refresh is left alone.
-- A refresh keeps a home page built but not yet sent.
+  "Home". A front page made in Canvas since the last refresh is left alone, unless
+  the update is run with `--overwrite` for the page on the instructor's say-so. One an
+  earlier, cut-off update made is recognised and recorded.
+- A refresh keeps a home page built but not yet sent. A front page removed in Canvas is
+  forgotten at the next refresh, like any removed item, and the next build and update
+  make it again.
 
 Canvas shows the front page on the course's Home only when Home is set to Pages Front
 Page; the update says when it isn't. Outside a course folder, `--apply` writes the
