@@ -122,6 +122,11 @@ CONTENT = {
     "course_homepage_build.py --schedule s.md --apply":
         ("Replace the home page of the course it's aimed at with one built from your schedule.",
          "Students see it right away."),
+    "question_bank_update.py --bank-id 9 --find a --replace-with b --apply":
+        ("Import a corrected copy of a question bank into ABC 101 and move every Classic Quiz "
+         "drawing from the old bank to it; a quiz no student has taken is unpublished and "
+         "published again.", "Students get it in quizzes nobody has taken right away, and "
+         "in a taken quiz once you save it in Canvas."),
     "assign_to_dates.py --module 'Week 3' --until 2026-12-17 --apply":
         ("Change the Until date of the chosen assignments in ABC 101 and of their overrides.",
          "Students see the new dates right away."),

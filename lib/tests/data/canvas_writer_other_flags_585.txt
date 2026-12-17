@@ -219,6 +219,12 @@ peer_review_setup.py --submission-type
 peer_review_setup.py --target
 peer_review_setup.py --title
 peer_review_setup.py --version
+question_bank_update.py --allow-enrolled
+question_bank_update.py --bank-id
+question_bank_update.py --course-id
+question_bank_update.py --find
+question_bank_update.py --replace-with
+question_bank_update.py --version
 rubric_clone_without_criterion.py --allow-enrolled
 rubric_clone_without_criterion.py --course-id
 rubric_clone_without_criterion.py --drop

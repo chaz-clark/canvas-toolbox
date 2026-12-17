@@ -1572,7 +1572,7 @@ CANVAS_WRITERS = {
     "apply_sas_accommodations.py": ("--apply",), "blueprint_orphan_pages.py": ("--apply",),
     "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U + ("--clear",),
     "canvas_shell_create.py": ("--apply",), "cb_snapshot.py": (),
-    "assign_to_dates.py": ("--apply",),
+    "assign_to_dates.py": ("--apply",), "question_bank_update.py": ("--apply",),
     "canvas_sync.py": ("--apply",) + _U + ("--upload", "--set-todo-dates"),
     "clo_catalog_import.py": ("--write",), "course_homepage_build.py": ("--apply",),
     "course_mirror.py": _U, "course_quality_check.py": ("--fix",),
@@ -1734,6 +1734,12 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
                     "Students see it there if it's published.")
         return (f"Create a new item in {c}, unpublished where Canvas allows it.",
                 "Students can't see an unpublished item.")
+    if name == "question_bank_update.py":
+        return (f"Import a corrected copy of a question bank into {c} and move every "
+                "Classic Quiz drawing from the old bank to it; a quiz no student has taken "
+                "is unpublished and published again.",
+                "Students get it in quizzes nobody has taken right away, and in a taken "
+                "quiz once you save it in Canvas.")
     if name == "course_homepage_build.py":
         return (f"Replace the home page of {c} with one built from your schedule.",
                 "Students see it right away.")
