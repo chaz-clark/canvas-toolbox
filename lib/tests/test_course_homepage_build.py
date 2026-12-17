@@ -17,6 +17,7 @@ PLACEHOLDER-NAME CONVENTION (per AGENTS.md → Working Style):
 import sys
 
 import pytest
+import re
 from datetime import date
 from pathlib import Path
 
@@ -214,12 +215,45 @@ def test_render_includes_course_header():
     assert "SMPL 101" in html
 
 
-def test_render_includes_inline_css():
-    """The CSS must be inline — no external <link> tags."""
-    html = render_homepage(_MINIMAL_VALID_SCHEDULE, date(2026, 4, 20))
-    assert "<style>" in html
-    assert ".ct-homepage" in html
-    assert "<link " not in html  # no external stylesheets
+def test_render_styles_are_inline_attributes_canvas_keeps():
+    """#908: Canvas removes a <style> block and the `open` attribute of <details>,
+    so every style is an inline attribute, no external <link> either."""
+    html = render_homepage({"course": _MINIMAL_VALID_SCHEDULE["course"],
+                            "weeks": _THREE_WEEKS}, date(2026, 4, 28))
+    assert "<style" not in html.lower()
+    assert "<link " not in html
+    assert not re.search(r"<details[^>]*\bopen\b", html)
+    assert 'class="ct-homepage" style="' in html
+
+
+# The style properties Canvas's HTML filter keeps (canvas_sanitize's css properties,
+# the ones this page could use). Anything else is removed from the stored page.
+_CANVAS_KEEPS = {
+    "background", "border", "border-radius", "color", "cursor", "display", "font",
+    "font-family", "font-size", "gap", "grid-template-columns", "height", "line-height",
+    "list-style", "margin", "margin-bottom", "margin-right", "margin-top", "max-width", "padding",
+    "text-align", "text-decoration", "width"}
+
+
+def test_every_inline_style_property_is_one_canvas_keeps():
+    html = render_homepage({**_MINIMAL_VALID_SCHEDULE, "weeks": _THREE_WEEKS,
+                            "quick_links": [{"title": "Syllabus", "href": "/s", "icon": "x"}],
+                            "course": {**_MINIMAL_VALID_SCHEDULE["course"],
+                                       "banner_url": "https://example.com/b.jpg"}},
+                           date(2026, 4, 28))
+    used = {decl.split(":", 1)[0].strip()
+            for style in re.findall(r'style="([^"]*)"', html)
+            for decl in style.split(";") if decl.strip()}
+    assert used and used <= _CANVAS_KEEPS, used - _CANVAS_KEEPS
+
+
+def test_dates_are_written_the_same_way_on_every_system():
+    """#908: `%-d` raises on Windows and the dates line was dropped; the dates are
+    built without it."""
+    html = render_homepage({"course": _MINIMAL_VALID_SCHEDULE["course"],
+                            "weeks": _THREE_WEEKS}, date(2026, 4, 28))
+    assert "Apr 18 – Apr 24, 2026" in html
+    assert chb._short_date(date(2026, 5, 3)) == "May 3"
 
 
 def test_render_no_javascript():
@@ -230,16 +264,19 @@ def test_render_no_javascript():
     assert "onload=" not in html
 
 
-def test_render_marks_current_week_open():
-    """The week matching today gets `<details open>`; others stay closed."""
+def test_render_shows_current_week_open_without_details():
+    """The week matching today is its own open block marked "This week" (#908:
+    Canvas drops `open`); the others stay collapsible."""
     schedule = {
         "course": _MINIMAL_VALID_SCHEDULE["course"],
         "weeks": _THREE_WEEKS,
     }
     html = render_homepage(schedule, date(2026, 4, 28))  # week 2
-    assert '<details id="week-2" class="ct-week" open>' in html
-    assert '<details id="week-1" class="ct-week">' in html
-    assert '<details id="week-3" class="ct-week">' in html
+    assert '<div id="week-2" class="ct-week current"' in html
+    assert "<strong>This week: " in html
+    assert '<details id="week-1" class="ct-week"' in html
+    assert '<details id="week-3" class="ct-week"' in html
+    assert '<details id="week-2"' not in html
 
 
 def test_render_no_week_open_when_pre_term():
@@ -249,18 +286,20 @@ def test_render_no_week_open_when_pre_term():
         "weeks": _THREE_WEEKS,
     }
     html = render_homepage(schedule, date(2026, 4, 17))
-    assert " open>" not in html  # neither week opens
+    assert "This week" not in html and "ct-week current" not in html
 
 
 def test_render_marks_current_week_button():
-    """The current week's button gets the `.current` CSS class."""
+    """The current week's button is highlighted and says so in its text."""
     schedule = {
         "course": _MINIMAL_VALID_SCHEDULE["course"],
         "weeks": _THREE_WEEKS,
     }
     html = render_homepage(schedule, date(2026, 5, 5))  # week 3
-    assert '<a href="#week-3" class="current">Week 3</a>' in html
-    assert '<a href="#week-1" class="">Week 1</a>' in html  # explicit empty class
+    assert re.search(r'<a href="#week-3" class="current" style="background: #FFD700;[^"]*" '
+                     r'aria-current="true"><strong>Week 3 \(this week\)</strong></a>', html)
+    assert re.search(r'<a href="#week-1" class="" style="[^"]*"><strong>Week 1</strong></a>',
+                     html)
 
 
 def test_render_quick_links_appear():
@@ -295,7 +334,7 @@ def test_render_banner_skipped_when_not_set():
 
 
 def test_render_style_overrides_applied():
-    """Custom colors flow through the CSS."""
+    """Custom colors flow through the inline styles."""
     schedule = {
         **_MINIMAL_VALID_SCHEDULE,
         "style": {"primary_color": "#003366", "current_color": "#FF6600"},

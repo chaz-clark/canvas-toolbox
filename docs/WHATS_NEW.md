@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.17
+- The course home page built from your schedule now keeps its colors and layout in Canvas, and this week's section is shown open and highlighted. Before, Canvas removed the page's styling and collapsed every week. The week dates now show on Windows too.
+
 ## 2.42.16
 - The AI can now find text, like a broken link, in your Classic question banks and quizzes. It tells you which bank and question hold it, which quizzes draw from that bank, and links to it in Canvas. Canvas doesn't let tools change a bank's questions, so the fix itself is made in Canvas, and one fix in the bank reaches every quiz drawing from it.
 
