@@ -120,8 +120,9 @@ CONTENT = {
     "canvas_shell_create.py --publish assignment --title X --apply":
         ("Publish an item in ABC 101.", "Students can see it right away."),
     "course_homepage_build.py --schedule s.md --apply":
-        ("Replace the home page of the course it's aimed at with one built from your schedule.",
-         "Students see it right away."),
+        ("Replace the home page of the course it's aimed at with one built from your schedule, "
+         "through the course folder when there is one (made the front page if Canvas has "
+         "none).", "Students see it right away."),
     "question_bank_update.py --bank-id 9 --find a --replace-with b --apply":
         ("Import a corrected copy of a question bank into ABC 101 and move every Classic Quiz "
          "drawing from the old bank to it; a quiz no student has taken is unpublished and "

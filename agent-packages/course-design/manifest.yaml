@@ -63,10 +63,9 @@ tools:
   effect: canvas_content_write
   data_class: course_content
   approval: always
-  summary: "Builds the course home page in Canvas from a schedule file."
+  summary: "Builds the course home page from a schedule file into the course folder, and updates Canvas with it."
   skill: course-build
-  canvas_route: direct
-  canvas_route_why: "It builds the home page from the schedule, not from the course folder's copy of the page."
+  canvas_route: folder
 - id: canvas-pages
   command: lib/tools/canvas_pages.py
   effect: canvas_content_write

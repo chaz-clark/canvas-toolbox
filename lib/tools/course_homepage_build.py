@@ -9,8 +9,11 @@ THE MODEL
   The instructor maintains `schedule.yml` (one per course-section)
   with the semester's week-by-week structure. This tool reads the
   schedule + today's date, renders a static HTML home page with the
-  matching week shown open and highlighted, and optionally pushes
-  it to the Canvas course's front page via `--apply`.
+  matching week shown open and highlighted, and writes it into the
+  course folder's home page (#912). The course's update sends it, or
+  `--apply` does at once; Canvas gets a front page if it has none.
+  Outside a course folder the page prints, and `--apply` writes the
+  front page directly.
 
   Re-run whenever the "current week" should change — manually (Monday
   morning routine), via local cron, or via a GitHub Actions scheduled
@@ -35,18 +38,16 @@ USAGE
       --bootstrap-from-canvas --course-id 415138 \\
       --output schedule.yml
 
-  # Render the home page HTML from a schedule (default today's date)
-  uv run python lib/tools/course_homepage_build.py \\
-      --schedule schedule.yml --output homepage.html
+  # Build the home page into the course folder (default today's date)
+  uv run python lib/tools/course_homepage_build.py --schedule schedule.yml
 
   # Render for a specific date (e.g., preview what week 4's page looks like)
   uv run python lib/tools/course_homepage_build.py \\
       --schedule schedule.yml --output homepage.html \\
       --date 2026-05-10
 
-  # Push the rendered HTML to the Canvas course's front page
-  # (uses CANVAS_COURSE_ID from .env unless --course-id is passed;
-  # honors canvas_course_guard's enrolled-course write-gate)
+  # Build it into the course folder and update Canvas with it
+  # (the course's update; honors canvas_course_guard's enrolled-course write-gate)
   uv run python lib/tools/course_homepage_build.py \\
       --schedule schedule.yml --apply
 
@@ -69,7 +70,9 @@ try:
 except ImportError:
     def force_utf8_console() -> None:
         pass  # No-op if _env_loader not available
+import json
 import os
+import subprocess
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -88,6 +91,7 @@ try:
 except ImportError:
     pass
 
+import _folders
 from canvas_course_guard import enforce as guard_enforce
 
 
@@ -291,7 +295,8 @@ def render_homepage(schedule: dict, today: date) -> str:
         label = _html_escape(f"Week {w.get('week', '?')}")
         if is_current(w):
             parts.append(f'    <a href="#{wk_id}" class="current" '
-                         f'style="{st["week_button_current"]}" aria-current="true">'
+                         f'style="{st["week_button_current"]}">'
+                         # The text says "this week": Canvas drops aria-current (#912).
                          f'<strong>{label} (this week)</strong></a>')
         else:
             parts.append(f'    <a href="#{wk_id}" class="" style="{st["week_button"]}">'
@@ -502,6 +507,31 @@ def push_homepage_to_canvas(html: str, course_id: int, title: str | None = None,
     return (r.json() or {}).get("html_url", f"{base}/courses/{course_id}")
 
 
+def course_folder_homepage(root: Path = Path(".")) -> Path | None:
+    """The course folder's home page file, or None outside a course folder: the one a
+    refresh recorded, else homepage.html in the Canvas copy (#912)."""
+    index_path = root / ".canvas" / "index.json"
+    copy = root / _folders.folder("canvas", root)
+    if not (index_path.is_file() and copy.is_dir()):
+        return None
+    try:
+        recorded = (json.loads(index_path.read_text(encoding="utf-8")).get("homepage")
+                    or {}).get("filepath")
+    except (OSError, ValueError):
+        recorded = None
+    return root / recorded if recorded else copy / "homepage.html"
+
+
+def update_through_course_folder(page: Path, allow_enrolled: bool) -> int:
+    """Send the course folder's home page with the course's update (#912), so it's
+    checked against changes made in Canvas (#646) and recorded like any other item."""
+    cmd = [sys.executable, str(Path(__file__).with_name("canvas_sync.py")),
+           "--update", str(page), "--summary", "Home page built from the schedule"]
+    if allow_enrolled:
+        cmd.append("--allow-enrolled")
+    return subprocess.run(cmd, check=False).returncode
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -520,19 +550,21 @@ def main() -> int:
     ap.add_argument("--version", action="version",
                     version=f"%(prog)s {__version__}")
     ap.add_argument("--schedule", help="Path to schedule.yml")
-    ap.add_argument("--output", help="Path to write the rendered HTML (default: stdout)")
+    ap.add_argument("--output", help="Path to write the rendered HTML (default: the course "
+                    "folder's home page, or the screen outside a course folder)")
     ap.add_argument("--date", help="Render the page as if today is this date "
                     "(YYYY-MM-DD; default: today). Useful for previewing.")
     add_write_flag(ap, "--apply", action="store_true",
-                    help="Update the Canvas course's front page with the rendered HTML. "
-                         "Uses CANVAS_COURSE_ID from env unless --course-id is passed. "
+                    help="Update Canvas with the home page: in a course folder, through "
+                         "the course's update (it becomes the front page if Canvas has "
+                         "none); elsewhere, directly to CANVAS_COURSE_ID's front page. "
                          "Honors canvas_course_guard's enrolled-course write-gate.")
     ap.add_argument("--course-id", type=int,
                     help="Canvas course ID (used by --apply and --bootstrap-from-canvas)")
     ap.add_argument("--title",
-                    help="Front page title for --apply. Default: keep the current "
-                         "title, or \"Home\" if the course has no front page yet. "
-                         "Changing it changes the page's URL.")
+                    help="Front page title for --apply outside a course folder. "
+                         "Default: keep the current title, or \"Home\" if the course has "
+                         "no front page yet. Changing it changes the page's URL.")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="With --apply: proceed even if the course has enrolled "
                          "students. Only on the instructor's say-so for this course.")
@@ -610,38 +642,57 @@ def main() -> int:
               f"(pre-term, post-term, or gap between weeks). "
               f"All weeks render collapsed.", file=sys.stderr)
 
-    # Write the output
+    # Write the output: into the course folder's home page unless told elsewhere (#912)
+    folder_page = course_folder_homepage()
+    if args.apply and folder_page and args.course_id and str(args.course_id) != \
+            os.environ.get("CANVAS_COURSE_ID", "").strip():
+        print(f"--apply: this course folder is for course "
+              f"{os.environ.get('CANVAS_COURSE_ID', '?')}, not {args.course_id}; nothing "
+              "was sent.", file=sys.stderr)
+        return 1
     if args.output:
         Path(args.output).write_text(html, encoding="utf-8")
         print(f"✓ Wrote HTML to {args.output}", file=sys.stderr)
-    else:
+    if folder_page and (args.apply or not args.output):
+        folder_page.write_text(html, encoding="utf-8")
+        print(f"✓ Wrote the home page into the course folder: {folder_page}",
+              file=sys.stderr)
+    elif not args.output:
         print(html)
 
-    # Push to Canvas if --apply
-    if args.apply:
-        cid = args.course_id or schedule.get("course", {}).get("course_id")
-        if not cid:
-            cid_env = os.environ.get("CANVAS_COURSE_ID", "").strip()
-            try:
-                cid = int(cid_env) if cid_env else None
-            except ValueError:
-                cid = None
-        if not cid:
-            print("--apply: no course_id resolved. Pass --course-id, "
-                  "set CANVAS_COURSE_ID in env, or fill course.course_id "
-                  "in schedule.yml.", file=sys.stderr)
-            return 1
-        print(f"  --apply: updating Canvas course {cid}...", file=sys.stderr)
+    if not args.apply:
+        if folder_page and not args.output:
+            print("  Canvas changes with the course's next update.", file=sys.stderr)
+        return 0
+    if folder_page:
+        if args.title:
+            print("  --title is used only outside a course folder; the page keeps its "
+                  "title in Canvas (or \"Home\" if Canvas has none yet).", file=sys.stderr)
+        return update_through_course_folder(folder_page, args.allow_enrolled)
+
+    # Outside a course folder: straight to Canvas's front page (the one exception).
+    cid = args.course_id or schedule.get("course", {}).get("course_id")
+    if not cid:
+        cid_env = os.environ.get("CANVAS_COURSE_ID", "").strip()
         try:
-            url = push_homepage_to_canvas(html, cid, title=args.title,
-                                          allow_enrolled=args.allow_enrolled)
-        except (requests.HTTPError, RuntimeError) as e:
-            print(f"  ✗ update failed: {e}", file=sys.stderr)
-            return 1
-        print(f"  ✓ Updated. View at: {url}", file=sys.stderr)
-
+            cid = int(cid_env) if cid_env else None
+        except ValueError:
+            cid = None
+    if not cid:
+        print("--apply: no course_id resolved. Pass --course-id, "
+              "set CANVAS_COURSE_ID in env, or fill course.course_id "
+              "in schedule.yml.", file=sys.stderr)
+        return 1
+    print(f"  --apply: no course folder here, so updating Canvas course {cid}'s front "
+          "page directly...", file=sys.stderr)
+    try:
+        url = push_homepage_to_canvas(html, cid, title=args.title,
+                                      allow_enrolled=args.allow_enrolled)
+    except (requests.HTTPError, RuntimeError) as e:
+        print(f"  ✗ update failed: {e}", file=sys.stderr)
+        return 1
+    print(f"  ✓ Updated. View at: {url}", file=sys.stderr)
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

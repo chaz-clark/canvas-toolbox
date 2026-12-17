@@ -14,6 +14,15 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **The home page goes through the course folder (2.42.21, #912).**
+  - `course_homepage_build` writes the course folder's home page by default (the one a refresh recorded, else `canvas-copy/homepage.html`); outside a course folder it prints, as before.
+  - `--apply` sends it with `canvas_sync --update <that file>`, so a home page changed in Canvas since the last refresh is left alone (#646), and the index records it. A different `--course-id` from the folder's is refused. Outside a course folder, `--apply` still writes the front page directly: the documented exception.
+  - An update makes a built home page the front page when Canvas has none ("Home", published, via `PUT /front_page` as JSON). A front page made in Canvas since the refresh is left alone. The update says when the course's Home isn't set to Pages Front Page.
+  - A refresh keeps a home page built but not yet sent. The status check and the update reminder count it, and the status check no longer stops at "No tracked files" for a course whose only item is the home page.
+  - The current week's button drops `aria-current`, which Canvas's sanitizer removes (its text says "this week"). A test holds the builder to attributes Canvas keeps.
+  - The manifest's `canvas_route` is `folder`.
+
+  Round trip on a local Canvas, with a fake course that had no front page: build, update (front page made), refresh, build the next week with `--apply` (changed in place, one page), refresh. The page came back byte for byte and the status check showed nothing changed.
 - **Fix a question bank for the instructor: import a corrected copy and move the quizzes (2.42.20, #888).** New Canvas-writing tool `question_bank_update.py --bank-id N --find OLD --replace-with NEW` (preview; `--apply` changes Canvas, asking first; `--allow-enrolled` rule). It works in five steps:
   - Canvas exports only that bank (`select[assessment_question_banks][]`). The run stops if the export holds anything but the bank and empty course settings.
   - The text is replaced only in the export's text, short-answer answers and question names, and the copy gets new import keys: Canvas would otherwise update an earlier copy of the same bank (L56). Text with HTML tags or codes like `&nbsp;` is refused, since it would show as literal text. The run stops before importing unless the replacements reach exactly the questions holding the text.

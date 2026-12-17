@@ -1638,6 +1638,12 @@ def cmd_init():
     # Also protect homepage, syllabus, and _course.json — tracked separately, not in index["files"]
     if index.get("homepage"):
         tracked_paths.add(index["homepage"]["filepath"])
+    elif (COURSE_DIR / "homepage.html").exists():
+        # Built in the course folder while Canvas has no home page: kept for the
+        # update that makes it the front page (#912).
+        tracked_paths.add(str(COURSE_DIR / "homepage.html"))
+        print("  homepage.html kept: Canvas has no home page yet; an update makes it the "
+              "front page.")
     if index.get("syllabus"):
         tracked_paths.add(index["syllabus"]["filepath"])
     tracked_paths.add(str(COURSE_DIR / "_course.json"))
@@ -2087,11 +2093,11 @@ def cmd_status():
     index = _load_index()
     files = index.get("files", {})
 
-    if not files:
+    pending = pending_changes(index)
+    if not files and not pending["special"] and not (
+            index.get("homepage") or index.get("syllabus")):
         print("No tracked files. Run --init first.")
         return
-
-    pending = pending_changes(index)
     changed, missing, special = pending["changed"], pending["missing"], pending["special"]
     unindexed_md = _unindexed_markdown(index)
 
@@ -2579,12 +2585,58 @@ def _names(filepath: str, target: str) -> bool:
     return _names_file(filepath, target) or _names_folder(filepath, target)
 
 
+def _built_homepage() -> Optional[dict]:
+    """A home page built in the course folder while Canvas has none (#912)."""
+    path = COURSE_DIR / "homepage.html"
+    return {"filepath": str(path)} if path.exists() else None
+
+
+def _create_front_page(path: Path, index: dict) -> bool:
+    """#912: the course folder has a home page and Canvas has no front page, so make
+    this one the front page and record it as the course's home page. Canvas is read
+    first: a front page made there since the last refresh is left alone."""
+    url = f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}/front_page"
+    try:
+        now = _http("GET", url, headers=_headers(), timeout=20)
+        if now.status_code < 400:
+            print("    LEFT ALONE: Canvas has a home page now, made since the last "
+                  "refresh. Refresh first to see it.")
+            return False
+        if now.status_code != 404:
+            print(f"    FAILED: Canvas couldn't say whether it has a home page "
+                  f"(HTTP {now.status_code}); not done, safe to run again")
+            return False
+        # Canvas needs a title to make a front page (#471); "Home" is what it shows.
+        resp = _http("PUT", url, headers=_headers(), timeout=20, json={"wiki_page": {
+            "title": "Home", "body": path.read_text(encoding="utf-8"), "published": True,
+            "front_page": True}})
+    except _cr.requests.RequestException as exc:
+        print(f"    FAILED: Canvas didn't answer ({type(exc).__name__}); not done, safe to "
+              "run again")
+        return False
+    if resp.status_code >= 400:
+        print(f"    FAILED: Canvas refused to make the front page (HTTP {resp.status_code}) "
+              f"{resp.text[:200]}".rstrip())
+        return False
+    page = resp.json() or {}
+    index["homepage"] = {"filepath": str(path), "page_url": page.get("url") or "home",
+                         "title": page.get("title") or "Home", "hash": _file_hash(path)}
+    _record_canvas_version("homepage", index["homepage"])
+    print("    OK (made the course's front page)")
+    view = (index.get("course") or {}).get("default_view")
+    if view and view != "wiki":
+        print(f"    Note: the course's Home shows \"{view}\", not this page. To show it, "
+              "choose Pages Front Page under Home → Choose Home Page in Canvas.")
+    return True
+
+
 def _target_problem(target: str, index: dict) -> Optional[str]:
     """Why an update's target can't be sent as given, or None (#816): it names nothing,
     or names more than one file (`overview.html` in every module), so the instructor's
     yes for one item can't send others."""
     items = list(index.get("files", {}))
-    named = {"homepage": index.get("homepage"), "syllabus": index.get("syllabus")}
+    named = {"homepage": index.get("homepage") or _built_homepage(),
+             "syllabus": index.get("syllabus")}
     for meta in named.values():
         if meta and meta.get("filepath"):
             items.append(meta["filepath"])
@@ -2675,6 +2727,13 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 else:
                     print(f"    FAILED: {resp.text[:200]}")
                 _save_index(index)
+    built = _built_homepage()
+    if not homepage_meta and built and (not target or target == "homepage"
+                                        or _names(built["filepath"], target)):
+        print(f"  [Homepage] {built['filepath']} (Canvas has no home page yet)")
+        if _create_front_page(Path(built["filepath"]), index):
+            pushed_course_level.append("Homepage")
+            _save_index(index)
 
     # Check _course.json — late_policy and other course-level settings
     course_path = COURSE_DIR / "_course.json"

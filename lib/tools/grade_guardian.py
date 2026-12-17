@@ -1741,8 +1741,9 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
                 "Students get it in quizzes nobody has taken right away, and in a taken "
                 "quiz once you save it in Canvas.")
     if name == "course_homepage_build.py":
-        return (f"Replace the home page of {c} with one built from your schedule.",
-                "Students see it right away.")
+        return (f"Replace the home page of {c} with one built from your schedule, through "
+                "the course folder when there is one (made the front page if Canvas has "
+                "none).", "Students see it right away.")
     if name == "module_settings_sync.py":
         return (f"Change module prerequisites and requirements in {c}.",
                 "Students see the new requirements right away.")

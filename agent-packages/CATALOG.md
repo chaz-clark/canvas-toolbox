@@ -43,7 +43,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `cb_snapshot.py` (course-build): Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from.
 - `clo_catalog_import.py` (course-build): Reads the course's learning outcomes from the institution's catalog and creates them as outcomes in Canvas.
 - `content_fetch.py` (course-build): Reads a page or module as a student would see it, with answer keys left out.
-- `course_homepage_build.py` (course-build): Builds the course home page in Canvas from a schedule file.
+- `course_homepage_build.py` (course-build): Builds the course home page from a schedule file into the course folder, and updates Canvas with it.
 - `course_mirror.py` (course-build): Makes a second Canvas course match this course folder, matching items by title.
 - `export_imscc.py` (course-build): Exports the course from Canvas as a Common Cartridge file.
 - `grader_quiz_mirror.py` (course-build): Copies New Quizzes as unpublished Classic Quizzes so each student's answers can be read for grading.

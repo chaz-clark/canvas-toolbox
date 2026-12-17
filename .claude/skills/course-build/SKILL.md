@@ -289,7 +289,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `cb_snapshot.py` | Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from. | directly in Canvas | yes |
 | `clo_catalog_import.py` | Reads the course's learning outcomes from the institution's catalog and creates them as outcomes in Canvas. | directly in Canvas | yes |
 | `content_fetch.py` | Reads a page or module as a student would see it, with answer keys left out. | doesn't | no |
-| `course_homepage_build.py` | Builds the course home page in Canvas from a schedule file. | directly in Canvas | yes |
+| `course_homepage_build.py` | Builds the course home page from a schedule file into the course folder, and updates Canvas with it. | from the course folder | yes |
 | `course_mirror.py` | Makes a second Canvas course match this course folder, matching items by title. | in another course | yes |
 | `export_imscc.py` | Exports the course from Canvas as a Common Cartridge file. | directly in Canvas | yes |
 | `grader_quiz_mirror.py` | Copies New Quizzes as unpublished Classic Quizzes so each student's answers can be read for grading. | directly in Canvas | yes |
