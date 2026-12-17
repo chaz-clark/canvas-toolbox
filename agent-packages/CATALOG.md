@@ -38,7 +38,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `blueprint_sync.py` (course-build): Updates the Blueprint so it matches the Master's course folder.
 - `canvas_pages.py` (course-build): Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page.
 - `canvas_quiz_questions.py` (course-build): Replaces or lists a Classic Quiz's questions from a questions file in the course folder.
-- `canvas_shell_create.py` (course-build): Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it.
+- `canvas_shell_create.py` (course-build): Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it (through the course folder when it has the item).
 - `canvas_sync.py` (course-build): Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh.
 - `cb_snapshot.py` (course-build): Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from.
 - `clo_catalog_import.py` (course-build): Reads the course's learning outcomes from the institution's catalog and creates them as outcomes in Canvas.

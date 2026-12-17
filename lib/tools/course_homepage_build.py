@@ -508,16 +508,7 @@ def push_homepage_to_canvas(html: str, course_id: int, title: str | None = None,
     return (r.json() or {}).get("html_url", f"{base}/courses/{course_id}")
 
 
-def course_folder_root(start: Path | None = None) -> Path | None:
-    """The course folder holding `start` (default: here), found by walking up as the
-    .env is: the nearest folder with a copy of the course from Canvas. None outside
-    one."""
-    here = (start or Path.cwd()).resolve()
-    for root in (here, *here.parents):
-        if (root / ".canvas" / "index.json").is_file() and \
-                (root / _folders.folder("canvas", root)).is_dir():
-            return root
-    return None
+course_folder_root = _folders.course_root  # moved there for #920
 
 
 def course_folder_homepage(root: Path) -> Path:

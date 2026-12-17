@@ -82,6 +82,18 @@ def folder(kind: str, root: Path | str = ".") -> Path:
     return Path(names_quiet(root)[kind])
 
 
+def course_root(start: Path | None = None) -> Path | None:
+    """The course folder holding `start` (default: here), found by walking up as the
+    .env is: the nearest folder with a copy of the course from Canvas. None outside
+    one (#912, #920)."""
+    here = (start or Path.cwd()).resolve()
+    for root in (here, *here.parents):
+        if (root / ".canvas" / "index.json").is_file() and \
+                (root / folder("canvas", root)).is_dir():
+            return root
+    return None
+
+
 def check(root: Path | str = ".") -> None:
     """Stop if the course folder mixes the old and the new names."""
     names(root)

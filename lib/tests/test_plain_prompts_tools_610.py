@@ -118,7 +118,8 @@ CONTENT = {
     "canvas_shell_create.py --place assignment --title X --module-id 3 --apply":
         ("Place an existing item into modules in ABC 101.", "Students see it there if it's published."),
     "canvas_shell_create.py --publish assignment --title X --apply":
-        ("Publish an item in ABC 101.", "Students can see it right away."),
+        ("Publish an item in ABC 101, through the course folder when it has the item.",
+         "Students can see it right away."),
     "course_homepage_build.py --schedule s.md --apply":
         ("Replace the home page of the course it's aimed at with one built from your schedule, "
          "through the course folder when there is one (made the front page if Canvas has "

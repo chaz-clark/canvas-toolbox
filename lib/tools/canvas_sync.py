@@ -2204,7 +2204,9 @@ def _push_page(filepath: Path, meta: dict) -> bool:
         return False
     body = filepath.read_text(encoding="utf-8")
     result = _put(f"/courses/{CANVAS_COURSE_ID}/pages/{page_url}", {
-        "wiki_page": {"body": body, "published": meta.get("published", True)}
+        # A page marked to publish in the course folder (#920) is sent published.
+        "wiki_page": {"body": body,
+                      "published": True if meta.get("publish") else meta.get("published", True)}
     })
     if result.get("error"):
         print(f"    ERROR: {result['error']}")
@@ -2889,7 +2891,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             and Path(meta["settings_path"]).exists()
             and _file_hash(Path(meta["settings_path"])) != meta.get("sidecar_hash")
         )
-        if current_hash != meta.get("hash") or sidecar_changed:
+        if current_hash != meta.get("hash") or sidecar_changed or meta.get("publish"):
             push_candidates[filepath_str] = (path, meta)
 
     if not push_candidates:
@@ -2952,7 +2954,9 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 continue
             # #856: with what the check read from Canvas (not with --overwrite, which
             # doesn't read it), keep the page frame a build before 2.41.4 dropped.
-            frame = (_frame_check(path, meta, _SEEN["text"]) if item_type == "Page"
+            # A page sent only to publish it (#920), its file unchanged, goes as it is.
+            frame = (_frame_check(path, meta, _SEEN["text"])
+                     if item_type == "Page" and _file_hash(path) != meta.get("hash")
                      else "send")
             if frame == "nothing to change":
                 index["files"][filepath_str]["hash"] = _file_hash(path)
@@ -2996,6 +3000,14 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
         if ok:
             index["files"][filepath_str]["hash"] = _file_hash(path)
+            if index["files"][filepath_str].pop("publish", None):  # #920
+                index["files"][filepath_str]["published"] = True
+            elif item_type in ("Assignment", "Quiz", "Discussion"):
+                # What was just sent, so the index agrees with Canvas until the next
+                # refresh (#920).
+                sent_state = json.loads(path.read_text(encoding="utf-8")).get("published")
+                if isinstance(sent_state, bool):
+                    index["files"][filepath_str]["published"] = sent_state
             if item_type == "NewQuiz" and meta.get("settings_path"):
                 sidecar = Path(meta["settings_path"])
                 if sidecar.exists():
