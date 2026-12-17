@@ -839,6 +839,7 @@ def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
             return "repaired"
         target.write_text(f"{source_text.rstrip()}\n\n{COURSE_MARKER}\n\n"
                           f"{course_half.strip()}\n{COURSE_END}\n", encoding="utf-8")
+        sys.stdout.flush()  # its output after ours, in order
         checked = subprocess.run(
             [sys.executable, str(Path(__file__).with_name("merge_cleanup.py")),
              "--course-root", str(course_root), "--source", str(clone / "AGENTS.md")],
@@ -1057,6 +1058,7 @@ def own_file_replaced(root: Path) -> bool:
 def rules_step_in_new_process(root: Path) -> int:
     """Run the AGENTS.md step from the just-copied cb_flatten.py (#916), so a change to
     the rules merge takes effect in the same update."""
+    sys.stdout.flush()  # its output after ours, in order
     return subprocess.run(
         [sys.executable, str(root / "lib" / "tools" / "cb_flatten.py"), "--course-root",
          str(root), "--rules-only"], check=False).returncode
