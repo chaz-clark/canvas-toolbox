@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.18
+- Setting up a grading scheme now finds one that's already there by its name, however many schemes your course and school have. Before, past 100 it could miss it and make a second copy.
+
 ## 2.42.17
 - The course home page built from your schedule now keeps its colors and layout in Canvas, and this week's section is shown open and highlighted. Before, Canvas removed the page's styling and collapsed every week. The week dates now show on Windows too.
 

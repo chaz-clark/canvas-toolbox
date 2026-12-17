@@ -60,7 +60,33 @@ def test_reads_are_retried_through_a_dropped_connection(monkeypatch):
 
 
 def test_a_title_search_that_fails_is_not_no_such_scheme(monkeypatch):
-    monkeypatch.setattr(gss, "_get", lambda *a, **k: None)
+    _canvas(monkeypatch, lambda m, u, k: _Resp(500, {}))
+    with pytest.raises(gss.ReadFailed):
+        gss.find_existing("1", "Scale")
+
+
+def _scheme_pages(monkeypatch, second):
+    """Page 1 holds 100 other schemes (the account's among them); page 2 is `second`."""
+    first = "https://x/api/v1/courses/1/grading_standards"
+
+    def route(method, url, kwargs):
+        if url == first:
+            r = _Resp(200, [{"id": i, "title": f"Other {i}"} for i in range(100)])
+            r.links = {"next": {"url": first + "?page=2"}}
+            return r
+        assert url == first + "?page=2"
+        return second
+    return _canvas(monkeypatch, route)
+
+
+def test_a_scheme_on_a_later_page_is_found(monkeypatch):
+    """#910: past 100 schemes, a title on page 2 was missed and created again."""
+    calls = _scheme_pages(monkeypatch, _Resp(200, [{"id": 555, "title": "Scale"}]))
+    assert gss.find_existing("1", "Scale")["id"] == 555 and len(calls) == 2
+
+
+def test_a_later_page_that_fails_is_not_no_such_scheme(monkeypatch):
+    _scheme_pages(monkeypatch, _Resp(500, {}))
     with pytest.raises(gss.ReadFailed):
         gss.find_existing("1", "Scale")
 
