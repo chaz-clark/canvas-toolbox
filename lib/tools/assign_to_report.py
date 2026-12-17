@@ -254,8 +254,7 @@ def main(argv: list[str] | None = None) -> int:
         course = _get(api, headers, {"include[]": "total_students"})
         tz_name, course_students = course.get("time_zone"), course.get("total_students")
     except requests.RequestException as e:
-        status = getattr(getattr(e, "response", None), "status_code", None)
-        print(f"⛔ Canvas couldn't be read ({f'HTTP {status}' if status else 'no connection'}). "
+        print(f"⛔ Canvas couldn't be read ({_cr.why_unread(e)}). "
               "Try again in a minute.", file=sys.stderr)
         return 2
     try:

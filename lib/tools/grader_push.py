@@ -2563,8 +2563,7 @@ def _main() -> int:
     try:
         lock_state = fetch_assignment_lock_state(base, cid, headers, args.assignment_id)
     except requests.RequestException as e:
-        status = getattr(getattr(e, "response", None), "status_code", None)
-        why = f"HTTP {status}" if status else "no connection to Canvas"
+        why = _cr.why_unread(e)
         if not args.comments_only:
             # Points come from the assignment in Canvas; without it no grade can be checked.
             print(f"⛔ Couldn't read assignment {args.assignment_id} from Canvas ({why}), so "

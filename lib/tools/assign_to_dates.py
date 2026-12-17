@@ -331,8 +331,7 @@ def main(argv: list[str] | None = None) -> int:
         secs = sections(api, headers) if any(
             o.get("course_section_id") for a in chosen for o in a.get("overrides") or []) else {}
     except requests.RequestException as e:
-        status = getattr(getattr(e, "response", None), "status_code", None)
-        print(f"⛔ Canvas couldn't be read ({f'HTTP {status}' if status else 'no connection'}). "
+        print(f"⛔ Canvas couldn't be read ({_cr.why_unread(e)}). "
               "Nothing was changed.", file=sys.stderr)
         return 2
     try:

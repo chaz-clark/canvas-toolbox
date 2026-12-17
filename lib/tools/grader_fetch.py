@@ -133,6 +133,7 @@ from _rubric_marks import marks_required  # #666
 from _quiz_kind import classify_assignment_shape  # #883
 
 import requests
+import _canvas_retry as _cr  # why_unread: say why a read failed (#934)
 from typing import Any, Callable
 
 _TOOLS_DIR = Path(__file__).resolve().parent
@@ -1683,8 +1684,7 @@ def main() -> int:
     try:
         roster = fetch_roster(base, cid, headers)
     except requests.RequestException as e:
-        status = getattr(getattr(e, "response", None), "status_code", None)
-        why = f"Canvas answered HTTP {status}" if status else "no connection to Canvas"
+        why = _cr.why_unread(e)
         print(f"⛔ Couldn't get the course's students from Canvas ({why}). Nothing was "
               "fetched: their names are what de-identification removes, so grading doesn't "
               "go on without them. Try again in a few minutes.", file=sys.stderr)

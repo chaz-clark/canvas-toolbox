@@ -625,9 +625,8 @@ def main(argv: list[str] | None = None) -> int:
         quizzes, groups_ok = qbf.read_quizzes(base, headers, cid)
         earlier = earlier_copy(base, headers, cid, bank, questions, term, new)
     except requests.RequestException as e:
-        status = getattr(getattr(e, "response", None), "status_code", None)
-        print(f"⛔ Canvas couldn't be read ({f'HTTP {status}' if status else 'no connection'}),"
-              " so nothing was changed. Try again in a minute.", file=sys.stderr)
+        print(f"⛔ Canvas couldn't be read ({_cr.why_unread(e)}), so nothing was changed. "
+              f"{_cr.next_step(e)}", file=sys.stderr)
         return 2
     if not groups_ok:
         print("⛔ This Canvas doesn't list a quiz's question groups, so the quizzes drawing "
