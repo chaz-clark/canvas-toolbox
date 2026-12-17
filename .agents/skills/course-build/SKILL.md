@@ -208,7 +208,7 @@ defends against it, but naming the target explicitly is on you.
 | Validate a blueprint sync | `validate_blueprint_sync.py` + `blueprint_exception_report.py` |
 | Module prerequisites / completion | `module_settings_sync.py` |
 | Keep assignments open: set the Until (and due) date on them AND every override | `assign_to_dates.py --title-prefix "2 --" --until 2026-12-17` (preview) → `--apply`; a student's or group's date never gets earlier; `--only-later` keeps every later date; `--remove-whole-course-override` drops an override covering everyone; same `--allow-enrolled` rule |
-| Find text (a broken link) in question banks and quizzes, and save the banks (read-only) | `question_bank_find.py --find "<text>" [--save]` |
+| Find text (a broken link) in question banks and quizzes, and save the banks (read-only) | `question_bank_find.py --find "<text>" [--replace-with "<new>"] [--save]` |
 | Who an assignment is assigned to, and each override's dates (read-only) | `assign_to_report.py --assignment-id 1,2` / `--module "<title>"` / `--title-prefix "2 --"` |
 | Create a custom grading scheme, optionally attach it to assignments | `grading_scheme_setup.py --preset performance-tiers [--assignment-ids 1,2] --apply` (or `--title ... --tiers ...`) |
 | Create a peer-review assignment + peer rubric (unpublished) | `peer_review_setup.py --title ... --criteria "Prepared?:yesno;Effort:1-5" --apply` — enrolled course needs `--allow-enrolled`, only on the instructor's explicit say-so |
@@ -265,7 +265,7 @@ byte-for-byte) for re-import via the Canvas UI.
 | "Update Canvas with my changes" | `canvas_sync.py --update --summary "<one line: what changed>"` |
 | "Update the Blueprint from the Master" | `blueprint_sync.py` |
 | "Fix module prerequisites" | `module_settings_sync.py` |
-| "Fix the broken link in a quiz question" | `question_bank_find.py --find "<old link>"`: it names the bank and question (or the quiz's own question) and links to it in Canvas. No Canvas API changes a bank question, so tell the instructor exactly what to change there; a fix in the bank reaches every quiz drawing from it (#888) |
+| "Fix the broken link in a quiz question" | `question_bank_find.py --find "<old link>" --replace-with "<new link>"`: for each match it shows where it is, the text before and after, and a link that opens the question in Canvas. No Canvas API changes a bank question, so give the instructor those changes to make there; one change in the bank reaches every quiz drawing from it the next time a student starts it, with no quiz to save (#888) |
 | "A student can't see / open an assignment" | `assign_to_report.py` first: an override's dates win over the assignment's own, so its own Until isn't when students' work closes |
 | "Keep these open through Wednesday night" | `assign_to_dates.py ... --until <date>`: changing only the assignment's own Until (as `canvas_sync` does) leaves an override's earlier Until in place |
 
