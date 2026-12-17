@@ -53,8 +53,10 @@ playbook (tools, gates, order of operations) so you don't operate from half-memo
 | **`improve`** | Tracking course improvements | `IMPROVEMENTS.md`: findings and notes as cards, Backlog → Done |
 | **`planning-interview`** | Asking before changing the course | after an audit or for an AI workflow: questions with a recommendation each |
 
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
 Meta/lifecycle tools (`cb_init` setup, `cb_report_bug`, `vote_feature`) are governed
 here in the constitution, not a skill.
+<!-- /canvas-toolbox:toolkit-only -->
 
 ---
 
@@ -522,10 +524,11 @@ issue (no GitHub account needed) — title prefix `bug:` or `enhancement:`. **`l
 holds durable session lessons; a lesson referenced a second time is the signal to
 file it as an enhancement.
 
-**"Can't be done" → offer an enhancement (no-override).** No tool fits, a tool refuses
-a case it wasn't built for, Canvas can't, or a tool fails oddly: say so and ask, in
-that message, whether to request it (`cb_report_bug.py`). Never improvise around it or
-file without a yes. A gate firing correctly isn't one.
+**"Can't be done" → offer an enhancement (constitutional).** No tool fits, a tool
+refuses a case it wasn't built for, Canvas can't, or a tool fails or looks wrong: say
+so and ask in plain words, in that message, whether to request it (`cb_report_bug.py`).
+Never improvise around it or file without a yes. Not one: a gate firing correctly, a
+wrong input. A security issue goes to SECURITY.md (below).
 
 **Security issues are NOT bugs** — a PII leak, an exposed token, or a bypassed FERPA
 gate goes to [`SECURITY.md`](.github/SECURITY.md) (private email), never the public
