@@ -89,6 +89,7 @@ NOT_A_WRITE_ON_ITS_OWN = {
     ("student_late_accommodation.py", "--remove"): "deletes overrides only with --apply",
     ("student_quiz_time_extension.py", "--extra-attempts"): "granted only with --apply",
     ("sync_to_new.py", "--resume"): "reuses items in a run that writes only with --apply",
+    ("question_bank_update.py", "--find"): "the text to replace; replaced only with --apply",
 }
 
 

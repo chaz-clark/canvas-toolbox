@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.20
+- NEW — course-design: the AI can now fix text in a question bank for you, after asking. It imports a corrected copy of the bank and moves your quizzes to it. Quizzes nobody has taken get the fix right away. For a quiz students have taken, you open it in Canvas and click Save, and only then delete the old bank. Making the change yourself in the bank (2.42.19) still needs no saving at all.
+
 ## 2.42.19
 - To fix a broken link in your question banks, the AI can now show each change to make: where it is, the text before and after, and a link that opens that question in Canvas. You make the change once in the bank, and every quiz drawing from it gets it the next time a student starts it, with no quiz to save.
 

@@ -230,6 +230,15 @@ tools:
   approval: none
   summary: "Finds text (a broken link, say) in the course's question banks and quizzes, shows the quizzes drawing from each bank, and saves the banks to the course folder."
   skill: course-build
+- id: question-bank-update
+  command: lib/tools/question_bank_update.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Fixes text in a question bank by importing a corrected copy and moving the quizzes drawing from it to the copy."
+  skill: course-build
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send question banks, and Canvas changes a bank's questions only through an import."
 - id: assign-to-dates
   command: lib/tools/assign_to_dates.py
   effect: canvas_content_write
