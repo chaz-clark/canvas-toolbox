@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.25
+- Plus 1 behind-the-scenes change.
+
 ## 2.42.24
 - A refresh from Canvas no longer gets stuck when your course folder has changes Canvas doesn't have yet. It stops, lists them, and the AI asks you which should win: your changes (Canvas is updated with them first) or Canvas's version.
 
