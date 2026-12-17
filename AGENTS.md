@@ -53,8 +53,10 @@ playbook (tools, gates, order of operations) so you don't operate from half-memo
 | **`improve`** | Tracking course improvements | `IMPROVEMENTS.md`: findings and notes as cards, Backlog → Done |
 | **`planning-interview`** | Asking before changing the course | after an audit or for an AI workflow: questions with a recommendation each |
 
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
 Meta/lifecycle tools (`cb_init` setup, `cb_report_bug`, `vote_feature`) are governed
 here in the constitution, not a skill.
+<!-- /canvas-toolbox:toolkit-only -->
 
 ---
 
@@ -189,7 +191,7 @@ wrong grade scales in the field were **all** hand-written scripts bypassing the 
 Before implementing *any* Canvas operation: **search `lib/tools/` first**; if a tool
 exists, use it; if none does, propose one and ask — don't improvise a write.
 **Course data goes through a tool too** (#782), never an improvised `python -c` or heredoc:
-nothing checks one, and Codex asks for each. No tool fits? Propose one (`cb_report_bug.py`).
+nothing checks one, and Codex asks for each.
 
 **Every run that changes Canvas asks the instructor** (#413): in Claude
 Code, `grade_guardian` turns each run of a Canvas-writing tool with its write flag
@@ -520,10 +522,13 @@ answer for them.
 Two capture channels. **`cb_report_bug.py`** files a scrubbed, maintainer-routed
 issue (no GitHub account needed) — title prefix `bug:` or `enhancement:`. **`lib/agents/knowledge/learned/`**
 holds durable session lessons; a lesson referenced a second time is the signal to
-file it as an enhancement. Bias toward surfacing (one skippable line at the end of a
-response) when a tool exits non-zero unexpectedly, output feels off, or the user
-wants unimplemented behavior. Don't surface when a FERPA gate or the review gate fires correctly or
-the user supplied wrong inputs.
+file it as an enhancement.
+
+**"Can't be done" → offer an enhancement (constitutional).** No tool fits, a tool
+refuses a case it wasn't built for, Canvas can't, or a tool fails or looks wrong: say
+so and ask in plain words, in that message, whether to request it (`cb_report_bug.py`).
+Never improvise around it or file without a yes. Not one: a gate firing correctly, a
+wrong input. A security issue goes to SECURITY.md (below).
 
 **Security issues are NOT bugs** — a PII leak, an exposed token, or a bypassed FERPA
 gate goes to [`SECURITY.md`](.github/SECURITY.md) (private email), never the public
