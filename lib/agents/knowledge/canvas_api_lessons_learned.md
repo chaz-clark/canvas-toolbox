@@ -864,6 +864,20 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 ---
 
+### L59 — A Classic Quiz group always draws at random, in a random order
+
+**What Canvas does:** a question group in a Classic Quiz picks its questions at random every attempt, and the questions it picks come out in a random order. A group drawing from a bank picks with `ORDER BY RANDOM() LIMIT n`, then shuffles what it picked (`AssessmentQuestionBank#select_for_submission`); a group holding its own questions shuffles them and takes the first n (`QuizQuestionBuilder::GroupPool#draw`). There's no setting for a sequential draw, and Classic Quizzes have no "shuffle questions" setting at all: `quiz[shuffle_answers]` shuffles each question's answers only, never the questions, and skips true/false, matching and fill-in-multiple-blanks; a matching question's right-hand side is always shuffled. What the API can set on a group: `quiz_groups[][pick_count]`, `quiz_groups[][question_points]`, and `quiz_groups[][assessment_question_bank_id]`, which only a create takes; an update drops it (L56). A group's place in the quiz is fixed (`POST /quizzes/:id/reorder` with `order[][type]=group`), as is every question placed in the quiz itself. A bank never hands out a question already placed in the quiz itself, and a `pick_count` larger than the bank repeats questions.
+
+**Why it matters:** "make the bank's questions sequential" can't be done with a group. The only fixed order is questions placed in the quiz itself, in order (`question[position]` on create), which are the quiz's own copies: a later fix to the bank doesn't reach them.
+
+**How the toolkit handles it:** nothing sets a draw order. `question_bank_update` keeps each group's `pick_count` and points as it moves the group to a corrected bank (#888).
+
+**Provenance:** read in Canvas's source on a local Canvas, 2026-12-17: `assessment_question_bank.rb` (`select_for_submission`), `quiz_question_builder.rb` and `quiz_question_builder/group_pool.rb`, `quiz_groups_controller.rb` (create versus update params), `quizzes_api_controller.rb`; no `shuffle_questions` anywhere in Classic Quizzes. Checked with Canvas's own code: building a fake quiz's questions five times (a group picking 2 of a 3-question bank, then a question placed in the quiz) gave [55, 54], [55, 56], [56, 54], [54, 56], [54, 56] for the group, with the placed question last every time.
+
+---
+
+---
+
 ## References
 
 Full provenance per fact in the frontmatter's `provenance.sources` — each lesson cites its discovery issue, the production incident (if any), and the defending tool.
