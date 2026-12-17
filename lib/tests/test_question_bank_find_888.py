@@ -166,3 +166,32 @@ def test_the_refresh_skip_is_only_the_top_question_banks_folder(tmp_path):
     d.mkdir(parents=True)
     (d / "x.html").write_text("")
     assert cs._cleanup_stale_files(tmp_path, set(), set()) == [str(d / "x.html")]
+
+
+# --- the guided fix: --replace-with (#888) -----------------------------------------
+
+def test_each_change_shows_where_and_the_text_before_and_after():
+    q = {"id": 1, "question_name": "Load", "question_text": f'<p><a href="{OLD}">CSV</a></p>',
+         "neutral_comments_html": "See old-fake.csv &amp; more",
+         "answers": [{"text": "uses old-fake.csv", "comments": ""}]}
+    got = qbf.changes("OLD-fake.csv", "new-fake.csv", q)
+    assert [c["where"] for c in got] == ["the question text", "the general comment", "answer 1"]
+    assert got[0]["before"].endswith('old-fake.csv">CSV</a></p>')
+    assert got[0]["after"].endswith('new-fake.csv">CSV</a></p>')
+    assert got[1] == {"where": "the general comment", "before": "See old-fake.csv & more",
+                      "after": "See new-fake.csv & more"}
+
+
+def test_the_guided_fix_links_to_the_question_and_says_no_quiz_needs_saving():
+    text = qbf.describe("old-fake", qbf.find("old-fake", BANKS, QUIZZES),
+                        "https://canvas.invalid", "1", True, new="new-fake")
+    assert "https://canvas.invalid/courses/1/question_banks/6#question_20_question_text" in text
+    assert 'to "' in text and "new-fake" in text and "use its HTML view" in text
+    assert "no need to save the quizzes" in text
+    assert "Quiz \"Own Quiz\": its own question" in text  # a quiz's copy still listed
+
+
+def test_replace_with_needs_exactly_one_find(capsys):
+    assert qbf.main(["--find", "a", "--find", "b", "--replace-with", "c"]) == 2
+    assert qbf.main(["--replace-with", "c", "--save"]) == 2
+    assert "goes with one --find" in capsys.readouterr().err

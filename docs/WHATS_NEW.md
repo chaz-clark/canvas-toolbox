@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.19
+- To fix a broken link in your question banks, the AI can now show each change to make: where it is, the text before and after, and a link that opens that question in Canvas. You make the change once in the bank, and every quiz drawing from it gets it the next time a student starts it, with no quiz to save.
+
 ## 2.42.18
 - Setting up a grading scheme now finds one that's already there by its name, however many schemes your course and school have. Before, past 100 it could miss it and make a second copy.
 

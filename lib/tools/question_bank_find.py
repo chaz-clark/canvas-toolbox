@@ -16,6 +16,12 @@ student reads it, so "a=1&b=2" finds a link stored as "a=1&amp;b=2". Canvas keep
 copy of each quiz's own question in its "Unfiled Questions" bank, and that copy can
 keep the old text after the quiz is fixed: the output says so.
 
+--replace-with NEW (with one --find) is the guided fix: for each match it shows where
+it is (the question text, an answer, a comment), the text around it before and
+after, and a link that opens that question in Canvas. One change in the bank
+reaches every quiz drawing from it the next time a student starts the quiz;
+Canvas picks a bank's questions then (L56), so no quiz needs saving.
+
 --save also writes the course's banks to the course folder, one file per question:
   canvas-copy/question_banks/<bank>-<id>/<question id>.json (and _bank.json)
 so the questions can be searched there too. A refresh from Canvas leaves them; run
@@ -30,6 +36,7 @@ output links to each bank. New Quizzes' item banks aren't read.
   uv run python lib/tools/question_bank_find.py --find "fivethirtyeight/data"
   uv run python lib/tools/question_bank_find.py --find "old.csv" --find "http://" --save
   uv run python lib/tools/question_bank_find.py --save
+  uv run python lib/tools/question_bank_find.py --find "old.csv" --replace-with "new.csv"
 
 EXIT CODES
   0  done (whether or not anything matched)
@@ -207,7 +214,70 @@ def bank_link(b: dict, base: str, cid: str) -> str:
     return f"{base}/{ctx}/{b.get('context_id') or cid}/question_banks/{b['id']}"
 
 
-def describe(term: str, found: dict, base: str, cid: str, groups_ok: bool) -> str:
+_COMMENT_LABELS = {"correct_comments": "the comment for a right answer",
+                   "correct_comments_html": "the comment for a right answer",
+                   "incorrect_comments": "the comment for a wrong answer",
+                   "incorrect_comments_html": "the comment for a wrong answer",
+                   "neutral_comments": "the general comment",
+                   "neutral_comments_html": "the general comment"}
+_ANSWER_PARTS = {"text": "", "html": "", "comments": " (its comment)",
+                 "comments_html": " (its comment)", "left": " (left side)",
+                 "right": " (right side)"}
+_AROUND = 40  # characters of context shown on each side of a match
+
+
+def _fields(q: dict) -> list[tuple[str, str]]:
+    """(where, text) for each part of a question a fix could be in, in plain words."""
+    out = [("the question's name", str(q.get("question_name") or "")),
+           ("the question text", str(q.get("question_text") or ""))]
+    seen_comment: set[tuple[str, str]] = set()
+    for k, label in _COMMENT_LABELS.items():
+        v = str(q.get(k) or "")
+        if v and (label, v) not in seen_comment:
+            seen_comment.add((label, v))
+            out.append((label, v))
+    for i, a in enumerate(q.get("answers") or [], 1):
+        for k, part in _ANSWER_PARTS.items():
+            v = str(a.get(k) or "")
+            if v and not (k == "text" and a.get("html")):  # html wins when both are set
+                out.append((f"answer {i}{part}", v))
+    return out
+
+
+def changes(term: str, new: str, q: dict) -> list[dict]:
+    """Each place `term` is in the question, with the text around it before and after
+    the change, as a student reads it (&amp; shown as &)."""
+    pat = re.compile(re.escape(term), re.I)
+    out = []
+    for where, raw in _fields(q):
+        shown = html.unescape(raw).replace("\xa0", " ")
+        for m in pat.finditer(shown):
+            s, e = max(0, m.start() - _AROUND), min(len(shown), m.end() + _AROUND)
+            pre, post = ("…" if s else ""), ("…" if e < len(shown) else "")
+            out.append({"where": where,
+                        "before": pre + shown[s:e] + post,
+                        "after": pre + shown[s:m.start()] + new + shown[m.end():e] + post})
+    return out
+
+
+def question_link(b: dict, q: dict, base: str, cid: str) -> str:
+    """The bank's page in Canvas, opened at this question (Canvas's own link form)."""
+    return f"{bank_link(b, base, cid)}#question_{q['id']}_question_text"
+
+
+def _change_lines(term: str, new: str, q: dict) -> list[str]:
+    out = []
+    for c in changes(term, new, q):
+        out.append(f'    In {c["where"]}: change "{c["before"]}"\n'
+                   f'      to "{c["after"]}"')
+        if re.search(r"<[a-zA-Z/]", c["before"]):
+            out.append("      (shown as HTML: in Canvas's editor, use its HTML view, or "
+                       "edit the link)")
+    return out
+
+
+def describe(term: str, found: dict, base: str, cid: str, groups_ok: bool,
+             new: str | None = None) -> str:
     lines = [f'"{term}" (capitals ignored):']
     unread = ["  Not searched: " + "; ".join(f'"{qz.get("title")}"' for qz, _g in dr)
               + f" draw{'s' if len(dr) == 1 else ''} from a question bank outside this "
@@ -224,7 +294,11 @@ def describe(term: str, found: dict, base: str, cid: str, groups_ok: bool) -> st
                          "(listed below if it's still there). This copy can keep the old "
                          "text after the quiz is fixed.")
             continue
-        lines.append(f"    Fix it in Canvas: {bank_link(b, base, cid)}")
+        if new is None:
+            lines.append(f"    Fix it in Canvas: {bank_link(b, base, cid)}")
+        else:
+            lines.append(f"    Open it in Canvas: {question_link(b, q, base, cid)}")
+            lines += _change_lines(term, new, q)
         if drawing:
             lines.append("    Quizzes that draw from this bank (the fix reaches them): "
                          + "; ".join(f'"{qz.get("title")}" (group "{g.get("name")}")'
@@ -236,7 +310,13 @@ def describe(term: str, found: dict, base: str, cid: str, groups_ok: bool) -> st
                      f'({n} time{"s" if n != 1 else ""}): a copy, so a fix in a bank '
                      f"doesn't change it; fix it in the quiz")
         lines.append(f"    {base}/courses/{cid}/quizzes/{qz['id']}/edit")
+        if new is not None:
+            lines += _change_lines(term, new, q)
     lines += unread
+    if new is not None and any(not is_unfiled(b) for b, *_x in found["banks"]):
+        lines.append("  Change each bank question once: every quiz drawing from the bank gets "
+                     "it the next time a student starts the quiz, with no need to save the "
+                     "quizzes. Students who already took a quiz keep the questions they had.")
     if not groups_ok:
         lines.append("  (This Canvas doesn't list a quiz's question groups, so the quizzes "
                      "drawing from each bank aren't shown.)")
@@ -289,6 +369,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     ap.add_argument("--find", action="append", default=[],
                     help="text to look for, capitals ignored (repeat for more)")
+    ap.add_argument("--replace-with", default=None, metavar="NEW",
+                    help="with one --find: show each change to make, before and after, "
+                         "with a link to the question (nothing is changed)")
     ap.add_argument("--save", action="store_true",
                     help="write each question bank to the course folder")
     ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
@@ -297,6 +380,9 @@ def main(argv: list[str] | None = None) -> int:
     args.find = [t.strip() for t in args.find]
     if any(not t for t in args.find):
         print("⛔ --find needs some text to look for.", file=sys.stderr)
+        return 2
+    if args.replace_with is not None and len(args.find) != 1:
+        print("⛔ --replace-with goes with one --find: the text to replace.", file=sys.stderr)
         return 2
     if not (args.find or args.save):
         print("⛔ Say what to do: --find TEXT, --save, or both.", file=sys.stderr)
@@ -331,25 +417,29 @@ def main(argv: list[str] | None = None) -> int:
         top = save(banks, Path("."))
         print(f"Saved to {top}/.", file=note)
     results = {t: find(t, banks + outside, quizzes) for t in args.find}
+    new = args.replace_with
     if args.format == "json":
         print(json.dumps({"quiz_groups_listed": groups_ok, "results": {t: {
             "banks": [{"bank_id": b["id"], "bank": b.get("title"), "question_id": q["id"],
                        "question": _name(q), "count": n,
                        "outside_course": bool(b.get("outside")),
                        "copy_of_quiz_question": is_unfiled(b),
-                       "link": bank_link(b, base, cid),
+                       "link": (question_link(b, q, base, cid) if new is not None
+                                else bank_link(b, base, cid)),
+                       **({"changes": changes(t, new, q)} if new is not None else {}),
                        "quizzes": [{"quiz_id": qz["id"], "quiz": qz.get("title"),
                                     "group": g.get("name")} for qz, g in dr]}
                       for b, q, n, dr in r["banks"]],
             "quizzes": [{"quiz_id": qz["id"], "quiz": qz.get("title"), "question_id": q["id"],
                          "question": _name(q), "count": n,
-                         "link": f"{base}/courses/{cid}/quizzes/{qz['id']}/edit"}
+                         "link": f"{base}/courses/{cid}/quizzes/{qz['id']}/edit",
+                         **({"changes": changes(t, new, q)} if new is not None else {})}
                         for qz, q, n in r["quizzes"]],
             "not_searched_bank_ids": [b["id"] for b, _dr in r["unread"]]}
             for t, r in results.items()}}, indent=2, ensure_ascii=False))
     else:
         for t, r in results.items():
-            print("\n" + describe(t, r, base, cid, groups_ok))
+            print("\n" + describe(t, r, base, cid, groups_ok, new))
     return 0
 
 
