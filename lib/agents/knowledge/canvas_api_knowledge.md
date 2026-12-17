@@ -104,6 +104,20 @@ This is distinct from Classic Quizzes under `/api/v1`. ExternalTool assignment
 metadata and module placement remain core Canvas resources, while quiz structure
 and item operations belong to the New Quiz API.
 
+**Drawing from item banks** (docs read 2026-12-17: `new_quiz_items.html` QuizItem,
+ItemProperties, Glossary, Create/Update; `new_quizzes.html` QuizSettings):
+- A quiz draws from a bank through an item with `entry_type` "Bank" or "BankEntry".
+  Its `properties.sample_num` is how many items it picks at random, or null for every
+  item in the bank.
+- Bank items can only be read through the API ("They must be created and updated via
+  the UI"); the Items API creates and updates QuestionItems only. So "every item"
+  versus "a random N" is set only in Canvas's own screens.
+- Quiz-wide, `quiz[quiz_settings][shuffle_questions]` and `shuffle_answers`,
+  `one_at_a_time_type` and `allow_backtracking` can be set on create and update
+  (`POST`/`PATCH /api/quiz/v1/courses/:cid/quizzes[/:assignment_id]`).
+- Not yet checked on a live New Quiz: whether `shuffle_questions` reorders items drawn
+  from a bank, and what order an "every item" entry gives. (Classic Quizzes: L59.)
+
 ### D5 — Classic Quiz vs. Discussion date fields
 
 Canvas's docs document distinct date semantics:
@@ -217,7 +231,7 @@ Pointer table — full endpoint inventories live in per-resource surveys (or Can
 | **Assignments** | `/doc/api/assignments.html` | (TBD survey) | `/courses/:id/assignments` |
 | **Peer Reviews** | `/doc/api/peer_reviews.html` | see D7 | `/courses/:id/assignments/:aid/peer_reviews`, `.../submissions/:sid/peer_reviews` |
 | **Group Categories** | `/doc/api/group_categories.html` | see D9 | `/courses/:id/group_categories`, `/group_categories/:id/users` |
-| **Classic Quizzes** | `/doc/api/quizzes.html` | (TBD survey) | `/courses/:id/quizzes`, `.../quiz_questions` |
+| **Classic Quizzes** | `/doc/api/quizzes.html`, `/doc/api/quiz_question_groups.html` | settable: `shuffle_answers`, `one_question_at_a_time`, `cant_go_back`, group `pick_count` / `question_points` / `assessment_question_bank_id` (create only), reorder; draws are always random (L59) | `/courses/:id/quizzes`, `.../quiz_questions`, `.../groups` |
 | **New Quizzes** | `/doc/api/new_quizzes.html`, `/doc/api/new_quiz_items.html` | roadmap workstream | `/api/quiz/v1/courses/:id/quizzes`, `.../items` |
 | **Discussion Topics** | `/doc/api/discussion_topics.html` | (TBD survey) | `/courses/:id/discussion_topics` |
 | **Outcomes** | `/doc/api/outcomes.html` + `/doc/api/outcome_groups.html` | (TBD survey) | `/courses/:id/outcomes`, `/outcome_groups` |
