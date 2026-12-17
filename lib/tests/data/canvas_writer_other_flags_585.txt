@@ -41,6 +41,7 @@ canvas_shell_create.py --title
 canvas_shell_create.py --version
 canvas_sync.py --allow-enrolled
 canvas_sync.py --build
+canvas_sync.py --discard-local
 canvas_sync.py --find-file
 canvas_sync.py --folder
 canvas_sync.py --init

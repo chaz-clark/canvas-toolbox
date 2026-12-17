@@ -627,6 +627,13 @@ def _download_file(file_meta: dict, local_path: Path) -> bool:
         return False
 
 
+def _nobody_to_answer() -> bool:
+    """No person to type an answer: an AI tool or a script runs this. Claude Code's shell
+    leaves stdin open with nobody at it, so a prompt waits forever (#921); Codex gives a
+    terminal, but only the AI answers, each answer a click for the instructor (#798)."""
+    return not sys.stdin.isatty() or bool(os.getenv("CODEX_THREAD_ID"))
+
+
 def _prompt_file_download(file_inventory: dict, total_size: int) -> bool:
     """Show summary, prompt user. Returns True to proceed, False to skip.
 
@@ -656,6 +663,10 @@ def _prompt_file_download(file_inventory: dict, total_size: int) -> bool:
         if size_mb <= 1024 and n > top_count:
             print(f"    + {n - top_count} smaller files")
 
+    if _nobody_to_answer():
+        print(f"\nNot downloaded: {n} file(s) this size need the instructor's yes. On a "
+              "yes, run again with CANVAS_SYNC_NO_PROMPT=1 (#921).")
+        return False
     try:
         ans = input(f"\nDownload {n} file(s)? [Y/n]: ").strip().lower()
     except (EOFError, KeyboardInterrupt):
@@ -1037,8 +1048,9 @@ def _check_env():
         sys.exit(1)
 
 
-def cmd_init():
-    """Pull the full course down into course/ folder."""
+def cmd_init(discard_local=False):  # untyped, as before: a typed signature makes mypy check its whole body (#925)
+    """Pull the full course down into course/ folder. `discard_local`: the instructor
+    said Canvas's version wins for files with local changes not yet in Canvas (#921)."""
     _check_env()
 
     course_id = CANVAS_COURSE_ID
@@ -1062,10 +1074,20 @@ def cmd_init():
             print(f"  M  {fp}")
         print("\n  If YOUR local edits should win → abort and run --update first, then --pull.")
         print("  If CANVAS edits should win (you made changes in Canvas UI) → continue.")
-        try:
-            confirm = input("\nContinue pull and overwrite local changes? [y/N]: ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            confirm = "n"
+        if discard_local:
+            confirm = "y"
+            print("\nCanvas's version replaces them, as asked (--discard-local).")
+        elif _nobody_to_answer():
+            print("\nNothing was refreshed. Ask the instructor which should win for these "
+                  "files: their changes in the course folder (update Canvas with them "
+                  "first), or Canvas's version (run the refresh again with --discard-local, "
+                  "which replaces the course folder's changes) (#921).")
+            raise SystemExit(2)
+        else:
+            try:
+                confirm = input("\nContinue pull and overwrite local changes? [y/N]: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                confirm = "n"
         if confirm != "y":
             print("Pull aborted. Run --update first, then re-run --pull.")
             return
@@ -2911,9 +2933,9 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         # CI / automated context — skip interactive prompt
         summary = os.getenv("CANVAS_SYNC_NO_PROMPT", "Automated update")
         comment = ""
-    elif os.getenv("CODEX_THREAD_ID"):
-        # Codex gives the tool a terminal, but only the AI is there to answer, and
-        # each answer it types is a click for the instructor (#798).
+    elif _nobody_to_answer():
+        # Nobody to type it: an AI tool runs this (#798, #921). --summary says what the
+        # update is for; without it the log says "Automated update".
         summary, comment = "Automated update", ""
     else:
         try:
@@ -3327,10 +3349,12 @@ def cmd_pull(target: str):
 
     # Log undocumented Canvas-side change
     pulled_files = list(matches.keys())
-    try:
-        comment = input("Note about this Canvas-side change (optional, Enter to skip): ").strip()
-    except (EOFError, KeyboardInterrupt):
-        comment = ""
+    comment = ""
+    if not _nobody_to_answer():  # #921
+        try:
+            comment = input("Note about this Canvas-side change (optional, Enter to skip): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            comment = ""
     _log_push(f"Canvas-side edit accepted: {target}", comment, pulled_files, direction="pull")
     print(f"Logged to {PUSH_LOG}")
 
@@ -3467,6 +3491,9 @@ def cmd_pull_file(pattern: str) -> None:
         size = _format_size(m.get("size"))
         print(f"  [{i}] {name}  ({size})  id={m.get('id')}")
 
+    if _nobody_to_answer():  # #921
+        print("\nNothing downloaded: run it again naming one file exactly.")
+        return
     try:
         choice = input(f"\nDownload which? [1-{len(matches)} | 'all' | 'q' to cancel]: ").strip().lower()
     except (EOFError, KeyboardInterrupt):
@@ -3583,6 +3610,10 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
                              "nothing is asked in the terminal (#798)")
     parser.add_argument("--pull", nargs="?", const="", metavar="PATH",
                         help="Full course pull (no path) or re-pull one file from Canvas (with path)")
+    parser.add_argument("--discard-local", action="store_true",
+                        help="With a full refresh (--pull): Canvas's version replaces files "
+                             "with changes in the course folder not yet in Canvas. Only on "
+                             "the instructor's say-so (#921).")
     parser.add_argument("--build", action="store_true", help="Convert course-text/*.md to canvas-copy/*.html (course_src/ to course/ by the old names)")
     parser.add_argument("--rebind", metavar="NEW_COURSE_ID",
                         help="Re-point local sync state at a DIFFERENT course by "
@@ -3652,7 +3683,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
                       label="CANVAS_COURSE_ID")
 
     if args.init or args.pull == "":
-        cmd_init()
+        cmd_init(discard_local=args.discard_local)
     elif args.status:
         cmd_status()
     elif args.update is not None:
