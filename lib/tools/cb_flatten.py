@@ -123,6 +123,7 @@ from merge_cleanup import (
     HARD_FLAG_LINES,
     RELOAD_NOTICE,
     SOFT_WARN_LINES,
+    TOOLKIT_ONLY_START,
     course_constitution,
     default_course_content,
     split_merged,
@@ -177,6 +178,10 @@ except ImportError:
         pass
 
 CLONE_DIR = ".canvas-toolbox"
+# This file as it was when the update started. An update copies a new cb_flatten.py
+# over it, but the running process keeps the old code; when they differ, the rules
+# step runs from the new file in a new process (#916).
+_STARTED_AS = Path(__file__).read_bytes()
 DEFAULT_REMOTE = "https://github.com/chaz-clark/canvas-toolbox.git"
 DISTRIBUTION_MANIFEST = "distribution/manifest.yaml"
 
@@ -786,6 +791,9 @@ def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
       merge-needed         course AGENTS.md exists and its toolkit half differs
       skip-bad-markers     the clone's AGENTS.md has an unmatched toolkit-only
                             marker — nothing is written (#789)
+      repair-needed        a merge is pending and AGENTS.md is the toolkit's full
+                            AGENTS.md (toolkit-only sections kept), written by an
+                            update from before 2.30.13 (#916)
     """
     source = clone / "AGENTS.md"
     if not source.is_file():
@@ -794,9 +802,12 @@ def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
         constitution = clone_constitution(clone)
     except ValueError:
         return "skip-bad-markers"
-    if (course_root / "AGENTS.merge.md").is_file():
-        return "merge-pending"
     target = course_root / "AGENTS.md"
+    if (course_root / "AGENTS.merge.md").is_file():
+        if target.is_file() and TOOLKIT_ONLY_START in split_merged(
+                target.read_text(encoding="utf-8"))[0]:
+            return "repair-needed"
+        return "merge-pending"
     if not target.is_file():
         return "fresh"
     toolkit_half, _ = split_merged(target.read_text(encoding="utf-8"))
@@ -817,6 +828,22 @@ def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
         return f"would-{status}"
     source_text = clone_constitution(clone)
     target = course_root / "AGENTS.md"
+    if status == "repair-needed":
+        # What the update should have written: the course copy, plus the course's own
+        # section from the backup, then merge_cleanup's check decides (#916). With no
+        # course section in the backup, the merge stays pending for the merge skill.
+        _, course_half = split_merged(
+            (course_root / "AGENTS.merge.md").read_text(encoding="utf-8"))
+        if not (course_half and course_half.strip()):
+            target.write_text(source_text, encoding="utf-8")
+            return "repaired"
+        target.write_text(f"{source_text.rstrip()}\n\n{COURSE_MARKER}\n\n"
+                          f"{course_half.strip()}\n{COURSE_END}\n", encoding="utf-8")
+        checked = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("merge_cleanup.py")),
+             "--course-root", str(course_root), "--source", str(clone / "AGENTS.md")],
+            check=False)
+        return "repaired-and-checked" if checked.returncode == 0 else "repaired"
     if status == "fresh":
         # No prior course AGENTS.md exists, so there is nothing to MERGE — but
         # "nothing to merge" is not "no course section at all". FOUND FOR REAL
@@ -996,6 +1023,45 @@ def update_ping_lines(root: Path, clone: Path) -> list[str]:
     return status_lines(report_update(root, version_of(clone), "flat"), "lib/tools/")
 
 
+def report_agents_md_step(root: Path, clone: Path, apply: bool) -> None:
+    """The AGENTS.md step and what the agent must do next."""
+    print("\nAGENTS.md:", end=" ")
+    agents_status = apply_agents_md_step(root, clone, apply)
+    print(agents_status)
+    if agents_status in ("merge-needed", "would-merge-needed", "repaired",
+                         "would-repair-needed"):
+        print("    ↳ AGENTS.merge.md carries the old course constitution. AGENT: "
+              "read it against the fresh AGENTS.md, curate what course-specific "
+              "content is still true (the merge skill), then run `uv run python "
+              "lib/tools/merge_cleanup.py` — it decides whether the merge may be "
+              "kept, not you.")
+    elif agents_status == "skip-bad-markers":
+        print("    ↳ the course's rules are unchanged: the toolkit's AGENTS.md has an "
+              "unmatched toolkit-only marker. Report it (cb_report_bug.py).")
+    if agents_status in ("repaired", "repaired-and-checked", "would-repair-needed"):
+        print("    ↳ an update from before 2.30.13 had written the toolkit's full AGENTS.md "
+              "(#916); it's now the course copy"
+              + (", with the course's own section, checked." if agents_status ==
+                 "repaired-and-checked" else "."))
+    elif agents_status == "merge-pending":
+        print("    ↳ an earlier merge never finished. Resolve AGENTS.merge.md "
+              "(same instructions as above) before this repo is considered current.")
+
+
+def own_file_replaced(root: Path) -> bool:
+    """Whether the update just copied a different cb_flatten.py over the running one."""
+    copied = root / "lib" / "tools" / "cb_flatten.py"
+    return copied.is_file() and copied.read_bytes() != _STARTED_AS
+
+
+def rules_step_in_new_process(root: Path) -> int:
+    """Run the AGENTS.md step from the just-copied cb_flatten.py (#916), so a change to
+    the rules merge takes effect in the same update."""
+    return subprocess.run(
+        [sys.executable, str(root / "lib" / "tools" / "cb_flatten.py"), "--course-root",
+         str(root), "--rules-only"], check=False).returncode
+
+
 def main() -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(
@@ -1033,10 +1099,16 @@ def main() -> int:
              "toolkit's up to the toolkit's versions (#858). Ask the instructor first; "
              "this flag records their yes.",
     )
+    ap.add_argument("--rules-only", action="store_true",
+                    help="only the AGENTS.md step, writing; an update runs this from the "
+                         "new copy of this file after replacing it (#916)")
     args = ap.parse_args()
 
     root: Path = args.course_root
     clone = root / CLONE_DIR
+    if args.rules_only:
+        report_agents_md_step(root, clone, True)
+        return 0
 
     if (clone / ".git").exists():
         # Before ensure_clone: a `git init` folder reads as DIRTY (every file is
@@ -1154,21 +1226,12 @@ def main() -> int:
     for line in deid_recheck.for_update(root, args.apply):
         print(line)
 
-    print("\nAGENTS.md:", end=" ")
-    agents_status = apply_agents_md_step(root, clone, args.apply)
-    print(agents_status)
-    if agents_status in ("merge-needed", "would-merge-needed"):
-        print("    ↳ AGENTS.merge.md carries the old course constitution. AGENT: "
-              "read it against the fresh AGENTS.md, curate what course-specific "
-              "content is still true (the merge skill), then run `uv run python "
-              "lib/tools/merge_cleanup.py` — it decides whether the merge may be "
-              "kept, not you.")
-    elif agents_status == "skip-bad-markers":
-        print("    ↳ the course's rules are unchanged: the toolkit's AGENTS.md has an "
-              "unmatched toolkit-only marker. Report it (cb_report_bug.py).")
-    elif agents_status == "merge-pending":
-        print("    ↳ an earlier merge never finished. Resolve AGENTS.merge.md "
-              "(same instructions as above) before this repo is considered current.")
+    if args.apply and own_file_replaced(root):
+        print("\nAGENTS.md: (the update replaced this updater, so its new version does "
+              "this step)")
+        rules_step_in_new_process(root)
+    else:
+        report_agents_md_step(root, clone, args.apply)
 
     print("\nbootstrap:")
     env_status = ensure_env_stub(root, args.apply)
