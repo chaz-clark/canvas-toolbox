@@ -20,14 +20,17 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
     - each thread where the latest comment from the student or staff is the student's;
     - with `--since`, every student comment since then.
   - **Whose comment counts:**
-    - the student's own, or a group-mate's group comment, listed once (`group_comment_id`);
-    - a hidden author (anonymous or moderated grading) is listed as "unknown author";
-    - peer reviewers' comments are left out.
+    - only the submission's own student's comments count as the student's;
+    - a hidden author (anonymous grading) is listed as "unknown author";
+    - other students' comments (peer reviewers, a group-mate's copy of a group comment) are left out;
+    - anyone not on the course's student list counts as staff, including a TA whose enrollment ended and an account admin;
+    - Student View's test student is skipped.
   - **Files:** a comment with a file or a media recording is marked.
   - **Privacy:**
     - Students appear by user_id and, when the de-id master exists, their de-id code.
     - Comment text goes through `grader_deidentify_comments`' scrub (the course's students with preferred names, plus `grading/.known_names.txt`) and its leak check. A comment where a name survives keeps no text.
-    - Only counts are printed. The report goes local only to `grading/comment_scan/<date>.md`, a folder that ignores itself in git.
+    - Only counts are printed. The report (names removed, AI-readable) goes to `grading/comment_scan/<date>.md`, a folder that keeps itself out of git.
+  - **Known limit:** under moderated grading, a provisional grader's reply isn't listed until grades are released, so the student's comment shows as waiting until then.
   - **Checked on a local Canvas** with fake students:
     - a student who answered feedback with a file is listed and marked;
     - a student who wrote "I clicked the wrong option" with no reply is listed;

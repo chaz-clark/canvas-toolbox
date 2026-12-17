@@ -501,7 +501,7 @@ grade displays as a letter is refused with the reason, and nothing changes.
 | Update feedback in Canvas | `grader_push.py --challenge-dir grading/<name> --update` |
 | Re-grade a resubmission | add `--regrade` |
 | Include files students attached to their comments | `grader_fetch.py … --comment-attachments` |
-| Find student comments still waiting on you (end of term: work or a regrade request sent in a comment) | `grader_comment_scan.py` (add `--since <date>` for every student comment since then); read the text from its local-only report, then grade with the usual tools |
+| Find student comments still waiting on you (end of term: work or a regrade request sent in a comment) | `grader_comment_scan.py` (add `--since <date>` for every student comment since then); read the text from its report (names removed), then grade with the usual tools |
 | Update the "your grade" column | `grader_standing.py --csv <f> --assignment-id <id> --update` |
 | Correct already-graded grades to exact values (up or down) | `grader_correct.py --csv <f> --assignment-id <id>` (preview) → `--update --allow-change` |
 | Stop an assignment grading from its out-of-date rubric (board card added) | `rubric_grading_off.py --assignment-id <id>` (preview) → `--apply` |

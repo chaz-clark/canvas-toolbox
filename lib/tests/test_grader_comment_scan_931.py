@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import grader_comment_scan as scan  # noqa: E402
 
-STAFF = {1}
+STUDENTS = {20, 21, 22, 23, 24, 30, 31, 99}  # the course's student list; 1 is the teacher
 PUB = {10: "Lab 3 (fake)", 11: "Lab 4 (fake)"}
 
 
@@ -25,7 +25,7 @@ def test_a_thread_waits_when_the_student_wrote_last():
                     attachments=[{"id": 9}])),
             _sub(10, 21, _c(21, "Please regrade?", "2026-12-01T00:00:00Z"),
                  _c(1, "Done.", "2026-12-02T00:00:00Z"))]
-    found = scan.threads(subs, STAFF, None, PUB)
+    found = scan.threads(subs, STUDENTS, None, PUB)
     assert [(t["user_id"], t["waiting"]) for t in found] == [(20, True)]
     assert [c["comment"] for c in found[0]["comments"]] == ["Here is the fixed notebook."]
 
@@ -36,7 +36,7 @@ def test_since_adds_answered_threads_with_recent_student_comments():
             _sub(10, 22, _c(22, "Old question", "2026-11-01T00:00:00Z"),
                  _c(1, "Answer", "2026-11-02T00:00:00Z"))]
     since = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
-    found = scan.threads(subs, STAFF, since, PUB)
+    found = scan.threads(subs, STUDENTS, since, PUB)
     assert [(t["user_id"], t["waiting"]) for t in found] == [(21, False)]
 
 
@@ -45,26 +45,42 @@ def test_peer_reviewers_unpublished_assignments_and_staff_only_threads_are_left_
                  _c(99, "Peer review: good.", "2026-12-02T00:00:00Z")),
             _sub(12, 20, _c(20, "On an unpublished assignment", "2026-12-02T00:00:00Z")),
             _sub(10, 23, _c(1, "Only the teacher.", "2026-12-02T00:00:00Z"))]
-    assert scan.threads(subs, STAFF, None, PUB) == []
+    assert scan.threads(subs, STUDENTS, None, PUB) == []
 
 
 def test_a_hidden_author_is_listed_not_hidden():
     found = scan.threads([_sub(11, 24, _c(None, "Anonymous grading", "2026-12-02T00:00:00Z"))],
-                         STAFF, None, PUB)
+                         STUDENTS, None, PUB)
     assert found and found[0]["waiting"]
 
 
-def test_a_group_comment_is_listed_once():
-    g = {"group_comment_id": "g1"}
-    subs = [_sub(10, 30, _c(30, "Our fix", "2026-12-02T00:00:00Z", **g)),
-            _sub(10, 31, _c(30, "Our fix", "2026-12-02T00:00:00Z", **g))]
-    found = scan.threads(subs, STAFF, None, PUB)
+def test_a_group_comment_is_listed_once_under_its_author():
+    # Canvas copies a group comment to each member's submission, without saying so
+    # (no group_comment_id in REST): the copy on a group-mate's submission is another
+    # student's comment, so only the author's own thread lists it.
+    subs = [_sub(10, 30, _c(30, "Our fix", "2026-12-02T00:00:00Z")),
+            _sub(10, 31, _c(30, "Our fix", "2026-12-02T00:00:00Z"))]
+    found = scan.threads(subs, STUDENTS, None, PUB)
     assert len(found) == 1 and found[0]["user_id"] == 30
 
 
+def test_a_reply_from_anyone_not_a_student_answers_the_thread():
+    # A TA whose enrollment ended (id 7) or an account admin isn't on the student list.
+    subs = [_sub(10, 20, _c(20, "Regrade?", "2026-12-01T00:00:00Z"),
+                 _c(7, "Done.", "2026-12-02T00:00:00Z"))]
+    assert scan.threads(subs, STUDENTS, None, PUB) == []
+
+
+def test_student_views_test_student_is_skipped():
+    # Not on the course's student list (fetch_roster leaves it out).
+    subs = [_sub(10, 555, _c(555, "Testing as a student", "2026-12-02T00:00:00Z"))]
+    assert scan.threads(subs, STUDENTS, None, PUB) == []
+
+
 def test_the_report_has_no_names_and_withholds_text_a_name_survives(tmp_path, monkeypatch):
+    # "Avery Quill" (fake name), as in every test here.
     found = scan.threads([_sub(10, 20, _c(20, "Hi, Avery Quill here: please regrade.",
-                                          "2026-12-02T00:00:00Z"))], STAFF, None, PUB)
+                                          "2026-12-02T00:00:00Z"))], STUDENTS, None, PUB)
     path, withheld = scan.write_report(found, ["Avery Quill"], "https://canvas.example", "5",
                                        {20: "S-ABC123"}, None, out_dir=tmp_path / "scan")
     text = path.read_text()
@@ -83,7 +99,6 @@ def test_the_run_prints_counts_only_and_never_asks_for_read_state(tmp_path, monk
     calls = []
     monkeypatch.setattr(scan, "_env_canvas", lambda: ("tok", "5", "https://canvas.example"))
     monkeypatch.setattr(scan, "guard_enforce", lambda *a, **k: None)
-    monkeypatch.setattr(scan, "build_role_map", lambda *a: {1: "instructor"})
     monkeypatch.setattr(scan, "fetch_roster", lambda *a: [{"user_id": 20, "display_name": "Avery Quill"}])
 
     def get_all(url, headers, params):

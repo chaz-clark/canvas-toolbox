@@ -11,8 +11,14 @@ comments, across the course's published assignments, and reports:
   - with --since DATE, every student comment made since then.
 
 It flags a comment with a file or a media recording, and lists a comment whose author
-Canvas doesn't show (anonymous or moderated grading) as "unknown author" instead of
-hiding it. A group comment, copied to each member's submission, is listed once.
+Canvas doesn't show (anonymous grading) as "unknown author" instead of hiding it. A
+group comment, copied to each member's submission, is listed once, under its author.
+Anyone who isn't on the course's student list counts as staff, so a reply from a TA
+whose enrollment ended, or an account admin, answers the thread.
+
+Known limit: under moderated grading, a provisional grader's reply isn't in Canvas's
+comment list until grades are released (Submission#submission_comments), so the
+student's comment shows as waiting until then.
 
 READ ONLY. Nothing is written to Canvas. It never asks Canvas for read state, which
 would mark the student's submission as read (lib/api/v1/submission.rb).
@@ -21,8 +27,8 @@ FERPA. Students appear by Canvas user ID and, when the course's de-id master exi
 their de-id code; never by name. Comment text goes through the same scrub as
 grader_deidentify_comments (the course's students, with preferred names, plus
 grading/.known_names.txt), then a leak check; a comment where a name survives keeps
-no text. Only counts are printed. The report, with the scrubbed text, is written
-local only to grading/comment_scan/<date>.md (the folder ignores itself in git).
+no text. Only counts are printed. The report, with names removed (AI-readable), is
+written to grading/comment_scan/<date>.md, a folder that keeps itself out of git.
 Read the text from the report, never from Canvas directly.
 
     uv run python lib/tools/grader_comment_scan.py                 # waiting on you
@@ -47,7 +53,7 @@ import requests
 import _canvas_retry as _cr
 from canvas_course_guard import enforce as guard_enforce
 from grader_push import _env_canvas
-from grader_deidentify_comments import build_role_map, leak_count, scrub_comment
+from grader_deidentify_comments import leak_count, scrub_comment
 from grader_fetch import fetch_roster
 
 try:
@@ -85,44 +91,40 @@ def _when(value: str | None) -> dt.datetime | None:
         return None
 
 
-def _side(c: dict, uid: int, staff: set[int]) -> str:
-    """Whose comment it is: "staff", "student" (the submission's own student, or a
-    group-mate's group comment), "unknown" (Canvas hides the author: anonymous or
-    moderated grading) or "other" (a peer reviewer, or staff no longer enrolled)."""
+def _side(c: dict, uid: int, students: set[int]) -> str:
+    """Whose comment it is: "student" (the submission's own student), "unknown"
+    (Canvas hides the author: only the submission's own student on an anonymized
+    assignment, lib/api/v1/submission_comment.rb), "other" (another student: a peer
+    reviewer, or a group-mate whose group comment Canvas copied here) or "staff"
+    (anyone else: teachers, TAs, designers, including ones no longer enrolled and
+    account admins). Canvas's REST comments carry no group_comment_id, so a group
+    comment is shown once, on its author's own submission."""
     a = c.get("author_id")
     if a is None:
         return "unknown"
     a = int(a)
-    if a in staff:
-        return "staff"
-    if a == uid or c.get("group_comment_id"):
+    if a == uid:
         return "student"
-    return "other"
+    return "other" if a in students else "staff"
 
 
-def threads(submissions: list[dict], staff: set[int], since: dt.datetime | None,
+def threads(submissions: list[dict], students: set[int], since: dt.datetime | None,
             published: dict[int, str]) -> list[dict]:
-    """The threads to report, one per submission: those whose latest comment from the
-    student or staff is the student's (waiting on you), plus, with `since`, those with
-    a student comment since then. Each lists the student comments to show. A group
-    comment is kept on the first submission it's seen on (Canvas copies it to every
-    member). Peer reviewers' comments are left out."""
-    seen_group: set = set()
+    """The threads to report, one per submission of a course student: those whose
+    latest comment from the student or staff is the student's (waiting on you), plus,
+    with `since`, those with a student comment since then. Each lists the student's
+    comments to show. Other students' comments are left out. A submission by someone
+    not on the course's student list (Student View's test student) is skipped."""
     out = []
     for s in submissions:
         aid, uid = s.get("assignment_id"), s.get("user_id")
-        if aid not in published or uid is None:
+        if aid not in published or uid is None or int(uid) not in students:
             continue
         uid = int(uid)
         comments = []
         for c in sorted(s.get("submission_comments") or [],
                         key=lambda c: c.get("created_at") or ""):
-            g = c.get("group_comment_id")
-            if g:
-                if g in seen_group:
-                    continue
-                seen_group.add(g)
-            side = _side(c, uid, staff)
+            side = _side(c, uid, students)
             if side != "other":
                 comments.append((side, c))
         if not comments:
@@ -178,8 +180,8 @@ def write_report(found: list[dict], names: list[str], base: str, cid: str,
     if not ignore.exists():
         ignore.write_text("*\n", encoding="utf-8")
     lines = [f"# Student comments waiting on you, {dt.date.today().isoformat()}", "",
-             "Local only: comment text with names removed. Students by Canvas user ID and "
-             "de-id code.", ""]
+             "Comment text with names removed; kept out of git. Students by Canvas user ID "
+             "and de-id code.", ""]
     if since:
         lines += [f"Also listed: every student comment since {since.date().isoformat()}.", ""]
     withheld = 0
@@ -225,8 +227,9 @@ def main(argv: list[str] | None = None) -> int:
     tok, env_cid, base = _env_canvas()
     cid = args.course_id or env_cid
     if not (tok and base and cid):
-        print("⛔ set CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID (or --course-id).",
-              file=sys.stderr)
+        print("⛔ This course folder isn't set up to reach Canvas yet, so nothing was "
+              "scanned. (CANVAS_API_TOKEN and CANVAS_BASE_URL: cb_enter_token.py --popup "
+              "saves them; CANVAS_COURSE_ID in .env, or --course-id.)", file=sys.stderr)
         return 2
     headers = {"Authorization": f"Bearer {tok}"}
     guard_enforce(base, headers, cid, mode="read")
@@ -235,7 +238,6 @@ def main(argv: list[str] | None = None) -> int:
         assignments = _get_all(f"{api}/assignments", headers, {})
         published = {a["id"]: a.get("name") or f"assignment {a['id']}"
                      for a in assignments if a.get("published")}
-        staff = set(build_role_map(base, headers, cid))
         roster = fetch_roster(base, cid, headers)
         # Never include[]=read_state: it marks the submission as read (#857).
         subs = _get_all(f"{api}/students/submissions", headers,
@@ -250,7 +252,8 @@ def main(argv: list[str] | None = None) -> int:
     if known.is_file():
         names += [ln.strip() for ln in known.read_text(encoding="utf-8").splitlines()
                   if ln.strip()]
-    found = threads(subs, staff, since, published)
+    students = {int(r["user_id"]) for r in roster if r.get("user_id") is not None}
+    found = threads(subs, students, since, published)
     path, withheld = write_report(found, names, base, cid,
                                   codes(Path("grading") / ".deid_master.csv"), since)
     waiting = sum(t["waiting"] for t in found)
@@ -266,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
     if withheld:
         print(f"{withheld} comment(s) kept no text: a name survived the scrub. Open them in "
               "SpeedGrader.")
-    print(f"Report (local only, names removed): {path}")
+    print(f"Report (names removed, kept out of git): {path}")
     return 0
 
 
