@@ -123,9 +123,11 @@ from merge_cleanup import (
     HARD_FLAG_LINES,
     RELOAD_NOTICE,
     SOFT_WARN_LINES,
+    REPAIR_NOTE,
     TOOLKIT_ONLY_START,
     course_constitution,
     default_course_content,
+    repaired,
     split_merged,
 )
 
@@ -829,22 +831,13 @@ def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
     source_text = clone_constitution(clone)
     target = course_root / "AGENTS.md"
     if status == "repair-needed":
-        # What the update should have written: the course copy, plus the course's own
-        # section from the backup, then merge_cleanup's check decides (#916). With no
-        # course section in the backup, the merge stays pending for the merge skill.
-        _, course_half = split_merged(
-            (course_root / "AGENTS.merge.md").read_text(encoding="utf-8"))
-        if not (course_half and course_half.strip()):
-            target.write_text(source_text, encoding="utf-8")
-            return "repaired"
-        target.write_text(f"{source_text.rstrip()}\n\n{COURSE_MARKER}\n\n"
-                          f"{course_half.strip()}\n{COURSE_END}\n", encoding="utf-8")
-        sys.stdout.flush()  # its output after ours, in order
-        checked = subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("merge_cleanup.py")),
-             "--course-root", str(course_root), "--source", str(clone / "AGENTS.md")],
-            check=False)
-        return "repaired-and-checked" if checked.returncode == 0 else "repaired"
+        # Only the toolkit half is wrong: put the course copy there and keep the
+        # course's section. The backup stays, so the merge skill still curates and
+        # merge_cleanup still decides (#916).
+        fixed = repaired(target.read_text(encoding="utf-8"), source_text,
+                         (course_root / "AGENTS.merge.md").read_text(encoding="utf-8"))
+        target.write_text(fixed or source_text, encoding="utf-8")
+        return "repaired"
     if status == "fresh":
         # No prior course AGENTS.md exists, so there is nothing to MERGE — but
         # "nothing to merge" is not "no course section at all". FOUND FOR REAL
@@ -999,12 +992,14 @@ def verify_no_pending_collisions(course_root: Path) -> tuple[bool, str]:
                   f"{found[:5]} — see apply_sync()'s collision-protection note")
 
 
-def verification_report(course_root: Path, clone: Path,
-                        to_delete: list[str]) -> list[tuple[bool, str]]:
+def verification_report(course_root: Path, clone: Path, to_delete: list[str],
+                        agents_check: tuple[bool, str] | None = None
+                        ) -> list[tuple[bool, str]]:
     """[(ok, message)] for every check — pure given its inputs; callers do the
-    printing. Mirrors merge_cleanup.verify()'s shape deliberately."""
+    printing. Mirrors merge_cleanup.verify()'s shape deliberately. `agents_check` is
+    the AGENTS.md check's result when the new code's own process ran it (#916)."""
     return [
-        verify_agents_md(course_root, clone),
+        agents_check or verify_agents_md(course_root, clone),
         verify_course_learning(course_root, clone),
         verify_token_budget(course_root),
         verify_skills_present(course_root, clone),
@@ -1029,6 +1024,10 @@ def report_agents_md_step(root: Path, clone: Path, apply: bool) -> None:
     print("\nAGENTS.md:", end=" ")
     agents_status = apply_agents_md_step(root, clone, apply)
     print(agents_status)
+    if agents_status in ("repaired", "would-repair-needed"):
+        print(f"    ↳ {REPAIR_NOTE}" if agents_status == "repaired" else
+              "    ↳ it holds the toolkit's full rules, from a toolkit update before "
+              "2.30.13 (#916); they'd be replaced with the course's copy.")
     if agents_status in ("merge-needed", "would-merge-needed", "repaired",
                          "would-repair-needed"):
         print("    ↳ AGENTS.merge.md carries the old course constitution. AGENT: "
@@ -1039,14 +1038,9 @@ def report_agents_md_step(root: Path, clone: Path, apply: bool) -> None:
     elif agents_status == "skip-bad-markers":
         print("    ↳ the course's rules are unchanged: the toolkit's AGENTS.md has an "
               "unmatched toolkit-only marker. Report it (cb_report_bug.py).")
-    if agents_status in ("repaired", "repaired-and-checked", "would-repair-needed"):
-        print("    ↳ an update from before 2.30.13 had written the toolkit's full AGENTS.md "
-              "(#916); it's now the course copy"
-              + (", with the course's own section, checked." if agents_status ==
-                 "repaired-and-checked" else "."))
     elif agents_status == "merge-pending":
         print("    ↳ an earlier merge never finished. Resolve AGENTS.merge.md "
-              "(same instructions as above) before this repo is considered current.")
+              "(same instructions as above) before this course folder is considered current.")
 
 
 def own_file_replaced(root: Path) -> bool:
@@ -1056,12 +1050,13 @@ def own_file_replaced(root: Path) -> bool:
 
 
 def rules_step_in_new_process(root: Path) -> int:
-    """Run the AGENTS.md step from the just-copied cb_flatten.py (#916), so a change to
-    the rules merge takes effect in the same update."""
+    """Run the AGENTS.md step and its check from the just-copied cb_flatten.py (#916),
+    so a change to the rules merge takes effect in the same update. 0 when the check
+    passed."""
     sys.stdout.flush()  # its output after ours, in order
     return subprocess.run(
         [sys.executable, str(root / "lib" / "tools" / "cb_flatten.py"), "--course-root",
-         str(root), "--rules-only"], check=False).returncode
+         str(root), "--rules-only", "--apply"], check=False).returncode
 
 
 def main() -> int:
@@ -1102,15 +1097,20 @@ def main() -> int:
              "this flag records their yes.",
     )
     ap.add_argument("--rules-only", action="store_true",
-                    help="only the AGENTS.md step, writing; an update runs this from the "
-                         "new copy of this file after replacing it (#916)")
+                    help="only the AGENTS.md step and its check (a preview without "
+                         "--apply); an update runs this from the new copy of this file "
+                         "after replacing it (#916)")
     args = ap.parse_args()
 
     root: Path = args.course_root
     clone = root / CLONE_DIR
     if args.rules_only:
-        report_agents_md_step(root, clone, True)
-        return 0
+        report_agents_md_step(root, clone, args.apply)
+        if not args.apply:
+            return 0
+        ok, msg = verify_agents_md(root, clone)
+        print(f"  {'✓' if ok else '✗'} {msg}")
+        return 0 if ok else 1
 
     if (clone / ".git").exists():
         # Before ensure_clone: a `git init` folder reads as DIRTY (every file is
@@ -1228,10 +1228,18 @@ def main() -> int:
     for line in deid_recheck.for_update(root, args.apply):
         print(line)
 
+    agents_check = None
     if args.apply and own_file_replaced(root):
-        print("\nAGENTS.md: (the update replaced this updater, so its new version does "
-              "this step)")
-        rules_step_in_new_process(root)
+        print("\n(The course's rules are written by the toolkit version this update "
+              "just installed.)")
+        ok = rules_step_in_new_process(root) == 0
+        agents_check = (ok, "AGENTS.md written and checked by the toolkit version just "
+                            "installed" if ok else
+                        "AGENTS.md: the toolkit version just installed couldn't write or "
+                        "check it; see its lines above")
+        if not ok:
+            print("  🔴 The course's rules weren't written and checked; the update will "
+                  "report as not complete.", file=sys.stderr)
     else:
         report_agents_md_step(root, clone, args.apply)
 
@@ -1302,7 +1310,7 @@ def main() -> int:
               "not block the install, only the token check.")
 
     print("\nverification:")
-    results = verification_report(root, clone, to_delete)
+    results = verification_report(root, clone, to_delete, agents_check)
     for ok, msg in results:
         print(f"  {'✓' if ok else '✗'} {msg}")
     if not all(ok for ok, _ in results):
