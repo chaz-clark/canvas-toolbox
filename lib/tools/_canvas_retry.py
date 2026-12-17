@@ -47,6 +47,7 @@ import sys
 import time
 
 import requests
+from urllib.parse import urlparse
 
 _WAITS = (2, 5, 15)            # seconds before attempts 2, 3 and 4
 _RETRY_STATUS = {429, 502, 503, 504}
@@ -59,6 +60,43 @@ _SETTLE_WAITS = (5, 20)  # seconds before each look for a create that may have l
 # ContentDecodingError) means Canvas did receive the request.
 _DROPPED = (requests.exceptions.ConnectionError, requests.exceptions.Timeout,
             requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError)
+
+
+def why_unread(exc: BaseException) -> str:
+    """Plain words for why a read from Canvas failed, for messages like "Canvas
+    couldn't be read (…)". "no connection" only when there was none: a reply that
+    isn't data, a slow answer or an unexpected error each say so (#934), with the
+    address it came from (course and item ids only)."""
+    resp = getattr(exc, "response", None)
+    url = getattr(resp, "url", None) or getattr(getattr(exc, "request", None), "url", None)
+    where = f" for {urlparse(url).path}" if url else ""
+    if isinstance(exc, requests.exceptions.InvalidJSONError):  # includes JSONDecodeError
+        return f"Canvas sent a page, not data{where}"
+    status = getattr(resp, "status_code", None)
+    if status:
+        return f"HTTP {status}{where}"
+    if isinstance(exc, requests.exceptions.Timeout):
+        return f"Canvas took too long to answer{where}"
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        return "no connection"
+    return f"an unexpected {type(exc).__name__}{where}"
+
+
+def next_step(exc: BaseException) -> str:
+    """What to do after a failed read: try again only when the connection dropped;
+    otherwise trying again gives the same answer, so it's a toolkit bug to report."""
+    if isinstance(exc, _DROPPED) and not isinstance(exc, requests.exceptions.InvalidJSONError):
+        return "Try again in a minute."
+    return "Trying again won't change it; this can be reported as a toolkit bug."
+
+
+def json_of(resp):
+    """resp.json(), but a reply that isn't JSON keeps its response, so why_unread can
+    say where it came from (#934)."""
+    try:
+        return resp.json()
+    except requests.exceptions.JSONDecodeError as e:
+        raise requests.exceptions.InvalidJSONError(str(e), response=resp) from e
 
 
 class UnsureWrite(Exception):

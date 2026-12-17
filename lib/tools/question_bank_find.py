@@ -97,7 +97,7 @@ def _get_all(url: str, headers: dict, params: dict | None = None,
     while nxt and nxt not in seen:
         seen.add(nxt)
         got = _read(nxt, headers, params)
-        body = got.json()
+        body = _cr.json_of(got)
         out += body.get(key, []) if key and isinstance(body, dict) else body
         nxt = got.links.get("next", {}).get("url")
         params = None  # the next page's URL carries them
@@ -124,7 +124,7 @@ def read_outside_banks(base: str, headers: dict, banks: list[dict],
                        for g in qz.get("groups") or []
                        if g.get("assessment_question_bank_id")} - own):
         try:
-            b = _read(f"{base}/api/v1/question_banks/{bid}", headers).json()
+            b = _cr.json_of(_read(f"{base}/api/v1/question_banks/{bid}", headers))
             b["questions"] = _get_all(f"{base}/api/v1/question_banks/{bid}/questions",
                                       headers)
         except requests.HTTPError as e:
@@ -402,9 +402,8 @@ def main(argv: list[str] | None = None) -> int:
         quizzes, groups_ok = read_quizzes(base, headers, cid) if args.find else ([], True)
         outside = read_outside_banks(base, headers, banks, quizzes)
     except requests.RequestException as e:
-        status = getattr(getattr(e, "response", None), "status_code", None)
-        print(f"⛔ Canvas couldn't be read ({f'HTTP {status}' if status else 'no connection'}),"
-              " so nothing was searched or saved. Try again in a minute.", file=sys.stderr)
+        print(f"⛔ Canvas couldn't be read ({_cr.why_unread(e)}), so nothing was searched or saved. "
+              f"{_cr.next_step(e)}", file=sys.stderr)
         return 2
     # In JSON form only the JSON goes to standard output, so it can be read as JSON.
     note = sys.stderr if args.format == "json" else sys.stdout

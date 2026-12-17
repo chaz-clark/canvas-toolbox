@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.27
+- When a tool can't read something from Canvas, it now says what actually went wrong, for example "Canvas sent a page, not data", instead of always saying "no connection". It only suggests trying again in a minute when the connection really dropped.
+
 ## 2.42.26
 - A Classic Quiz a student turned in with every essay left blank can now come off your To-Do list without opening SpeedGrader for each question. The AI scores only the blank answers 0, so the grade can't change. If any answer has something in it, that attempt is left for you to grade.
 
