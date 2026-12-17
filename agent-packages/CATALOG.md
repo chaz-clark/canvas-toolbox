@@ -76,7 +76,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - **Entry prompt:** `agent-packages/grading/AGENT.md`
 - **Data classes:** course_content, deidentified_student_work, none, student_evaluation, student_roster, student_submission
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID
-- **Tools (56):** 16 read, 31 local write, 2 Canvas content write, 7 Canvas grade/comment write
+- **Tools (57):** 17 read, 31 local write, 2 Canvas content write, 7 Canvas grade/comment write
 
 - `build_deid_master.py` (ferpa-deid): Builds the course's de-id master, the local-only file that pairs each student with a de-id code.
 - `deid_lookup.py` (ferpa-deid): Checks a de-id code, or lists the course's Canvas user IDs, from the de-id master, and never shows a name.
@@ -95,6 +95,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - `grader_reidentify.py` (ferpa-deid): Re-identifies grading results for the instructor's local-only review.
 - `grader_reidentify_gradebook.py` (ferpa-deid): Re-identifies a de-identified gradebook file so the instructor can import it into Canvas.
 - `grader_audit_workflow.py` (grading): Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value.
+- `grader_comment_scan.py` (grading): Finds student comments still waiting on the instructor across the course, such as work or a regrade request sent in a comment.
 - `grader_competency_grade.py` (grading): Gives each student the highest grade whose thresholds they all met, from the course's grading setup.
 - `grader_config_audit.py` (grading): Shows which assignments a grading setup points at, for the instructor to check before grading starts.
 - `grader_consensus.py` (grading): Combines several grading passes into one score per student and flags the ones that disagree for review.

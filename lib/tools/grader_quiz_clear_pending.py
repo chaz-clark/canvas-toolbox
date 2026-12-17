@@ -510,8 +510,9 @@ def main() -> int:
     tok, env_cid, base = _env_canvas()
     cid = args.course_id or env_cid
     if not (tok and base and cid):
-        print("⛔ set CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID (or --course-id).",
-              file=sys.stderr)
+        print("⛔ This course folder isn't set up to reach Canvas yet, so nothing was "
+              "changed. (CANVAS_API_TOKEN and CANVAS_BASE_URL: cb_enter_token.py --popup "
+              "saves them; CANVAS_COURSE_ID in .env, or --course-id.)", file=sys.stderr)
         return 1
     headers = {"Authorization": f"Bearer {tok}"}
 

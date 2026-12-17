@@ -124,6 +124,13 @@ tools:
   approval: none
   summary: "Saves each student's answers to a New Quiz in the grading folder."
   skill: grading
+- id: grader-comment-scan
+  command: lib/tools/grader_comment_scan.py
+  effect: read
+  data_class: student_submission
+  approval: none
+  summary: "Finds student comments still waiting on the instructor across the course, such as work or a regrade request sent in a comment."
+  skill: grading
 - id: grader-fetch-resubmissions
   command: lib/tools/grader_fetch_resubmissions.py
   effect: read
