@@ -446,6 +446,11 @@ def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
         print(f"Not tried because Canvas couldn't be checked: {len(run['not_checked'])} file(s):")
         for f in run["not_checked"][:10]:
             print(f"  - {f}")
+    if run.get("failed"):
+        print(f"Not done: Canvas refused or didn't answer for {len(run['failed'])} "
+              "file(s):")
+        for f in run["failed"][:10]:
+            print(f"  - {f}")
     if run.get("frame_only"):
         print(f"Nothing to change: {len(run['frame_only'])} page(s) an earlier build had "
               f"only rebuilt from course text nobody edited, dropping their stylesheet and "
@@ -1075,6 +1080,7 @@ def cmd_init():
         prior_hashes[index["homepage"]["filepath"]] = index["homepage"].get("hash")
     if index.get("syllabus"):
         prior_hashes[index["syllabus"]["filepath"]] = index["syllabus"].get("hash")
+    had_homepage = bool(index.get("homepage"))  # #912: a front page Canvas had before
     # #672: the Markdown pages earlier pulls wrote, to move aside any whose item is gone
     prior_md = _markdown_paths(index.get("files", {}))
     index["files"] = {}  # rebuild from scratch — removes stale entries from renames/deletes
@@ -1129,7 +1135,14 @@ def cmd_init():
     print(f"Course: {course.get('name')}")
 
     # Homepage (Canvas front_page — not a module item)
-    homepage = _get(f"/courses/{course_id}/front_page")
+    # Read directly, so "no front page" (404) is told apart from a failed read (#912).
+    try:
+        hp_resp = _http("GET", f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/front_page",
+                        headers=_headers(), timeout=20)
+    except _cr.requests.RequestException:
+        hp_resp = None
+    homepage = (hp_resp.json() or {}) if hp_resp is not None and hp_resp.status_code < 400 \
+        else {}
     if homepage and not homepage.get("errors"):
         homepage_body = homepage.get("body") or ""
         homepage_url = homepage.get("url", "front-page")
@@ -1146,6 +1159,10 @@ def cmd_init():
         for fid in _extract_file_refs(homepage_body):
             referenced_by.setdefault(fid, []).append(str(homepage_path))
         _vprint(f"  [homepage] homepage.html ({len(homepage_body)} chars)")
+    elif hp_resp is not None and hp_resp.status_code == 404:
+        index.pop("homepage", None)  # #912: removed in Canvas, so no longer recorded
+    else:
+        print("  The home page couldn't be read from Canvas; its local copy is unchanged.")
 
     # Syllabus (Canvas left-sidebar Syllabus tab — not a module item)
     syllabus_body = course.get("syllabus_body") or ""
@@ -1638,6 +1655,12 @@ def cmd_init():
     # Also protect homepage, syllabus, and _course.json — tracked separately, not in index["files"]
     if index.get("homepage"):
         tracked_paths.add(index["homepage"]["filepath"])
+    elif not had_homepage and (COURSE_DIR / "homepage.html").exists():
+        # Built in the course folder while Canvas has no home page: kept for the
+        # update that makes it the front page (#912).
+        tracked_paths.add(str(COURSE_DIR / "homepage.html"))
+        print("  homepage.html kept: Canvas has no home page yet; an update makes it the "
+              "front page.")
     if index.get("syllabus"):
         tracked_paths.add(index["syllabus"]["filepath"])
     tracked_paths.add(str(COURSE_DIR / "_course.json"))
@@ -2087,11 +2110,11 @@ def cmd_status():
     index = _load_index()
     files = index.get("files", {})
 
-    if not files:
+    pending = pending_changes(index)
+    if not files and not pending["special"] and not (
+            index.get("homepage") or index.get("syllabus")):
         print("No tracked files. Run --init first.")
         return
-
-    pending = pending_changes(index)
     changed, missing, special = pending["changed"], pending["missing"], pending["special"]
     unindexed_md = _unindexed_markdown(index)
 
@@ -2579,12 +2602,102 @@ def _names(filepath: str, target: str) -> bool:
     return _names_file(filepath, target) or _names_folder(filepath, target)
 
 
+def _built_homepage() -> Optional[dict]:
+    """A home page built in the course folder while Canvas has none (#912)."""
+    path = COURSE_DIR / "homepage.html"
+    return {"filepath": str(path)} if path.exists() else None
+
+
+_HOME_VIEWS = {"modules": "Course Modules", "feed": "Course Activity Stream",
+               "assignments": "Assignments List", "syllabus": "Syllabus"}
+
+
+def _home_view_note() -> None:
+    """Say so when the course's Home doesn't show the front page."""
+    try:
+        resp = _http("GET", f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}",
+                     headers=_headers(), timeout=20)
+        view = (resp.json() or {}).get("default_view") if resp.status_code < 400 else None
+    except (_cr.requests.RequestException, ValueError):
+        view = None
+    if view and view != "wiki":
+        print(f"    Note: the course's Home shows {_HOME_VIEWS.get(view, view)}, not this "
+              "page. To show it, choose Pages Front Page under Choose Home Page in Canvas.")
+
+
+def _create_front_page(path: Path, index: dict, overwrite: list, used: set,
+                       run: dict) -> bool:
+    """#912: the course folder has a home page and Canvas has no front page, so make
+    this one the front page and record it as the course's home page. Canvas is read
+    first. A front page holding exactly this page (an earlier update made it and its
+    reply was lost) is recorded. Any other front page, made in Canvas since the last
+    refresh, is left alone unless named in `overwrite` (#646)."""
+    label = str(path)
+    url = f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}/front_page"
+    body = path.read_text(encoding="utf-8")
+
+    def record(page: dict) -> None:
+        index["homepage"] = {"filepath": label, "page_url": page.get("url") or "home",
+                             "title": page.get("title") or "Home", "hash": _file_hash(path)}
+        _record_canvas_version("homepage", index["homepage"])
+    try:
+        now = _http("GET", url, headers=_headers(), timeout=20)
+        if now.status_code < 400:
+            page = now.json() or {}
+            if _text_hash(page.get("body") or "") == _text_hash(body):
+                record(page)
+                print("    Already Canvas's front page (an earlier update made it); "
+                      "recorded.")
+                return True
+            if not any(Path(o).as_posix() == Path(label).as_posix() for o in overwrite):
+                print("    LEFT ALONE: Canvas has a home page now, made since the last "
+                      f"refresh. Refresh it from Canvas (--pull {label}) to keep Canvas's, "
+                      f"or run the update again with --overwrite {label} to replace it.")
+                run["changed"].append(label)
+                return False
+            used.update(o for o in overwrite
+                        if Path(o).as_posix() == Path(label).as_posix())
+            print("    Sending anyway, replacing Canvas's version, as asked (--overwrite).")
+            sent: dict = {"wiki_page": {"body": body}}
+        elif now.status_code == 404:
+            # Canvas needs a title to make a front page (#471); "Home" is what it shows.
+            sent = {"wiki_page": {"title": "Home", "body": body, "published": True,
+                                  "front_page": True}}
+        else:
+            print(f"    Not tried: Canvas couldn't say whether it has a home page "
+                  f"(HTTP {now.status_code}).")
+            run["not_checked"].append(label)
+            return False
+    except _cr.requests.RequestException as exc:
+        print(f"    Not tried: Canvas didn't answer ({type(exc).__name__}).")
+        run["not_checked"].append(label)
+        return False
+    try:
+        resp = _http("PUT", url, headers=_headers(), timeout=20, json=sent)
+    except _cr.requests.RequestException:
+        print("    Unsure: the connection dropped after the page was sent, so Canvas may "
+              "have it. Run the update again: it records the page if Canvas has it.")
+        run["failed"].append(label)
+        return False
+    if resp.status_code >= 400:
+        print(f"    FAILED: Canvas refused the home page (HTTP {resp.status_code}) "
+              f"{resp.text[:200]}".rstrip())
+        run["failed"].append(label)
+        return False
+    record(resp.json() or {})
+    print("    OK (made the course's front page)" if "title" in sent["wiki_page"]
+          else "    OK")
+    _home_view_note()
+    return True
+
+
 def _target_problem(target: str, index: dict) -> Optional[str]:
     """Why an update's target can't be sent as given, or None (#816): it names nothing,
     or names more than one file (`overview.html` in every module), so the instructor's
     yes for one item can't send others."""
     items = list(index.get("files", {}))
-    named = {"homepage": index.get("homepage"), "syllabus": index.get("syllabus")}
+    named = {"homepage": index.get("homepage") or _built_homepage(),
+             "syllabus": index.get("syllabus")}
     for meta in named.values():
         if meta and meta.get("filepath"):
             items.append(meta["filepath"])
@@ -2626,7 +2739,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     overwrite = overwrite or []
     used: set = set()  # --overwrite paths that matched an item
     # Not tried: changed in Canvas / Canvas couldn't be checked; and sent unchecked.
-    run: dict = {"changed": [], "not_checked": [], "unchecked": [], "frame_only": []}
+    run: dict = {"changed": [], "not_checked": [], "unchecked": [], "frame_only": [],
+                 "failed": []}
 
     index = _load_index()
     files = index.get("files", {})
@@ -2665,7 +2779,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     print(f"    FAILED: Canvas didn't answer ({type(exc).__name__}); not done, "
                           f"safe to run again")
                 if resp is None:
-                    pass
+                    run["failed"].append(str(homepage_path))
                 elif resp.status_code < 400:
                     index["homepage"]["hash"] = current_hash
                     before = _record_canvas_version("homepage", index["homepage"])
@@ -2674,7 +2788,15 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     print(f"    OK")
                 else:
                     print(f"    FAILED: {resp.text[:200]}")
+                    run["failed"].append(str(homepage_path))
                 _save_index(index)
+    built = _built_homepage()
+    if not homepage_meta and built and (not target or target == "homepage"
+                                        or _names(built["filepath"], target)):
+        print(f"  [Homepage] {built['filepath']} (Canvas has no home page yet)")
+        if _create_front_page(Path(built["filepath"]), index, overwrite, used, run):
+            pushed_course_level.append("Homepage")
+            _save_index(index)
 
     # Check _course.json — late_policy and other course-level settings
     course_path = COURSE_DIR / "_course.json"
@@ -2771,7 +2893,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             push_candidates[filepath_str] = (path, meta)
 
     if not push_candidates:
-        if pushed_course_level or not (run["changed"] or run["not_checked"]):
+        if pushed_course_level or not (run["changed"] or run["not_checked"]
+                                       or run["failed"]):
             print(_push_summary(pushed_course_level))
         _report_not_tried(run, overwrite, used)
         return

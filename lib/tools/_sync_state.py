@@ -75,6 +75,11 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
         path = Path(meta["filepath"])
         if path.exists() and _file_hash(path) != meta.get("hash"):
             changes.append((label, str(path)))
+    # A home page built in the course folder while Canvas has none: an update makes it
+    # the front page (#912).
+    built = course_path.parent / "homepage.html"
+    if not index.get("homepage") and built.exists():
+        changes.append(("Homepage", str(built)))
 
     if course_path.exists() and _course_pushable_hash(course_path) != index.get("course_hash"):
         changes.append(("Course", str(course_path)))

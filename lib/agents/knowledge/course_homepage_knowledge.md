@@ -54,7 +54,7 @@ course_homepage_build.py reads schedule + today's date
 Pure HTML + inline style attributes, current week shown open and highlighted
         │
         ▼
-PUSH to Canvas /front_page (with --apply) OR write to local file
+Written into the course folder's home page; the course's update sends it (or --apply does)
 ```
 
 The regenerate trigger is the operator's choice:
@@ -122,7 +122,10 @@ $EDITOR schedule.yml
 ### Per-week (or per-day) refresh
 
 ```bash
-# Render to a local file for review
+# Build into the course folder's home page (in a course folder; elsewhere it prints)
+uv run python lib/tools/course_homepage_build.py --schedule schedule.yml
+
+# Render to another file for review
 uv run python lib/tools/course_homepage_build.py \
     --schedule schedule.yml --output homepage.html
 
@@ -130,15 +133,41 @@ uv run python lib/tools/course_homepage_build.py \
 uv run python lib/tools/course_homepage_build.py \
     --schedule schedule.yml --output homepage.html --date 2026-05-15
 
-# Push to Canvas (overwrites the course's front_page)
+# Build into the course folder and update Canvas with it
 uv run python lib/tools/course_homepage_build.py \
     --schedule schedule.yml --apply
 ```
 
-A course with no front page yet gets one titled "Home" (or `--title "..."`).
-An existing front page keeps its title unless `--title` is passed; renaming a
-Canvas page changes its URL. A published course with enrolled students needs
-`--allow-enrolled`, only on the instructor's say-so for that course.
+**Through the course folder (#912).** In a course folder, the page is written to the
+course folder's home page (`canvas-copy/homepage.html`). The folder is found from any
+subfolder, as the `.env` is. A preview (`--date` without `--apply`) prints instead.
+`--apply` sends the page with the course's update (`canvas_sync --update` for that one
+file), and reports success only when Canvas took it. A schedule or `--course-id` naming
+another course than the folder's is refused. So, like any item:
+
+- A home page changed in Canvas since the last refresh is left alone and said so (#646).
+- A refresh afterwards shows nothing changed.
+- If Canvas has no front page, the update makes this page the front page, titled
+  "Home". A front page made in Canvas since the last refresh is left alone, unless
+  the update is run with `--overwrite` for the page on the instructor's say-so. One an
+  earlier, cut-off update made is recognised and recorded.
+- A refresh keeps a home page built but not yet sent. A front page removed in Canvas is
+  forgotten at the next refresh, like any removed item, and the next build and update
+  make it again.
+
+Canvas shows the front page on the course's Home only when Home is set to Pages Front
+Page; the update says when it isn't. Outside a course folder, `--apply` writes the
+front page directly. That is the one exception. There, a course with no front page
+gets one titled "Home" (or `--title "..."`), and an existing front page keeps its
+title unless `--title` is passed, because renaming a Canvas page changes its URL. A
+published course with enrolled students needs `--allow-enrolled`, only on the
+instructor's say-so for that course.
+
+**What Canvas keeps.** Canvas's page sanitizer drops a `<style>` block, the `open`
+attribute of `<details>` and `aria-current` (#908, #912). So the page uses inline styles
+from Canvas's allowed list, shows the current week in its own block, and says "(this
+week)" in the button's text. A round trip on a local Canvas (refresh, build, update,
+refresh, 2026-12-17) brought the page back byte for byte.
 
 ## Pure-CSS techniques used (and why)
 

@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.21
+- The home page built from your schedule now goes into your course folder, and reaches Canvas with your course's update, like the rest of the course. If the course has no home page in Canvas yet, the update makes it the front page. A refresh no longer deletes a home page you built but haven't sent. Screen readers still hear "(this week)" on the current week's button; Canvas had been removing a hidden marker for it.
+
 ## 2.42.20
 - NEW — course-design: the AI can now fix text in a question bank for you, after asking. It imports a corrected copy of the bank and moves your quizzes to it. Quizzes nobody has taken get the fix right away. For a quiz students have taken, you open it in Canvas and click Save, and only then delete the old bank. Making the change yourself in the bank (2.42.19) still needs no saving at all.
 

@@ -14,6 +14,35 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **The home page goes through the course folder (2.42.21, #912).**
+  - `course_homepage_build` writes the course folder's home page by default: the one a refresh recorded, else `canvas-copy/homepage.html`. It finds the course folder from any subfolder, as the `.env` is found. A preview (`--date` without `--apply`) prints instead, and outside a course folder the page prints, as before.
+  - `--apply` sends the page with `canvas_sync --update <that file>`, so a home page changed in Canvas since the last refresh is left alone (#646). It exits 0 only when the course folder then records the page as Canvas's. A schedule or `--course-id` naming another course than the folder's is refused. Outside a course folder, `--apply` still writes the front page directly: the documented exception.
+  - When Canvas has no front page, an update makes a built home page the front page ("Home", published, `PUT /front_page` as JSON).
+    - A front page made in Canvas since the refresh is left alone, and reported among the items not tried. `--overwrite` replaces it.
+    - One an earlier, cut-off update made is recognised by its text and recorded.
+    - The update says when the course's Home isn't set to Pages Front Page.
+    - A home page Canvas refused, or didn't answer for, is reported as not done. The run no longer also says "Nothing to update".
+  - A refresh keeps a home page built but not yet sent. It forgets a front page removed in Canvas (a 404, not a failed read). The status check and the update reminder count a built page, and the status check no longer stops at "No tracked files" for a course whose only item is the home page.
+  - The current week's button drops `aria-current`, which Canvas's sanitizer removes; its text says "this week". A test, run on the example schedule with a banner and icons, holds the builder to the attributes Canvas keeps.
+  - The manifest's `canvas_route` is `folder`. The glossary's **Canvas copy** entry names the builder as a second writer of `homepage.html`.
+
+  An automated round trip against a fake Canvas covers: refresh, build, refresh (kept), update (front page made), refresh (unchanged), next week's build and update (changed in place), status (nothing to update), then the front page removed in Canvas and a refresh (forgotten). Run on a local Canvas too, with a fake course that had no front page; the page came back byte for byte.
+
+  The two-question review (Standards and Spec) found these, all fixed:
+  - `--apply` reported success when nothing reached Canvas;
+  - the schedule's course was ignored in a course folder;
+  - the new path skipped the update's left-alone reporting and `--overwrite`;
+  - a cut-off create was misreported;
+  - a front page removed in Canvas was never recreated;
+  - a subfolder bypassed the course folder;
+  - no automated round trip;
+  - a preview overwrote the course's page;
+  - an arrow character could fail on Windows between the write and its record;
+  - the attribute test covered only the minimal schedule;
+  - the glossary.
+
+  Not built: making an existing non-front page the front page. Canvas gets a new page titled "Home" instead, so no page's content is replaced.
+
 - **Fix a question bank for the instructor: import a corrected copy and move the quizzes (2.42.20, #888).** New Canvas-writing tool `question_bank_update.py --bank-id N --find OLD --replace-with NEW` (preview; `--apply` changes Canvas, asking first; `--allow-enrolled` rule). It works in five steps:
   - Canvas exports only that bank (`select[assessment_question_banks][]`). The run stops if the export holds anything but the bank and empty course settings.
   - The text is replaced only in the export's text, short-answer answers and question names, and the copy gets new import keys: Canvas would otherwise update an earlier copy of the same bank (L56). Text with HTML tags or codes like `&nbsp;` is refused, since it would show as literal text. The run stops before importing unless the replacements reach exactly the questions holding the text.

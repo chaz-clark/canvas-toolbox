@@ -102,13 +102,14 @@ def test_every_canvas_writer_in_the_toolkit_has_its_route():
 
 def test_only_the_update_goes_from_the_folder():
     """As #814 says: only the update sends the course folder to its own course. A tool
-    that sends a file it reads itself is direct (review: the home page builder replaced
-    the page without using the course folder's copy of it)."""
+    that sends a file it reads itself is direct. The home page builder is folder since
+    #912: it writes the course folder's copy of the home page and sends it through the
+    update (before, it replaced the page without using that copy)."""
     folder = {t["command"].rsplit("/", 1)[-1] for pkg in pc.load_packages(ROOT)
               for t in pkg["tools"] if t.get("canvas_route") == "folder"}
     other = {t["command"].rsplit("/", 1)[-1] for pkg in pc.load_packages(ROOT)
              for t in pkg["tools"] if t.get("canvas_route") == "other_course"}
-    assert folder == {"canvas_sync.py"}
+    assert folder == {"canvas_sync.py", "course_homepage_build.py"}
     assert other == {"blueprint_sync.py", "course_mirror.py", "sync_to_new.py",
                      "canvas_pages.py"}
 
