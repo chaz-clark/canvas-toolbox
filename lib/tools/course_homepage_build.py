@@ -1,7 +1,7 @@
 """course_homepage_build.py — generate a Canvas course home page from a schedule file.
 
 The DesignPLUS-free replacement for the "module list on the home page that
-auto-tracks the current week" pattern. Pure HTML + inline CSS — no
+auto-tracks the current week" pattern. Pure HTML + inline styles — no
 JavaScript in the rendered page, no DesignPLUS dependencies, no
 account-level CSS injection required.
 
@@ -9,7 +9,7 @@ THE MODEL
   The instructor maintains `schedule.yml` (one per course-section)
   with the semester's week-by-week structure. This tool reads the
   schedule + today's date, renders a static HTML home page with the
-  matching week pre-expanded (`<details open>`), and optionally pushes
+  matching week shown open and highlighted, and optionally pushes
   it to the Canvas course's front page via `--apply`.
 
   Re-run whenever the "current week" should change — manually (Monday
@@ -19,10 +19,13 @@ THE MODEL
 
 PURE-CSS BEHAVIOR
   - Block buttons at top — anchor-jump links to each week's section
-    (`<a href="#week-04">`). The currently-active week gets a
-    `.current` CSS class for visual highlight.
-  - Sections below — each week is a `<details>` collapsible. The
-    current week is `<details open>`; others are collapsed.
+    (`<a href="#week-04">`). The current week's button is highlighted
+    and says "(this week)".
+  - Sections below — the current week is shown open, in its own
+    highlighted block headed "This week:"; the others are `<details>`
+    collapsibles.
+  - Every style is an inline `style` attribute: Canvas removes a
+    <style> block and the `open` attribute of <details> (#908).
   - No JavaScript in the rendered page; the only "dynamic" part is
     the build-time selection of which week is current.
 
@@ -171,165 +174,65 @@ def build_module_href(course_block: dict, week: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# CSS — inline, deliberately minimal. No DesignPLUS classes, no Bootstrap,
-# no Font Awesome. Pure CSS + system fonts.
+# Styles — inline `style` attributes only (#908). Canvas's HTML filter removes a
+# <style> block and the `open` attribute of <details>, and keeps only some style
+# properties: background, border, border-radius, color, display, font-family,
+# font-size, gap, grid-template-columns, margin, padding, text-align,
+# text-decoration and a few more. font-weight, box-shadow, letter-spacing and
+# transition are removed, so bold text is <strong>.
 # ---------------------------------------------------------------------------
 
-_CSS_TEMPLATE = """\
-<style>
-.ct-homepage {{
-  font-family: {font_family};
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 16px;
-  color: #1a1a1a;
-}}
-.ct-homepage .ct-header {{
-  background: {primary_color};
-  color: #fff;
-  padding: 16px 24px;
-  border-radius: 8px;
-  margin-bottom: 16px;
-}}
-.ct-homepage .ct-header h2 {{
-  margin: 0;
-  font-size: 1.6rem;
-  font-weight: 700;
-}}
-.ct-homepage .ct-header .ct-code {{
-  display: inline-block;
-  background: rgba(255,255,255,0.18);
-  padding: 2px 10px;
-  border-radius: 4px;
-  margin-right: 12px;
-  font-size: 0.85rem;
-  letter-spacing: 0.5px;
-}}
-.ct-homepage .ct-banner {{
-  width: 100%;
-  height: auto;
-  border-radius: 8px;
-  margin-bottom: 16px;
-  display: block;
-}}
-.ct-homepage .ct-quick-links {{
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  margin-bottom: 24px;
-}}
-.ct-homepage .ct-quick-links a {{
-  background: {secondary_color};
-  color: #1a1a1a;
-  text-decoration: none;
-  padding: 14px 18px;
-  border-radius: 6px;
-  border: 1px solid #d0d0d0;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 500;
-  transition: background 0.15s, transform 0.15s;
-}}
-.ct-homepage .ct-quick-links a:hover {{
-  background: #ebebeb;
-  transform: translateY(-1px);
-}}
-.ct-homepage .ct-quick-links .ct-icon {{
-  font-size: 1.2rem;
-  line-height: 1;
-}}
-.ct-homepage .ct-week-buttons {{
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px;
-  margin-bottom: 24px;
-}}
-.ct-homepage .ct-week-buttons a {{
-  background: {secondary_color};
-  color: #1a1a1a;
-  text-decoration: none;
-  padding: 14px 10px;
-  border-radius: 6px;
-  border: 1px solid #d0d0d0;
-  text-align: center;
-  font-weight: 600;
-  font-size: 0.95rem;
-  transition: background 0.15s, transform 0.15s;
-}}
-.ct-homepage .ct-week-buttons a:hover {{
-  background: #ebebeb;
-  transform: translateY(-1px);
-}}
-.ct-homepage .ct-week-buttons a.current {{
-  background: {current_color};
-  color: #1a1a1a;
-  border-color: #a8861f;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.12);
-}}
-.ct-homepage details.ct-week {{
-  border: 1px solid #d0d0d0;
-  border-radius: 6px;
-  margin-bottom: 10px;
-  background: #fff;
-}}
-.ct-homepage details.ct-week[open] {{
-  border-color: {primary_color};
-  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
-}}
-.ct-homepage details.ct-week summary {{
-  cursor: pointer;
-  padding: 14px 18px;
-  font-weight: 600;
-  font-size: 1.05rem;
-  list-style: none;
-}}
-.ct-homepage details.ct-week summary::-webkit-details-marker {{ display: none; }}
-.ct-homepage details.ct-week summary::before {{
-  content: "▸ ";
-  display: inline-block;
-  margin-right: 6px;
-  transition: transform 0.15s;
-}}
-.ct-homepage details.ct-week[open] summary::before {{ content: "▾ "; }}
-.ct-homepage details.ct-week .ct-week-body {{
-  padding: 0 18px 16px;
-  font-size: 0.95rem;
-  line-height: 1.5;
-}}
-.ct-homepage details.ct-week .ct-week-dates {{
-  color: #555;
-  font-size: 0.85rem;
-  margin-bottom: 8px;
-}}
-.ct-homepage details.ct-week .ct-week-summary {{
-  margin-bottom: 12px;
-}}
-.ct-homepage details.ct-week .ct-week-link {{
-  display: inline-block;
-  color: {primary_color};
-  text-decoration: none;
-  font-weight: 500;
-  padding: 6px 12px;
-  border: 1px solid {primary_color};
-  border-radius: 4px;
-  transition: background 0.15s, color 0.15s;
-}}
-.ct-homepage details.ct-week .ct-week-link:hover {{
-  background: {primary_color};
-  color: #fff;
-}}
-.ct-homepage .ct-footer {{
-  color: #777;
-  font-size: 0.8rem;
-  text-align: center;
-  margin-top: 24px;
-}}
-@media (max-width: 600px) {{
-  .ct-homepage .ct-week-buttons {{ grid-template-columns: repeat(2, 1fr); }}
-}}
-</style>
-"""
+def _styles(style: dict) -> dict[str, str]:
+    """The inline style for each part of the page, with the schedule's colors."""
+    primary = style.get("primary_color", "#800000")
+    secondary = style.get("secondary_color", "#f5f5f5")
+    current = style.get("current_color", "#FFD700")
+    font = style.get("font_family",
+                     "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif")
+    tile = (f"background: {secondary}; color: #1a1a1a; text-decoration: none; "
+            "border: 1px solid #d0d0d0; border-radius: 6px;")
+    return {
+        "page": (f"font-family: {font}; max-width: 1100px; margin: 0 auto; "
+                 "padding: 16px; color: #1a1a1a;"),
+        "header": (f"background: {primary}; color: #fff; padding: 16px 24px; "
+                   "border-radius: 8px; margin-bottom: 16px;"),
+        "h2": "margin: 0; font-size: 1.6rem; color: #fff;",
+        "code": ("display: inline-block; background: rgba(255,255,255,0.18); "
+                 "padding: 2px 10px; border-radius: 4px; margin-right: 12px; "
+                 "font-size: 0.85rem;"),
+        "banner": ("width: 100%; height: auto; border-radius: 8px; "
+                   "margin-bottom: 16px; display: block;"),
+        "quick_links": ("display: grid; grid-template-columns: repeat(auto-fit, "
+                        "minmax(180px, 1fr)); gap: 12px; margin-bottom: 24px;"),
+        "quick_link": tile + " padding: 14px 18px; display: block;",
+        "icon": "font-size: 1.2rem; line-height: 1; margin-right: 10px;",
+        "week_buttons": ("display: grid; grid-template-columns: repeat(auto-fit, "
+                         "minmax(140px, 1fr)); gap: 8px; margin-bottom: 24px;"),
+        "week_button": tile + " padding: 14px 10px; text-align: center; display: block;",
+        "week_button_current": (f"background: {current}; color: #1a1a1a; "
+                                "text-decoration: none; border: 2px solid #a8861f; "
+                                "border-radius: 6px; padding: 13px 9px; "
+                                "text-align: center; display: block;"),
+        "week": ("border: 1px solid #d0d0d0; border-radius: 6px; margin-bottom: 10px; "
+                 "background: #fff;"),
+        "week_current": (f"border: 3px solid {primary}; border-radius: 6px; "
+                         "margin-bottom: 10px; background: #fff;"),
+        "summary": "cursor: pointer; padding: 14px 18px; font-size: 1.05rem;",
+        "current_title": f"padding: 14px 18px 8px; font-size: 1.05rem; color: {primary};",
+        "body": "padding: 0 18px 16px; font-size: 0.95rem; line-height: 1.5;",
+        "dates": "color: #555; font-size: 0.85rem; margin-bottom: 8px;",
+        "week_summary": "margin-bottom: 12px;",
+        "link": (f"display: inline-block; color: {primary}; text-decoration: none; "
+                 f"padding: 6px 12px; border: 1px solid {primary}; border-radius: 4px;"),
+        "footer": ("color: #777; font-size: 0.8rem; text-align: center; "
+                   "margin-top: 24px;"),
+    }
+
+
+def _short_date(d: date, year: bool = False) -> str:
+    """"Apr 8" (or "Apr 8, 2026"), the same on every system: `%-d` isn't
+    understood on Windows (#908)."""
+    return f"{d:%b} {d.day}" + (f", {d.year}" if year else "")
 
 
 # ---------------------------------------------------------------------------
@@ -337,87 +240,107 @@ _CSS_TEMPLATE = """\
 # ---------------------------------------------------------------------------
 
 def render_homepage(schedule: dict, today: date) -> str:
-    """Pure rendering — schedule + today's date → HTML string. No Canvas API."""
+    """Pure rendering — schedule + today's date → HTML string. No Canvas API.
+
+    Every style is an inline `style` attribute, and the current week is shown
+    open as its own highlighted block marked "This week" rather than through
+    <details open>, because Canvas keeps neither a <style> block nor `open`.
+    """
     course = schedule["course"]
     weeks = schedule["weeks"]
-    style = schedule.get("style") or {}
+    st = {k: _html_escape(v) for k, v in _styles(schedule.get("style") or {}).items()}
     quick_links = schedule.get("quick_links") or []
     current_week = pick_current_week(weeks, today)
 
-    css = _CSS_TEMPLATE.format(
-        font_family=style.get("font_family",
-                              "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"),
-        primary_color=style.get("primary_color", "#800000"),
-        secondary_color=style.get("secondary_color", "#f5f5f5"),
-        current_color=style.get("current_color", "#FFD700"),
-    )
+    def is_current(w: dict) -> bool:
+        return current_week is not None and w.get("week") == current_week.get("week")
 
-    parts: list[str] = [css, '<div class="ct-homepage">']
+    parts: list[str] = [f'<div class="ct-homepage" style="{st["page"]}">']
 
     # Header
-    parts.append('  <div class="ct-header">')
-    parts.append(f'    <h2><span class="ct-code">{_html_escape(course["code"])}</span>'
+    parts.append(f'  <div class="ct-header" style="{st["header"]}">')
+    parts.append(f'    <h2 style="{st["h2"]}"><span class="ct-code" style="{st["code"]}">'
+                 f'{_html_escape(course["code"])}</span>'
                  f'{_html_escape(course["name"].replace(course.get("code","") + " — ", ""))}</h2>')
     parts.append('  </div>')
 
     # Banner (optional)
     if course.get("banner_url"):
-        parts.append(f'  <img class="ct-banner" src="{_html_escape(course["banner_url"])}" '
+        parts.append(f'  <img class="ct-banner" style="{st["banner"]}" '
+                     f'src="{_html_escape(course["banner_url"])}" '
                      f'alt="{_html_escape(course["name"])} banner">')
 
     # Quick links
     if quick_links:
-        parts.append('  <nav class="ct-quick-links" aria-label="Quick links">')
+        parts.append(f'  <nav class="ct-quick-links" style="{st["quick_links"]}" '
+                     'aria-label="Quick links">')
         for ql in quick_links:
             icon = ql.get("icon", "")
-            icon_html = f'<span class="ct-icon" aria-hidden="true">{_html_escape(icon)}</span>' if icon else ""
-            parts.append(f'    <a href="{_html_escape(ql.get("href","#"))}">'
+            icon_html = (f'<span class="ct-icon" style="{st["icon"]}" aria-hidden="true">'
+                         f'{_html_escape(icon)}</span>') if icon else ""
+            parts.append(f'    <a href="{_html_escape(ql.get("href","#"))}" '
+                         f'style="{st["quick_link"]}">'
                          f'{icon_html}{_html_escape(ql.get("title",""))}</a>')
         parts.append('  </nav>')
 
     # Week buttons (anchor-jump nav)
-    parts.append('  <nav class="ct-week-buttons" aria-label="Week navigation">')
+    parts.append(f'  <nav class="ct-week-buttons" style="{st["week_buttons"]}" '
+                 'aria-label="Week navigation">')
     for w in weeks:
-        is_current = (current_week is not None and w.get("week") == current_week.get("week"))
-        cls = "current" if is_current else ""
         wk_id = f"week-{w.get('week', '?')}"
-        label = f"Week {w.get('week', '?')}"
-        parts.append(f'    <a href="#{wk_id}" class="{cls}">{_html_escape(label)}</a>')
+        label = _html_escape(f"Week {w.get('week', '?')}")
+        if is_current(w):
+            parts.append(f'    <a href="#{wk_id}" class="current" '
+                         f'style="{st["week_button_current"]}" aria-current="true">'
+                         f'<strong>{label} (this week)</strong></a>')
+        else:
+            parts.append(f'    <a href="#{wk_id}" class="" style="{st["week_button"]}">'
+                         f'<strong>{label}</strong></a>')
     parts.append('  </nav>')
 
-    # Week sections (collapsible)
+    # Week sections: the current week shown open, the others collapsible
     parts.append('  <section class="ct-weeks">')
     for w in weeks:
-        is_current = (current_week is not None and w.get("week") == current_week.get("week"))
-        open_attr = " open" if is_current else ""
         wk_id = f"week-{w.get('week', '?')}"
         title = _html_escape(w.get("title", f"Week {w.get('week','?')}"))
         href = build_module_href(course, w)
         try:
-            start = parse_iso_date(w["start"]).strftime("%b %-d")
-            end = parse_iso_date(w["end"]).strftime("%b %-d, %Y")
-            dates = f"{start} – {end}"
+            dates = (f"{_short_date(parse_iso_date(w['start']))} – "
+                     f"{_short_date(parse_iso_date(w['end']), year=True)}")
         except (ValueError, KeyError):
             dates = ""
         summary_text = w.get("summary", "")
 
-        parts.append(f'    <details id="{wk_id}" class="ct-week"{open_attr}>')
-        parts.append(f'      <summary>{title}</summary>')
-        parts.append('      <div class="ct-week-body">')
+        body = [f'      <div class="ct-week-body" style="{st["body"]}">']
         if dates:
-            parts.append(f'        <div class="ct-week-dates">{_html_escape(dates)}</div>')
+            body.append(f'        <div class="ct-week-dates" style="{st["dates"]}">'
+                        f'{_html_escape(dates)}</div>')
         if summary_text:
-            parts.append(f'        <div class="ct-week-summary">{_html_escape(summary_text)}</div>')
+            body.append(f'        <div class="ct-week-summary" style="{st["week_summary"]}">'
+                        f'{_html_escape(summary_text)}</div>')
         if href != "#":
-            parts.append(f'        <a class="ct-week-link" href="{_html_escape(href)}">'
-                         f'Open the {title} module →</a>')
-        parts.append('      </div>')
-        parts.append('    </details>')
+            body.append(f'        <a class="ct-week-link" style="{st["link"]}" '
+                        f'href="{_html_escape(href)}">Open the {title} module →</a>')
+        body.append('      </div>')
+
+        if is_current(w):
+            parts.append(f'    <div id="{wk_id}" class="ct-week current" '
+                         f'style="{st["week_current"]}">')
+            parts.append(f'      <div class="ct-week-title" style="{st["current_title"]}">'
+                         f'<strong>This week: {title}</strong></div>')
+            parts += body
+            parts.append('    </div>')
+        else:
+            parts.append(f'    <details id="{wk_id}" class="ct-week" style="{st["week"]}">')
+            parts.append(f'      <summary style="{st["summary"]}"><strong>{title}</strong>'
+                         '</summary>')
+            parts += body
+            parts.append('    </details>')
     parts.append('  </section>')
 
     # Footer (rendering provenance — useful for debugging cron drift)
-    parts.append(f'  <div class="ct-footer">Last rendered: {today.isoformat()} '
-                 f'· canvas-toolbox v{__version__}</div>')
+    parts.append(f'  <div class="ct-footer" style="{st["footer"]}">Last rendered: '
+                 f'{today.isoformat()} · canvas-toolbox v{__version__}</div>')
     parts.append('</div>')
     return "\n".join(parts)
 

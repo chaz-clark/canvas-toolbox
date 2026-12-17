@@ -51,7 +51,7 @@ schedule.yml (one per course-section, semester-long structure)
 course_homepage_build.py reads schedule + today's date
         │
         ▼
-Pure HTML + inline CSS rendered with current week pre-expanded
+Pure HTML + inline style attributes, current week shown open and highlighted
         │
         ▼
 PUSH to Canvas /front_page (with --apply) OR write to local file
@@ -148,15 +148,15 @@ Three patterns make this work without JavaScript:
 |---|---|---|
 | **Anchor-jump links** (`<a href="#week-04">`) | Click button → page scrolls to that week's section | Pure HTML, robust in Canvas's editor, screen-reader friendly |
 | **`<details>/<summary>` accordions** | Click summary → section expands/collapses | Native HTML element, no CSS hack, accessible by default |
-| **`<details open>` for the current week** | Current week is pre-expanded at render time | Set by the build script based on today + schedule; baked into HTML |
-| **CSS `:scroll-behavior: smooth`** | Smooth scroll instead of jump | Nice-to-have; degrades gracefully |
-| **CSS grid for responsive tiles** | Mobile / tablet / desktop layouts | One stylesheet covers all viewports |
+| **The current week as its own open block** | Current week is shown open, highlighted, headed "This week:", and its button says "(this week)" | Canvas removes the `open` attribute of `<details>`, so the current week isn't a `<details>` at all (#908) |
+| **Inline `style` attributes, never a `<style>` block** | Colors, tiles and layout survive in Canvas | Canvas's HTML filter removes a `<style>` block and keeps only some style properties (background, border, border-radius, color, display, font-family, font-size, gap, grid-template-columns, margin, padding, text-align, text-decoration…); `font-weight`, `box-shadow`, `letter-spacing` and `transition` are removed, so bold text is `<strong>` (#908) |
+| **CSS grid for responsive tiles** | Mobile / tablet / desktop layouts | `repeat(auto-fit, minmax(…))` adapts without a media query, which only a `<style>` block could hold |
 
 Techniques DELIBERATELY AVOIDED:
 
 | Pattern | Why not |
 |---|---|
-| `:target` pseudo-class for tab-switching | Canvas's WYSIWYG editor often strips `<style>` blocks on re-edit; breaks the pattern |
+| `:target` pseudo-class for tab-switching | Needs a `<style>` block, which Canvas removes when the page is saved |
 | Radio-button + `:checked` hack | Same fragility + accessibility concerns |
 | JavaScript anywhere in the page body | Canvas sandboxing; portability across institutions; cost-savings goal explicitly avoids JS injection |
 | External CSS via `<link>` | Adds a dependency; Canvas's allowed-CDN list is institution-specific |
