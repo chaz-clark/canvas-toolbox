@@ -32,6 +32,11 @@ in Canvas by hand break the chain. The rule for the instructor, in plain languag
    its item is gone from Canvas (#672), and lists Markdown it didn't write that has no
    item in Canvas (as `--status` does) without touching it. Tell the instructor which
    pages moved, and ask about the listed ones; never delete them yourself.
+   If the course folder has changes not yet in Canvas, a full refresh run by you stops,
+   lists those files and changes nothing (#921). Ask the instructor which should win:
+   their changes (update Canvas with them first) or Canvas's version (run the refresh
+   again with `--discard-local`, which replaces the course folder's changes). Run
+   `--discard-local` only on their yes for this refresh.
 3. **Preserve it:** once the course is in its final state, update the **Master** course
    from it (and the Blueprint from the Master, via `blueprint_sync`). The Master is a
    preserved second copy in Canvas; the course folder stays the source of truth. A course
