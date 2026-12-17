@@ -1,0 +1,35 @@
+# Canvas API reference pages the toolkit relies on, watched weekly for changes (#922).
+# One page name per line, from https://canvas.instructure.com/doc/api/<name>.html.
+# Add a page when a tool starts using a new part of the API.
+file.changelog
+assessment_question_banks
+assignment_extensions
+assignment_groups
+assignments
+blueprint_courses
+content_exports
+content_migrations
+courses
+custom_gradebook_columns
+discussion_topics
+enrollments
+files
+grading_standards
+group_categories
+late_policy
+learning_object_dates
+modules
+new_quiz_items
+new_quizzes
+new_quizzes_accommodations
+outcome_groups
+pages
+peer_reviews
+quiz_extensions
+quiz_question_groups
+quiz_questions
+quiz_submissions
+quizzes
+rubrics
+sections
+submissions

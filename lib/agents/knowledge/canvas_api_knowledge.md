@@ -64,6 +64,16 @@ Most Canvas-touching agent tasks need both this file and its pair:
 
 Always read both when planning a write or audit operation.
 
+**Keeping this current (#922).** Canvas releases monthly: to its beta site about a month
+before production, which comes on a Saturday, usually the third. Every Monday the
+`canvas-api-watch` workflow compares the API reference pages listed in
+`scripts/canvas_api_watch_pages.txt` with the week before. On a change, or a page that
+moved or failed to load, it opens or comments on the "Canvas API docs changed" issue
+with a diff. Read each change against this file and the lessons file. Add a page to the
+list when a tool starts using a new part of the API. The docs say they move to the
+Instructure Developer Documentation Portal (redirect after 2026-07-01); the check reports
+that move as "moved to …".
+
 ---
 
 ## Documented Data Models

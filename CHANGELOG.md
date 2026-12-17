@@ -14,6 +14,14 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **A weekly check of Canvas's API docs (2.42.25, #922).**
+  - **When it runs:** `.github/workflows/canvas-api-watch.yml`, every Monday and on demand. Canvas releases monthly, to beta about a month before production (a Saturday, usually the third), so a Monday run catches each within days.
+  - **What it reads:** `scripts/canvas_api_watch.py` fetches the API reference pages listed in `scripts/canvas_api_watch_pages.txt`, 32 to start: quizzes and question banks, New Quizzes, assignments, pages, modules, courses, migrations, rubrics, grading standards, and more. It keeps each page's main content as text: no sidebar, and no daily "Generated on" date.
+  - **How it compares:** against last week's copies, kept as a 90-day workflow artifact.
+  - **On news:** a change, or a page that moved or failed to load, opens or comments on the "Canvas API docs changed" issue, with a diff.
+  - **Scope:** public pages only, standard library only, and nothing in course folders.
+  - **Checked:** two fetches of all 32 pages gave identical text, so no false alarms.
+  - `canvas_api_knowledge.md` says how to act on it.
 - **Publishing goes through the course folder (2.42.23, #920).**
   - **Finding the item.** `canvas_shell_create --publish` finds the item's copies in the course folder by its Canvas id (by its address for a page), one copy per module it's in. It uses the course folder only when the folder is for the same course.
   - **Marking it.** Each copy is marked published: `"published": true` in the file for an assignment, a Classic Quiz or a discussion. A page's file is its HTML, so a page gets a `publish` mark in its index entry instead, which the update sends and then clears.
