@@ -1,0 +1,102 @@
+"""#931: the end-of-term scan for student comments waiting on the instructor. Read
+only; students by user_id and code; a name never reaches the report or the screen."""
+import datetime as dt
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import grader_comment_scan as scan  # noqa: E402
+
+STAFF = {1}
+PUB = {10: "Lab 3 (fake)", 11: "Lab 4 (fake)"}
+
+
+def _c(author, text, when, **kw):
+    return {"author_id": author, "comment": text, "created_at": when, **kw}
+
+
+def _sub(aid, uid, *comments):
+    return {"assignment_id": aid, "user_id": uid, "submission_comments": list(comments)}
+
+
+def test_a_thread_waits_when_the_student_wrote_last():
+    subs = [_sub(10, 20, _c(1, "Fix part 2.", "2026-12-01T00:00:00Z"),
+                 _c(20, "Here is the fixed notebook.", "2026-12-02T00:00:00Z",
+                    attachments=[{"id": 9}])),
+            _sub(10, 21, _c(21, "Please regrade?", "2026-12-01T00:00:00Z"),
+                 _c(1, "Done.", "2026-12-02T00:00:00Z"))]
+    found = scan.threads(subs, STAFF, None, PUB)
+    assert [(t["user_id"], t["waiting"]) for t in found] == [(20, True)]
+    assert [c["comment"] for c in found[0]["comments"]] == ["Here is the fixed notebook."]
+
+
+def test_since_adds_answered_threads_with_recent_student_comments():
+    subs = [_sub(10, 21, _c(21, "Please regrade?", "2026-12-05T00:00:00Z"),
+                 _c(1, "Done.", "2026-12-06T00:00:00Z")),
+            _sub(10, 22, _c(22, "Old question", "2026-11-01T00:00:00Z"),
+                 _c(1, "Answer", "2026-11-02T00:00:00Z"))]
+    since = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+    found = scan.threads(subs, STAFF, since, PUB)
+    assert [(t["user_id"], t["waiting"]) for t in found] == [(21, False)]
+
+
+def test_peer_reviewers_unpublished_assignments_and_staff_only_threads_are_left_out():
+    subs = [_sub(10, 20, _c(1, "Nice.", "2026-12-01T00:00:00Z"),
+                 _c(99, "Peer review: good.", "2026-12-02T00:00:00Z")),
+            _sub(12, 20, _c(20, "On an unpublished assignment", "2026-12-02T00:00:00Z")),
+            _sub(10, 23, _c(1, "Only the teacher.", "2026-12-02T00:00:00Z"))]
+    assert scan.threads(subs, STAFF, None, PUB) == []
+
+
+def test_a_hidden_author_is_listed_not_hidden():
+    found = scan.threads([_sub(11, 24, _c(None, "Anonymous grading", "2026-12-02T00:00:00Z"))],
+                         STAFF, None, PUB)
+    assert found and found[0]["waiting"]
+
+
+def test_a_group_comment_is_listed_once():
+    g = {"group_comment_id": "g1"}
+    subs = [_sub(10, 30, _c(30, "Our fix", "2026-12-02T00:00:00Z", **g)),
+            _sub(10, 31, _c(30, "Our fix", "2026-12-02T00:00:00Z", **g))]
+    found = scan.threads(subs, STAFF, None, PUB)
+    assert len(found) == 1 and found[0]["user_id"] == 30
+
+
+def test_the_report_has_no_names_and_withholds_text_a_name_survives(tmp_path, monkeypatch):
+    found = scan.threads([_sub(10, 20, _c(20, "Hi, Avery Quill here: please regrade.",
+                                          "2026-12-02T00:00:00Z"))], STAFF, None, PUB)
+    path, withheld = scan.write_report(found, ["Avery Quill"], "https://canvas.example", "5",
+                                       {20: "S-ABC123"}, None, out_dir=tmp_path / "scan")
+    text = path.read_text()
+    assert "Avery" not in text and "Quill" not in text and withheld == 0
+    assert "user_id 20 (S-ABC123)" in text and "speed_grader?assignment_id=10&student_id=20" in text
+    assert (tmp_path / "scan" / ".gitignore").read_text() == "*\n"
+    # A name the scrub misses keeps no text at all.
+    monkeypatch.setattr(scan, "scrub_comment", lambda body, n: (body, 0))
+    path, withheld = scan.write_report(found, ["Avery Quill"], "https://canvas.example", "5",
+                                       {}, None, out_dir=tmp_path / "scan2")
+    assert withheld == 1 and "Quill" not in path.read_text() and scan._WITHHELD in path.read_text()
+
+
+def test_the_run_prints_counts_only_and_never_asks_for_read_state(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    calls = []
+    monkeypatch.setattr(scan, "_env_canvas", lambda: ("tok", "5", "https://canvas.example"))
+    monkeypatch.setattr(scan, "guard_enforce", lambda *a, **k: None)
+    monkeypatch.setattr(scan, "build_role_map", lambda *a: {1: "instructor"})
+    monkeypatch.setattr(scan, "fetch_roster", lambda *a: [{"user_id": 20, "display_name": "Avery Quill"}])
+
+    def get_all(url, headers, params):
+        calls.append((url, params))
+        if url.endswith("/assignments"):
+            return [{"id": 10, "name": "Lab 3 (fake)", "published": True}]
+        return [_sub(10, 20, _c(20, "Avery Quill: I clicked the wrong option.",
+                                "2026-12-02T00:00:00Z", attachments=[{"id": 1}]))]
+    monkeypatch.setattr(scan, "_get_all", get_all)
+    assert scan.main([]) == 0
+    out = capsys.readouterr().out
+    assert "1 thread(s) waiting on you; 1 comment(s) with a file" in out
+    assert "Avery" not in out and "wrong option" not in out
+    assert all("read_state" not in str(p) for _u, p in calls)
+    report = next((tmp_path / "grading" / "comment_scan").glob("*.md")).read_text()
+    assert "Avery" not in report and "Quill" not in report and "wrong option" in report

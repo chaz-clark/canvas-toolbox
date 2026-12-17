@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""grader_comment_scan.py: find student comments still waiting on the instructor (#931).
+
+A student sometimes sends work or a request in a submission comment: a fixed notebook
+attached to a comment, "I clicked the wrong option", "please regrade". In Canvas a
+comment raises no To-Do item and doesn't count as needing grading (#857), so at the end
+of a term these are easy to miss. This reads every student's submissions with their
+comments, across the course's published assignments, and reports:
+
+  - each thread where the latest comment is a student's (waiting on you), and
+  - with --since DATE, every student comment made since then.
+
+It flags a comment with a file or a media recording, and lists a comment whose author
+Canvas doesn't show (anonymous or moderated grading) as "unknown author" instead of
+hiding it. A group comment, copied to each member's submission, is listed once.
+
+READ ONLY. Nothing is written to Canvas. It never asks Canvas for read state, which
+would mark the student's submission as read (lib/api/v1/submission.rb).
+
+FERPA. Students appear by Canvas user ID and, when the course's de-id master exists,
+their de-id code; never by name. Comment text goes through the same scrub as
+grader_deidentify_comments (the course's students, with preferred names, plus
+grading/.known_names.txt), then a leak check; a comment where a name survives keeps
+no text. Only counts are printed. The report, with the scrubbed text, is written
+local only to grading/comment_scan/<date>.md (the folder ignores itself in git).
+Read the text from the report, never from Canvas directly.
+
+    uv run python lib/tools/grader_comment_scan.py                 # waiting on you
+    uv run python lib/tools/grader_comment_scan.py --since 2026-12-01
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import sys
+from pathlib import Path
+
+try:
+    from _env_loader import force_utf8_console, load_env
+    load_env()
+except ImportError:  # pragma: no cover
+    def force_utf8_console() -> None:
+        pass
+
+import requests
+
+import _canvas_retry as _cr
+from canvas_course_guard import enforce as guard_enforce
+from grader_push import _env_canvas
+from grader_deidentify_comments import build_role_map, leak_count, scrub_comment
+from grader_fetch import fetch_roster
+
+try:
+    from __toolbox_version__ import __version__
+except ImportError:  # pragma: no cover
+    __version__ = "0.0.0+unknown"
+
+_TIMEOUT = 60
+_REPORT_DIR = Path("grading") / "comment_scan"
+_WITHHELD = "[text withheld: a name survived the scrub]"
+
+
+def _get_all(url: str, headers: dict, params: dict) -> list:
+    """Every page of a list, through the retry rules."""
+    out: list = []
+    nxt: str | None = url
+    params = {"per_page": 100, **params}
+    while nxt:
+        r = _cr.request("GET", nxt, headers=headers, params=params, timeout=_TIMEOUT,
+                        client=requests)
+        r.raise_for_status()
+        body = _cr.json_of(r)
+        if not isinstance(body, list):
+            raise requests.exceptions.InvalidJSONError("not a list", response=r)
+        out += body
+        nxt = r.links.get("next", {}).get("url")
+        params = {}
+    return out
+
+
+def _when(value: str | None) -> dt.datetime | None:
+    try:
+        return dt.datetime.fromisoformat((value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _side(c: dict, uid: int, staff: set[int]) -> str:
+    """Whose comment it is: "staff", "student" (the submission's own student, or a
+    group-mate's group comment), "unknown" (Canvas hides the author: anonymous or
+    moderated grading) or "other" (a peer reviewer, or staff no longer enrolled)."""
+    a = c.get("author_id")
+    if a is None:
+        return "unknown"
+    a = int(a)
+    if a in staff:
+        return "staff"
+    if a == uid or c.get("group_comment_id"):
+        return "student"
+    return "other"
+
+
+def threads(submissions: list[dict], staff: set[int], since: dt.datetime | None,
+            published: dict[int, str]) -> list[dict]:
+    """The threads to report, one per submission: those whose latest comment from the
+    student or staff is the student's (waiting on you), plus, with `since`, those with
+    a student comment since then. Each lists the student comments to show. A group
+    comment is kept on the first submission it's seen on (Canvas copies it to every
+    member). Peer reviewers' comments are left out."""
+    seen_group: set = set()
+    out = []
+    for s in submissions:
+        aid, uid = s.get("assignment_id"), s.get("user_id")
+        if aid not in published or uid is None:
+            continue
+        uid = int(uid)
+        comments = []
+        for c in sorted(s.get("submission_comments") or [],
+                        key=lambda c: c.get("created_at") or ""):
+            g = c.get("group_comment_id")
+            if g:
+                if g in seen_group:
+                    continue
+                seen_group.add(g)
+            side = _side(c, uid, staff)
+            if side != "other":
+                comments.append((side, c))
+        if not comments:
+            continue
+        waiting = comments[-1][0] != "staff"
+        recent = [c for side, c in comments if side != "staff" and since
+                  and (_when(c.get("created_at")) or since) > since]
+        if not (waiting or recent):
+            continue
+        if waiting:  # the student's comments since staff last wrote
+            tail = []
+            for side, c in reversed(comments):
+                if side == "staff":
+                    break
+                tail.append(c)
+            shown = list(reversed(tail))
+        else:
+            shown = recent
+        out.append({"assignment_id": aid, "assignment": published[aid], "user_id": uid,
+                    "waiting": waiting, "comments": shown})
+    out.sort(key=lambda t: (t["assignment"].lower(), t["user_id"]))
+    return out
+
+
+def comment_line(c: dict, names: list[str]) -> tuple[str, bool]:
+    """One comment for the report: when, who (student or unknown author), whether it
+    has a file, and its scrubbed text. True when the text was withheld."""
+    text, _n = scrub_comment(c.get("comment") or "", names)
+    withheld = leak_count(text, names) > 0
+    has_file = bool(c.get("attachments")) or bool(c.get("media_comment"))
+    who = "unknown author" if c.get("author_id") is None else "student"
+    body = _WITHHELD if withheld else " ".join(text.split())
+    return (f"  - {c.get('created_at')} · {who}{' · **has a file**' if has_file else ''}: "
+            f"{body}", withheld)
+
+
+def codes(master: Path) -> dict[int, str]:
+    """user_id → de-id code from the course's de-id master, or {} without one. Only
+    the code and user_id columns are read (deid_lookup._rows)."""
+    try:
+        from deid_lookup import MasterError, _rows
+        return {int(r[1]): r[0] for r in _rows(master) if r}
+    except (ImportError, MasterError, ValueError):
+        return {}
+
+
+def write_report(found: list[dict], names: list[str], base: str, cid: str,
+                 code_of: dict[int, str], since: dt.datetime | None,
+                 out_dir: Path = _REPORT_DIR) -> tuple[Path, int]:
+    """The report, local only; and how many comments had their text withheld."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ignore = out_dir / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
+    lines = [f"# Student comments waiting on you, {dt.date.today().isoformat()}", "",
+             "Local only: comment text with names removed. Students by Canvas user ID and "
+             "de-id code.", ""]
+    if since:
+        lines += [f"Also listed: every student comment since {since.date().isoformat()}.", ""]
+    withheld = 0
+    current = None
+    for t in found:
+        if t["assignment"] != current:
+            current = t["assignment"]
+            lines += ["", f"## {current} (assignment {t['assignment_id']})", ""]
+        who = f"user_id {t['user_id']}" + (f" ({code_of[t['user_id']]})"
+                                          if t["user_id"] in code_of else "")
+        link = (f"{base}/courses/{cid}/gradebook/speed_grader?assignment_id="
+                f"{t['assignment_id']}&student_id={t['user_id']}")
+        lines.append(f"- **{who}** · {'waiting on you' if t['waiting'] else 'since the date'}"
+                     f" · [SpeedGrader]({link})")
+        for c in t["comments"]:
+            line, w = comment_line(c, names)
+            withheld += w
+            lines.append(line)
+    if not found:
+        lines.append("Nothing found.")
+    path = out_dir / f"{dt.date.today().isoformat()}.md"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path, withheld
+
+
+def main(argv: list[str] | None = None) -> int:
+    force_utf8_console()
+    ap = argparse.ArgumentParser(description="Find student comments still waiting on the "
+                                 "instructor, across the course (read only).")
+    ap.add_argument("--since", help="also list every student comment since this date "
+                    "(YYYY-MM-DD)")
+    ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
+    ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
+    args = ap.parse_args(argv)
+    since = None
+    if args.since:
+        try:
+            since = dt.datetime.fromisoformat(args.since).replace(tzinfo=dt.timezone.utc)
+        except ValueError:
+            print("⛔ --since takes a date like 2026-12-01.", file=sys.stderr)
+            return 2
+
+    tok, env_cid, base = _env_canvas()
+    cid = args.course_id or env_cid
+    if not (tok and base and cid):
+        print("⛔ set CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID (or --course-id).",
+              file=sys.stderr)
+        return 2
+    headers = {"Authorization": f"Bearer {tok}"}
+    guard_enforce(base, headers, cid, mode="read")
+    api = f"{base}/api/v1/courses/{cid}"
+    try:
+        assignments = _get_all(f"{api}/assignments", headers, {})
+        published = {a["id"]: a.get("name") or f"assignment {a['id']}"
+                     for a in assignments if a.get("published")}
+        staff = set(build_role_map(base, headers, cid))
+        roster = fetch_roster(base, cid, headers)
+        # Never include[]=read_state: it marks the submission as read (#857).
+        subs = _get_all(f"{api}/students/submissions", headers,
+                        {"student_ids[]": "all", "include[]": "submission_comments"})
+    except requests.RequestException as e:
+        print(f"⛔ Canvas couldn't be read ({_cr.why_unread(e)}), so nothing was scanned. "
+              f"{_cr.next_step(e)}", file=sys.stderr)
+        return 2
+
+    names = [r["display_name"] for r in roster]
+    known = Path("grading") / ".known_names.txt"
+    if known.is_file():
+        names += [ln.strip() for ln in known.read_text(encoding="utf-8").splitlines()
+                  if ln.strip()]
+    found = threads(subs, staff, since, published)
+    path, withheld = write_report(found, names, base, cid,
+                                  codes(Path("grading") / ".deid_master.csv"), since)
+    waiting = sum(t["waiting"] for t in found)
+    files = sum(bool(c.get("attachments") or c.get("media_comment"))
+                for t in found for c in t["comments"])
+    unknown = sum(c.get("author_id") is None for t in found for c in t["comments"])
+    print(f"Read {len(published)} published assignment(s): {waiting} thread(s) waiting on "
+          f"you" + (f", {len(found) - waiting} more with student comments since "
+                    f"{args.since}" if since else "")
+          + f"; {files} comment(s) with a file"
+          + (f"; {unknown} by an author Canvas doesn't show" if unknown else "")
+          + f". Nothing was changed in Canvas.")
+    if withheld:
+        print(f"{withheld} comment(s) kept no text: a name survived the scrub. Open them in "
+              "SpeedGrader.")
+    print(f"Report (local only, names removed): {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

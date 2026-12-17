@@ -14,6 +14,25 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **An end-of-term check for student comments waiting on the instructor (2.42.29, #931; built on #857's research).** `grader_comment_scan.py`, with optional `--since YYYY-MM-DD`, is read only.
+  - **How it reads:** one paged read of `GET /courses/:id/students/submissions?student_ids[]=all&include[]=submission_comments` for the course's published assignments. It never asks for `read_state`, which would mark the submission read.
+  - **What it reports:**
+    - each thread where the latest comment from the student or staff is the student's;
+    - with `--since`, every student comment since then.
+  - **Whose comment counts:**
+    - the student's own, or a group-mate's group comment, listed once (`group_comment_id`);
+    - a hidden author (anonymous or moderated grading) is listed as "unknown author";
+    - peer reviewers' comments are left out.
+  - **Files:** a comment with a file or a media recording is marked.
+  - **Privacy:**
+    - Students appear by user_id and, when the de-id master exists, their de-id code.
+    - Comment text goes through `grader_deidentify_comments`' scrub (the course's students with preferred names, plus `grading/.known_names.txt`) and its leak check. A comment where a name survives keeps no text.
+    - Only counts are printed. The report goes local only to `grading/comment_scan/<date>.md`, a folder that ignores itself in git.
+  - **Checked on a local Canvas** with fake students:
+    - a student who answered feedback with a file is listed and marked;
+    - a student who wrote "I clicked the wrong option" with no reply is listed;
+    - a thread the teacher answered last is listed only with `--since`.
+  - **Still to come:** `--download` of comment files into the grading folder (with #902's naming), and #857's faster re-runs through GraphQL `updatedSince`.
 - **Clearing a blank Classic Quiz attempt from the To-Do (2.42.26, #930).** `grader_quiz_clear_pending.py --quiz-id <id> --blank-answers-zero --user-id <uid>`, repeatable, previews first, and `--apply` writes.
   - **What it scores:** 0 on each hand-graded question still waiting in the named student's latest attempt, only when every one of those answers is blank. Blank means no file, no picture, link or media, and no text once tags, entities and spaces are removed. A blank answer earns nothing, so the quiz's score, and the grade, can't change.
   - **What it refuses:**

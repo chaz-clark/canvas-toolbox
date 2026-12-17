@@ -501,6 +501,7 @@ grade displays as a letter is refused with the reason, and nothing changes.
 | Update feedback in Canvas | `grader_push.py --challenge-dir grading/<name> --update` |
 | Re-grade a resubmission | add `--regrade` |
 | Include files students attached to their comments | `grader_fetch.py … --comment-attachments` |
+| Find student comments still waiting on you (end of term: work or a regrade request sent in a comment) | `grader_comment_scan.py` (add `--since <date>` for every student comment since then); read the text from its local-only report, then grade with the usual tools |
 | Update the "your grade" column | `grader_standing.py --csv <f> --assignment-id <id> --update` |
 | Correct already-graded grades to exact values (up or down) | `grader_correct.py --csv <f> --assignment-id <id>` (preview) → `--update --allow-change` |
 | Stop an assignment grading from its out-of-date rubric (board card added) | `rubric_grading_off.py --assignment-id <id>` (preview) → `--apply` |
@@ -523,6 +524,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | Tool | What it does | How it changes Canvas | Asks first, every time |
 |---|---|---|---|
 | `grader_audit_workflow.py` | Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value. | directly in Canvas | yes |
+| `grader_comment_scan.py` | Finds student comments still waiting on the instructor across the course, such as work or a regrade request sent in a comment. | doesn't | no |
 | `grader_competency_grade.py` | Gives each student the highest grade whose thresholds they all met, from the course's grading setup. | doesn't | no |
 | `grader_config_audit.py` | Shows which assignments a grading setup points at, for the instructor to check before grading starts. | doesn't | no |
 | `grader_consensus.py` | Combines several grading passes into one score per student and flags the ones that disagree for review. | doesn't | no |
