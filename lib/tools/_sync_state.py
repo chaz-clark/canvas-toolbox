@@ -95,10 +95,22 @@ def module_file(entry: dict) -> Path:
     return Path(entry.get("module_file") or _folders.folder("canvas") / entry["slug"] / "_module.json")
 
 
+def settings_differ(local: dict, other: dict) -> bool:
+    """Whether a module's settings from its file differ from `other` (a record, or what
+    Canvas has), item by item for the items the file lists: an item the file leaves
+    out isn't a change (#956)."""
+    if any(local[k] != other.get(k) for k in
+           ("prerequisites", "requirement_mode", "require_sequential_progress")):
+        return True
+    theirs = other.get("requirements") or {}
+    return any(k not in theirs or theirs[k] != v for k, v in local["requirements"].items())
+
+
 def module_settings_changed(entry: dict) -> bool:
     """Whether a module's settings in its _module.json differ from what the last
     refresh or update recorded from Canvas (#956). With no record (a folder refreshed
-    by a toolkit too old to keep one), it's never counted as changed."""
+    by a toolkit too old to keep one, or a module sharing its folder with another),
+    it's never counted as changed."""
     rec = entry.get("settings")
     if not isinstance(rec, dict):
         return False
@@ -106,7 +118,7 @@ def module_settings_changed(entry: dict) -> bool:
         d = json.loads(module_file(entry).read_text(encoding="utf-8"))
     except (OSError, ValueError, KeyError):
         return False
-    return isinstance(d, dict) and module_settings(d) != rec
+    return isinstance(d, dict) and settings_differ(module_settings(d), rec)
 
 
 def load_index() -> dict:

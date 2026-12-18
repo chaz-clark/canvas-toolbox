@@ -36,7 +36,11 @@ def _modules():
              "items": [{"id": 49, "type": "Page", "title": "Reading (fake)", "position": 1,
                         "completion_requirement": {"type": "must_view"}},
                        {"id": 50, "type": "Assignment", "title": "Lab 1 (fake)", "position": 2,
-                        "content_id": 7, "completion_requirement": None}]},
+                        "content_id": 7, "completion_requirement": None,
+                        "content_details": {"points_possible": 10.0}},
+                       {"id": 51, "type": "Discussion", "title": "Chat (fake)", "position": 3,
+                        "content_id": 8, "completion_requirement": {"type": "must_contribute"},
+                        "content_details": {}}]},
         27: {"id": 27, "name": "Week 2 (fake)", "position": 2, "published": True,
              "prerequisite_module_ids": [], "require_sequential_progress": False,
              "requirement_type": "all", "items": []},
@@ -45,7 +49,7 @@ def _modules():
 
 class FakeCanvas:
     """Course 29's modules, keeping only what Canvas keeps: an earlier module as a
-    prerequisite, a graded requirement on graded work (on a page it clears the
+    prerequisite, a graded requirement on graded work (on anything else it clears the
     requirement), and never requirement_count (not a Canvas Career course)."""
 
     def __init__(self):
@@ -53,6 +57,7 @@ class FakeCanvas:
         self.sent: list = []
         self.down = False      # Canvas doesn't answer reads
         self.omit_items = False  # #959: a module too large for include[]=items
+        self.page_size = 0       # items per page when reading a module's items
 
     def _item(self, iid):
         for m in self.mods.values():
@@ -88,7 +93,14 @@ class FakeCanvas:
                 return _R(404, {"errors": [{"message": "not found"}]})
             return _R(200, {k: v for k, v in copy.deepcopy(m).items() if k != "items"})
         if len(parts) == 5 and parts[4] == "items":
-            return _R(200, copy.deepcopy(self.mods[int(parts[3])]["items"]))
+            items = copy.deepcopy(self.mods[int(parts[3])]["items"])
+            if not self.page_size:
+                return _R(200, items)
+            page = int(url.split("page=", 1)[1]) if "page=" in url else 1
+            r = _R(200, items[(page - 1) * self.page_size:page * self.page_size])
+            if page * self.page_size < len(items):
+                r.headers["Link"] = f'<https://c.invalid/api/v1{path}?page={page + 1}>; rel="next"'
+            return r
         if path in ("/courses/29/settings", "/courses/29/late_policy"):
             return _R(200, {})
         return _R(200, [])
@@ -108,7 +120,8 @@ class FakeCanvas:
             it["completion_requirement"] = None
             return
         kind = form.get("module_item[completion_requirement][type]")
-        if kind in ("must_submit", "min_score", "min_percentage") and it["type"] == "Page":
+        if kind in ("must_submit", "min_score", "min_percentage") and \
+                "points_possible" not in (it.get("content_details") or {}):
             it["completion_requirement"] = None
             return
         req = {"type": kind}
@@ -195,7 +208,7 @@ def test_a_change_is_listed_sent_and_read_back(folder, capsys):
     assert "Module settings" in out and str(p) in out
     canvas_sync.cmd_push()
     out = capsys.readouterr().out
-    assert out.count("    OK") == 2
+    assert out.count("    OK") == 2 and "Chat (fake)" not in out
     assert folder.mods[27]["prerequisite_module_ids"] == [26]
     assert folder.mods[27]["require_sequential_progress"] is True
     assert folder.mods[26]["items"][1]["completion_requirement"] == {"type": "min_score",
@@ -225,9 +238,10 @@ def test_bad_values_are_refused_before_anything_is_sent(folder, capsys):
     out = capsys.readouterr().out
     assert folder.sent == []
     assert 'prerequisite "Week 9 (fake)" matches no module' in out
-    assert '"Reading (fake)" is a Page, which isn\'t graded' in out
+    assert '"Reading (fake)" isn\'t graded, so it can\'t have must_submit' in out
     assert '"Lab 1 (fake)": min_score needs a number' in out
-    assert "Not done" in out
+    assert "Not tried because a value in it can't be sent" in out and "Not done" not in out
+    assert "Nothing to update" not in out
 
 
 def test_a_later_module_as_a_prerequisite_is_refused(folder, capsys):
@@ -242,7 +256,8 @@ def test_an_unknown_requirement_type_or_mode_is_refused(folder, capsys):
           "week-1-fake")
     canvas_sync.cmd_push()
     out = capsys.readouterr().out
-    assert folder.sent == [] and "use \"all\" or \"one\"" in out and "isn't one Canvas has" in out
+    assert folder.sent == [] and 'use "all" (complete all)' in out
+    assert '"Lab 1 (fake)": "must_finish" isn\'t a requirement Canvas has' in out
 
 
 def test_complete_one_that_canvas_ignores_is_reported_not_applied(folder, capsys):
@@ -250,7 +265,7 @@ def test_complete_one_that_canvas_ignores_is_reported_not_applied(folder, capsys
     canvas_sync.cmd_push()
     out = capsys.readouterr().out
     assert ("/courses/29/modules/26", [("module[requirement_count]", "1")]) in folder.sent
-    assert "Not applied: Canvas didn't keep \"complete all\" or \"complete one\"" in out
+    assert "Not done: Canvas didn't keep \"complete all\" or \"complete one\"" in out
     assert "Not done" in out and str(p) in _status(capsys)  # still listed as changed
 
 
@@ -307,7 +322,7 @@ def test_a_large_module_is_read_item_by_item(folder):
     folder.omit_items = True  # #959
     canvas_sync.cmd_init()
     d = json.loads(_mod_file("week-1-fake").read_text())
-    assert [i["title"] for i in d["items"]] == ["Reading (fake)", "Lab 1 (fake)"]
+    assert [i["title"] for i in d["items"]] == ["Reading (fake)", "Lab 1 (fake)", "Chat (fake)"]
 
 
 def test_requirement_values_compare_as_canvas_gives_them():
@@ -316,3 +331,95 @@ def test_requirement_values_compare_as_canvas_gives_them():
         "type": "min_score", "min_score": 5.0}
     assert rv("must_view") == {"type": "must_view"}
     assert rv({}) is None and rv("") is None
+
+
+def test_an_ungraded_discussion_cant_get_a_graded_requirement(folder, capsys):
+    _edit(lambda d: _item(d, "Chat (fake)").update(completion_requirement="must_submit"),
+          "week-1-fake")
+    canvas_sync.cmd_push()
+    out = capsys.readouterr().out
+    assert folder.sent == [] and '"Chat (fake)" isn\'t graded' in out
+    assert folder.mods[26]["items"][2]["completion_requirement"] == {"type": "must_contribute"}
+
+
+def test_a_requirement_canvas_drops_says_the_old_one_is_gone(folder, capsys, monkeypatch):
+    # Should a graded item read as ungraded in Canvas, the read-back says what was lost.
+    monkeypatch.setattr(canvas_sync, "_module_settings_problems", lambda *a: ([], []))
+    _edit(lambda d: _item(d, "Chat (fake)").update(completion_requirement="must_submit"),
+          "week-1-fake")
+    canvas_sync.cmd_push()
+    assert "and it removed the requirement the item had" in capsys.readouterr().out
+
+
+def test_a_prerequisite_matching_two_modules_is_refused(folder, capsys):
+    folder.mods[28] = {"id": 28, "name": "Week 1 (fake)", "position": 3, "published": True,
+                       "prerequisite_module_ids": [], "require_sequential_progress": False,
+                       "requirement_type": "all", "items": []}
+    _edit(lambda d: d.update(prerequisites=["Week 1 (fake)"]))
+    canvas_sync.cmd_push()
+    assert folder.sent == [] and "matches 2 modules" in capsys.readouterr().out
+
+
+def test_an_unchanged_prerequisite_never_blocks_another_change(folder, capsys):
+    folder.mods[27]["prerequisite_module_ids"] = [26]
+    canvas_sync.cmd_init()
+    folder.mods[29] = {"id": 29, "name": "Week 1 (fake)", "position": 4, "published": True,
+                       "prerequisite_module_ids": [], "require_sequential_progress": False,
+                       "requirement_type": "all", "items": []}  # a second "Week 1" later
+    _edit(lambda d: d.update(require_sequential_progress=True))
+    canvas_sync.cmd_push()
+    assert folder.mods[27]["require_sequential_progress"] is True
+    assert "    OK" in capsys.readouterr().out
+
+
+def test_clearing_prerequisites(folder, capsys):
+    folder.mods[27]["prerequisite_module_ids"] = [26]
+    canvas_sync.cmd_init()
+    _edit(lambda d: d.update(prerequisites=[]))
+    canvas_sync.cmd_push()
+    assert folder.sent == [("/courses/29/modules/27", [("module[prerequisite_module_ids]", "")])]
+    assert folder.mods[27]["prerequisite_module_ids"] == []
+
+
+def test_an_item_left_out_of_the_file_is_no_change(folder, capsys):
+    _edit(lambda d: d.update(items=[i for i in d["items"] if i["title"] != "Lab 1 (fake)"]),
+          "week-1-fake")
+    assert "Nothing to update" in _status(capsys)
+
+
+def test_settings_made_in_canvas_too_are_already_there(folder, capsys):
+    # The instructor did it in Canvas, as an update told them to, and in the file.
+    folder.mods[27]["require_sequential_progress"] = True
+    _edit(lambda d: d.update(require_sequential_progress=True))
+    canvas_sync.cmd_push()
+    assert folder.sent == [] and "Canvas already has these settings" in capsys.readouterr().out
+    assert "Nothing to update" in _status(capsys)
+
+
+def test_a_module_file_refreshes_on_its_own(folder, capsys):
+    folder.mods[27]["require_sequential_progress"] = True  # changed in Canvas
+    p = _edit(lambda d: d.update(prerequisites=["Week 1 (fake)"]))
+    canvas_sync.cmd_pull(str(p))
+    d = json.loads(p.read_text())
+    assert d["require_sequential_progress"] is True and d["prerequisites"] == []
+    assert "Nothing to update" in _status(capsys)
+
+
+def test_modules_sharing_a_folder_keep_no_settings(folder, capsys):
+    folder.mods[28] = {"id": 28, "name": "Week 2 (fake)!", "position": 3, "published": True,
+                       "prerequisite_module_ids": [26], "require_sequential_progress": True,
+                       "requirement_type": "all", "items": []}
+    capsys.readouterr()
+    canvas_sync.cmd_init()
+    assert "share the folder" in capsys.readouterr().out
+    assert "Nothing to update" in _status(capsys)
+    _edit(lambda d: d.update(require_sequential_progress=False))
+    canvas_sync.cmd_push()
+    assert folder.sent == []
+
+
+def test_a_large_module_is_read_page_by_page(folder):
+    folder.omit_items, folder.page_size = True, 1  # #959
+    canvas_sync.cmd_init()
+    d = json.loads(_mod_file("week-1-fake").read_text())
+    assert [i["title"] for i in d["items"]] == ["Reading (fake)", "Lab 1 (fake)", "Chat (fake)"]

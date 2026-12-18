@@ -919,10 +919,10 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 **Why it matters:** a tool that trusts the 200 reports a prerequisite chain or a requirement students don't have. The graded-requirement case also removes a requirement that was there.
 
-**How the toolkit handles it:** an update sends a module's settings from its `_module.json` (#956). It refuses a later module as a prerequisite, a graded requirement on an ungraded item, and a missing score before sending. It reads the module back, so "complete one" is reported as not applied. `module_settings_sync` claimed a requirement-mode fix it couldn't make (#958).
+**How the toolkit handles it:** an update sends a module's settings from its `_module.json` (#956). It doesn't send a later module as a prerequisite, a graded requirement on an item Canvas doesn't show as graded (no `points_possible` in the item's `content_details`), or a missing score, and says why ("Not tried"). It reads the module back, so "complete one" is reported as "Not done". `module_settings_sync` claimed a requirement-mode fix it couldn't make (#958).
 
 **Provenance:**
-- **On a local Canvas** (fake course 29, 2026-12-17): each case above, with `must_view`, `must_mark_done`, `must_contribute`, `min_score` and `min_percentage` kept as sent, and clearing by blanking the whole object (L16).
+- **On a local Canvas** (fake course 29, 2026-12-17): each case above, with `must_view`, `must_mark_done`, `must_contribute`, `min_score` and `min_percentage` kept as sent, clearing a requirement by blanking the whole object (L16), and clearing prerequisites with a blank `module[prerequisite_module_ids]`.
 - **From Canvas's source:** `context_modules_api_controller.rb#update`, `Course#requirement_count_api_enabled?`, and `ContextModule#validate_prerequisites` and `#validate_completion_requirements`.
 
 ---

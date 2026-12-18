@@ -238,8 +238,10 @@ The ones that matter here:
   holds its `prerequisites` (module titles), `require_sequential_progress`,
   `requirement_mode` and each item's `completion_requirement`. Change them there, and
   the course's update sends them and reads them back. Canvas answers 200 and drops a
-  later module as a prerequisite, a graded requirement on a page, and "complete one"
-  in most courses (L62), so those are refused first or reported as not applied.
+  later module as a prerequisite, a graded requirement on an ungraded item, and
+  "complete one" in most courses (L62), so the update doesn't send the first two
+  ("Not tried", with the reason) and reports the third as "Not done". `--pull
+  <module>/_module.json` brings one module's settings back from Canvas.
 - **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); discussions use
   `todo_date`, not `due_at` (L7).
 - **`late_policy` PATCH is admin-only** — 403 for teacher tokens (L4).

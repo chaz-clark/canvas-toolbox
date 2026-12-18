@@ -235,6 +235,10 @@ _Avoid_: Gate, unlock rule
 What a student must do with a module item (view it, mark it done, submit, or reach a score) for its module to count as complete.
 _Avoid_: Completion rule, completion requirement
 
+**Requirement mode**:
+Whether a student must meet all of a module's requirements or just one; Canvas's module settings call it "Complete all" or "Complete one". In a module's settings file it is `requirement_mode`, `"all"` or `"one"`.
+_Avoid_: Completion mode, requirement count
+
 **Page**:
 Ungraded course content, written in Canvas's editor.
 _Avoid_: Wiki page, content page
