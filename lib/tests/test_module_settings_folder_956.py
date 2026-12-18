@@ -58,6 +58,7 @@ class FakeCanvas:
         self.down = False      # Canvas doesn't answer reads
         self.omit_items = False  # #959: a module too large for include[]=items
         self.page_size = 0       # items per page when reading a module's items
+        self.refuse: set = set()  # paths Canvas refuses to give (403)
 
     def _item(self, iid):
         for m in self.mods.values():
@@ -71,6 +72,8 @@ class FakeCanvas:
         parts = path.strip("/").split("/")
         if self.down and method == "GET":
             raise canvas_sync._cr.requests.ConnectionError("down")
+        if method == "GET" and path in self.refuse:
+            return _R(403, {"errors": [{"message": "user not authorized"}]})
         if method == "PUT":
             form = list(kw.get("data") or [])
             self.sent.append((path, form))
@@ -103,6 +106,12 @@ class FakeCanvas:
             return r
         if path in ("/courses/29/settings", "/courses/29/late_policy"):
             return _R(200, {})
+        if path == "/courses/29/discussion_topics/8":
+            return _R(200, {"id": 8, "title": "Chat (fake)", "message": "<p>Chat</p>",
+                            "published": True})
+        if path == "/courses/29/assignments/7":
+            return _R(200, {"id": 7, "name": "Lab 1 (fake)", "description": "<p>Lab</p>",
+                            "points_possible": 10, "published": True})
         return _R(200, [])
 
     def _put_module(self, m, form):
