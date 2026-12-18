@@ -66,6 +66,7 @@ import _assign_to_cards  # #894: each item's Assign-to cards, students counted
 import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
+import _quiz_questions as _qq  # #996: a Classic Quiz's questions file
 from _course_rebind import (apply_rebind, index_target, plan_rebind,
                              summarize)
 
@@ -1195,6 +1196,95 @@ def _pull_quiz(course_id: str, quiz_id: int) -> Optional[dict]:
     }
 
 
+def _pull_quiz_questions(course_id: str, quiz_id) -> Optional[dict]:
+    """A Classic Quiz's questions and groups, as its questions file holds them (#996);
+    None when Canvas couldn't be read, so the file and its record stay as they were."""
+    global _LAST_GET_ERROR
+    _LAST_GET_ERROR = ""
+    questions = _get(f"/courses/{course_id}/quizzes/{quiz_id}/questions", {"per_page": 100})
+    if _LAST_GET_ERROR or not isinstance(questions, list):
+        return None
+    groups = _get(f"/courses/{course_id}/quizzes/{quiz_id}/groups", {"per_page": 100})
+    if _LAST_GET_ERROR or not isinstance(groups, dict):
+        return None
+    return _qq.file_data(quiz_id, questions, groups.get("quiz_groups") or [])
+
+
+_QUESTIONS_KEYS = ("questions_path", "questions_hash", "questions_canvas_hash")
+
+
+def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[dict],
+                     take_canvas: bool = False) -> None:
+    """Write a Classic Quiz's questions file from Canvas and record it on the quiz's
+    entry (#996). A questions file the course folder doesn't track yet was written by
+    hand: it's never overwritten unless asked (`take_canvas`). If its questions match
+    Canvas's it's tracked, with each question's Canvas id added; if not, it's left."""
+    qp = _qq.path_for(quiz_file)
+    if data is None:
+        for k in _QUESTIONS_KEYS:  # #964: keep its earlier record, if any
+            if k in prior:
+                entry[k] = prior[k]
+        print(f"      Couldn't read the questions of {quiz_file.name} from Canvas; "
+              f"its questions file is unchanged.")
+        return
+    canvas_text = json.dumps(data, indent=2, default=str)
+    out = canvas_text
+    if qp.exists() and prior.get("questions_path") != str(qp) and not take_canvas:
+        try:
+            local = json.loads(qp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            local = None
+        if not (isinstance(local, dict) and _qq.same_questions(local, data)):
+            print(f"      Kept the questions file you wrote: its questions differ from "
+                  f"Canvas's, so a refresh leaves it as it is. To take Canvas's questions, "
+                  f"refresh that file ({qp}; --pull {qp}).")
+            return
+        out = json.dumps({**{k: v for k, v in local.items() if k not in data}, **data},
+                         indent=2, default=str)
+        print(f"      The questions file you wrote matches Canvas's questions, so a refresh "
+              f"now keeps it up to date; each question's Canvas id was added to it ({qp}).")
+    qp.write_text(out, encoding="utf-8")
+    entry["questions_path"] = str(qp)
+    entry["questions_hash"] = _file_hash(qp)
+    entry["questions_canvas_hash"] = _text_hash(canvas_text)
+
+
+def _stray_questions(index: dict) -> list:
+    """(questions file, the file a refresh keeps up to date) for each questions file
+    holding a quiz whose questions are now kept elsewhere: left by a quiz renamed or
+    moved, or a second copy written by hand (#996)."""
+    kept = {str(m.get("canvas_id")): m["questions_path"] for m in index.get("files", {}).values()
+            if isinstance(m, dict) and m.get("type") == "Quiz" and m.get("questions_path")}
+    out = []
+    for f in sorted(COURSE_DIR.rglob("*" + _qq.SUFFIX)) if COURSE_DIR.is_dir() else []:
+        try:
+            qid = json.loads(f.read_text(encoding="utf-8")).get("canvas_quiz_id")
+        except (OSError, ValueError, AttributeError):
+            continue
+        home = kept.get(str(qid))
+        if home and home != str(f):
+            out.append((str(f), home))
+    return out
+
+
+def _print_stray_questions(index: dict) -> None:
+    stray = _stray_questions(index)
+    if stray:
+        print(f"\nNot kept up to date ({len(stray)} questions file(s)): its quiz's questions "
+              f"are kept in another file now, so changes made here aren't refreshed or sent. "
+              f"Move any edits into that file, then remove this one:")
+        for f, home in stray:
+            print(f"  ?  {f}  (kept in {home})")
+
+
+def _questions_changed(index: dict) -> list:
+    """Tracked questions files changed in the course folder since the last refresh."""
+    return [m["questions_path"] for m in index.get("files", {}).values()
+            if isinstance(m, dict) and m.get("questions_path")
+            and Path(m["questions_path"]).exists()
+            and _file_hash(Path(m["questions_path"])) != m.get("questions_hash")]
+
+
 def _read_assign_to_cards(course_id: str):
     """{(item type, content id): its Assign-to cards} for every assignment, quiz and
     graded discussion; None when Canvas couldn't be read, so nothing is recorded
@@ -1285,6 +1375,7 @@ def cmd_init(discard_local: bool = False) -> None:
             _unsaved.append(str(_course_file))
     except (OSError, ValueError):
         pass
+    _unsaved += _questions_changed(index_check)  # a quiz's questions file (#996)
     for _m in index_check.get("modules") or []:  # module settings not yet sent (#956)
         if isinstance(_m, dict) and module_settings_changed(_m):
             _unsaved.append(str(module_file(_m)))
@@ -1293,6 +1384,9 @@ def cmd_init(discard_local: bool = False) -> None:
         for fp in _unsaved:
             print(f"  M  {fp}")
         print("\n  If YOUR local edits should win → abort and run --update first, then --pull.")
+        if any(fp.endswith(_qq.SUFFIX) for fp in _unsaved):
+            print("  An update doesn't send a quiz's questions file yet: to keep its edits, "
+                  "copy it elsewhere before refreshing (#996).")
         print("  If CANVAS edits should win (you made changes in Canvas UI) → continue.")
         if discard_local:
             confirm = "y"
@@ -1302,6 +1396,9 @@ def cmd_init(discard_local: bool = False) -> None:
                   "files: their changes in the course folder (update Canvas with them "
                   "first), or Canvas's version (run the refresh again with --discard-local, "
                   "which replaces the course folder's changes) (#921).")
+            if any(fp.endswith(_qq.SUFFIX) for fp in _unsaved):
+                print("A quiz's questions file can't be sent by an update yet: to keep its "
+                      "changes, copy it elsewhere first (#996).")
             raise SystemExit(2)
         else:
             try:
@@ -1682,7 +1779,7 @@ def cmd_init(discard_local: bool = False) -> None:
                         encoding="utf-8",
                     )
 
-                    index["files"][str(filepath)] = {
+                    quiz_entry = {
                         "canvas_id": content_id,
                         "type": "Quiz",
                         "title": item_title,
@@ -1694,6 +1791,9 @@ def cmd_init(discard_local: bool = False) -> None:
                         "published": published,
                         "markdown_path": str(md_path),
                     }
+                    _write_questions(filepath, quiz_entry, prior_files.get(str(filepath)) or {},
+                                     _read(_pull_quiz_questions, course_id, content_id))
+                    index["files"][str(filepath)] = quiz_entry
                     _vprint(f"      [quiz] {filename}")
 
             elif item_type in METADATA_ONLY_TYPES:
@@ -1991,6 +2091,7 @@ def cmd_init(discard_local: bool = False) -> None:
         tracked_paths.add(index["syllabus"]["filepath"])
     tracked_paths.add(str(COURSE_DIR / "_course.json"))
     deleted = _cleanup_stale_files(COURSE_DIR, tracked_paths, meta_paths)
+    _print_stray_questions(index)  # a quiz renamed or moved leaves its old one (#996)
     moved_md = _move_aside_stale_markdown(prior_md, _markdown_paths(index["files"]))
     unindexed_md = _unindexed_markdown(index)
 
@@ -2709,6 +2810,15 @@ def cmd_status() -> None:
         return
     changed, missing, special = pending["changed"], pending["missing"], pending["special"]
     unindexed_md = _unindexed_markdown(index)
+    _print_stray_questions(index)
+    questions = _questions_changed(index)
+    if questions:  # #996: recorded, not sent yet
+        print(f"Questions changed in the course folder ({len(questions)} quiz(zes)); an "
+              f"update doesn't send a quiz's questions yet:")
+        for fp in questions:
+            print(f"  M  {fp}  [Quiz questions]")
+        if not changed and not missing and not special:
+            return
 
     if not changed and not missing and not special:
         if unindexed_md:
@@ -3975,6 +4085,27 @@ def cmd_pull(target: str):
         _save_index(index)
         print("  Course settings refreshed from Canvas.")
         return
+    if not matches and target.endswith(_qq.SUFFIX):
+        # A Classic Quiz's questions file refreshes on its own (#996), and replaces one
+        # written by hand: naming it is asking for Canvas's questions.
+        quizzes = {fp: m for fp, m in files.items() if isinstance(m, dict)
+                   and m.get("type") == "Quiz" and target in str(_qq.path_for(Path(fp)))}
+        for fp, m in quizzes.items():
+            print(f"Refreshing {_qq.path_for(Path(fp))} from Canvas...")
+            try:
+                data = _pull_quiz_questions(CANVAS_COURSE_ID, m.get("canvas_id"))
+            except _cr.requests.RequestException as exc:
+                print(f"  Canvas didn't answer ({type(exc).__name__}); local file unchanged")
+                continue
+            _write_questions(Path(fp), m, dict(m), data, take_canvas=True)
+            if data is not None:
+                print("  OK — local file updated from Canvas")
+        if quizzes:
+            _save_index(index)
+            _log_push(f"Canvas-side edit accepted: {target}", "",
+                      [str(_qq.path_for(Path(fp))) for fp in quizzes], direction="pull")
+            return
+
     if not matches:
         print(f"No tracked file matching: {target}")
         return

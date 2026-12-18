@@ -37,6 +37,14 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
   - **Tests:** a test shows each tag surviving the scrub with the default header.
 
 ### Added
+- **A Classic Quiz's questions file in the course folder (2.42.51, #996 ticket 7a, #914 item 7).**
+  - **A refresh writes `<quiz>.questions.json`** beside the quiz's file, in the format `canvas_quiz_questions` reads (`canvas_quiz_id`, `questions`, plus `groups`). Each question keeps its `id` and `quiz_group_id`. Answers use the names Canvas takes on create (`answer_text`, `answer_weight`, `answer_comments`…), not those it returns (`text`, `weight`, `comments`). `quiz_id`, `assessment_question_id`, `created_at` and `position` (L58) aren't written, so a refresh with nothing changed leaves the file as it was.
+  - **Tracked:** the quiz's index record gains `questions_path`, `questions_hash` and `questions_canvas_hash`. A full refresh warns before overwriting an edited one; `--status` lists it as not sent yet; `--pull <quiz>.questions.json` takes Canvas's. Canvas unreadable keeps the file and its record (#964). A course copy (`--rebind`) drops the old course's version.
+  - **A questions file written by hand is never overwritten:** if every field it holds, other than ids, equals Canvas's, it's tracked, with Canvas's ids added (so nothing the instructor wrote is replaced); if not, it's left and the refresh says so.
+  - **A questions file left behind** by a quiz renamed or moved, or a second copy for the same quiz, is named by the refresh and the status as not kept up to date.
+  - **Nothing is sent to Canvas.** An update sending the questions is ticket 7b.
+  - **Glossary:** "Questions file".
+  - **Tried on a local Canvas:** a fake quiz with five question types got its file; a second refresh left it unchanged; a local edit showed in status and stopped a full refresh; refreshing that file took Canvas's back.
 - **`course_quality_check --fix`: a date outside the term is changed through the course folder (2.42.49, #914 item 6).**
   - **No date was ever changed by this tool:** `--fix` only deletes duplicates, which stays direct because the course folder can't delete. Its date lines said "SKIP (date fix needs human decision)".
   - **Now each such line says where to change it:** "Not changed (the right date is your call): … Set <field> in its file in the course folder (<file>), then update Canvas (canvas_sync --update <file>)". An item in two modules names its other copies to refresh (`--pull`). An item the course folder doesn't hold, or another course's (`--master`), says to change it in Canvas.
