@@ -113,6 +113,10 @@ class FakeCanvas:
         for k, v in form:
             if k == "module[require_sequential_progress]":
                 m["require_sequential_progress"] = v == "true"
+            if k == "module[requirement_count]" and "requirement_count" in m:
+                # only a Canvas Career course's modules carry and take it (L62)
+                m["requirement_count"] = int(v) if v else None
+                m["requirement_type"] = "one" if v == "1" else "all"
 
     def _put_item(self, iid, form):
         it = self._item(iid)

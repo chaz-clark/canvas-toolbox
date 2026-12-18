@@ -543,6 +543,7 @@ def update_through_course_folder(root: Path, page: Path, allow_enrolled: bool) -
            "--update", str(page.relative_to(root))]
     if allow_enrolled:
         cmd.append("--allow-enrolled")
+    sys.stdout.flush()  # its output after ours, in order (#962)
     code = subprocess.run(cmd, cwd=root, check=False).returncode
     if code == 0 and _sent(root, page):
         return 0

@@ -252,10 +252,10 @@ tools:
   effect: canvas_content_write
   data_class: course_configuration
   approval: always
-  summary: "Sets module prerequisites and requirements, without touching any content."
+  summary: "Sets module prerequisites and requirements through the course folder; for another course, directly."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "An update from the course folder doesn't send module prerequisites or requirements."
+  canvas_route_why: "Its settings go through the course folder (#957), but renaming items and another course's settings are written directly."
 - id: grading-scheme-setup
   command: lib/tools/grading_scheme_setup.py
   effect: canvas_content_write

@@ -369,6 +369,7 @@ def choose_through_course_folder(root: Path, course_json: Path, course_id: str,
            "--update", str(course_json.relative_to(root))]
     if allow_enrolled:
         cmd.append("--allow-enrolled")
+    sys.stdout.flush()  # its output after ours, in order (#962)
     subprocess.run(cmd, cwd=root, check=False)
     after = _get(f"/courses/{course_id}")
     if not isinstance(after, dict) or not after.get("id"):

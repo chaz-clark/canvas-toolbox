@@ -50,7 +50,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `grading_scheme_setup.py` (course-build): Creates a grading scheme in Canvas and reads it back; makes it the course's scheme through the course folder.
 - `imscc_adjust_dates.py` (course-build): Moves every date in a Common Cartridge file by a number of days, for a new term.
 - `imscc_record.py` (course-build): Writes the course folder's edits back into its Common Cartridge file.
-- `module_settings_sync.py` (course-build): Sets module prerequisites and requirements, without touching any content.
+- `module_settings_sync.py` (course-build): Sets module prerequisites and requirements through the course folder; for another course, directly.
 - `module_structure_diff.py` (course-build): Shows where the Blueprint's and the Master's module prerequisites and requirements differ.
 - `new_quiz_crud_probe.py` (course-build): Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed.
 - `offline_import.py` (course-build): Brings a Common Cartridge export into the course folder for editing offline.

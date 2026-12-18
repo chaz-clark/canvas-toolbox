@@ -109,7 +109,16 @@ updates Canvas itself: a yes runs the update the usual way.
   unpublished: a change there can be overwritten when it's updated from the Blueprint.
   A per-student change (an accommodation) gets a note instead of a refusal.
 - `module_settings_sync`'s `--yes` skips only its typed confirmation; the course check
-  still runs (2.7.2).
+  still runs (2.7.2). In the course folder for its course, `--apply` writes the plan
+  into each matched module's `_module.json` and updates Canvas with it (#957). It
+  stops first, sending nothing, if those modules have settings changes not yet in
+  Canvas, if they were changed in Canvas since the last refresh, or if the folder
+  doesn't keep their settings yet (refresh first). A module whose update didn't fully
+  land gets Canvas's settings back in its file. It writes directly, and says why, for
+  the Blueprint or a Course Section, for modules the folder can't hold (two sharing a
+  folder, or a prerequisite title two modules share), and for renaming items
+  (`--rename-match`; refresh afterwards). "Complete one" -> "complete all" is made in
+  Canvas except in Canvas Career courses; the plan says so (#958).
 
 ## Dropped connections
 
@@ -314,7 +323,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `grading_scheme_setup.py` | Creates a grading scheme in Canvas and reads it back; makes it the course's scheme through the course folder. | directly in Canvas | yes |
 | `imscc_adjust_dates.py` | Moves every date in a Common Cartridge file by a number of days, for a new term. | doesn't | no |
 | `imscc_record.py` | Writes the course folder's edits back into its Common Cartridge file. | doesn't | no |
-| `module_settings_sync.py` | Sets module prerequisites and requirements, without touching any content. | directly in Canvas | yes |
+| `module_settings_sync.py` | Sets module prerequisites and requirements through the course folder; for another course, directly. | directly in Canvas | yes |
 | `module_structure_diff.py` | Shows where the Blueprint's and the Master's module prerequisites and requirements differ. | doesn't | no |
 | `new_quiz_crud_probe.py` | Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed. | directly in Canvas | yes |
 | `offline_import.py` | Brings a Common Cartridge export into the course folder for editing offline. | doesn't | no |
