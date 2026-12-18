@@ -82,7 +82,7 @@ tools:
   summary: "Replaces or lists a Classic Quiz's questions from a questions file in the course folder."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "An update from the course folder doesn't send a Classic Quiz's questions."
+  canvas_route_why: "It fills a quiz the course folder doesn't hold; a quiz the course folder holds gets its questions from an update instead."
 - id: clo-catalog-import
   command: lib/tools/clo_catalog_import.py
   effect: canvas_content_write

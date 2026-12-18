@@ -43,7 +43,7 @@ def test_the_file_uses_the_names_canvas_takes_and_keeps_ids():
     q = d["questions"][0]
     assert q["id"] == 40 and q["quiz_group_id"] is None
     assert q["answers"][1] == {"id": 1293, "answer_text": "Wrong (fake)", "answer_html": "",
-                               "answer_comments": "Not this one.", "answer_comments_html": "",
+                               "answer_comment": "Not this one.", "answer_comment_html": "",
                                "answer_weight": 0.0}
     for gone in ("quiz_id", "assessment_question_id", "created_at", "position"):
         assert gone not in q
@@ -121,7 +121,9 @@ def test_canvas_unreadable_keeps_the_file_and_its_record(tmp_path):
     assert qp.read_text() == "mine" and entry == prior
 
 
-def test_status_lists_an_edited_questions_file_as_not_sent(tmp_path, capsys, monkeypatch):
+def test_status_lists_an_edited_questions_file_as_waiting(tmp_path, capsys, monkeypatch):
+    """7b: an edited questions file is a change an update sends."""
+    monkeypatch.chdir(tmp_path)
     qp = tmp_path / "quiz-1.questions.json"
     qp.write_text("edited")
     quiz = tmp_path / "quiz-1.json"
@@ -130,11 +132,8 @@ def test_status_lists_an_edited_questions_file_as_not_sent(tmp_path, capsys, mon
                                    "questions_path": str(qp), "questions_hash": "old"}}}
     monkeypatch.setattr(cs, "_load_index", lambda: index)
     monkeypatch.setattr(cs, "_unindexed_markdown", lambda i: [])
-    monkeypatch.setattr(cs, "pending_changes", lambda i: {"changed": [], "missing": [],
-                                                          "special": []})
     cs.cmd_status()
-    out = capsys.readouterr().out
-    assert f"M  {qp}  [Quiz questions]" in out and "doesn't send a quiz's questions yet" in out
+    assert f"M  {qp}  [Quiz questions]" in capsys.readouterr().out
     assert cs._questions_changed(index) == [str(qp)]
 
 

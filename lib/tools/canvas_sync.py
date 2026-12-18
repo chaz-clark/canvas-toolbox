@@ -1210,7 +1210,8 @@ def _pull_quiz_questions(course_id: str, quiz_id) -> Optional[dict]:
     return _qq.file_data(quiz_id, questions, groups.get("quiz_groups") or [])
 
 
-_QUESTIONS_KEYS = ("questions_path", "questions_hash", "questions_canvas_hash")
+_QUESTIONS_KEYS = ("questions_path", "questions_hash", "questions_canvas_hash",
+                   "questions_format")
 
 
 def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[dict],
@@ -1247,6 +1248,7 @@ def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[d
     entry["questions_path"] = str(qp)
     entry["questions_hash"] = _file_hash(qp)
     entry["questions_canvas_hash"] = _text_hash(canvas_text)
+    entry["questions_format"] = _qq.FORMAT
 
 
 def _stray_questions(index: dict) -> list:
@@ -1275,6 +1277,147 @@ def _print_stray_questions(index: dict) -> None:
               f"Move any edits into that file, then remove this one:")
         for f, home in stray:
             print(f"  ?  {f}  (kept in {home})")
+
+
+def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> bool:
+    """Send a Classic Quiz's edited questions file, question by question (#996 7b):
+    change the edited questions, add new ones at the end, remove those taken out.
+    Each keeps its id. Checked first: the file is this quiz's, Canvas's questions
+    haven't changed since the last refresh (unless --overwrite names the file), and the
+    quiz isn't published (rebuilding it for students is 7c). Read back after. True
+    when Canvas has everything sent."""
+    qp = Path(entry["questions_path"])
+    label = str(qp)
+    print(f"  [Quiz questions] {label}")
+    try:
+        local = json.loads(qp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        local = None
+    if not isinstance(local, dict):
+        print("    Not tried: the file can't be read as JSON.")
+        run.setdefault("invalid", []).append(label)
+        return False
+    if str(local.get("canvas_quiz_id")) != str(entry.get("canvas_id")):
+        print(f"    Not tried: the file is for another quiz (canvas_quiz_id "
+              f"{local.get('canvas_quiz_id')}). Refresh it from Canvas (--pull {label}).")
+        run.setdefault("invalid", []).append(label)
+        return False
+    cid, qid = CANVAS_COURSE_ID, entry.get("canvas_id")
+    try:
+        quiz = _get(f"/courses/{cid}/quizzes/{qid}")
+        now = _pull_quiz_questions(cid, qid) if isinstance(quiz, dict) and quiz else None
+    except _cr.requests.RequestException:
+        now = None
+    if now is None:
+        print("    Not tried: Canvas couldn't be checked. Safe to run again.")
+        run["not_checked"].append(label)
+        return False
+    now_text = json.dumps(now, indent=2, default=str)
+    forced = False
+    for o in overwrite:
+        if Path(o).as_posix() == qp.as_posix():
+            used.add(o)
+            forced = True
+    p = _qq.plan(local, now)
+    if not (p["update"] or p["create"] or p["delete"] or p["problems"] or p["not_sent"]):
+        entry["questions_hash"] = _file_hash(qp)  # Canvas already has them
+        entry["questions_canvas_hash"] = _text_hash(now_text)
+        entry["questions_format"] = _qq.FORMAT
+        print("    Canvas already has these questions.")
+        return True
+    recorded = entry.get("questions_canvas_hash")
+    same_as_recorded = _text_hash(now_text) == recorded or (
+        entry.get("questions_format") != _qq.FORMAT  # recorded by 2.42.51
+        and _text_hash(json.dumps(_qq.format_1(now), indent=2, default=str)) == recorded)
+    if not same_as_recorded:
+        if not forced:
+            print("    Not tried: this quiz's questions were changed in Canvas since your last "
+                  f"refresh. Refresh them from Canvas (--pull {label}) and make your change "
+                  f"again, or run the update again with --overwrite {label} to replace "
+                  "Canvas's questions.")
+            run["changed"].append(label)
+            return False
+        print("    Sending anyway, replacing Canvas's questions, as asked (--overwrite).")
+    if p["problems"]:
+        for why in p["problems"]:
+            print(f"    Not tried: {why}")
+        run.setdefault("invalid", []).append(label)
+        return False
+    if isinstance(quiz, dict) and quiz.get("published"):
+        print("    Not tried: the quiz is published, and students keep the copy made when it "
+              "was published until it's rebuilt. Sending a published quiz's questions comes "
+              "with that rebuild (#996).")
+        run.setdefault("invalid", []).append(label)
+        return False
+
+    base = f"{CANVAS_BASE_URL}/api/v1/courses/{cid}/quizzes/{qid}/questions"
+    refused: list = []
+    created: list = []  # (the file's question, Canvas's new id)
+
+    def send(method, url, body=None):
+        try:
+            resp = _http(method, url, headers=_headers(), json=body, timeout=20)
+        except _cr.requests.RequestException as exc:
+            refused.append(f"Canvas didn't answer ({type(exc).__name__})")
+            return None
+        if resp.status_code >= 400:
+            refused.append(f"Canvas refused it: {resp.text[:200]}")
+            return None
+        return resp
+
+    for q in p["update"]:
+        send("PUT", f"{base}/{q['id']}", {"question": _qq.payload(q)})
+    for gone in p["delete"]:
+        send("DELETE", f"{base}/{gone}")
+    for q in p["create"]:
+        resp = send("POST", base, {"question": _qq.payload(q, with_group=True)})
+        made = resp.json() if resp is not None and resp.text else {}
+        if isinstance(made, dict) and made.get("id"):
+            created.append((q, made["id"]))
+    for why in refused:
+        print(f"    {why}")
+    for q, new_id in created:  # recorded even if something else failed: never created twice
+        q["id"] = new_id
+
+    try:
+        after = _pull_quiz_questions(cid, qid)
+    except _cr.requests.RequestException:
+        after = None
+    if after is None:
+        if created:
+            qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
+        print("    Unsure: sent, but Canvas couldn't be read back to confirm it. Check the "
+              "quiz in Canvas before sending it again.")
+        run["unsure"].append(label)
+        return False
+    have = {q.get("id"): q for q in after["questions"]}
+    missed = [q.get("question_name") or f"question {q.get('id')}"
+              for q in p["update"] + [c for c, _ in created]
+              if not _qq._same(_qq.question(q), have.get(q.get("id")))]
+    missed += [f"removing question {i}" for i in p["delete"] if i in have]
+    missed += [f"adding {q.get('question_name') or 'a new question'}"
+               for q in p["create"] if not q.get("id")]
+    after_text = json.dumps(after, indent=2, default=str)
+    entry["questions_canvas_hash"] = _text_hash(after_text)  # this update's doing (#992)
+    entry["questions_format"] = _qq.FORMAT
+    for why in p["not_sent"]:
+        print(f"    Not sent: {why}.")
+    if missed or refused or p["not_sent"]:
+        # The file keeps what wasn't sent, with the new questions' ids, so the next
+        # update tries only what's still different.
+        qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
+        if missed or refused:
+            print(f"    Not done: Canvas doesn't have {', '.join(missed) or 'all of it'}.")
+            run["failed"].append(label)
+            return False
+        print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
+              f"{len(p['delete'])} removed); the rest stays in the file.")
+        return True
+    qp.write_text(after_text, encoding="utf-8")  # everything landed: Canvas's version
+    entry["questions_hash"] = _file_hash(qp)
+    print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
+          f"{len(p['delete'])} removed)")
+    return True
 
 
 def _questions_changed(index: dict) -> list:
@@ -1384,9 +1527,6 @@ def cmd_init(discard_local: bool = False) -> None:
         for fp in _unsaved:
             print(f"  M  {fp}")
         print("\n  If YOUR local edits should win → abort and run --update first, then --pull.")
-        if any(fp.endswith(_qq.SUFFIX) for fp in _unsaved):
-            print("  An update doesn't send a quiz's questions file yet: to keep its edits, "
-                  "copy it elsewhere before refreshing (#996).")
         print("  If CANVAS edits should win (you made changes in Canvas UI) → continue.")
         if discard_local:
             confirm = "y"
@@ -1396,9 +1536,6 @@ def cmd_init(discard_local: bool = False) -> None:
                   "files: their changes in the course folder (update Canvas with them "
                   "first), or Canvas's version (run the refresh again with --discard-local, "
                   "which replaces the course folder's changes) (#921).")
-            if any(fp.endswith(_qq.SUFFIX) for fp in _unsaved):
-                print("A quiz's questions file can't be sent by an update yet: to keep its "
-                      "changes, copy it elsewhere first (#996).")
             raise SystemExit(2)
         else:
             try:
@@ -2811,14 +2948,6 @@ def cmd_status() -> None:
     changed, missing, special = pending["changed"], pending["missing"], pending["special"]
     unindexed_md = _unindexed_markdown(index)
     _print_stray_questions(index)
-    questions = _questions_changed(index)
-    if questions:  # #996: recorded, not sent yet
-        print(f"Questions changed in the course folder ({len(questions)} quiz(zes)); an "
-              f"update doesn't send a quiz's questions yet:")
-        for fp in questions:
-            print(f"  M  {fp}  [Quiz questions]")
-        if not changed and not missing and not special:
-            return
 
     if not changed and not missing and not special:
         if unindexed_md:
@@ -3420,6 +3549,9 @@ def _target_problem(target: str, index: dict) -> Optional[str]:
     for m in index.get("modules") or []:  # #956: a module's settings file
         if isinstance(m, dict) and m.get("settings") is not None and module_file(m).exists():
             items.append(str(module_file(m)))
+    items += [m["questions_path"] for m in index.get("files", {}).values()  # #996
+              if isinstance(m, dict) and m.get("questions_path")
+              and Path(m["questions_path"]).exists()]
     files = {f for f in items if _names_file(f, target)}
     meta = named.get(target)
     if meta and meta.get("filepath"):
@@ -3660,6 +3792,16 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             continue
         if _push_module_settings(entry, overwrite, used, run, module_ctx):
             pushed_course_level.append(f"Module settings ({entry.get('title')})")
+        _save_index(index)
+
+    # A Classic Quiz's questions file (#996)
+    for fp in _questions_changed(index):
+        if target and not _names(fp, target):
+            continue
+        entry = next(m for m in files.values() if isinstance(m, dict)
+                     and m.get("questions_path") == fp)
+        if _push_quiz_questions(entry, overwrite, used, run):
+            pushed_course_level.append(f"Quiz questions ({entry.get('title')})")
         _save_index(index)
 
     push_candidates = {}

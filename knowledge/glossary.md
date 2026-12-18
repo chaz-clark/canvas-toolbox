@@ -90,7 +90,7 @@ A Classic Quizzes store of questions in a course; a quiz's question group can dr
 _Avoid_: Quiz bank, question pool
 
 **Questions file**:
-A Classic Quiz's questions, in a file beside the quiz's own file in the course folder (`<quiz>.questions.json`). A refresh writes it; a questions file written by hand is kept unless it matches Canvas's questions or the instructor asks for Canvas's (#996).
+A Classic Quiz's questions, in a file beside the quiz's own file in the course folder (`<quiz>.questions.json`). A refresh writes it, and an update sends the questions edited in it, each keeping its id. A questions file written by hand is kept unless it matches Canvas's questions or the instructor asks for Canvas's (#996).
 _Avoid_: Question sidecar, quiz JSON
 
 ### Changing Canvas

@@ -14,6 +14,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Fixed
+- **A Classic Quiz answer's feedback from `canvas_quiz_questions` reaches Canvas (2.42.52, #999).** It was sent as `answer_comments`/`answer_comments_html`, the names in Canvas's API docs, which Canvas ignores (L64). It's now sent as `answer_comment`/`answer_comment_html`, and either spelling is read from the file. Tried on a local Canvas: both spellings read back.
 - **A course end date Canvas drops gets the right reason, and is tried again (2.42.50, #992).**
   - **The reason:** on a local Canvas, an update from a Teacher token with `restrict_enrollments_to_course_dates: false` kept the start date and cleared the end date (L63). `_push_course_dates` blamed the account setting `prevent_course_availability_editing_by_teachers`. When only `end_at` isn't kept, Canvas now has none (the account setting keeps the old one), and the course doesn't limit students to its dates, it now says to set that to true in `_course.json`. Any other date not kept still points to the account setting.
   - **Tried again:** after a send, the update records what Canvas holds for every field it sent, not only those that took (#952). So an end date Canvas cleared because of this update is sent again next time instead of being called a change made in Canvas.
@@ -37,6 +38,14 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
   - **Tests:** a test shows each tag surviving the scrub with the default header.
 
 ### Added
+- **An update sends a Classic Quiz's questions file (2.42.52, #996 ticket 7b, #914 item 7).**
+  - **Question by question (decision 1):** `canvas_sync --update` changes each edited question (`PUT`), removes each taken out of the file (`DELETE`), and adds each without an id at the end (`POST`). Each keeps its id. Then it reads them back. When everything landed, the file becomes Canvas's version, with the new questions' ids. Otherwise the file keeps what wasn't sent, with the ids of any added, so nothing is added twice.
+  - **Checked first:** the file is this quiz's (`canvas_quiz_id`); Canvas's questions haven't changed since the last refresh (#646; `--overwrite <file>` replaces them); no question id is repeated or missing from Canvas; a new question has a type and an existing group. A published quiz isn't sent yet (ticket 7c rebuilds it).
+  - **Not sent, and said (decision 2):** a change of order (L58), a change to a group, and moving a question into or out of a group.
+  - **Status, the update reminder and a one-file update** know the questions file (`[Quiz questions]`).
+  - **The file uses the names Canvas reads (L64):** `answer_comment`, `answer_match_left`, `answer_exact`, `answer_error_margin`…. Files written by 2.42.51, with `answer_comments`, `exact`, `margin`…, are read as aliases. Their recorded Canvas version is compared in that format (`questions_format`), so the first update after this isn't refused as changed in Canvas.
+  - **`canvas_quiz_questions --update` / `--clear`** refuse a questions file the course folder keeps up to date and point to the update, since they remove every question first.
+  - **Tried on a local Canvas:** a fake unpublished quiz had 2 questions changed, 1 added and 1 removed in one update. Answer feedback in both spellings landed. The status was clean after, and a second update sent nothing.
 - **A Classic Quiz's questions file in the course folder (2.42.51, #996 ticket 7a, #914 item 7).**
   - **A refresh writes `<quiz>.questions.json`** beside the quiz's file, in the format `canvas_quiz_questions` reads (`canvas_quiz_id`, `questions`, plus `groups`). Each question keeps its `id` and `quiz_group_id`. Answers use the names Canvas takes on create (`answer_text`, `answer_weight`, `answer_comments`…), not those it returns (`text`, `weight`, `comments`). `quiz_id`, `assessment_question_id`, `created_at` and `position` (L58) aren't written, so a refresh with nothing changed leaves the file as it was.
   - **Tracked:** the quiz's index record gains `questions_path`, `questions_hash` and `questions_canvas_hash`. A full refresh warns before overwriting an edited one; `--status` lists it as not sent yet; `--pull <quiz>.questions.json` takes Canvas's. Canvas unreadable keeps the file and its record (#964). A course copy (`--rebind`) drops the old course's version.

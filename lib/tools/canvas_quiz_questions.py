@@ -59,9 +59,13 @@ Notes:
       surface and are managed by the New Quiz sync workstream instead.
     - After pushing questions, Canvas recalculates points_possible on the quiz automatically.
     - Formatted feedback: use "incorrect_comments_html" / "correct_comments_html" /
-      "neutral_comments_html" (and "answer_comments_html" per answer). The plain
+      "neutral_comments_html" (and "answer_comment_html" per answer; the plural
+      "answer_comments_html" in Canvas's docs is read too, #999). The plain
       variants render escaped, so HTML in them shows up as literal tags.
     - student_view mode is designed for NGAI peer/QC agent workflows (Feature 2)
+    - A questions file the course folder keeps up to date (a refresh writes one beside
+      each Classic Quiz, #996) is sent by an update to Canvas, question by question;
+      --update and --clear refuse it, since they remove every question first.
 """
 
 import argparse
@@ -180,13 +184,16 @@ def _create_question(course_id: str, quiz_id: int, q: dict) -> dict:
     if "answers" in q and q["question_type"] != "essay_question":
         answers = []
         for a in q["answers"]:
+            # Canvas reads answer_comment(_html), singular; the plural its docs give is
+            # ignored, so either spelling in the file is sent as the singular (#999).
             ans = {
                 "answer_text":   a.get("answer_text", ""),
                 "answer_weight": a.get("answer_weight", 0),
-                "answer_comments": a.get("answer_comments", ""),
+                "answer_comment": a.get("answer_comment", a.get("answer_comments", "")),
             }
-            if a.get("answer_comments_html"):
-                ans["answer_comments_html"] = a["answer_comments_html"]
+            html = a.get("answer_comment_html") or a.get("answer_comments_html")
+            if html:
+                ans["answer_comment_html"] = html
             answers.append(ans)
         payload["question"]["answers"] = answers
     # Plain-text comments render ESCAPED in Canvas (tags show literally), so formatted
@@ -264,8 +271,31 @@ def cmd_list(file_path: str, mode: str = "instructor_view", emit_json: bool = Fa
         print()
 
 
+def _kept_by_course_folder(file_path: str) -> bool:
+    """True when the course folder keeps this questions file up to date (#996): an update
+    sends it question by question, so each keeps its id. Says so."""
+    import _folders
+    root = _folders.course_root()
+    try:
+        index = json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8")) if root else {}
+    except (OSError, ValueError):
+        return False
+    want = Path(file_path).resolve()
+    for meta in (index.get("files") or {}).values() if isinstance(index, dict) else []:
+        qp = meta.get("questions_path") if isinstance(meta, dict) else None
+        if qp and (root / qp).resolve() == want:
+            print(f"Nothing was sent. The course folder keeps this quiz's questions file up to "
+                  f"date, so update Canvas from it instead: it changes only the questions you "
+                  f"edited, and each keeps its id and its students' results "
+                  f"(canvas_sync --update {qp}). This tool removes every question first.")
+            return True
+    return False
+
+
 def cmd_clear(file_path: str, allow_enrolled: bool = False):
     _check_env()
+    if _kept_by_course_folder(file_path):
+        sys.exit(2)
     data = _load_file(file_path)
     quiz_id = data.get("canvas_quiz_id")
     course_id = str(data.get("course_id") or DEFAULT_COURSE_ID)
@@ -288,6 +318,8 @@ def cmd_clear(file_path: str, allow_enrolled: bool = False):
 
 def cmd_push(file_path: str, allow_enrolled: bool = False):
     _check_env()
+    if _kept_by_course_folder(file_path):
+        sys.exit(2)
     data = _load_file(file_path)
     quiz_id = data.get("canvas_quiz_id")
     course_id = str(data.get("course_id") or DEFAULT_COURSE_ID)
