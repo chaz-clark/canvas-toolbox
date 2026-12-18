@@ -736,9 +736,10 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
     if not module_ids:
         print("ERROR: --place requires at least one --module-id.")
         return 2
+    module_ids = list(dict.fromkeys(module_ids))  # a module named twice is placed once
 
     print(f"Place existing {kind}: {title}"
-          f"   ({'APPLYING' if apply else 'DRY RUN — pass --apply to write'})")
+          f"   ({'MAKING THE CHANGE' if apply else 'PREVIEW — add --apply to make the change'})")
     for module_id in module_ids:
         print(f"  module:          {module_id}")
 
@@ -774,16 +775,16 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
 
 
 def _preview_placement(course_id: str, kind: str, content_id, module_ids: list[str]) -> int:
-    """The dry run of --place: for each module, whether --apply would add the item or
+    """The preview of --place: for each module, whether --apply would add the item or
     it's already there, by the same check --apply uses (#838). Run again after
-    --apply, it's the read-back. 0 when every module was checked; 3 when one couldn't
+    --apply, it shows what landed. 0 when every module was checked; 3 when one couldn't
     be, so the preview isn't complete (nothing is changed either way)."""
     print()
     to_add, unchecked = 0, []
     for module_id in module_ids:
         try:
             there = item_in_module(course_id, module_id, kind, content_id)
-        except ReadFailed as e:  # a dry run: nothing has changed, so report and go on
+        except ReadFailed as e:  # a preview: nothing has changed, so report and go on
             print(f"  ? couldn't check module {module_id}: {e}")
             unchecked.append(module_id)
             continue

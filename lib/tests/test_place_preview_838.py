@@ -88,3 +88,9 @@ def test_a_module_the_preview_cant_check_makes_it_incomplete(canvas, monkeypatch
     assert rc == 3 and canvas.posts == []
     assert "couldn't check module 27" in out and "will add to module 28" in out
     assert "isn't complete" in out
+
+
+def test_a_module_named_twice_is_counted_once(canvas, monkeypatch, capsys):
+    rc, out = _place(monkeypatch, capsys, "Quiz 5 (fake)", "--module-id", "27")
+    assert out.count("will add to module 27") == 1
+    assert "--apply would make 2 placement(s)." in out
