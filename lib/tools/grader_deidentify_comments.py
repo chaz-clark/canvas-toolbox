@@ -84,6 +84,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 import requests
 import _canvas_retry as _cr  # retry through a dropped connection (#445, #616)
@@ -283,6 +284,16 @@ def fetch_submissions(base: str, headers: dict, cid: str, aid: int,
     return _get_paged(base, headers, f"/courses/{cid}/assignments/{aid}/submissions", params=params)
 
 
+def read_known_names(path: Path) -> list[str]:
+    """The names in a .known_names.txt, without its "#" header lines (grader_fetch
+    writes one). Read as names, "AI" and "py" were scrubbed out of the toolkit's own
+    disclosure tag (#984). No file: no names."""
+    if not path.exists():
+        return []
+    return [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()
+            if ln.strip() and not ln.lstrip().startswith("#")]
+
+
 def deidentify_submission_comments(
     submission_comments: list[dict],
     *,
@@ -397,10 +408,8 @@ def main() -> int:
         return 2
 
     namesfile = cd / ".known_names.txt"
-    roster: list[str] = []
-    if namesfile.exists():
-        roster = [ln.strip() for ln in namesfile.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    else:
+    roster = read_known_names(namesfile)
+    if not namesfile.exists():
         print(f"WARN: {namesfile} not found — peer-mention scrub will only catch email/path/secret patterns.",
               file=sys.stderr)
 
