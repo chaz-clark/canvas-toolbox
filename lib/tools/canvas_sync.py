@@ -58,7 +58,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, NoReturn, Optional
 
 import requests
 
@@ -1103,6 +1103,17 @@ def _check_env() -> None:
         sys.exit(1)
 
 
+def _refresh_stop(what: str, status: int, why: Optional[dict] = None) -> NoReturn:
+    """Stop a refresh before it writes anything, with the reason (#925, #964)."""
+    reason = {401: "The Canvas token was refused: enter a new one with "
+                   "cb_enter_token.py --popup",
+              403: "This Canvas account isn't allowed to read this course",
+              **(why or {})}.get(status, "Check the connection and try again in a minute")
+    print(f"⛔ Canvas didn't give me {what}{f' (HTTP {status})' if status else ''}, "
+          f"so nothing was refreshed and the course folder wasn't changed. {reason}.")
+    sys.exit(2)
+
+
 def cmd_init(discard_local: bool = False) -> None:
     """Pull the full course down into course/ folder. `discard_local`: the instructor
     said Canvas's version wins for files with local changes not yet in Canvas (#921)."""
@@ -1173,6 +1184,8 @@ def cmd_init(discard_local: bool = False) -> None:
     # #672: the Markdown pages earlier pulls wrote, to move aside any whose item is gone
     prior_md = _markdown_paths(index.get("files", {}))
     prior_files = dict(index.get("files", {}))  # #964: kept for an item Canvas won't give
+    prior_items = {it.get("module_item_id"): it for m in index.get("modules", [])
+                   for it in m.get("items", []) if it.get("module_item_id")}
     index["files"] = {}  # rebuild from scratch — removes stale entries from renames/deletes
     index["modules"] = []  # rebuilt fresh each init
     # METADATA_ONLY_TYPES sidecars written this run. Canvas-backed but not
@@ -1189,18 +1202,36 @@ def cmd_init(discard_local: bool = False) -> None:
     # Course metadata + Syllabus
     global _LAST_GET_STATUS
     _LAST_GET_STATUS = 0  # this read's status, not an earlier one's
-    course = _get(f"/courses/{course_id}?include[]=syllabus_body")
+    try:
+        course = _get(f"/courses/{course_id}?include[]=syllabus_body")
+    except _cr.requests.RequestException:
+        course = None
     if not isinstance(course, dict) or not course.get("id"):
         # Nothing is written before this read, so stopping here leaves the folder as it was (#925).
-        status = _LAST_GET_STATUS
-        why = {401: "The Canvas token was refused: enter a new one with "
-                    "cb_enter_token.py --popup",
-               403: "This Canvas account isn't allowed to read this course",
-               404: "Canvas has no course with this number: check CANVAS_COURSE_ID in .env"
-               }.get(status, "Check the connection and try again in a minute")
-        print(f"⛔ Canvas didn't give me the course{f' (HTTP {status})' if status else ''}, "
-              f"so nothing was refreshed and the course folder wasn't changed. {why}.")
-        sys.exit(2)
+        _refresh_stop("the course", _LAST_GET_STATUS, {
+            404: "Canvas has no course with this number: check CANVAS_COURSE_ID in .env"})
+    # Modules, read before anything is written (#964): a module list or a module's items
+    # Canvas didn't give would look empty, and the cleanup below would remove their copies.
+    _LAST_GET_STATUS = 0
+    try:
+        modules = _get(f"/courses/{course_id}/modules",
+                       params={"per_page": 50, "include[]": "items"})
+    except _cr.requests.RequestException:
+        modules = None
+    if _LAST_GET_STATUS or not isinstance(modules, list):
+        _refresh_stop("the course's modules", _LAST_GET_STATUS)
+    for mod in modules:
+        if "items" not in mod and mod.get("items_count"):
+            # #959: Canvas leaves out the items of a module with more than 100.
+            _LAST_GET_STATUS = 0
+            try:
+                mod["items"] = _get(f"/courses/{course_id}/modules/{mod['id']}/items",
+                                    params={"per_page": 100})
+            except _cr.requests.RequestException:
+                mod["items"] = None
+            if _LAST_GET_STATUS or not isinstance(mod["items"], list):
+                _refresh_stop(f"the items of the module {mod.get('name', mod['id'])!r}",
+                              _LAST_GET_STATUS)
     COURSE_DIR.mkdir(exist_ok=True)
     COURSE_SRC_DIR.mkdir(exist_ok=True)
     _folders.folder("instructor").mkdir(exist_ok=True)
@@ -1305,17 +1336,16 @@ def cmd_init(discard_local: bool = False) -> None:
         (COURSE_DIR / "_outcomes.json").write_text(json.dumps(outcomes, indent=2), encoding="utf-8")
         _vprint(f"  [outcomes] _outcomes.json ({len(outcomes)} outcomes)")
 
-    # Modules
-    _LAST_GET_STATUS = 0
-    modules = _get(f"/courses/{course_id}/modules", params={"per_page": 50, "include[]": "items"})
-    if _LAST_GET_STATUS or not isinstance(modules, list):
-        # #964: a refused read isn't a course with no modules; the cleanup below would
-        # remove every module's copy in the course folder.
-        print(f"⛔ Canvas didn't give the course's modules (HTTP {_LAST_GET_STATUS}), so the "
-              "refresh stopped before changing any module's folder; nothing was removed. "
-              "Try again in a minute.")
-        raise SystemExit(2)
-    unread: list = []  # items Canvas wouldn't give: their copies are kept (#964)
+    # Modules (read above, #964)
+    kept: list = []      # items Canvas didn't give: their earlier copies are kept (#964)
+    not_yet: list = []   # ... and ones with no earlier copy to keep
+
+    def _read(pull, *args):
+        """An item's read; None when Canvas didn't give it or didn't answer (#964)."""
+        try:
+            return pull(*args)
+        except _cr.requests.RequestException:
+            return None
     item_cards = _read_assign_to_cards(course_id)  # #894
     print(f"Pulling {len(modules)} modules...")
     # #956: a module's prerequisites are kept by title; Canvas gives their ids.
@@ -1323,10 +1353,6 @@ def cmd_init(discard_local: bool = False) -> None:
 
     for mod in modules:
         mod_title = mod.get("name", f"module-{mod['id']}")
-        if "items" not in mod and mod.get("items_count"):
-            # #959: Canvas leaves out the items of a module with more than 100.
-            mod["items"] = _get(f"/courses/{course_id}/modules/{mod['id']}/items",
-                                params={"per_page": 100})
         mod_slug = _slug(mod_title)
         mod_dir = COURSE_DIR / mod_slug
         mod_dir.mkdir(exist_ok=True)
@@ -1371,7 +1397,7 @@ def cmd_init(discard_local: bool = False) -> None:
             if item_type == "Page" and page_url:
                 filename = f"{item_slug}.html"
                 filepath = mod_dir / filename
-                body = _pull_page(course_id, page_url)
+                body = _read(_pull_page, course_id, page_url)
                 if body is not None:
                     filepath.write_text(body, encoding="utf-8")
                     for fid in _extract_file_refs(body):
@@ -1407,7 +1433,7 @@ def cmd_init(discard_local: bool = False) -> None:
             elif item_type == "Assignment" and content_id:
                 filename = f"{item_slug}.json"
                 filepath = mod_dir / filename
-                data = _with_cards(_pull_assignment(course_id, content_id), item_cards,
+                data = _with_cards(_read(_pull_assignment, course_id, content_id), item_cards,
                                    "Assignment", content_id)
                 if data:
                     filepath.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
@@ -1448,7 +1474,7 @@ def cmd_init(discard_local: bool = False) -> None:
 
                     # Pull New Quiz sidecar (settings + items) via /api/quiz/v1/
                     if entry_type == "NewQuiz":
-                        sidecar = _pull_new_quiz_sidecar(course_id, content_id)
+                        sidecar = _read(_pull_new_quiz_sidecar, course_id, content_id)
                         if sidecar:
                             sidecar_path = mod_dir / f"{item_slug}.newquiz.json"
                             sidecar_path.write_text(json.dumps(sidecar, indent=2, default=str), encoding="utf-8")
@@ -1459,6 +1485,11 @@ def cmd_init(discard_local: bool = False) -> None:
                                 _item_text("newquiz_sidecar", sidecar))  # #646
                             _vprint(f"      [newquiz sidecar] {sidecar_path.name}")
                         else:
+                            # #964: keep the questions file's earlier record, if any
+                            for k in ("quiz_engine", "settings_path", "sidecar_hash",
+                                      "sidecar_canvas_hash"):
+                                if k in prior_files.get(str(filepath), {}):
+                                    index_entry[k] = prior_files[str(filepath)][k]
                             _vprint(f"      [newquiz sidecar] skipped — API inaccessible for {item_title}")
 
                     index["files"][str(filepath)] = index_entry
@@ -1467,7 +1498,7 @@ def cmd_init(discard_local: bool = False) -> None:
             elif item_type == "Discussion" and content_id:
                 filename = f"{item_slug}.json"
                 filepath = mod_dir / filename
-                data = _with_cards(_pull_discussion(course_id, content_id), item_cards,
+                data = _with_cards(_read(_pull_discussion, course_id, content_id), item_cards,
                                    "Discussion", content_id)
                 if data:
                     filepath.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
@@ -1506,7 +1537,7 @@ def cmd_init(discard_local: bool = False) -> None:
             elif item_type == "Quiz" and content_id:
                 filename = f"{item_slug}.json"
                 filepath = mod_dir / filename
-                data = _with_cards(_pull_quiz(course_id, content_id), item_cards,
+                data = _with_cards(_read(_pull_quiz, course_id, content_id), item_cards,
                                    "Quiz", content_id)
                 if data:
                     filepath.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
@@ -1558,14 +1589,25 @@ def cmd_init(discard_local: bool = False) -> None:
                 item_record["filename"] = filename
                 _vprint(f"      [meta] {filename}")
 
+            kept_path = None
             if item_type in ("Page", "Assignment", "Discussion", "Quiz") and filepath \
                     and not item_record["filename"]:
                 # #964: Canvas didn't give it. Keep its copy and its record as they were,
-                # so the cleanup below doesn't remove what Canvas still has.
-                unread.append(str(filepath))
-                if str(filepath) in prior_files:
-                    index["files"][str(filepath)] = prior_files[str(filepath)]
-                    item_record["filename"] = filepath.name
+                # so the cleanup below doesn't remove what Canvas still has. Found by its
+                # module item, in case Canvas renamed it since.
+                old = next((fp for fp, r in prior_files.items()
+                            if r.get("module_item_id") == item_canvas_id), None)
+                if old:
+                    index["files"][old] = prior_files[old]
+                    kept_path = Path(old)
+                    item_record["filename"] = kept_path.name
+                    if page_url:
+                        item_record["page_url"] = page_url
+                    _item_dates = {k: v for k, v in (prior_items.get(item_canvas_id) or {}).items()
+                                   if k in ("due_at", "lock_at", "unlock_at")}
+                    kept.append(old)
+                else:
+                    not_yet.append(str(filepath))
 
             items_meta.append(item_record)
 
@@ -1577,7 +1619,8 @@ def cmd_init(discard_local: bool = False) -> None:
                 "title": item_title,
                 "position": item.get("position"),
                 "published": published,
-                "filepath": str(mod_dir / item_record["filename"]) if item_record.get("filename") else None,
+                "filepath": str(kept_path) if kept_path else (
+                    str(mod_dir / item_record["filename"]) if item_record.get("filename") else None),
                 **_item_dates,
             })
 
@@ -1613,10 +1656,15 @@ def cmd_init(discard_local: bool = False) -> None:
                   "aren't kept in the course folder. Change them in Canvas, or give the "
                   "modules titles that differ by more than punctuation.")
 
-    if unread:
-        print(f"  Canvas didn't give {len(unread)} item(s); their copies in the course "
-              "folder were kept as they were. Refresh again later to bring them up to date:")
-        for fp in unread[:10]:
+    if kept:
+        print(f"  Canvas didn't give {len(kept)} item(s), so their copies in the course "
+              "folder were kept as they were. Refresh again once Canvas gives them:")
+        for fp in kept[:10]:
+            print(f"    {fp}")
+    if not_yet:
+        print(f"  Canvas didn't give {len(not_yet)} item(s) the course folder has no copy "
+              "of yet. Refresh again once Canvas gives them:")
+        for fp in not_yet[:10]:
             print(f"    {fp}")
     # Remove local files that no longer exist in Canvas (renames, deletes)
     stale = set(prior_hashes) - set(index["files"]) - {

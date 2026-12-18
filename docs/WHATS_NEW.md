@@ -13,7 +13,7 @@ counted, not listed. The full record is CHANGELOG.md.
 -->
 
 ## 2.42.40
-- A refresh no longer removes the course folder's copy of something Canvas still has. If Canvas won't give the course's modules, the refresh stops and changes no module's folder. If Canvas won't give one item, its copy is kept as it was and the refresh lists it.
+- A refresh no longer removes the course folder's copy of something Canvas still has. If Canvas doesn't give the course's modules, or the connection drops while reading them, the refresh stops and leaves the course folder as it was. If Canvas doesn't give one item, its copy is kept as it was and the refresh lists it.
 
 ## 2.42.39
 - The module-settings tool (prerequisite chain and requirements) now changes your course through the course folder: it writes its plan into each module's settings file, and the course's update sends it and checks Canvas kept it. It stops before asking you, and before changing anything, if those modules have changes not yet in Canvas or were changed in Canvas since the last refresh. If Canvas doesn't keep part of it, the module's settings file goes back to what Canvas has, so nothing is left waiting. For the Blueprint or a Course Section it still changes Canvas directly, and says so.
