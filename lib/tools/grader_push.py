@@ -1394,13 +1394,28 @@ _CANT_TELL_POSTED = ("\n⚠️  Couldn't read the submissions from Canvas, so I 
                      "students see these comments at once (already posted).")
 
 
+# How a .push_log.md line names its assignment: the wording since 2.12.4, or the older one.
+_LOGGED_ON = "(?:pushed to|updated on) assignment"
+
+
+def roster_users_logged(text: str, assignment_id) -> set:
+    """User ids the push log records a comment by user id for, on this assignment.
+
+    One challenge folder's log can hold several assignments (#954), so a comment
+    on another assignment never counts. The line is `- roster-UID: comment ID
+    updated on assignment AID`; the older wording from before 2.12.4 is read too."""
+    return set(re.findall(
+        rf"^- roster-(\S+): comment \S+ {_LOGGED_ON} {re.escape(str(assignment_id))}\b",
+        text, re.M))
+
+
 def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -> int:
     """--roster-csv: post comment-only to students BY user_id — reaches non-submitters
     (a 0 / no-submission student whose empty submission object still accepts a comment).
     The file-keyed push can't see them (no submission file → no .review.csv row). Grade
     untouched; disclosure tag applied; the grade_guardian pop-up gates the write (it's a
-    comment update with --update). Idempotent: a user already in the log is skipped unless
-    --force, so re-runs don't stack a second comment."""
+    comment update with --update). Idempotent: a user the log records for this assignment
+    is skipped unless --force, so re-runs don't stack a second comment."""
     path = Path(args.roster_csv)
     if not path.is_file():
         print(f"⛔ --roster-csv not found: {path}", file=sys.stderr)
@@ -1413,13 +1428,11 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
     log = challenge / ".push_log.md"
     already: set[str] = set()
     if log.is_file() and not args.force:
-        for ln in log.read_text(encoding="utf-8").splitlines():
-            m = re.match(r"- roster-(\S+): comment ", ln)
-            if m:
-                already.add(m.group(1))
+        already = roster_users_logged(log.read_text(encoding="utf-8"), args.assignment_id)
     todo = [(u, c) for u, c in pairs if u not in already]
     skipped = len(pairs) - len(todo)
-    tail = f", {skipped} already logged (--force to re-post)" if skipped else ""
+    tail = (f", {skipped} already logged on this assignment (--force to re-post)"
+            if skipped else "")
     print(f"Roster comment-only update → assignment {args.assignment_id}: "
           f"{len(todo)} to post{tail}.")
     for uid, comment in todo:
@@ -1546,7 +1559,7 @@ def keys_pushed_in_log(text: str, assignment_id) -> set:
     `- KEY: grade <grade> pushed to assignment AID` (before v0.60.0).
     Comment, HELD and comment-only lines are not grade pushes."""
     return set(re.findall(
-        rf"^- (\S+): grade (?:\S+ → )?\S+ (?:pushed to|updated on) assignment {re.escape(str(assignment_id))}\b",
+        rf"^- (\S+): grade (?:\S+ → )?\S+ {_LOGGED_ON} {re.escape(str(assignment_id))}\b",
         text, re.M))
 
 

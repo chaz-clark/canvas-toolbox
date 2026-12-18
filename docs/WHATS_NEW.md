@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.37
+- A comment sent to a student by user id on one assignment no longer stops a new comment to that student on another assignment sent from the same grading folder. Only a comment already sent on the same assignment is skipped, and the message says so.
+
 ## 2.42.36
 - The course's grading scheme is now chosen through the course folder, like the course's dates and late policy. Change it in the course settings file, or ask for a new scheme to be made the course default, and the course's update sends it and checks that Canvas took it. If Canvas doesn't take it, you're told why.
 
