@@ -111,11 +111,12 @@ Exit codes:
   0  created (or already exists by exact title) and verified; published, or already
      published; or a preview
   1  Canvas did not apply the write, read-back disagreed, no item or more than one
-     item has the title (--publish), it is unsure whether the change landed, or a
+     item has the title (--publish, --place), it is unsure whether the change landed, or a
      module's items couldn't be read, so placing it there was Not tried (#839)
   2  configuration / validation error
   3  Canvas didn't give a list a title lookup needed (it refused or didn't answer),
-     so the run stopped before changing anything: never read as "none found" (#839)
+     so the run stopped before changing anything: never read as "none found" (#839);
+     or a --place preview couldn't check a module, so it isn't complete (#838)
 """
 from __future__ import annotations
 
@@ -206,6 +207,11 @@ def _get(endpoint: str) -> dict | list | None:
         return resp.json()
     except Exception:
         return None
+
+
+def _plural(kind: str) -> str:
+    """'quizzes', 'pages', 'assignment groups': a kind in plain words, plural."""
+    return {"quiz": "quizzes", "assignment_group": "assignment groups"}.get(kind, f"{kind}s")
 
 
 def _list_words(endpoint: str) -> str:
@@ -730,9 +736,10 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
     if not module_ids:
         print("ERROR: --place requires at least one --module-id.")
         return 2
+    module_ids = list(dict.fromkeys(module_ids))  # a module named twice is placed once
 
     print(f"Place existing {kind}: {title}"
-          f"   ({'APPLYING' if apply else 'DRY RUN — pass --apply to write'})")
+          f"   ({'MAKING THE CHANGE' if apply else 'PREVIEW — add --apply to make the change'})")
     for module_id in module_ids:
         print(f"  module:          {module_id}")
 
@@ -740,23 +747,60 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
                   mode="write" if apply else "read",
                   allow_override=allow_enrolled, label="shell-create target")
 
-    existing = find_existing(course_id, kind, title)
-    if not existing:
+    id_field = _KIND_ID_FIELD.get(kind, "id")
+    matches = find_all_by_title(course_id, kind, title)
+    if not matches:
         print(f"\nERROR: no existing {kind} titled {title!r} found in course {course_id}.")
         return 1
-    id_field = _KIND_ID_FIELD.get(kind, "id")
+    if len(matches) > 1:
+        # #838: placing changes what students see in a module, so a title two items
+        # share stops the run, as --publish does, instead of picking the first.
+        print(f"\nStopped: {len(matches)} {_plural(kind)} are titled {title!r} "
+              f"({', '.join(str(m.get(id_field)) for m in matches)}). Rename one in "
+              "Canvas so the title is unique, then run again. Nothing was placed.")
+        return 1
+    existing = matches[0]
     ident = existing[id_field]
     print(f"\n  found existing {kind} ({id_field} {ident})")
 
     if not apply:
-        print("\nRe-run with --apply to place it.")
-        return 0
+        return _preview_placement(course_id, kind, ident, module_ids)
 
     ok = place_in_modules(course_id, kind, ident, title, module_ids)
     if not ok:
         return 1
     print(f"\nNext: run `uv run python lib/tools/canvas_sync.py --pull` to track this "
           f"{kind} locally like everything else canvas_sync manages.")
+    return 0
+
+
+def _preview_placement(course_id: str, kind: str, content_id, module_ids: list[str]) -> int:
+    """The preview of --place: for each module, whether --apply would add the item or
+    it's already there, by the same check --apply uses (#838). Run again after
+    --apply, it shows what landed. 0 when every module was checked; 3 when one couldn't
+    be, so the preview isn't complete (nothing is changed either way)."""
+    print()
+    to_add, unchecked = 0, []
+    for module_id in module_ids:
+        try:
+            there = item_in_module(course_id, module_id, kind, content_id)
+        except ReadFailed as e:  # a preview: nothing has changed, so report and go on
+            print(f"  ? couldn't check module {module_id}: {e}")
+            unchecked.append(module_id)
+            continue
+        if there:
+            print(f"  already in module {module_id}")
+        else:
+            print(f"  will add to module {module_id}")
+            to_add += 1
+    print(f"\n--apply would make {to_add} placement(s)"
+          + (f"; {len(unchecked)} module(s) couldn't be checked, so this preview isn't "
+             "complete. Nothing was changed. Run it again once Canvas answers."
+             if unchecked else "."))
+    if unchecked:
+        return 3
+    if to_add:
+        print("Re-run with --apply to place it.")
     return 0
 
 
@@ -945,7 +989,7 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
         print(f"\nNo {kind} titled {title!r} in course {course_id}.{hint}")
         return 1
     if len(matches) > 1:
-        print(f"\nStopped: {len(matches)} {kind}s are titled {title!r} "
+        print(f"\nStopped: {len(matches)} {_plural(kind)} are titled {title!r} "
               f"({', '.join(str(m.get(id_field)) for m in matches)}). Rename one in "
               "Canvas so the title is unique, then run again. Nothing was published.")
         return 1

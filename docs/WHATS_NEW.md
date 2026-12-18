@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.43
+- Previewing a placement of an existing item into modules now says, for each module, whether the item will be added or is already there. Run the preview again after placing it to see what landed. If two items share the title, the tool stops and names them instead of picking one.
+
 ## 2.42.42
 - Creating, placing or publishing an item by its title now finds it in a course with more than 100 items of that kind. If Canvas doesn't give the list it needs to check, the tool stops before changing anything instead of treating the item as missing.
 

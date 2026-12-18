@@ -458,7 +458,8 @@ def _run_place(monkeypatch, argv, existing=None, in_module=False, post_ok=True):
     monkeypatch.setattr(sc, "CANVAS_API_TOKEN", "t")
     monkeypatch.setattr(sc, "CANVAS_BASE_URL", "https://x")
     monkeypatch.setattr(sc.guard, "enforce", lambda **k: None)
-    monkeypatch.setattr(sc, "find_existing", lambda cid, kind, title: existing)
+    monkeypatch.setattr(sc, "find_all_by_title",
+                        lambda cid, kind, title: [existing] if existing else [])
     monkeypatch.setattr(sc, "item_in_module", lambda *a: in_module)
 
     def fake_post(ep, form):
