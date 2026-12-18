@@ -37,6 +37,18 @@ Two completion-gate policies (--policy):
 Matching is by title slug across courses, never by ID (AGENTS.md Rule 2).
 Module/item writes are form-encoded (AGENTS.md External System Lessons).
 
+Where it writes (#957): run in the course folder for the target course, --apply
+writes the plan into the matched modules' _module.json files and sends each with the
+course's update (canvas_sync --update), which checks Canvas first and reads the
+settings back (#956). It stops first, sending nothing, if those modules have other
+changes not yet in Canvas, or if the course folder doesn't keep their settings yet.
+For another course (the Blueprint, a Course Section) it writes directly. Renaming
+items (--rename-match) is always direct: item titles aren't sent from the folder.
+
+"Complete one" -> "complete all" (#958): Canvas's API reads requirement_count only
+in Canvas Career courses, so in most courses it can't make this change; the plan
+says so, and only the read-back says whether Canvas kept it.
+
 Usage:
     uv run python tools/module_settings_sync.py                          # --plan, chain-complete (default)
     uv run python tools/module_settings_sync.py --policy graded-work-only
@@ -47,13 +59,17 @@ Usage:
 
 import argparse
 from _write_flag import add_write_flag  # #585: flags that change Canvas
+import json
 import os
 import re
+import subprocess
 import sys
+from pathlib import Path
 
 import requests
 
 import canvas_course_guard as guard
+import _folders
 
 from __toolbox_version__ import __version__
 
@@ -283,8 +299,10 @@ def build_plan(policy: str, target: str, prefix: str, rename_match: str):
         prereq_change = (cur_prereqs != want_prereqs, cur_prereqs, want_prereqs,
                          prior["name"] if prior else None)
 
-        # Canvas: requirement_count == 1 => complete ONE; null => complete ALL.
-        req_count_change = m.get("requirement_count") == 1
+        # "Complete one": requirement_type "one". Canvas gives requirement_count only
+        # in Canvas Career courses, so it alone missed most courses (#958).
+        req_count_change = (m.get("requirement_type") == "one"
+                            or m.get("requirement_count") == 1)
 
         item_actions = []
         for it in m["_items"]:
@@ -359,7 +377,9 @@ def print_plan(result):
         else:
             print(f"  prereq OK ({cur or 'none'})")
         if p["req_count"]:
-            print("  REQUIREMENT MODE: 'complete one' -> 'complete all'")
+            print("  REQUIREMENT MODE: 'complete one' -> 'complete all'. In most courses "
+                  "Canvas lets only the module's settings in Canvas change this; it's sent, "
+                  "and the check after says whether Canvas kept it (#958).")
             total += 1
         else:
             print("  requirement mode OK (complete all)")
@@ -403,9 +423,10 @@ def apply_plan(result):
             sc, body = _put_form(f"/courses/{cid}/modules/{mid}",
                                  {"module[requirement_count]": ""})
             ok = sc < 400
-            applied += ok
             failed += not ok
-            print(f"[{m['name']}] requirement mode {'OK' if ok else 'FAIL ' + body}")
+            # Canvas answers 200 and may ignore it (#958, L62): only the check below counts.
+            print(f"[{m['name']}] requirement mode "
+                  f"{'sent; checked below' if ok else 'FAIL ' + body}")
         for a in p["items"]:
             iid = a["item_id"]
             # SET: send the [type] subkey. REMOVE: send the whole
@@ -422,15 +443,99 @@ def apply_plan(result):
                   f"{'OK' if ok else 'FAIL ' + body}")
     print("\n" + "=" * 72)
     print(f"Applied {applied}, failed {failed}. Re-verifying...")
+    verify_plan(result, failed)
 
-    # Verify by rebuilding the plan — zero remaining changes == success.
+
+def verify_plan(result, failed: int = 0) -> bool:
+    """Read Canvas again and rebuild the plan: nothing left to change is success."""
     verify = build_plan(result["policy"], result["target"],
                         result["prefix"], result["rename_match"])
     remaining = print_plan(verify)
     if remaining == 0 and failed == 0:
         print("VERIFIED: target module settings now match the policy.")
-    else:
-        print("INCOMPLETE: re-run --plan and inspect the remaining items above.")
+        return True
+    print("INCOMPLETE: re-run --plan and inspect the remaining items above.")
+    if any(p["req_count"] for p in verify["plan"]):
+        print('A module is still "complete one": change it to "complete all" in Canvas, '
+              "in the module's settings (the API can't in most courses, #958).")
+    return False
+
+
+def course_folder(course_id: str) -> Path | None:
+    """The course folder when this runs in the one for `course_id`: there the plan
+    goes through it (#957). None outside a course folder, or for another course."""
+    root = _folders.course_root()
+    if not root or os.environ.get("CANVAS_COURSE_ID", "").strip() != str(course_id):
+        return None
+    return root
+
+
+def _planned(result) -> list:
+    return [p for p in result["plan"] if p["prereq"][0] or p["req_count"] or p["items"]]
+
+
+def folder_problem(result, root: Path) -> str | None:
+    """Why the plan can't go through the course folder, checked before anything is
+    written or sent: a matched module whose settings the folder doesn't keep yet, an
+    item missing from its file, or other changes not yet in Canvas (#957)."""
+    from _sync_state import module_settings_changed
+    try:
+        index = json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        index = {}
+    by_id = {e.get("canvas_id"): e for e in index.get("modules") or [] if isinstance(e, dict)}
+    for p in _planned(result):
+        m = p["module"]
+        e = by_id.get(m["id"])
+        if not e or not isinstance(e.get("settings"), dict):
+            return (f'The course folder doesn\'t keep the settings of "{m["name"]}" yet. '
+                    "Refresh the course from Canvas, then run this again.")
+        path = root / e["module_file"]
+        if module_settings_changed(dict(e, module_file=str(path))):
+            return (f'"{m["name"]}" has changes to its settings in the course folder not yet '
+                    f"in Canvas ({path}). Update Canvas with them, or refresh them from "
+                    "Canvas, then run this again.")
+        try:
+            listed = {i.get("module_item_id") for i in
+                      json.loads(path.read_text(encoding="utf-8")).get("items") or []}
+        except (OSError, ValueError):
+            return f"{path} can't be read. Refresh the course from Canvas, then run this again."
+        if any(a["item_id"] not in listed for a in p["items"]):
+            return (f'"{m["name"]}" has items Canvas added since the course folder\'s last '
+                    "refresh. Refresh the course from Canvas, then run this again.")
+    return None
+
+
+def apply_through_course_folder(result, root: Path, allow_enrolled: bool) -> None:
+    """Write the plan into each matched module's _module.json and send it with the
+    course's update, one module at a time (#957). The update checks Canvas first and
+    reads each module back; success is then read from Canvas by the plan check."""
+    index = json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8"))
+    by_id = {e.get("canvas_id"): e for e in index.get("modules") or [] if isinstance(e, dict)}
+    names = {m["id"]: m["name"] for m in result["ms_mods"]}
+    files = []
+    for p in _planned(result):
+        path = root / by_id[p["module"]["id"]]["module_file"]
+        d = json.loads(path.read_text(encoding="utf-8"))
+        changed, _cur, want, _pn = p["prereq"]
+        if changed:
+            d["prerequisites"] = [names[i] for i in want]
+        if p["req_count"]:
+            d["requirement_mode"] = "all"
+        wants = {a["item_id"]: a["want"] for a in p["items"]}
+        for it in d.get("items") or []:
+            if it.get("module_item_id") in wants:
+                w = wants[it["module_item_id"]]
+                it["completion_requirement"] = {"type": w} if w else None
+        path.write_text(json.dumps(d, indent=2), encoding="utf-8")
+        files.append(path)
+    for path in files:
+        cmd = [sys.executable, str(Path(__file__).with_name("canvas_sync.py")),
+               "--update", str(path.relative_to(root))]
+        if allow_enrolled:
+            cmd.append("--allow-enrolled")
+        sys.stdout.flush()  # its output after ours, in order (#962)
+        subprocess.run(cmd, cwd=root, check=False)
 
 
 def main():
@@ -474,6 +579,13 @@ def main():
     result = build_plan(args.policy, target, args.module_prefix,
                         args.rename_match)
     total = print_plan(result)
+    root = course_folder(target)
+    if root:
+        print(f"\nThrough the course folder: --apply writes these settings into each "
+              f"module's _module.json and updates Canvas with them (#957).")
+    else:
+        print(f"\nDirectly in Canvas: course {target} isn't this course folder's course, "
+              f"so there's no course folder to keep its module settings.")
 
     if not args.apply:
         print("\nREAD-ONLY: nothing written. Re-run with --apply to write.")
@@ -497,7 +609,23 @@ def main():
     if confirm != "APPLY":
         print("Aborted — no changes written.")
         return
-    apply_plan(result)
+    if not root:
+        apply_plan(result)
+        return
+    problem = folder_problem(result, root)
+    if problem:
+        print(f"⛔ {problem} Nothing was written or sent.")
+        sys.exit(2)
+    failed = 0
+    if result["renames"]:  # item titles aren't sent from the course folder
+        print("Renaming target assignments to match blueprint titles (directly in Canvas)...")
+        failed += apply_renames(result["renames"], target)
+        result = build_plan(result["policy"], target, result["prefix"], result["rename_match"])
+    apply_through_course_folder(result, root, args.allow_enrolled)
+    print("\n" + "=" * 72)
+    print("Checking Canvas...")
+    if not verify_plan(result, failed):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

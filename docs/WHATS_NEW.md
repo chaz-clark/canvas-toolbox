@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.39
+- The module-settings tool (prerequisite chain and requirements) now changes your course through the course folder: it writes its plan into each module's settings file, and the course's update sends it and checks Canvas kept it. It stops before changing anything if those modules have changes not yet in Canvas. For the Blueprint or a Course Section it still changes Canvas directly, and says so.
+- The module-settings tool now notices a module set to "complete one" in any course, and no longer reports it fixed when Canvas didn't change it. Canvas lets only the module's settings in Canvas make that change in most courses, and the tool says so.
+- When the grading scheme, the home page or module settings go through the course folder, the messages now come out in the order things happened.
+
 ## 2.42.38
 - Module prerequisites, sequential order and each item's requirement are now kept in the course folder, in each module's settings file, and a refresh brings them down. Change them there, and the course's update sends them and checks that Canvas kept them. A prerequisite that isn't an earlier module, or a graded requirement on an ungraded item, isn't sent, and the update says why, because Canvas would quietly drop it. Switching a module between "complete all" and "complete one" still has to be done in Canvas, and the update says so.
 - A refresh now brings down every item of a module with more than 100 items. Before, such a module came down empty.
