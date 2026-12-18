@@ -13,6 +13,12 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **A regrade no longer flags the toolkit's own earlier comment (2.42.46, #984).**
+  - **The cause:** `grader_push`'s collision guard and `grader_deidentify_comments` read `.known_names.txt` without skipping `grader_fetch`'s `#` header, so "AI" and "py" were taken as names. Since 2-letter name parts are kept, the disclosure tag lost its "AI", and `without_own_tagged` didn't find it. That affected the `ai`, `ai-ta`, `hybrid` and `hybrid-ta` tags.
+  - **The fix:** `read_known_names()` in `grader_deidentify_comments` skips `#` lines, and both tools use it. `grader_comment_scan` skips them too.
+  - **Tests:** a test shows each tag surviving the scrub with the default header.
+
 ### Added
 - **An assignment's peer-review settings are in its file in the course folder (2.42.47, #979, #914 item 5).**
   - **A refresh** writes `peer_reviews`, `automatic_peer_reviews`, `peer_review_count`, `anonymous_peer_reviews` and `peer_reviews_assign_at` into a peer-reviewed assignment's file, leaving out any Canvas has no value for (a manual one has no count or assign date). An assignment without peer review gets none of them, so its file and its recorded Canvas version don't change.
