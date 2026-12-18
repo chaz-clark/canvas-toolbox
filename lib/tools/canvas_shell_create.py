@@ -113,6 +113,8 @@ Exit codes:
   1  Canvas did not apply the write, read-back disagreed, no item or more than one
      item has the title (--publish), or it is unsure whether the change landed
   2  configuration / validation error
+  3  Canvas didn't give a list the run needed (an error or no answer), so it stopped
+     before changing anything: never read as "none found" (#839)
 """
 from __future__ import annotations
 
@@ -201,6 +203,40 @@ def _get(endpoint: str) -> dict | list | None:
         return resp.json()
     except Exception:
         return None
+
+
+class ReadFailed(Exception):
+    """A list Canvas didn't give. Never the same as "none found" (#839)."""
+
+    def __init__(self, endpoint: str, status: int = 0):
+        self.endpoint, self.status = endpoint, status
+        super().__init__(f"Canvas didn't give {endpoint} "
+                         + (f"(HTTP {status})" if status else "(no answer)"))
+
+
+def _get_all(endpoint: str) -> list:
+    """Every page of a Canvas list, following its `Link: rel="next"` (#839). Raises
+    ReadFailed when any page fails, so a lookup never reads a failure as "none"."""
+    url: str | None = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
+    params: dict | None = {"per_page": 100}
+    items: list = []
+    while url:
+        try:
+            resp = requests.get(url, headers=_headers(), params=params, timeout=_TIMEOUT)
+        except requests.RequestException:
+            raise ReadFailed(endpoint) from None
+        if resp.status_code >= 400:
+            raise ReadFailed(endpoint, resp.status_code)
+        try:
+            page = resp.json()
+        except ValueError:
+            raise ReadFailed(endpoint, resp.status_code) from None
+        if not isinstance(page, list):
+            raise ReadFailed(endpoint, resp.status_code)
+        items.extend(page)
+        url = (resp.links or {}).get("next", {}).get("url")
+        params = None  # the next link carries them
+    return items
 
 
 def _post(endpoint: str, form: dict) -> tuple[dict | None, str]:
@@ -491,7 +527,7 @@ def find_existing(course_id: str, kind: str, title: str) -> dict | None:
     same convention as every other creation tool in this project."""
     endpoint = _KIND_ENDPOINT[kind]
     name_field = _KIND_NAME_FIELD[kind]
-    for obj in _get(f"/courses/{course_id}{endpoint}") or []:
+    for obj in _get_all(f"/courses/{course_id}{endpoint}"):
         if isinstance(obj, dict) and (obj.get(name_field) or "").strip() == title.strip():
             return obj
     return None
@@ -541,7 +577,7 @@ def item_in_module(course_id: str, module_id: str, kind: str, content_id) -> boo
     item_type = {"quiz": "Quiz", "assignment": "Assignment",
                  "page": "Page", "discussion": "Discussion"}[kind]
     field = "page_url" if kind == "page" else "content_id"
-    for it in _get(f"/courses/{course_id}/modules/{module_id}/items") or []:
+    for it in _get_all(f"/courses/{course_id}/modules/{module_id}/items"):
         if isinstance(it, dict) and it.get("type") == item_type and it.get(field) == content_id:
             return True
     return False
@@ -550,7 +586,11 @@ def item_in_module(course_id: str, module_id: str, kind: str, content_id) -> boo
 def add_to_module(course_id: str, module_id: str, kind: str, content_id,
                   title: str) -> tuple[str, str]:
     """Returns (status, error). status is 'added', 'already_in_module', or 'error'."""
-    if item_in_module(course_id, module_id, kind, content_id):
+    try:
+        there = item_in_module(course_id, module_id, kind, content_id)
+    except ReadFailed as e:  # #839: can't tell, so don't add a possible duplicate
+        return "error", f"{e}, so it couldn't be checked and wasn't added"
+    if there:
         return "already_in_module", ""
     created, err = _post(f"/courses/{course_id}/modules/{module_id}/items",
                          build_module_item_payload(kind, content_id, title))
@@ -642,16 +682,22 @@ def main() -> int:
         print("ERROR: one of --draft, --place or --publish is required.")
         return 2
 
-    if args.publish:
-        return _run_publish(course_id=course_id, kind=args.publish, title=args.title,
-                            apply=args.apply, allow_enrolled=args.allow_enrolled)
-    if args.place:
-        return _run_place(course_id=course_id, kind=args.place, title=args.title,
-                          module_ids=args.module_id, apply=args.apply,
-                          allow_enrolled=args.allow_enrolled)
-    return _run_create(course_id=course_id, draft_path=args.draft,
-                       module_ids=args.module_id, apply=args.apply,
-                       allow_enrolled=args.allow_enrolled)
+    try:
+        if args.publish:
+            return _run_publish(course_id=course_id, kind=args.publish, title=args.title,
+                                apply=args.apply, allow_enrolled=args.allow_enrolled)
+        if args.place:
+            return _run_place(course_id=course_id, kind=args.place, title=args.title,
+                              module_ids=args.module_id, apply=args.apply,
+                              allow_enrolled=args.allow_enrolled)
+        return _run_create(course_id=course_id, draft_path=args.draft,
+                           module_ids=args.module_id, apply=args.apply,
+                           allow_enrolled=args.allow_enrolled)
+    except ReadFailed as e:
+        # #839: every title lookup comes before the run's first change.
+        print(f"\nStopped before changing anything: {e}, so the run can't tell what's "
+              "already there. Safe to run again once Canvas answers.")
+        return 3
 
 
 def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list[str],
@@ -697,7 +743,7 @@ def find_all_by_title(course_id: str, kind: str, title: str) -> list[dict]:
     to students, so a title shared by two items must stop the run, not pick one."""
     endpoint = _KIND_ENDPOINT[kind]
     name_field = _KIND_NAME_FIELD[kind]
-    return [o for o in (_get(f"/courses/{course_id}{endpoint}") or [])
+    return [o for o in _get_all(f"/courses/{course_id}{endpoint}")
             if isinstance(o, dict) and (o.get(name_field) or "").strip() == title.strip()]
 
 
