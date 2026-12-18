@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.42
+- Creating, placing or publishing an item by its title now finds it in a course with more than 100 items of that kind. If Canvas doesn't give the list it needs to check, the tool stops before changing anything instead of treating the item as missing.
+
 ## 2.42.41
 - An update no longer replaces course settings someone changed in Canvas since your last refresh: the late policy, the course dates and the grading scheme. It leaves them alone and says so, as it already does for pages and assignments. Refresh the course settings from Canvas, or update again with the overwrite option to replace Canvas's. Settings Canvas already has aren't sent again.
 

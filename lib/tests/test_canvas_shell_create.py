@@ -227,25 +227,25 @@ def test_assignment_group_payload_is_flat_not_wrapped():
 # --- find_existing -------------------------------------------------------------
 
 def test_find_existing_matches_exact_title(monkeypatch):
-    monkeypatch.setattr(sc, "_get", lambda ep: [
+    monkeypatch.setattr(sc, "_get_all", lambda ep: [
         {"id": 1, "title": "Prep check extra"}, {"id": 2, "title": " Prep check "}])
     assert find_existing("1", "quiz", "Prep check")["id"] == 2
 
 
 def test_find_existing_uses_name_field_for_assignments(monkeypatch):
-    monkeypatch.setattr(sc, "_get", lambda ep: [{"id": 5, "name": "Reflection 1"}])
+    monkeypatch.setattr(sc, "_get_all", lambda ep: [{"id": 5, "name": "Reflection 1"}])
     assert find_existing("1", "assignment", "Reflection 1")["id"] == 5
 
 
 def test_find_existing_none_when_no_match(monkeypatch):
-    monkeypatch.setattr(sc, "_get", lambda ep: [{"id": 1, "title": "Other"}])
+    monkeypatch.setattr(sc, "_get_all", lambda ep: [{"id": 1, "title": "Other"}])
     assert find_existing("1", "quiz", "Prep check") is None
 
 
 def test_find_existing_uses_name_field_for_modules_and_assignment_groups(monkeypatch):
-    monkeypatch.setattr(sc, "_get", lambda ep: [{"id": 3, "name": "Week 3"}])
+    monkeypatch.setattr(sc, "_get_all", lambda ep: [{"id": 3, "name": "Week 3"}])
     assert find_existing("1", "module", "Week 3")["id"] == 3
-    monkeypatch.setattr(sc, "_get", lambda ep: [{"id": 4, "name": "Homework"}])
+    monkeypatch.setattr(sc, "_get_all", lambda ep: [{"id": 4, "name": "Homework"}])
     assert find_existing("1", "assignment_group", "Homework")["id"] == 4
 
 
@@ -327,6 +327,7 @@ def _run(monkeypatch, tmp_path, argv, existing=None, post_ok=True, published_bac
 
     monkeypatch.setattr(sc, "_post", fake_post)
     monkeypatch.setattr(sc, "_get", fake_get)
+    monkeypatch.setattr(sc, "_get_all", lambda ep: [])  # lists: no module holds it yet
     monkeypatch.setattr(sys, "argv", ["canvas_shell_create.py", "--course-id", "1",
                                       "--draft", str(draft_path), *argv])
     return sc.main(), calls
@@ -397,18 +398,18 @@ def test_invalid_draft_exits_2_before_any_network_call(monkeypatch, tmp_path):
 # --- item_in_module -------------------------------------------------------------
 
 def test_item_in_module_true_on_matching_type_and_content_id(monkeypatch):
-    monkeypatch.setattr(sc, "_get", lambda ep: [
+    monkeypatch.setattr(sc, "_get_all", lambda ep: [
         {"type": "Page", "page_url": "other"}, {"type": "Quiz", "content_id": 42}])
     assert item_in_module("1", "77", "quiz", 42) is True
 
 
 def test_item_in_module_false_when_not_present(monkeypatch):
-    monkeypatch.setattr(sc, "_get", lambda ep: [{"type": "Quiz", "content_id": 99}])
+    monkeypatch.setattr(sc, "_get_all", lambda ep: [{"type": "Quiz", "content_id": 99}])
     assert item_in_module("1", "77", "quiz", 42) is False
 
 
 def test_item_in_module_matches_page_by_page_url_not_content_id(monkeypatch):
-    monkeypatch.setattr(sc, "_get", lambda ep: [{"type": "Page", "page_url": "week-3"}])
+    monkeypatch.setattr(sc, "_get_all", lambda ep: [{"type": "Page", "page_url": "week-3"}])
     assert item_in_module("1", "77", "page", "week-3") is True
     assert item_in_module("1", "77", "page", "week-4") is False
 
