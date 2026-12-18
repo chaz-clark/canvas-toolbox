@@ -76,7 +76,7 @@ except ImportError:
     __version__ = "0.0.0+unknown"
 
 from grader_deidentify_databricks import (  # noqa: E402
-    known_names_or_stop,  # the class list (or the course's), or stop
+    known_names_or_stop,  # the known-names list (or the course's), or stop
     EMAIL_RE,
     USERPATH_RE,
     redact_handle_urls,
@@ -237,13 +237,14 @@ def main() -> int:
     indir = Path(args.indir)
     outdir = Path(args.outdir)
     mapfile = Path(args.mapfile)
+    # The known-names list first: a stop changes nothing, not even the output folder.
+    nf = Path(args.namesfile) if args.namesfile else None
+    extra_names = known_names_or_stop(nf, Path(args.indir))
     outdir.mkdir(parents=True, exist_ok=True)
 
     # Issue #54 sub-D: refuse to write a second prefix family into this dir.
     check_stale_prefix_files(outdir, args.prefix, cleanup=args.cleanup_legacy)
 
-    nf = Path(args.namesfile) if args.namesfile else None
-    extra_names = known_names_or_stop(nf)  # the class list; the course's when this one's missing
 
     files = sorted(indir.glob("*.ipynb"))
     if not files:

@@ -284,7 +284,20 @@ def render_csv_rows(rows: list[StudentRow]) -> list[list[str]]:
     ]
 
 
-def render_known_names_lines(rows: list[StudentRow]) -> list[str]:
+def preferred_names(users: list[dict]) -> list[str]:
+    """The name each student goes by in Canvas (short_name), when it isn't their full
+    name, as grader_fetch adds it: a one-word name under 3 letters is left out
+    ("Al" would also scrub "et al."), and so is Canvas's test user."""
+    out = []
+    for u in users:
+        pref, name = (u.get("short_name") or "").strip(), (u.get("name") or "").strip()
+        if pref and (" " in pref or len(pref) >= 3) and pref.lower() != name.lower() \
+                and pref != "Test Student":
+            out.append(pref)
+    return out
+
+
+def render_known_names_lines(rows: list[StudentRow], preferred: tuple[str, ...] | list[str] = ()) -> list[str]:
     """Render the auto-derived `.known_names.txt` content from the master.
 
     Path A (v0.71.0) — making the de-id master the source of truth for
@@ -305,6 +318,10 @@ def render_known_names_lines(rows: list[StudentRow]) -> list[str]:
         "# Peer-mention scrub roster. Gitignored. Never read by the AI.",
     ]
     seen: set[str] = set()
+    for form in sorted(preferred, key=str.lower):  # the names students go by
+        if form.lower() not in seen:
+            seen.add(form.lower())
+            out.append(form)
     for row in sorted(rows, key=lambda r: r.sortable_name.lower()):
         sortable = row.sortable_name.strip()
         if not sortable:
@@ -474,7 +491,7 @@ def main() -> int:
     # stays in sync without a separate refresh step.
     names_path = args.out.parent / ".known_names.txt"
     names_path.write_text(
-        "\n".join(render_known_names_lines(rows)) + "\n",
+        "\n".join(render_known_names_lines(rows, preferred_names(users))) + "\n",
         encoding="utf-8",
     )
 

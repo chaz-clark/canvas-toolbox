@@ -70,7 +70,7 @@ except ImportError:
 # Single source of truth for secret/identity patterns — reuse from the
 # Databricks adapter so any pattern improvement lands in one place.
 from grader_deidentify_databricks import (  # noqa: E402
-    known_names_or_stop,  # the class list (or the course's), or stop
+    known_names_or_stop,  # the known-names list (or the course's), or stop
     strip_ansi,  # BYU-311 — colour codes hide names from the scrub
     EMAIL_RE,
     USERPATH_RE,
@@ -119,55 +119,87 @@ def strip_html(text: str) -> str:
     return soup.get_text(separator="").strip()
 
 
-def redact_authors_html(html: str) -> tuple[str, int]:
+# "Author" in the languages Quarto's title block is most often rendered in.
+_AUTHOR_HEADING = re.compile(r"^(authors?|autor\S*|autore\S*|autori|auteur\S*|verfasser\S*)$", re.I)
+
+
+def redact_authors_html(html: str) -> tuple[str, int, list[str]]:
     """Blank the author in a rendered page, whoever it is, before the tags go: the
     author meta tag, an element whose class names an author (Quarto's
-    quarto-title-author-name, pandoc's p.author), and what follows an "Author"
-    heading in Quarto's title block."""
+    quarto-title-author-name, pandoc's p.author, R Markdown's h4.author), and what
+    follows an "Author" heading in Quarto's title block. Returns the page, how many
+    were blanked, and the names blanked, so they're scrubbed everywhere else too."""
     from bs4 import BeautifulSoup
     soup = BeautifulSoup(html, "html.parser")
-    n = 0
+    n, names = 0, []
     for m in soup.find_all("meta", attrs={"name": re.compile(r"^(dc\.)?(author|creator)$", re.I)}):
+        content = str(m.get("content") or "").strip()
+        if content:
+            names.append(content)
         m["content"] = "[REDACTED]"
         n += 1
     blanks = [el for el in soup.find_all(class_=re.compile(r"author", re.I))
               if el.get_text(strip=True)]
     for head in soup.find_all(class_="quarto-title-meta-heading"):
-        if re.fullmatch(r"authors?", head.get_text(strip=True), re.I):
+        if _AUTHOR_HEADING.fullmatch(head.get_text(strip=True)):
             nxt = head.find_next_sibling()
             if nxt is not None:
                 blanks.append(nxt)
     for el in blanks:
-        if el.parent is not None and el.get_text(strip=True) != "[REDACTED]":
+        text = el.get_text(" ", strip=True)
+        if el.parent is not None and text != "[REDACTED]":
+            names.append(text)
             el.clear()
             el.append("[REDACTED]")
             n += 1
-    return (str(soup), n) if n else (html, 0)
+    return (str(soup), n, names) if n else (html, 0, [])
 
 
 _AUTHOR_KEY = re.compile(r"^(\s*(?:-\s*)?authors?\s*:\s*)(.*)$", re.I)
-_ENTRY = re.compile(r"^(\s*(?:-\s*)?(?:[\w-]+\s*:\s*)?)(\S.*)$")
+_ENTRY = re.compile(r"^(\s*(?:-\s*)?(?:([\w-]+)\s*:\s*)?)(.*)$")
+_BLOCK = {"|", ">", "|-", ">-", "|+", ">+"}
+_NAME_KEYS = {"name", "given", "family", "literal", "first", "last"}
 
 
-def redact_author_lines(text: str) -> tuple[str, int]:
-    """Blank an `author:` value (Quarto / R Markdown / YAML front matter), and every
-    entry under an `author:` with no value (`- name: …`, `email: …`), whoever it is."""
-    lines, n, under = text.split("\n"), 0, False
-    for i, ln in enumerate(lines):
+def redact_author_lines(text: str) -> tuple[str, int, list[str]]:
+    """Blank the author in YAML front matter (Quarto, R Markdown), whoever it is:
+    `author: Name`, an indented `author: |` block, and every value in an `author:`
+    list (`- name: …`, `email: …`). Only between the opening `---` and the closing
+    `---`/`...`: the student's work after it is never touched. Returns the text, how
+    many were blanked, and the names blanked."""
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return text, 0, []
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() in ("---", "...")), None)
+    if end is None:
+        return text, 0, []
+    n, names, under = 0, [], None  # under: the author key's indent, inside its value
+    for i in range(1, end):
+        ln = lines[i]
+        indent = len(ln) - len(ln.lstrip())
+        if under is not None and ln.strip():
+            if indent < under or (indent == under and not ln.lstrip().startswith("-")):
+                under = None
         m = _AUTHOR_KEY.match(ln)
-        if m:
-            under = not m.group(2).strip()
-            if not under:
+        if under is None and m:
+            val = m.group(2).strip()
+            if val and val not in _BLOCK:
+                names.append(val.strip("\"'"))
                 lines[i] = m.group(1) + "[REDACTED]"
                 n += 1
+            else:
+                under = indent
             continue
-        if under:
-            if ln.strip() and not (ln[0].isspace() or ln.lstrip().startswith("-")):
-                under = False
-            elif (e := _ENTRY.match(ln)) and e.group(2).strip() not in ("", "|", ">"):
+        if under is not None and ln.strip():
+            e = _ENTRY.match(ln)
+            val = (e.group(3) if e else "").strip()
+            if e and val and val not in _BLOCK:
+                key = (e.group(2) or "").lower()
+                if key in _NAME_KEYS or not key:
+                    names.append(val.strip("\"'"))
                 lines[i] = e.group(1) + "[REDACTED]"
                 n += 1
-    return "\n".join(lines), n
+    return "\n".join(lines), n, names
 
 
 def build_scrub_terms(stem: str, body: str, extra_names: list[str]) -> list[str]:
@@ -258,13 +290,14 @@ def main() -> int:
     indir = Path(args.indir)
     outdir = Path(args.outdir)
     mapfile = Path(args.mapfile)
+    # The known-names list first: a stop changes nothing, not even the output folder.
+    nf = Path(args.namesfile) if args.namesfile else None
+    extra_names = known_names_or_stop(nf, Path(args.indir))
     outdir.mkdir(parents=True, exist_ok=True)
 
     # Issue #54 sub-D: refuse to write a second prefix family into this dir.
     check_stale_prefix_files(outdir, args.prefix, cleanup=args.cleanup_legacy)
 
-    nf = Path(args.namesfile) if args.namesfile else None
-    extra_names = known_names_or_stop(nf)  # the class list; the course's when this one's missing
 
     files = sorted(p for p in indir.iterdir()
                    if p.is_file() and p.suffix.lower() in _ACCEPT_EXTS)
@@ -286,19 +319,19 @@ def main() -> int:
         try:
             raw_text, enc = read_text_with_fallback(f)
             # For HTML extensions, strip tags. For .txt / .md, treat as-is.
-            n_author = 0
+            n_author, authors = 0, list[str]()
             if f.suffix.lower() in (".html", ".htm"):
-                raw_text, n_author = redact_authors_html(raw_text)
+                raw_text, n_author, authors = redact_authors_html(raw_text)
                 body = strip_html(raw_text)
             else:
                 body = raw_text
-            body, k = redact_author_lines(body)  # the author, on the list or not
-            n_author += k
+            body, k, more = redact_author_lines(body)  # the author, on the list or not
+            n_author, authors = n_author + k, authors + more
             if not body.strip():
                 print(f"  {key}: SKIP — empty body after extraction")
                 fail += 1
                 continue
-            terms = build_scrub_terms(f.stem, body, extra_names)
+            terms = build_scrub_terms(f.stem, body, extra_names + authors)
             scrubbed, redactions = scrub(body, terms)
             redactions += n_author
             out = outdir / f"{key}.md"

@@ -241,35 +241,65 @@ def extract_cells(model: dict) -> list[dict]:
 #   letters; a 2-letter name only as written.
 # ---------------------------------------------------------------------------
 
-def load_known_names(nf: Path | None) -> list[str]:
-    """The class list for the name scrub: the assignment's .known_names.txt, or the
-    course's (grading/.known_names.txt, one folder up) when the assignment's is
-    missing or empty, as when files were copied in by hand instead of fetched.
-    "#" lines are notes, not names. [] when neither has a name."""
-    for i, f in enumerate([nf, nf.parent.parent / ".known_names.txt"] if nf else []):
+def class_list_files(nf: Path | None, near: Path | None = None) -> list[Path]:
+    """Where a known-names list may be, in order: the one asked for (--names), then each
+    .known_names.txt from its folder (or, with none asked for, the submissions
+    folder `near`) up to and including the course's grading/ folder, so a nested
+    assignment folder and files copied in by hand find the course's list. Nothing
+    above grading/; outside one, only the file asked for."""
+    files = [nf] if nf else []
+    base = nf.parent if nf else near
+    if base is not None:
+        chain = [base.resolve(), *base.resolve().parents]
+        top = next((i for i, d in enumerate(chain) if d.name == "grading"), None)
+        if top is not None:
+            files += [d / ".known_names.txt" for d in chain[:top + 1]]
+    seen, out = set(), []
+    for f in files:
+        k = f.resolve()
+        if k not in seen:
+            seen.add(k)
+            out.append(f)
+    return out
+
+
+def own_known_names(nf: Path | None) -> list[str]:
+    """The names in the known-names list asked for, only: no course list."""
+    try:
+        return [ln.strip() for ln in nf.read_text(encoding="utf-8").splitlines()
+                if ln.strip() and not ln.lstrip().startswith("#")] if nf else []
+    except OSError:
+        return []
+
+
+def load_known_names(nf: Path | None, near: Path | None = None, *,
+                     say: bool = True) -> list[str]:
+    """The known-names list for the name scrub: the first of class_list_files that has a
+    name, saying so when it isn't the one asked for (files copied in by hand get no
+    list of their own). "#" lines are notes, not names. [] when none has a name."""
+    for i, f in enumerate(class_list_files(nf, near)):
         try:
             names = [ln.strip() for ln in f.read_text(encoding="utf-8").splitlines()
                      if ln.strip() and not ln.lstrip().startswith("#")]
         except OSError:
             continue
         if names:
-            if i and nf:
-                print(f"No class list in {nf.parent.name}; using the course's ({f}).",
-                      file=sys.stderr)
+            if say and (i or not nf):
+                print(f"Using the known-names list in {f}.", file=sys.stderr)
             return names
     return []
 
 
-def known_names_or_stop(nf: Path | None) -> list[str]:
+def known_names_or_stop(nf: Path | None, near: Path | None = None) -> list[str]:
     """load_known_names, or stop (exit 2) before anything is written: without the
-    class list, the scrub can't remove students' names."""
-    names = load_known_names(nf)
+    known-names list, the scrub can't remove students' names."""
+    names = load_known_names(nf, near)
     if not names:
-        print("⛔ Stopped before de-identifying anything: there's no class list to remove "
-              f"students' names with ({nf or 'no --names file given'}, and none for the "
-              "course in grading/). Run grader_fetch.py for this assignment (it writes "
-              "one) or build_deid_master.py for the course, then run this again.",
-              file=sys.stderr)
+        looked = ", ".join(str(f) for f in class_list_files(nf, near)) or "nowhere: no --names given"
+        print("⛔ Stopped before de-identifying anything: there's no known-names list to remove "
+              f"students' names with (looked in {looked}). Run grader_fetch.py for this "
+              "assignment (it writes one, with preferred names) or build_deid_master.py "
+              "for the course, then run this again.", file=sys.stderr)
         sys.exit(2)
     return names
 
@@ -519,13 +549,14 @@ def main() -> int:
 
     indir, outdir = Path(args.indir), Path(args.outdir)
     mapfile = Path(args.mapfile)
+    # The known-names list first: a stop changes nothing, not even the output folder.
+    nf = Path(args.namesfile) if args.namesfile else None
+    extra_names = known_names_or_stop(nf, Path(args.indir))
     outdir.mkdir(parents=True, exist_ok=True)
 
     # Issue #54 sub-D: refuse to write a second prefix family into this dir.
     check_stale_prefix_files(outdir, args.prefix, cleanup=args.cleanup_legacy)
 
-    nf = Path(args.namesfile) if args.namesfile else None
-    extra_names = known_names_or_stop(nf)  # the class list; the course's when this one's missing
 
     files = sorted(indir.glob("*.html"))
     if not files:

@@ -14,11 +14,15 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Fixed
-- **De-identifying requires a names file (2.42.48).**
-  - **`load_known_names`** (in `grader_deidentify_databricks`): the assignment's `.known_names.txt`, or the course's `grading/.known_names.txt` when that's missing or empty, with a note saying so. `#` lines are skipped.
-  - **`known_names_or_stop`:** the text, notebook, spreadsheet and Databricks tools stop (exit 2) before writing anything when neither has a name.
-  - **Word and PDF:** these use the course's list too. With none, they still set free-form files aside (#538).
-  - **The text tool** blanks author lines whether or not the name is on the list: a Quarto/YAML `author:` value or list, the author meta tag, and Quarto's rendered author block.
+- **De-identifying requires a known-names list (2.42.48).**
+  - **Where the list comes from:** `load_known_names` (in `grader_deidentify_databricks`) uses the list asked for (`--names`). Failing that, it searches each folder from there, or from the submissions folder when none is given, up to the course's `grading/`, and says which list it used. So a nested grading folder and files copied in by hand find the course's list. `#` lines are skipped.
+  - **`known_names_or_stop`:** the text, notebook, spreadsheet and Databricks tools stop (exit 2) when no list has a name. The stop comes before the output folder is made or cleaned, and the message says where it looked.
+  - **Word and PDF:** these scrub with the same list. The #538 set-aside rule is still judged on the assignment's own list (`own_known_names`), so a free-form file is set aside whenever that's missing.
+  - **The course's list now has preferred names:** `build_deid_master` adds the name each student goes by in Canvas, by the same rule `grader_fetch` uses.
+  - **The leak check** (`grader_name_leak_check`, and `flagged_keys` for `deid_recheck`) uses the same list. `deid_recheck` prints a tool's stop reason instead of only counting copies not made.
+  - **The text tool blanks the author** whether or not the name is listed, and scrubs that name everywhere else in the file:
+    - in YAML front matter only: an `author:` value, block or list;
+    - on a rendered page: the author meta tag, author-classed elements, and what follows an "Author" heading in Quarto's title block (a few languages).
   - **Docs:** the ferpa-deid skill says so.
 
 - **A regrade no longer flags the toolkit's own earlier comment (2.42.46, #984).**

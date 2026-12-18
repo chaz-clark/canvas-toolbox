@@ -64,7 +64,8 @@ except ImportError:
 # Reuse the scrub regexes + key_for from the databricks adapter (single source of truth).
 sys.path.insert(0, str(Path(__file__).parent))
 from grader_deidentify_databricks import (  # noqa: E402
-    load_known_names,  # the class list, or the course's
+    own_known_names,  # #538 is judged on the assignment's own list
+    load_known_names,  # the known-names list, or the course's
     strip_ansi,  # BYU-311 — colour codes hide names from the scrub
     EMAIL_RE,
     USERPATH_RE,
@@ -264,6 +265,9 @@ def main() -> int:
         return 1
 
     indir, outdir, mapfile = Path(args.indir), Path(args.outdir), Path(args.mapfile)
+    # The known-names list first: a stop changes nothing, not even the output folder.
+    nf = Path(args.namesfile) if args.namesfile else None
+    extra = load_known_names(nf, Path(args.indir))
     outdir.mkdir(parents=True, exist_ok=True)
 
     # Issue #54 sub-D: refuse to write a second prefix family into this dir.
@@ -280,13 +284,11 @@ def main() -> int:
         print(f"No .docx files in {indir}/ — drop the uploaded reviews there first.")
         return 1
 
-    nf = Path(args.namesfile) if args.namesfile else None
-    extra = load_known_names(nf)  # the class list; the course's when this one's missing
 
     # issue #50 / #538 — the .known_names.txt roster is the safety net for the
     # no-structural-name case. When it is missing or empty, a file with no
     # structural name waits in _REVIEW; otherwise the file goes through.
-    weak = roster_weakness(extra, len(files))
+    weak = roster_weakness(own_known_names(nf), len(files))  # #538: its own list
     if weak:
         print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "
               f"goes to the set-aside folder (_REVIEW/) for you to check. Run "

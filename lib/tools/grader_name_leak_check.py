@@ -82,6 +82,7 @@ from grader_deidentify_databricks import (  # noqa: E402
     USERPATH_RE,
     VERIFIER_RE,
     expand_name_terms,
+    load_known_names as load_class_list,  # the known-names list, or the course's
     name_aware_count,
 )
 
@@ -267,14 +268,6 @@ def _field_removed(filename: str) -> str | None:
     return field if skip is not None and len(field) >= 4 and field not in skip else None
 
 
-def load_known_names(path: Path) -> list[str]:
-    """Read .known_names.txt — one name per line, comments (#) skipped."""
-    if not path.exists():
-        return []
-    return [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()
-            if ln.strip() and not ln.lstrip().startswith("#")]
-
-
 def build_search_terms(fname: str, known_names: list[str], stop: set[str]) -> list[str]:
     """Combine roster terms (decomposed via expand_name_terms — first/last/full,
     parts ≥3 chars) with legacy filename tokens (only for old Canvas naming).
@@ -392,7 +385,7 @@ def flagged_keys(cd: Path) -> tuple[set[str], int]:
     except (OSError, ValueError, AttributeError):
         return set(), 0
     found: dict[str, str] = {}
-    c = scan(keymap, deid_dir, load_known_names(cd / ".known_names.txt"),
+    c = scan(keymap, deid_dir, load_class_list(cd / ".known_names.txt", deid_dir, say=False),
              set(DEFAULT_STOP), say=lambda *a, **k: None, kinds=found)
     return ({k for k, kind in found.items() if kind not in ("heuristic", "filename_word")},
             len(keymap) - c["missing"])
@@ -445,9 +438,8 @@ def main() -> int:
     keymap = json.loads(mapfile.read_text(encoding="utf-8")).get("map", {})
 
     # Load roster — primary source of search terms (issue #49)
-    known_names: list[str] = []
-    if args.namesfile:
-        known_names = load_known_names(Path(args.namesfile))
+    # the same list the de-id used: this one, or the course's (grading/)
+    known_names = load_class_list(Path(args.namesfile) if args.namesfile else None, deid_dir)
 
     stop = DEFAULT_STOP | {s.lower() for s in args.stop}
 
