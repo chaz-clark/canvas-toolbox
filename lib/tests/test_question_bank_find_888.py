@@ -195,3 +195,18 @@ def test_replace_with_needs_exactly_one_find(capsys):
     assert qbf.main(["--find", "a", "--find", "b", "--replace-with", "c"]) == 2
     assert qbf.main(["--replace-with", "c", "--save"]) == 2
     assert "goes with one --find" in capsys.readouterr().err
+
+
+def test_a_bank_sharing_its_name_with_another_says_so_with_its_id():
+    # Two banks with one name: the instructor needs to know which one they're fixing.
+    a = {"id": 701, "title": "Coding Q2 (fake)", "questions": [
+        {"id": 1, "question_name": "Q", "question_text": "standard deviation"}]}
+    b = {"id": 713, "title": "coding q2 (fake) ", "questions": [
+        {"id": 2, "question_name": "Q", "question_text": "standard deviation"}]}
+    text = qbf.describe("standard deviation", qbf.find("standard deviation", [a, b], []),
+                        "b", "1", True)
+    assert "1 other bank here has this name too: this one is bank 701" in text
+    assert "this one is bank 713" in text
+    solo = qbf.describe("standard deviation", qbf.find("standard deviation", [a], []),
+                        "b", "1", True)
+    assert "has this name too" not in solo

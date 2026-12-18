@@ -188,6 +188,12 @@ def find(term: str, banks: list[dict], quizzes: list[dict]) -> dict:
         for g in qz.get("groups") or []:
             if g.get("assessment_question_bank_id"):
                 drawing.setdefault(int(g["assessment_question_bank_id"]), []).append((qz, g))
+    # Banks that share a title, told apart by id so the instructor fixes the right one.
+    def _title(b: dict) -> str:
+        return (b.get("title") or "").strip().casefold()
+    for b in banks:
+        b["same_name"] = sum(1 for o in banks if o is not b and _title(o) == _title(b)
+                             and _title(b))
     out: dict[str, list] = {"banks": [], "quizzes": [], "unread": [
         (b, drawing.get(int(b["id"]), [])) for b in banks if b.get("unreadable")]}
     for b in banks:
@@ -304,6 +310,11 @@ def describe(term: str, found: dict, base: str, cid: str, groups_ok: bool,
         else:
             lines.append(f"    Open it in Canvas: {question_link(b, q, base, cid)}")
             lines += _change_lines(term, new, q)
+        if b.get("same_name"):
+            k = b["same_name"]
+            lines.append(f"    {k} other bank{'s' if k != 1 else ''} here "
+                         f"{'have' if k != 1 else 'has'} this name too: this one is bank "
+                         f"{b['id']}, the one the link opens.")
         if drawing:
             lines.append("    Quizzes that draw from this bank (the fix reaches them): "
                          + "; ".join(f'"{qz.get("title")}" (group "{g.get("name")}")'
@@ -429,6 +440,7 @@ def main(argv: list[str] | None = None) -> int:
             "banks": [{"bank_id": b["id"], "bank": b.get("title"), "question_id": q["id"],
                        "question": _name(q), "count": n,
                        "outside_course": bool(b.get("outside")),
+                       "other_banks_with_this_name": b.get("same_name", 0),
                        "copy_of_quiz_question": is_unfiled(b),
                        "link": (question_link(b, q, base, cid) if new is not None
                                 else bank_link(b, base, cid)),
