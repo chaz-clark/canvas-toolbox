@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.33
+- When two question banks in a course share a name, finding text in banks now says so and gives each bank's number, so you fix the right copy.
+
 ## 2.42.32
 - The end-of-term comment check now finds a file a teammate posted on another member's submission, and lists every student comment with a file, even one you already answered. A later grade doesn't always mean the file was what got graded.
 
