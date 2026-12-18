@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.49
+- When the course check finds a date outside the term, it now names the item's file in your course folder, so the date is changed there and Canvas is updated from it. Picking the right date is still yours. An item in two modules names its other copy to refresh too. Removing duplicates works as before.
+
 ## 2.42.48
 - Removing names from student work now always uses a known-names list. If an assignment's folder doesn't have one (files you copied in yourself, for example), the course's list is used, which now includes the names students go by. With neither, the tool stops and says how to make one. The author of a Quarto or web page file is always removed too.
 

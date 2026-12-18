@@ -31,6 +31,12 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
   - **Tests:** a test shows each tag surviving the scrub with the default header.
 
 ### Added
+- **`course_quality_check --fix`: a date outside the term is changed through the course folder (2.42.49, #914 item 6).**
+  - **No date was ever changed by this tool:** `--fix` only deletes duplicates, which stays direct because the course folder can't delete. Its date lines said "SKIP (date fix needs human decision)".
+  - **Now each such line says where to change it:** "Not changed (the right date is your call): … Set <field> in its file in the course folder (<file>), then update Canvas (canvas_sync --update <file>)". An item in two modules names its other copies to refresh (`--pull`). An item the course folder doesn't hold, or another course's (`--master`), says to change it in Canvas.
+  - **`_folder_files`** finds an assignment or New Quiz by id, a Classic Quiz by its id, and a quiz's assignment by `quiz_id`, in this course's own course folder only.
+  - **Docs:** the manifest's `canvas_route_why` says so.
+  - **Tried on a local Canvas:** a published assignment in two modules with an Until after the term named its week-1 file. Setting the term dates there showed that Canvas keeps a course end date only when the course limits students to its dates; that's logged as #992.
 - **An assignment's peer-review settings are in its file in the course folder (2.42.47, #979, #914 item 5).**
   - **A refresh** writes `peer_reviews`, `automatic_peer_reviews`, `peer_review_count`, `anonymous_peer_reviews` and `peer_reviews_assign_at` into a peer-reviewed assignment's file, leaving out any Canvas has no value for (a manual one has no count or assign date). An assignment without peer review gets none of them, so its file and its recorded Canvas version don't change.
   - **An update** sends whichever of them the file holds. A file without them leaves Canvas's peer-review settings alone. `"peer_reviews": true` turns peer review on and `false` turns it off. Turning it on is refused for an assignment that isn't text entry or file upload (L22), and that file is Not tried.

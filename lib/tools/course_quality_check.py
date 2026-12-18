@@ -291,6 +291,7 @@ def _audit_course(course_id: str) -> dict:
                         "published": published,
                         "title": name,
                         "canvas_id": a["id"],
+                        "quiz_id": a.get("quiz_id"),
                         "field": field,
                         "value": a.get(field),
                         "course_window": f"{start_at.date()} → {end_at.date()}",
@@ -1566,6 +1567,27 @@ def _write_dates_md_report(reports: list[dict], labels: dict, path: Path):
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _folder_files(course_id: str, item: dict) -> list[str]:
+    """The item's files in this course's own course folder (one per module), where a
+    date outside the term is fixed (#914 item 6): changed there, then Canvas updated
+    from it. [] outside it, for another course, or for an item it doesn't hold."""
+    root = _folders.course_root()
+    if not root or os.environ.get("CANVAS_COURSE_ID", "").strip() != str(course_id):
+        return []
+    try:
+        files = json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8"))["files"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if item.get("item_type") == "quiz":
+        want = [("Quiz", item["canvas_id"])]
+    else:
+        want = [("Assignment", item["canvas_id"]), ("NewQuiz", item["canvas_id"])]
+        if item.get("quiz_id"):
+            want.append(("Quiz", item["quiz_id"]))
+    return [fp for fp, r in files.items() if isinstance(r, dict)
+            and (r.get("type"), r.get("canvas_id")) in want]
+
+
 def _apply_fixes(course_id: str, report: dict, dry_run: bool = False):
     """Delete duplicate items and report date issues (date fixes need human confirmation)."""
     base = CANVAS_BASE_URL
@@ -1592,7 +1614,16 @@ def _apply_fixes(course_id: str, report: dict, dry_run: bool = False):
                 else:
                     skipped += 1
         elif item["type"] in date_types:
-            print(f"  SKIP (date fix needs human decision): {item['note']}")
+            # Which date is right is the instructor's call; where it's changed is the
+            # course folder, so a later update keeps it (#914 item 6).
+            fps = _folder_files(course_id, item)
+            fp, others = (fps[0], fps[1:]) if fps else ("", [])
+            print(f"  Not changed (the right date is your call): {item['note']}. "
+                  + (f"Set {item['field']} in its file in the course folder ({fp}), then "
+                     f"update Canvas (canvas_sync --update {fp})" if fp else
+                     "The course folder doesn't have its file, so change it in Canvas")
+                  + (f", and refresh its other cop{'y' if len(others) == 1 else 'ies'} "
+                     f"(canvas_sync --pull {' '.join(others)})." if others else "."))
             skipped += 1
 
     print(f"\n  Fixed: {fixed}  |  Skipped: {skipped}")

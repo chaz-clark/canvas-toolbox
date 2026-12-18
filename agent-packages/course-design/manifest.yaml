@@ -180,7 +180,7 @@ tools:
   summary: "Checks the course for duplicate items and dates outside the term after Canvas is updated, and fixes the safe ones."
   skill: audit
   canvas_route: direct
-  canvas_route_why: "It deletes duplicates it finds in Canvas, which an update from the course folder doesn't remove."
+  canvas_route_why: "It deletes duplicates it finds in Canvas, which an update from the course folder doesn't remove; a date outside the term is changed in the item's file (#914)."
 - id: peer-review-schedule
   command: lib/tools/peer_review_schedule.py
   effect: canvas_content_write
