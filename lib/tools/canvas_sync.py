@@ -655,6 +655,17 @@ def _push_course_dates(meta: dict) -> tuple[bool, str]:
     if not stuck:
         s, e = payload.get("start_at"), payload.get("end_at")
         return True, f"course dates updated ({str(s)[:10]} → {str(e)[:10]})"
+    if (stuck == ["end_at"] and payload.get("end_at") and after.get("end_at") is None
+            and not after.get("restrict_enrollments_to_course_dates")):
+        # L63: Canvas cleared the end date, where the account setting would have kept the
+        # old one; it keeps an end date only when the course limits students to its dates (#992).
+        return False, (
+            "Canvas didn't keep the end date, and the course now has none: it keeps one "
+            "only when the course limits students to its dates.\n"
+            "      In _course.json set \"restrict_enrollments_to_course_dates\": true "
+            "(Course Details → \"Students can only\n"
+            "      participate in the course between these dates\"), then update again. "
+            "The local file is unchanged.")
     return False, (
         f"Canvas did NOT apply {', '.join(stuck)} — it returned success and kept the "
         f"old value.\n"
@@ -3478,11 +3489,12 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 if scheme_ok is None:
                     run["unsure"].append(str(course_path))
                 ok = ok and bool(scheme_ok)
-            # #952: record Canvas's value for each field that now has what was sent,
-            # even after a partial failure, so the next check doesn't blame Canvas for it.
+            # #952: record what Canvas holds now for each field this update sent, even
+            # after a partial failure: whether it took, kept its old value, or changed to
+            # something else because of this send (#992: an end date it clears), it's
+            # this update's doing, so the next check doesn't blame a change in Canvas.
             after = _canvas_course_now()
-            took = {k: after[k] for k in keys
-                    if after and _course_same(k, data.get(k), after.get(k))}
+            took = {k: after[k] for k in keys if after and k in after}
             index["course"] = {**(index.get("course") or {}), **took}
             if ok:
                 # Only advance the hash when EVERYTHING round-tripped. Advancing it

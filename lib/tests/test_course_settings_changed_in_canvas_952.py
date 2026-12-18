@@ -37,6 +37,7 @@ class FakeCanvas:
         self.writes: list = []
         self.keep_dates = False   # Canvas ignores a date change (#182's account setting)
         self.no_late_policy = False
+        self.clears_end = False
 
     def __call__(self, method, url, **kw):
         path = url.split("/api/v1", 1)[1].split("?", 1)[0]
@@ -46,6 +47,8 @@ class FakeCanvas:
                 for k, v in (kw.get("json") or {}).get("course", {}).items():
                     if k in self.course and not (self.keep_dates and k.endswith("_at")):
                         self.course[k] = v
+                if self.clears_end:  # L63: not limited to its dates, no end date kept
+                    self.course["end_at"] = None
             return _R(200, dict(self.course))
         if path == "/courses/29/late_policy":
             if method == "GET" and self.no_late_policy:
@@ -252,3 +255,17 @@ def test_refreshing_a_broken_course_file_rebuilds_it(fake, capsys):
     d = json.loads(COURSE.read_text())
     assert d["end_at"] == "2027-04-20T06:00:00Z" and d["name"] == "Fake 952"
     assert "Nothing to update" in _status(capsys)
+
+
+def test_a_value_canvas_changed_because_of_this_update_isnt_blamed_on_canvas(fake, capsys):
+    """#992: Canvas cleared the end date this update sent; the next update tries it
+    again instead of calling it a change made in Canvas."""
+    fake.clears_end = True
+    _edit(end_at="2027-04-27T06:00:00Z")
+    canvas_sync.cmd_push()
+    assert fake.course["end_at"] is None
+    capsys.readouterr()
+    fake.clears_end = False
+    canvas_sync.cmd_push()
+    out = capsys.readouterr().out
+    assert "changed in Canvas" not in out and fake.course["end_at"] == "2027-04-27T06:00:00Z"
