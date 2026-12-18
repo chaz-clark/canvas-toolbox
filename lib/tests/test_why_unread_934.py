@@ -35,6 +35,11 @@ def test_each_failure_has_its_own_words():
     assert cr.why_unread(requests.exceptions.ConnectionError()) == "no connection"
     assert cr.why_unread(requests.exceptions.ReadTimeout()) == "Canvas took too long to answer"
     assert cr.why_unread(requests.exceptions.TooManyRedirects()) == "an unexpected TooManyRedirects"
+    try:
+        requests.Request("GET", "/api/v1/question_banks/14/questions?page=2").prepare()
+    except requests.RequestException as e:
+        assert cr.why_unread(e) == ("an address the tool couldn't use "
+                                    "(/api/v1/question_banks/14/questions)")
 
 
 def test_a_bank_list_that_isnt_data_isnt_called_no_connection(monkeypatch, capsys):
@@ -54,3 +59,24 @@ def test_only_a_dropped_connection_says_try_again():
     assert cr.next_step(requests.exceptions.ConnectionError()) == "Try again in a minute."
     assert cr.next_step(requests.exceptions.ReadTimeout()) == "Try again in a minute."
     assert "toolkit bug" in cr.next_step(requests.HTTPError(response=_resp(status=404)))
+
+
+def test_a_bank_list_with_a_bare_path_next_link_reads_every_page(monkeypatch):
+    # Canvas's question-bank lists give rel="next" as a path, not a full address (L60).
+    import question_bank_find as qbf
+    seen = []
+
+    def read(url, headers, params=None):
+        seen.append(url)
+        r = requests.Response()
+        r.status_code, r.url = 200, url
+        if "page=2" in url:
+            r._content = b'[{"id": 2}]'
+        else:
+            r._content = b'[{"id": 1}]'
+            r.headers["Link"] = '</api/v1/question_banks/14/questions?page=2&per_page=100>; rel="next"'
+        return r
+    monkeypatch.setattr(qbf, "_read", read)
+    got = qbf._get_all("https://canvas.example/api/v1/question_banks/14/questions", {})
+    assert got == [{"id": 1}, {"id": 2}]
+    assert seen[1] == "https://canvas.example/api/v1/question_banks/14/questions?page=2&per_page=100"

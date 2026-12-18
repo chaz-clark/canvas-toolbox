@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+from urllib.parse import urljoin
 import re
 import sys
 from pathlib import Path
@@ -99,7 +100,11 @@ def _get_all(url: str, headers: dict, params: dict | None = None,
         got = _read(nxt, headers, params)
         body = _cr.json_of(got)
         out += body.get(key, []) if key and isinstance(body, dict) else body
-        nxt = got.links.get("next", {}).get("url")
+        # Canvas's question-bank lists give the next page as a bare path
+        # (api_v1_question_bank_questions_path), not a full address: resolve it
+        # against this page, or page 2 fails (lesson L60, #934).
+        link = got.links.get("next", {}).get("url")
+        nxt = urljoin(nxt, link) if link else None
         params = None  # the next page's URL carries them
     return out
 
@@ -392,8 +397,10 @@ def main(argv: list[str] | None = None) -> int:
     tok, env_cid, base = _env_canvas()
     cid = args.course_id or env_cid
     if not (tok and base and cid):
-        print("⛔ set CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID (or --course-id).",
-              file=sys.stderr)
+        print("⛔ Which course? This course folder's settings don't name one for this tool, "
+              "so nothing was read. Name the course whose banks to read with --course-id "
+              "(often the Master course). (CANVAS_COURSE_ID; the token and address come from "
+              "cb_enter_token.py --popup.)", file=sys.stderr)
         return 2
     headers = {"Authorization": f"Bearer {tok}"}
     guard_enforce(base, headers, cid, mode="read")
