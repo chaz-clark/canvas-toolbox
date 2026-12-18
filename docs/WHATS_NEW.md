@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.36
+- The course's grading scheme is now chosen through the course folder, like the course's dates and late policy. Change it in the course settings file, or ask for a new scheme to be made the course default, and the course's update sends it and checks that Canvas took it. If Canvas doesn't take it, you're told why.
+
 ## 2.42.35
 - When Canvas won't give the course during a refresh (an expired token, no access, a wrong course number), the refresh now stops with a plain message saying why, and changes nothing in the course folder. It used to stop with an error dump.
 

@@ -14,6 +14,19 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **The course's grading scheme goes through the course folder (2.42.36, #949; #914 item 2).**
+  - **Changing it locally:** changing `grading_standard_id` in `_course.json` (null clears it) is a change the status check lists and an update sends.
+  - **The read-back:** `_push_course_scheme` reads it back, because Canvas answers 200 and keeps the old scheme for an id the course can't use, or when `restrict_grading_scheme_editing_to_admins` drops it.
+  - **No false changes after updating the toolkit:** the scheme is compared with the course record the last refresh or update kept (`_sync_state.scheme_changed`), not added to the file's hash, so no course folder shows `_course.json` as changed just from the toolkit update.
+  - **`grading_scheme_setup --set-course-default`,** in the course folder for that course, writes the new scheme's id into `_course.json` and runs the course's update. It succeeds only when the folder then records the id. Outside a course folder, or for another course, it stays direct. Creating the scheme and attaching it to assignments stay direct.
+  - **The scheme value.** `scheme_value` normalizes it: `""` and `"null"` mean none, `4.0` and `"4"` mean 4, and 0 is Canvas's own default. Clearing sends `grading_standard_enabled: false`, choosing the default sends `true`, and anything else is refused before sending (lesson L61).
+  - **A read-back that fails** is reported as unsure, not "not done".
+  - **The scheme tool sends only the scheme.** If `_course.json` has other changes not yet in Canvas (late policy, dates), it stops before writing or sending, because the instructor's yes was for the scheme. It decides success from a read of the course in Canvas.
+  - **A refresh** now warns before overwriting unsent changes in `_course.json`, including the scheme (the #921 stop-and-ask).
+  - **The manifest's summary and `canvas_route_why`**, and the permission prompt's wording, are updated.
+  - **Also fixed:**
+    - an update whose course settings Canvas didn't apply ended with "Nothing to update — all files match Canvas"; it's now listed under "Not done";
+    - an update replaced the course record the refresh kept (settings, tabs, default view) instead of merging into it.
 - **The comment check flags questions never answered (2.42.34, #945).** A waiting thread where a student comment since staff last wrote has a "?" outside a web address is marked "a question, never answered". Such threads are listed, oldest question first, in a section at the top of the report and counted in the summary line. The summary's "since" count no longer includes threads listed only for a file. Seen on real course data: one real question, four weeks old, looked the same as 19 notes that needed no reply.
 - **An end-of-term check for student comments waiting on the instructor (2.42.29, #931; built on #857's research).** `grader_comment_scan.py`, with optional `--since YYYY-MM-DD`, is read only.
   - **How it reads:** one paged read of `GET /courses/:id/students/submissions?student_ids[]=all&include[]=submission_comments` for the course's published assignments. It never asks for `read_state`, which would mark the submission read.

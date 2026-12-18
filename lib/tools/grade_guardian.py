@@ -1810,7 +1810,8 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
                 "Students can't see the new copies until they're published.")
     if name == "grading_scheme_setup.py":
         if given("--set-course-default"):
-            return (f"Create a grading scheme in {c} and make it the course's grading scheme.",
+            return (f"Create a grading scheme in {c} and make it the course's grading scheme "
+                    "(through the course folder when it's run in one).",
                     "Students see their course grade shown in it right away.")
         if given("--assignment-ids"):
             return (f"Create a grading scheme in {c} and use it on the chosen assignments.",

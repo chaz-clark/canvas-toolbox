@@ -303,7 +303,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `course_mirror.py` | Makes a second Canvas course match this course folder, matching items by title. | in another course | yes |
 | `export_imscc.py` | Exports the course from Canvas as a Common Cartridge file. | directly in Canvas | yes |
 | `grader_quiz_mirror.py` | Copies New Quizzes as unpublished Classic Quizzes so each student's answers can be read for grading. | directly in Canvas | yes |
-| `grading_scheme_setup.py` | Creates a grading scheme in Canvas and reads it back to confirm it. | directly in Canvas | yes |
+| `grading_scheme_setup.py` | Creates a grading scheme in Canvas and reads it back; makes it the course's scheme through the course folder. | directly in Canvas | yes |
 | `imscc_adjust_dates.py` | Moves every date in a Common Cartridge file by a number of days, for a new term. | doesn't | no |
 | `imscc_record.py` | Writes the course folder's edits back into its Common Cartridge file. | doesn't | no |
 | `module_settings_sync.py` | Sets module prerequisites and requirements, without touching any content. | directly in Canvas | yes |

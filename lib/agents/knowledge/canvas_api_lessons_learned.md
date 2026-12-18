@@ -890,6 +890,25 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 ---
 
+### L61 — Choosing a course's grading scheme: a 200 that may change nothing, and 0 is Canvas's default
+
+**What Canvas does:** `PUT /api/v1/courses/:id` with `course[grading_standard_id]` answers 200 in every case below, and the course's `grading_standard_id` can stay as it was:
+- **An id this course can't use** (not in `GradingStandard.for(@course)`) is ignored.
+- **The account setting `restrict_grading_scheme_editing_to_admins`** removes both `grading_standard_id` and `grading_standard_enabled` from a teacher's request.
+- **A course on Canvas's own default scheme** reads `grading_standard_id: 0` (`Course#grading_standard_enabled=` sets `||= 0`). Sending null alone doesn't clear it, because Canvas sees no change to make.
+  - To clear: send null with `grading_standard_enabled: false`.
+  - To choose the default: send null with `grading_standard_enabled: true`.
+
+**Why it matters:** an update that trusts the 200 records a scheme Canvas doesn't have, and the instructor finds out when grades display wrong.
+
+**How the toolkit handles it:** `canvas_sync._push_course_scheme` sends the right pair for null and 0 and reads the course back. A mismatch is "not done", and a failed read-back is "unsure" (#949). `grading_scheme_setup` also reads the course back, from Canvas rather than the course folder.
+
+**Provenance:**
+- **On a local Canvas** (fake course 29, 2026-12-17): id 99999 answered 200 and the course kept no scheme; null, 0 and 4 each read back as sent with the pairs above.
+- **From Canvas's source:** the admin-only setting and the `||= 0` behaviour (`courses_controller.rb#update`, `Course#grading_standard_enabled=`). The admin-only setting was not tested.
+
+---
+
 ## References
 
 Full provenance per fact in the frontmatter's `provenance.sources` — each lesson cites its discovery issue, the production incident (if any), and the defending tool.
