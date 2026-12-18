@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.31
+- Student names are removed more thoroughly before the AI sees anything. That now covers names with accented letters, two-letter names, a full name typed with no space, a name typed without its accent, and names in scripts written without spaces. After updating, the AI will ask you once whether to redo the course's de-identified copies with the better scrub. Say yes.
+
 ## 2.42.30
 - Finding text in Classic question banks works for big banks. A bank with more than 100 questions stopped the search every time.
 

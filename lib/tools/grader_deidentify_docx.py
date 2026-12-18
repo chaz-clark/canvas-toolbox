@@ -73,6 +73,7 @@ from grader_deidentify_databricks import (  # noqa: E402
     key_for,
     check_stale_prefix_files,
     expand_name_terms,  # issue #47 — decompose roster names into parts
+    name_aware_subn,
     roster_weakness,    # issue #538 — one free-form rule for every adapter
 )
 
@@ -100,7 +101,7 @@ FROM_RE = re.compile(r"^\s*from\s*[:\-]\s*(.+?)\s*$", re.I | re.M)
 # A name candidate looks like 1-4 alpha tokens (with optional hyphen/apostrophe).
 # Used to filter what the sign-off / letterhead heuristics emit so we don't add
 # arbitrary prose ("Best regards to my classmates") as a scrub term.
-_NAME_CANDIDATE_RE = re.compile(r"^[A-Za-z][A-Za-z\-'. ]{1,79}$")
+_NAME_CANDIDATE_RE = re.compile(r"^[^\W\d_](?:[^\W\d_]|[\-'. ]){1,79}$")  # any alphabet
 
 
 def _looks_like_name(s: str) -> bool:
@@ -206,12 +207,8 @@ def scrub(text: str, structural_names: list[str], extra_names: list[str]) -> tup
     # issue #50 — structural_names now includes ALL detected names (Name: header,
     # From: letterhead, sign-off-then-next-line). Each gets decomposed too so
     # 'Jane Smith' caught from a sign-off also scrubs 'Jane' alone elsewhere.
-    terms = set(expand_name_terms(extra_names))
-    for n in structural_names:
-        terms.add(n)
-        for part in re.split(r"[^A-Za-z]+", n):
-            if len(part) >= 3:
-                terms.add(part)  # first/last individually, for prose mentions
+    # first/last individually (any alphabet), run together and unaccented, for prose
+    terms = set(expand_name_terms(list(extra_names or []) + list(structural_names)))
     # Structured identifiers FIRST — a name inside an email must be caught as a whole email before
     # the name-token pass leaves the domain behind.
     text, k1 = EMAIL_RE.subn("[REDACTED]", text)
@@ -221,9 +218,9 @@ def scrub(text: str, structural_names: list[str], extra_names: list[str]) -> tup
     text, k4 = SECRET_ASSIGN_RE.subn(r"\1=[REDACTED-SECRET]", text)
     n_count = 0
     for t in sorted((t for t in terms if t), key=len, reverse=True):
-        # word-boundary lookarounds so a short name (e.g. "Sam"/"Den") doesn't corrupt
-        # ordinary words ("same"/"evidence").
-        text, k = re.compile(rf"(?<![A-Za-z]){re.escape(t)}(?![A-Za-z])", re.I).subn("[REDACTED]", text)
+        # The shared whole-word scrub, so a short name (e.g. "Sam"/"Den") doesn't
+        # corrupt ordinary words ("same"/"evidence"), in any alphabet.
+        text, k = name_aware_subn(text, t)
         n_count += k
     return text, n_count + k1 + k2 + k3 + k4 + kU
 

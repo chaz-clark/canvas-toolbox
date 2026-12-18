@@ -246,7 +246,7 @@ def build_scrub_terms(stem: str, audit: str, cell_values: list[str],
     # Any cell value that looks name-like — alpha + spaces, 3-80 chars
     for v in cell_values:
         v = v.strip()
-        if re.match(r"^[A-Za-z][A-Za-z\s.'\-]{2,80}$", v) and " " in v:
+        if re.match(r"^[^\W\d_](?:[^\W\d_]|[\s.'\-]){2,80}$", v) and " " in v:
             terms.add(v)
     terms.update(EMAIL_RE.findall(audit))
     terms.update(USERPATH_RE.findall(audit))

@@ -47,7 +47,9 @@ except ImportError:
 import base64
 import hashlib
 import json
+import functools
 import re
+import unicodedata
 import sys
 import urllib.parse
 from pathlib import Path
@@ -230,12 +232,13 @@ def extract_cells(model: dict) -> list[dict]:
 #   because .known_names.txt has FULL display names but students often sign
 #   off with FIRST NAME ONLY). For each roster entry, decompose into the
 #   full name + each individual part (first/last/middle) ≥3 chars so prose
-#   mentions of either token alone get caught. The 3-char floor prevents
-#   collateral damage on ordinary words ('Li' matching 'climate' / 'plus').
+#   mentions of either token alone get caught. Parts are letters of any
+#   alphabet; a 2-letter part matches only in its own case, the run-together
+#   name and the unaccented spelling are scrubbed too.
 #
-# name_aware_subn(): word-boundary lookaround scrub — '(?<![A-Za-z]){term}(?![A-Za-z])'
-#   so 'Sam' doesn't corrupt 'same'/'Samsung' and 'Liu' doesn't corrupt 'plus'.
-#   Case-insensitive (matches title/upper/lower-case variants in prose).
+# name_aware_subn(): whole-word scrub in any alphabet, so 'Sam' doesn't corrupt
+#   'same'/'Samsung' and 'Liu' doesn't corrupt 'plus'. Case-insensitive for 3+
+#   letters; a 2-letter name only as written.
 # ---------------------------------------------------------------------------
 
 def roster_weakness(roster: list, n_files: int) -> str | None:
@@ -252,34 +255,97 @@ def roster_weakness(roster: list, n_files: int) -> str | None:
     return None
 
 
+_LETTER = r"[^\W\d_]"  # any letter, accented ones included
+# Scripts written without spaces between words: a name there has no word boundary.
+_UNSPACED = re.compile(r"[\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uF900-\uFAFF\uAC00-\uD7AF]")
+# Letters an accent strip leaves alone, spelled the way they're typed on an English keyboard.
+_FOLD = str.maketrans({"Ø": "O", "ø": "o", "Ł": "L", "ł": "l", "Đ": "D", "đ": "d",
+                       "Æ": "AE", "æ": "ae", "Œ": "OE", "œ": "oe", "ß": "ss",
+                       "Þ": "Th", "þ": "th", "ı": "i"})
+# 2-letter English words. A 2-letter name part that is one of them ("An", "My") is
+# scrubbed only as part of a longer form, never alone, so "An array" stays.
+_COMMON_TWO = frozenset("""am an as at be by do go he hi if in is it me my no of oh ok
+    on or ox so to up us we ye""".split())
+
+
+def _nfc(s: str) -> str:
+    """One spelling for each accented letter. macOS file names and text taken from a
+    PDF often hold "i" plus a separate accent mark (NFD) where a roster holds "í"."""
+    return unicodedata.normalize("NFC", s or "")
+
+
+def _plain(s: str) -> str:
+    """The name with accents taken off ("Mía" (fake name) -> "Mia"; "Łukasz" -> "Lukasz")."""
+    return "".join(c for c in unicodedata.normalize("NFKD", s)
+                   if not unicodedata.combining(c)).translate(_FOLD)
+
+
+def name_parts(name: str) -> list[str]:
+    """The words of a name: letters of any alphabet, accents included. ASCII-only
+    splitting cut "Pérez" (fake name) to "rez" and dropped "Mía"."""
+    return re.findall(rf"{_LETTER}+", _nfc(name))
+
+
+def _keep(term: str) -> bool:
+    return len(term) >= 3 or (len(term) == 2 and term.lower() not in _COMMON_TWO) \
+        or bool(_UNSPACED.search(term))
+
+
 def expand_name_terms(extra_names) -> list[str]:
-    """Decompose roster names into [full name + each part ≥3 chars]. For
-    free-form prose where a student signs 'Best, Sarah' but the roster has
-    'Sarah Wilson'."""
+    """Decompose roster names into the terms to scrub. For free-form prose where a
+    student signs 'Best, Sarah' but the roster has 'Sarah Wilson' (fake names):
+      - the full name, and each part of 3+ letters (matched in any case);
+      - a 2-letter part ("Bo" (fake name)) as written or in capitals ("BO"), never
+        lowercase and never one that is a 2-letter English word ("An", "My");
+      - the parts run together: all of them, each neighbouring pair, first+last and
+        last+first ("SarahWilson", a typed signature with no space), and each word
+        with its hyphen or apostrophe taken out ("OBrien" for "O'Brien"), and kept
+        ("O'Brien" whole, so no "O'" is left behind);
+      - each of these without accents too ("Mia" for "Mía").
+    One-letter parts (an initial) are left out."""
     out = set()
     for n in (extra_names or ()):
-        n = (n or "").strip()
+        n = _nfc(n).strip()
         if not n:
             continue
-        out.add(n)
-        for part in re.split(r"[^A-Za-z]+", n):
-            if len(part) >= 3:
-                out.add(part)
+        parts = name_parts(n)
+        found = {n, *parts, *n.split()}
+        found.update("".join(name_parts(w)) for w in n.split())
+        if len(parts) >= 2:
+            found.add("".join(parts))
+            found.update(a + b for a, b in zip(parts, parts[1:]))
+            found.update({parts[0] + parts[-1], parts[-1] + parts[0]})
+        found |= {_plain(f) for f in found}
+        out |= {f for f in found if f == n or _keep(f)}
     return sorted(out, key=len, reverse=True)
 
 
+@functools.lru_cache(maxsize=None)
+def _term_pattern(term: str) -> re.Pattern:
+    """A whole-word match of `term` in any alphabet, compiled once per run. A term of
+    3+ letters matches in any case; a 2-letter one as written or in capitals ("Bo",
+    "BO", not "bo"). A name in a script written without spaces (Chinese, Japanese,
+    Korean, Thai) has no word boundary to look for."""
+    if _UNSPACED.search(term):
+        return re.compile(re.escape(term))
+    if len(term) <= 2:
+        body = "|".join(re.escape(v) for v in sorted({term, term.upper()}))
+        return re.compile(rf"(?<!{_LETTER})(?:{body})(?!{_LETTER})")
+    return re.compile(rf"(?<!{_LETTER}){re.escape(term)}(?!{_LETTER})", re.IGNORECASE)
+
+
 def name_aware_subn(text: str, term: str) -> tuple[str, int]:
-    """One name-term scrub with word-boundary lookarounds. Case-insensitive."""
-    pat = re.compile(rf"(?<![A-Za-z]){re.escape(term)}(?![A-Za-z])", re.IGNORECASE)
-    return pat.subn("[REDACTED]", text)
+    """One name-term scrub with word-boundary lookarounds (any alphabet). The text
+    comes back with each accented letter spelled one way (NFC), so a separate accent
+    mark can't hide a name."""
+    return _term_pattern(_nfc(term)).subn("[REDACTED]", _nfc(text))
 
 
 def name_aware_count(text: str, term: str) -> int:
-    """Count word-bounded matches of `term` in `text` (case-insensitive). Same
-    regex as name_aware_subn; used by grader_name_leak_check.py where the
-    substituted text isn't needed (issue #49 fix — counts only, no scrub)."""
-    pat = re.compile(rf"(?<![A-Za-z]){re.escape(term)}(?![A-Za-z])", re.IGNORECASE)
-    return len(pat.findall(text))
+    """Count word-bounded matches of `term` in `text`. Same pattern as
+    name_aware_subn; used by grader_name_leak_check.py where the substituted text
+    isn't needed (issue #49 fix — counts only, no scrub)."""
+    return len(_term_pattern(_nfc(term)).findall(_nfc(text)))
 
 
 def build_scrub_terms(stem: str, decoded_blob: str, extra_names: list[str] | None = None) -> list[str]:

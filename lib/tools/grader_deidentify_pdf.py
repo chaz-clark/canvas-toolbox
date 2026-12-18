@@ -131,7 +131,7 @@ def build_scrub_terms(stem: str, body: str, metadata: dict, extra_names: list[st
     for v in metadata.values():
         if isinstance(v, str) and v.strip():
             # Only add metadata strings that look name-like (alpha + space + alpha)
-            if re.match(r"^[A-Za-z][A-Za-z\s.'\-]{2,80}$", v.strip()):
+            if re.match(r"^[^\W\d_](?:[^\W\d_]|[\s.'\-]){2,80}$", v.strip()):
                 terms.add(v.strip())
     terms.update(EMAIL_RE.findall(body))
     terms.update(USERPATH_RE.findall(body))
@@ -274,7 +274,7 @@ def main() -> int:
             terms = build_scrub_terms(f.stem, body, metadata, extra_names)
             # A Name:/From:/sign-off name is scrubbed here as in Word, with its parts (#538).
             for n in structural:
-                terms += [n, *(p for p in re.split(r"[^A-Za-z]+", n) if len(p) >= 3)]
+                terms += expand_name_terms([n])
             terms = sorted(set(terms), key=len, reverse=True)
 
             # Scrub per-page and write with page markers preserved
