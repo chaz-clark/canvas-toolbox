@@ -1114,8 +1114,9 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
               "assignment groups are never module items themselves.")
         return 2
 
+    module_ids = list(dict.fromkeys(module_ids))  # a module named twice is placed once
     print(f"{kind.replace('_', ' ').capitalize()} shell: {draft['title']}"
-          f"   ({'APPLYING' if apply else 'DRY RUN — pass --apply to write'})")
+          f"   ({'MAKING THE CHANGE' if apply else 'PREVIEW — add --apply to make the change'})")
     print_plan(draft)
     if module_eligible:
         if module_ids:
@@ -1129,7 +1130,15 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
                   mode="write" if apply else "read",
                   allow_override=allow_enrolled, label="shell-create target")
 
-    existing = find_existing(course_id, kind, draft["title"])
+    matches = find_all_by_title(course_id, kind, draft["title"])
+    if len(matches) > 1:
+        # #970: which one "already exists" can't be told, so nothing is created or
+        # placed, as --place and --publish stop on a shared title.
+        print(f"\nStopped: {len(matches)} {_plural(kind)} are titled {draft['title']!r} "
+              f"({', '.join(str(m.get(id_field)) for m in matches)}). Rename one in "
+              "Canvas so the title is unique, then run again. Nothing was created or placed.")
+        return 1
+    existing = matches[0] if matches else None
     if existing:
         ident = existing[id_field]
         print(f"\n  already exists ({id_field} {ident}) — nothing to do. "
@@ -1137,8 +1146,7 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
               f"for that once it's tracked locally.")
         if module_ids and module_eligible:
             if not apply:
-                print("\nRe-run with --apply to place it in the requested module(s).")
-                return 0
+                return _preview_placement(course_id, kind, ident, module_ids)  # #970
             # #355: hitting "already exists" used to short-circuit before ever
             # reaching module placement, so --module-id silently did nothing on
             # a second run. Place it (idempotently) instead of just returning.
