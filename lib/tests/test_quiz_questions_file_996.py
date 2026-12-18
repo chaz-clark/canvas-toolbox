@@ -98,7 +98,7 @@ def test_a_hand_written_file_that_differs_is_kept_and_not_tracked(tmp_path, caps
     entry: dict = {}
     cs._write_questions(tmp_path / "quiz-1.json", entry, {}, _data())
     assert json.loads(qp.read_text()) == mine and "questions_path" not in entry
-    assert f"refresh that file (--pull {qp})" in capsys.readouterr().out
+    assert f"refresh that file ({qp}; --pull {qp})" in capsys.readouterr().out
 
 
 def test_a_hand_written_file_that_matches_is_tracked_with_ids_added(tmp_path, capsys):
@@ -109,7 +109,7 @@ def test_a_hand_written_file_that_matches_is_tracked_with_ids_added(tmp_path, ca
     saved = json.loads(qp.read_text())
     assert saved["questions"][0]["id"] == 40 and saved["course_id"] == "29"
     assert entry["questions_path"] == str(qp)
-    assert "now tracks it" in capsys.readouterr().out
+    assert "now keeps it up to date" in capsys.readouterr().out
 
 
 def test_canvas_unreadable_keeps_the_file_and_its_record(tmp_path):
@@ -159,3 +159,41 @@ def test_a_course_copy_drops_the_old_courses_questions_version():
                                   "questions_hash": "h"}}}
     out = _course_rebind.apply_rebind(index, {"matched": {"q.json": (1, 2, "title")}}, "30")
     assert "questions_canvas_hash" not in out["files"]["q.json"]
+
+
+def test_a_hand_written_file_with_its_own_feedback_doesnt_match():
+    """Review: a field the instructor wrote that Canvas doesn't hold is never replaced."""
+    mine = json.loads(json.dumps(HAND))
+    mine["questions"][0]["answers"][1]["answer_comments"] = "my feedback (fake)"
+    assert not qq.same_questions(mine, _data())
+    mine = json.loads(json.dumps(HAND))
+    mine["questions"][0]["neutral_comments"] = "see ch 3 (fake)"
+    assert not qq.same_questions(mine, _data())
+    mine = json.loads(json.dumps(HAND))
+    mine["groups"] = [{"name": "Another group (fake)"}]
+    assert not qq.same_questions(mine, _data())
+    matching = {"questions": [{"question_type": "matching_question",
+                               "answers": [{"answer_match_left": "a", "answer_match_right": "1"}]}]}
+    canvas = qq.file_data(1, [{"question_type": "matching_question",
+                               "answers": [{"left": "a", "right": "2"}]}], [])
+    assert not qq.same_questions(matching, canvas)
+
+
+def test_canvas_s_returned_names_in_a_hand_written_file_still_match():
+    mine = {"questions": [{**Q1}, {**Q2}]}
+    assert qq.same_questions(mine, _data())
+
+
+def test_a_quiz_s_old_questions_file_is_named(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cs, "COURSE_DIR", tmp_path)
+    (tmp_path / "week-1").mkdir()
+    (tmp_path / "week-2").mkdir()
+    old = tmp_path / "week-1" / "quiz-1.questions.json"
+    new = tmp_path / "week-2" / "quiz-1.questions.json"
+    old.write_text(json.dumps(_data()))
+    new.write_text(json.dumps(_data()))
+    index = {"files": {str(tmp_path / "week-2" / "quiz-1.json"):
+                       {"type": "Quiz", "canvas_id": 21, "questions_path": str(new)}}}
+    assert cs._stray_questions(index) == [(str(old), str(new))]
+    cs._print_stray_questions(index)
+    assert f"?  {old}  (kept in {new})" in capsys.readouterr().out

@@ -43,28 +43,31 @@ def file_data(quiz_id, questions: list, groups: list) -> dict:
             "groups": [{k: g.get(k) for k in _GROUP_FIELDS} for g in groups]}
 
 
-def _num(v):
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return v
+_IDS = ("id", "quiz_group_id")
 
 
-def _key(data: dict) -> list:
-    """What makes two files hold the same questions: each question's name, type, text,
-    points and answers (text and weight), in order. Ids and formatting don't count, so
-    a hand-written file without ids can match Canvas's."""
-    out = []
-    for q in data.get("questions") or []:
-        if not isinstance(q, dict):
-            return [object()]  # never equal
-        out.append((q.get("question_name"), q.get("question_type"),
-                    (q.get("question_text") or "").strip(), _num(q.get("points_possible")),
-                    [(a.get("answer_text") or a.get("text"),
-                      _num(a.get("answer_weight", a.get("weight"))))
-                     for a in q.get("answers") or [] if isinstance(a, dict)]))
-    return out
+def _same(mine, canvas) -> bool:
+    """Every value `mine` holds equals Canvas's (a number as a number). A dict may leave
+    out what Canvas fills in; a list must hold the same number of items, in order."""
+    if isinstance(mine, dict):
+        return isinstance(canvas, dict) and all(
+            _same(v, canvas.get(k)) for k, v in mine.items() if k not in _IDS)
+    if isinstance(mine, list):
+        return isinstance(canvas, list) and len(mine) == len(canvas) and all(
+            _same(m, c) for m, c in zip(mine, canvas))
+    if isinstance(mine, (int, float)) and not isinstance(mine, bool) \
+            and isinstance(canvas, (int, float)) and not isinstance(canvas, bool):
+        return float(mine) == float(canvas)
+    return mine == canvas
 
 
-def same_questions(a: dict, b: dict) -> bool:
-    return _key(a) == _key(b)
+def same_questions(mine: dict, canvas: dict) -> bool:
+    """A questions file written by hand holds Canvas's questions: every field it holds,
+    other than ids, equals Canvas's, so writing Canvas's version in its place loses
+    nothing the instructor wrote. Its answers may use Canvas's returned names too."""
+    if not isinstance(mine, dict) or not isinstance(mine.get("questions"), list):
+        return False
+    qs = [question(q) if isinstance(q, dict) else q for q in mine["questions"]]
+    groups = mine.get("groups")
+    return _same(qs, canvas.get("questions")) and (
+        groups is None or _same(groups, canvas.get("groups")))
