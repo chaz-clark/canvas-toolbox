@@ -35,6 +35,8 @@ class FakeCanvas:
         self.late = {"late_submission_deduction_enabled": True,
                      "late_submission_deduction": 10.0}
         self.writes: list = []
+        self.keep_dates = False   # Canvas ignores a date change (#182's account setting)
+        self.no_late_policy = False
 
     def __call__(self, method, url, **kw):
         path = url.split("/api/v1", 1)[1].split("?", 1)[0]
@@ -42,11 +44,14 @@ class FakeCanvas:
             if method == "PUT":
                 self.writes.append(("course", kw.get("json")))
                 for k, v in (kw.get("json") or {}).get("course", {}).items():
-                    if k in self.course:
+                    if k in self.course and not (self.keep_dates and k.endswith("_at")):
                         self.course[k] = v
             return _R(200, dict(self.course))
         if path == "/courses/29/late_policy":
+            if method == "GET" and self.no_late_policy:
+                return _R(404, {"errors": [{"message": "The specified resource does not exist."}]})
             if method in ("PATCH", "POST"):
+                self.no_late_policy = False
                 self.writes.append(("late_policy", kw.get("json")))
                 self.late.update(kw["json"]["late_policy"])
             return _R(200, {"late_policy": dict(self.late)})
@@ -169,3 +174,81 @@ def test_the_next_update_after_one_isnt_blamed_on_canvas(fake, capsys):
     canvas_sync.cmd_push()
     out = capsys.readouterr().out
     assert "changed in Canvas" not in out and fake.late["late_submission_deduction"] == 5.0
+
+
+def test_the_message_names_what_changed_in_canvas(fake, capsys):
+    fake.course["end_at"] = "2027-05-01T06:00:00Z"
+    _edit(late_policy={"late_submission_deduction": 5.0})  # sent with the dates
+    capsys.readouterr()
+    canvas_sync.cmd_push()
+    out = capsys.readouterr().out
+    assert "the course's end date changed in Canvas" in out and fake.writes == []
+
+
+def test_a_partial_failure_isnt_blamed_on_canvas_next_time(fake, capsys):
+    fake.keep_dates = True
+    _edit(end_at="2027-04-27T06:00:00Z", late_policy={"late_submission_deduction": 5.0})
+    canvas_sync.cmd_push()
+    assert fake.late["late_submission_deduction"] == 5.0
+    capsys.readouterr()
+    canvas_sync.cmd_push()  # the dates are tried again, not called a change in Canvas
+    out = capsys.readouterr().out
+    assert "changed in Canvas" not in out and "NOT APPLIED" in out
+
+
+def test_a_course_with_no_late_policy_shows_no_raw_error(fake, capsys):
+    fake.no_late_policy = True
+    canvas_sync.cmd_init()  # refreshed while the course had none
+    _edit(late_policy={"late_submission_deduction_enabled": True,
+                       "late_submission_deduction": 5.0})
+    capsys.readouterr()
+    canvas_sync.cmd_push()
+    out = capsys.readouterr().out
+    assert "ERROR 404" not in out and fake.late["late_submission_deduction"] == 5.0
+
+
+def test_overwrite_with_nothing_to_send_says_so(fake, capsys):
+    capsys.readouterr()
+    canvas_sync.cmd_push(overwrite=[str(COURSE)])
+    assert "matched no item changed" in capsys.readouterr().out
+
+
+def test_overwrite_sends_when_canvas_cant_be_checked(fake, capsys, monkeypatch):
+    _edit(end_at="2027-04-27T06:00:00Z")
+    real, calls = canvas_sync._canvas_course_now, []
+
+    def first_unreadable():
+        calls.append(1)
+        return None if len(calls) == 1 else real()
+    monkeypatch.setattr(canvas_sync, "_canvas_course_now", first_unreadable)
+    canvas_sync.cmd_push(overwrite=[str(COURSE)])
+    assert fake.course["end_at"] == "2027-04-27T06:00:00Z"
+    assert "as asked (--overwrite)" in capsys.readouterr().out
+
+
+def test_a_field_with_no_record_is_sent_and_noted(fake, capsys):
+    index = json.loads(Path(".canvas/index.json").read_text())
+    del index["course"]["end_at"]  # refreshed by an older toolkit
+    Path(".canvas/index.json").write_text(json.dumps(index))
+    _edit(end_at="2027-04-27T06:00:00Z")
+    capsys.readouterr()
+    canvas_sync.cmd_push()
+    assert fake.course["end_at"] == "2027-04-27T06:00:00Z"
+    assert "Sent without checking" in capsys.readouterr().out
+
+
+def test_overwrite_when_canvas_already_has_it_says_nothing_was_replaced(fake, capsys):
+    fake.course["end_at"] = "2027-04-27T06:00:00Z"
+    _edit(end_at="2027-04-27T06:00:00Z")
+    capsys.readouterr()
+    canvas_sync.cmd_push(overwrite=[str(COURSE)])
+    out = capsys.readouterr().out
+    assert "Canvas already has these settings" in out and "matched no item changed" in out
+
+
+def test_refreshing_a_broken_course_file_rebuilds_it(fake, capsys):
+    COURSE.write_text("{ not json")
+    canvas_sync.cmd_pull(str(COURSE))
+    d = json.loads(COURSE.read_text())
+    assert d["end_at"] == "2027-04-20T06:00:00Z" and d["name"] == "Fake 952"
+    assert "Nothing to update" in _status(capsys)

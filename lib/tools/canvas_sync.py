@@ -535,12 +535,21 @@ def _canvas_course_now() -> Optional[dict]:
         course = _get(f"/courses/{CANVAS_COURSE_ID}")
         if not isinstance(course, dict) or _LAST_GET_STATUS:
             return None
-        lp = _get(f"/courses/{CANVAS_COURSE_ID}/late_policy")
-        if _LAST_GET_STATUS not in (0, 404):
+        # Read directly: a course with no late policy answers 404, which isn't an error.
+        r = _http("GET", f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}/late_policy",
+                  headers=_headers(), timeout=20)
+        if r.status_code >= 400 and r.status_code != 404:
             return None
-    except _cr.requests.RequestException:
+        lp = r.json() if r.status_code < 400 else {}
+    except (_cr.requests.RequestException, ValueError):
         return None
     return _course_record(course, lp.get("late_policy", {}) if isinstance(lp, dict) else {})
+
+
+_COURSE_FIELD_WORDS = {"late_policy": "late policy", "start_at": "start date",
+                       "end_at": "end date", "grading_standard_id": "grading scheme",
+                       "restrict_enrollments_to_course_dates":
+                           "setting that limits students to the course dates"}
 
 
 def _course_fields_sent(data: dict, settings_changed: bool, scheme: bool) -> list:
@@ -3334,37 +3343,42 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         keys = _course_fields_sent(data, course_hash != stored_hash, scheme)
         rec = index.get("course") or {}
         now = _canvas_course_now() if keys else None
-        forced = False
-        for o in overwrite:
-            if Path(o).as_posix() == course_path.as_posix() or o in ("_course", "_course.json"):
-                used.add(o)
-                forced = True
+        forcing = [o for o in overwrite if keys and (
+            Path(o).as_posix() == course_path.as_posix() or o in ("_course", "_course.json"))]
+        forced = bool(forcing)  # marked used only when sent, as for an item (#646)
+        # #952: what Canvas changed since the last refresh, among the fields sent
+        changed = [k for k in keys if now is not None and k in rec
+                   and not _course_same(k, rec[k], now.get(k))]
         if keys:
             print(f"  [Course] {course_path}")
         if not keys:
             if course_hash != stored_hash:  # nothing in it is sent: just record it
                 index["course_hash"] = course_hash
                 _save_index(index)
-        elif now is None:
+        elif now is None and not forced:
             print("    Not tried: Canvas couldn't be checked. Safe to run again.")
             run["not_checked"].append(str(course_path))
-        elif all(_course_same(k, data.get(k), now.get(k)) for k in keys):
+        elif now is not None and all(_course_same(k, data.get(k), now.get(k)) for k in keys):
             # #952: Canvas already has them (made there too, or an earlier send).
             index["course_hash"] = course_hash
             index["course"] = {**rec, **{k: now[k] for k in keys}}
             print("    Canvas already has these settings.")
             _save_index(index)
-        elif not forced and any(k in rec and not _course_same(k, rec[k], now.get(k))
-                                for k in keys):
-            # #952: changed in Canvas since the last refresh; left alone (#646).
-            print("    Not tried: these course settings were changed in Canvas since your last "
-                  f"refresh. Refresh them from Canvas (--pull {course_path}) and make your "
-                  f"change again, or run the update again with --overwrite {course_path} to "
-                  "replace Canvas's settings.")
+        elif changed and not forced:
+            # #952: changed in Canvas since the last refresh; left alone (#646). The late
+            # policy and dates are sent together, so name what changed.
+            words = ", ".join(_COURSE_FIELD_WORDS.get(k, k) for k in changed)
+            print(f"    Not tried: the course's {words} changed in Canvas since your last "
+                  "refresh, and this update would replace it. Refresh the course settings "
+                  f"from Canvas (--pull {course_path}) and make your change again, or run the "
+                  f"update again with --overwrite {course_path} to replace Canvas's.")
             run["changed"].append(str(course_path))
         else:
-            if forced and any(k in rec and not _course_same(k, rec[k], now.get(k)) for k in keys):
+            used.update(forcing)
+            if forced and (changed or now is None):
                 print("    Sending anyway, replacing Canvas's settings, as asked (--overwrite).")
+            elif any(k not in rec for k in keys):
+                run["unchecked"].append(str(course_path))  # no record to check against
             ok = True
             if course_hash != stored_hash:
                 lp = data.get("late_policy", {})
@@ -3402,15 +3416,18 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 if scheme_ok is None:
                     run["unsure"].append(str(course_path))
                 ok = ok and bool(scheme_ok)
+            # #952: record Canvas's value for each field that now has what was sent,
+            # even after a partial failure, so the next check doesn't blame Canvas for it.
+            after = _canvas_course_now()
+            took = {k: after[k] for k in keys
+                    if after and _course_same(k, data.get(k), after.get(k))}
+            index["course"] = {**(index.get("course") or {}), **took}
             if ok:
                 # Only advance the hash when EVERYTHING round-tripped. Advancing it
                 # after a partial push is what made a discarded edit look clean (#182).
                 index["course_hash"] = course_hash
-                # Keep what the refresh recorded beside it (settings, tabs, default view),
-                # and Canvas's own values for what was sent, for the next check (#952).
-                after = _canvas_course_now()
-                index["course"] = {**(index.get("course") or {}), **data,
-                                   **({k: after[k] for k in keys} if after else {})}
+                # Keep what the refresh recorded beside it (settings, tabs, default view).
+                index["course"] = {**index["course"], **data, **took}
                 pushed_course_level.append("Course")
             else:
                 if str(course_path) not in run["unsure"]:  # not "all files match Canvas"
@@ -3863,12 +3880,19 @@ def cmd_pull(target: str):
     course_file = COURSE_DIR / "_course.json"
     if not matches and course_file.exists() and Path(target).name in ("_course", "_course.json"):
         # The course settings file refreshes on its own too (#952).
-        print(f"Pulling {course_file} from Canvas...")
+        print(f"Refreshing {course_file} from Canvas...")
         now = _canvas_course_now()
         if now is None:
             print("  Canvas couldn't be read; the file is unchanged.")
             return
-        d = json.loads(course_file.read_text(encoding="utf-8"))
+        try:
+            d = json.loads(course_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            d = {}  # unreadable: rebuilt from Canvas's settings and the index's record
+        if not isinstance(d, dict):
+            d = {}
+        d = {**{k: v for k, v in (index.get("course") or {}).items()
+                if k in _course_record({}, {})}, **d}
         sent = ["late_policy", *_COURSE_DATE_FIELDS, "grading_standard_id"]
         d.update({k: now[k] for k in sent})
         course_file.write_text(json.dumps(d, indent=2), encoding="utf-8")

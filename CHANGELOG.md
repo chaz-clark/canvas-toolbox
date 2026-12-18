@@ -184,10 +184,11 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ### Fixed
 - **An update leaves alone course settings changed in Canvas (2.42.41, #952).** `_course.json`'s late policy, dates and grading scheme were sent whenever they differed from the last refresh, replacing whatever had been set in Canvas since.
   - **The check:** before sending, the update reads the course and its late policy once, and compares the fields it would send with the record the last refresh kept (`index["course"]`). A field changed in Canvas means the file is "Not tried because it was changed in Canvas", as for an item (#646).
-  - **Overrides:** `--overwrite <course folder>/_course.json` replaces Canvas's settings. `--pull _course.json` now refreshes just the course settings.
+  - **Replacing or refreshing:** `--overwrite canvas-copy/_course.json` replaces Canvas's settings. `--pull _course.json` now refreshes just the course settings. The message names the setting Canvas changed, since the late policy and dates are sent together.
   - **Already in Canvas:** settings Canvas already has are recorded and not sent. Dates are compared by moment.
   - **Canvas couldn't be read:** the file is "Not tried because Canvas couldn't be checked".
-  - **After a send,** the record holds Canvas's own values, so the next update isn't blamed on Canvas.
+  - **After a send,** even one that only partly took, the record holds Canvas's value for each field that now has what was sent, so the next update isn't blamed on Canvas.
+  - **A field the last refresh didn't record** (an older toolkit) is sent and listed as sent without checking.
 - **A refresh keeps what Canvas didn't give it (2.42.40, #964; #925 item 4).** `_get` returns `[]` when Canvas doesn't give a read, so a module list Canvas didn't give looked like a course with no modules, and an item it didn't give looked like an item gone. Either way the refresh's cleanup deleted their copies in the course folder, though Canvas still had them.
   - **The module list, and the items of a module with more than 100** (#959), are now read before anything is written. If Canvas doesn't give one, or the connection drops, the refresh stops (exit 2) with the reason (shared with the #925 course stop), and the course folder isn't changed.
   - **A page, assignment, discussion or quiz Canvas doesn't give** (or whose read drops) keeps its earlier copy and index record, found by its module item in case Canvas renamed it, with its dates and page address. The refresh lists it, separately from an item with no earlier copy.
