@@ -111,10 +111,11 @@ Exit codes:
   0  created (or already exists by exact title) and verified; published, or already
      published; or a preview
   1  Canvas did not apply the write, read-back disagreed, no item or more than one
-     item has the title (--publish), or it is unsure whether the change landed
+     item has the title (--publish), it is unsure whether the change landed, or a
+     module's items couldn't be read, so placing it there was Not tried (#839)
   2  configuration / validation error
-  3  Canvas didn't give a list the run needed (an error or no answer), so it stopped
-     before changing anything: never read as "none found" (#839)
+  3  Canvas didn't give a list a title lookup needed (it refused or didn't answer),
+     so the run stopped before changing anything: never read as "none found" (#839)
 """
 from __future__ import annotations
 
@@ -122,6 +123,7 @@ import argparse
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -135,6 +137,7 @@ except ImportError:
     def force_utf8_console() -> None:
         pass  # No-op if _env_loader not available
 
+import _canvas_retry as _cr  # retry a busy Canvas or a dropped connection
 import _folders
 import canvas_course_guard as guard
 from _sync_state import _file_hash
@@ -205,13 +208,23 @@ def _get(endpoint: str) -> dict | list | None:
         return None
 
 
+def _list_words(endpoint: str) -> str:
+    """The course's words for a list this tool reads (#460)."""
+    m = re.search(r"/modules/(\d+)/items$", endpoint)
+    if m:
+        return f"the items of module {m.group(1)}"
+    last = endpoint.rstrip("/").rsplit("/", 1)[-1]
+    return "the course's " + {"discussion_topics": "discussions",
+                              "assignment_groups": "assignment groups"}.get(last, last)
+
+
 class ReadFailed(Exception):
     """A list Canvas didn't give. Never the same as "none found" (#839)."""
 
-    def __init__(self, endpoint: str, status: int = 0):
+    def __init__(self, endpoint: str, status: int = 0, why: str = ""):
         self.endpoint, self.status = endpoint, status
-        super().__init__(f"Canvas didn't give {endpoint} "
-                         + (f"(HTTP {status})" if status else "(no answer)"))
+        reason = why or (f"HTTP {status}" if status else "no answer")
+        super().__init__(f"Canvas didn't give {_list_words(endpoint)} ({reason}; {endpoint})")
 
 
 def _get_all(endpoint: str) -> list:
@@ -221,8 +234,9 @@ def _get_all(endpoint: str) -> list:
     params: dict | None = {"per_page": 100}
     items: list = []
     while url:
-        try:
-            resp = requests.get(url, headers=_headers(), params=params, timeout=_TIMEOUT)
+        try:  # retried through a busy Canvas or a dropped connection (P-LL7)
+            resp = _cr.request("GET", url, client=requests, headers=_headers(),
+                               params=params, timeout=_TIMEOUT)
         except requests.RequestException:
             raise ReadFailed(endpoint) from None
         if resp.status_code >= 400:
@@ -230,9 +244,9 @@ def _get_all(endpoint: str) -> list:
         try:
             page = resp.json()
         except ValueError:
-            raise ReadFailed(endpoint, resp.status_code) from None
+            raise ReadFailed(endpoint, resp.status_code, "its answer wasn't readable") from None
         if not isinstance(page, list):
-            raise ReadFailed(endpoint, resp.status_code)
+            raise ReadFailed(endpoint, resp.status_code, "its answer wasn't a list")
         items.extend(page)
         url = (resp.links or {}).get("next", {}).get("url")
         params = None  # the next link carries them
@@ -573,7 +587,11 @@ def create_shell(course_id: str, draft: dict) -> tuple[dict | None, str]:
 def item_in_module(course_id: str, module_id: str, kind: str, content_id) -> bool:
     """True if an item of this type/content already sits in this module — the
     module-item equivalent of find_existing()'s idempotency-by-title, so placing
-    the same item into the same module twice is a no-op, not a duplicate row."""
+    the same item into the same module twice is a no-op, not a duplicate row.
+
+    Raises ReadFailed when Canvas doesn't give the module's items (#839). A caller
+    that may run after a change must catch it: main() reads an uncaught ReadFailed
+    as a title lookup's, "stopped before changing anything"."""
     item_type = {"quiz": "Quiz", "assignment": "Assignment",
                  "page": "Page", "discussion": "Discussion"}[kind]
     field = "page_url" if kind == "page" else "content_id"
@@ -585,11 +603,12 @@ def item_in_module(course_id: str, module_id: str, kind: str, content_id) -> boo
 
 def add_to_module(course_id: str, module_id: str, kind: str, content_id,
                   title: str) -> tuple[str, str]:
-    """Returns (status, error). status is 'added', 'already_in_module', or 'error'."""
+    """Returns (status, error). status is 'added', 'already_in_module', 'not_tried'
+    (the module's items couldn't be read, #839), or 'error'."""
     try:
         there = item_in_module(course_id, module_id, kind, content_id)
     except ReadFailed as e:  # #839: can't tell, so don't add a possible duplicate
-        return "error", f"{e}, so it couldn't be checked and wasn't added"
+        return "not_tried", f"{e}, so whether it's already there couldn't be checked"
     if there:
         return "already_in_module", ""
     created, err = _post(f"/courses/{course_id}/modules/{module_id}/items",
@@ -613,6 +632,9 @@ def place_in_modules(course_id: str, kind: str, content_id, title: str,
             print(f"  ✓ added to module {module_id}")
         elif status == "already_in_module":
             print(f"  ✓ already in module {module_id} — nothing to do")
+        elif status == "not_tried":  # #839: nothing sent to this module
+            print(f"  – Not tried for module {module_id}: {err}")
+            all_ok = False
         else:
             print(f"  ✗ ERROR adding to module {module_id}: {err}")
             all_ok = False
