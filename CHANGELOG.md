@@ -15,7 +15,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ### Fixed
 - **A course end date Canvas drops gets the right reason, and is tried again (2.42.50, #992).**
-  - **The reason:** on a local Canvas, a teacher's update with `restrict_enrollments_to_course_dates: false` kept the start date and cleared the end date (L63). `_push_course_dates` blamed the account setting `prevent_course_availability_editing_by_teachers`. When only `end_at` isn't kept and the course doesn't limit students to its dates, it now says to set that to true in `_course.json`. Any other date not kept still points to the account setting.
+  - **The reason:** on a local Canvas, an update from a Teacher token with `restrict_enrollments_to_course_dates: false` kept the start date and cleared the end date (L63). `_push_course_dates` blamed the account setting `prevent_course_availability_editing_by_teachers`. When only `end_at` isn't kept, Canvas now has none (the account setting keeps the old one), and the course doesn't limit students to its dates, it now says to set that to true in `_course.json`. Any other date not kept still points to the account setting.
   - **Tried again:** after a send, the update records what Canvas holds for every field it sent, not only those that took (#952). So an end date Canvas cleared because of this update is sent again next time instead of being called a change made in Canvas.
   - **Tests:** one for each reason, plus a fake Canvas that clears the end date.
   - **Tried on a local Canvas:** with the setting off, the new reason. With it on, both dates landed and the status was clean.

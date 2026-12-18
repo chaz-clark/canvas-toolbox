@@ -655,13 +655,13 @@ def _push_course_dates(meta: dict) -> tuple[bool, str]:
     if not stuck:
         s, e = payload.get("start_at"), payload.get("end_at")
         return True, f"course dates updated ({str(s)[:10]} → {str(e)[:10]})"
-    if stuck == ["end_at"] and payload.get("end_at") and not after.get(
-            "restrict_enrollments_to_course_dates"):
-        # L63: the start date took, so a teacher may set dates here; Canvas keeps an
-        # end date only when the course limits students to its dates (#992).
+    if (stuck == ["end_at"] and payload.get("end_at") and after.get("end_at") is None
+            and not after.get("restrict_enrollments_to_course_dates")):
+        # L63: Canvas cleared the end date, where the account setting would have kept the
+        # old one; it keeps an end date only when the course limits students to its dates (#992).
         return False, (
-            "Canvas didn't keep the end date: it keeps one only when the course limits "
-            "students to its dates.\n"
+            "Canvas didn't keep the end date, and the course now has none: it keeps one "
+            "only when the course limits students to its dates.\n"
             "      In _course.json set \"restrict_enrollments_to_course_dates\": true "
             "(Course Details → \"Students can only\n"
             "      participate in the course between these dates\"), then update again. "
