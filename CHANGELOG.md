@@ -39,7 +39,9 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ### Added
 - **A published Classic Quiz's questions are sent, and reach students (2.42.53, #996 ticket 7c, #914 item 7).**
-  - **Decision 3:** after a published quiz's questions all land, an update unpublishes and publishes it if no student has taken it (`can_unpublish`), so students get them (L57). Otherwise it says to open the quiz in Canvas and click Save, and lists it at the end of the run. If Canvas wouldn't unpublish it, the update says so instead of blaming students. A quiz left unpublished is said first, loudly. If something didn't land, the quiz isn't rebuilt.
+  - **Decision 3:** after a published quiz's questions all land, an update unpublishes and publishes it if no student has taken it (`can_unpublish`), so students get them (L57). Otherwise it says to open the quiz in Canvas and click Save, and lists it at the end of the run. If Canvas wouldn't unpublish it, the update says so instead of blaming students. If something didn't land, the quiz isn't rebuilt yet.
+  - **Owed to students until done:** once questions are sent to a published quiz, its record carries a mark (`questions_rebuild`). Every later update gets them to students once nothing is left to send, even after an unsure run, a refusal or a refresh, and then clears it. A quiz left unpublished carries `questions_left_unpublished`, and it's said first (⛔) at the end of every update until it's published again.
+  - **The summary stop** ("summary is required") now says what already happened in that run, including the quizzes to save.
   - **`_quiz_rebuild.py`:** the rebuild steps move out of `question_bank_update` into a shared module; the bank tool's names and behaviour are unchanged.
   - **Form-encoded:** sent with `canvas_sync`'s JSON content type, Canvas ignored the unpublish, found live.
   - **Tried on a local Canvas:** a published fake quiz that no student had taken got an edited question; it was rebuilt, and the copy students get (`quiz_data`) held the edit, with no unsaved changes.

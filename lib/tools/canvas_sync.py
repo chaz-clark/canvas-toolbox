@@ -495,6 +495,8 @@ def _frame_check(path: Path, meta: dict, canvas_text: Optional[str]) -> str:
 
 
 def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
+    for hidden in run.get("left_unpublished") or []:  # first: students can't see it (#996)
+        print(f"⛔ {hidden}")
     if run["changed"]:
         print(f"Not tried because it was changed in Canvas since your last refresh: "
               f"{len(run['changed'])} file(s). Refresh each from Canvas (--pull <file>) and "
@@ -1227,6 +1229,9 @@ def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[d
     hand: it's never overwritten unless asked (`take_canvas`). If its questions match
     Canvas's it's tracked, with each question's Canvas id added; if not, it's left."""
     qp = _qq.path_for(quiz_file)
+    for k in (_REBUILD_MARK, _HIDDEN_MARK):  # owed to students whatever the file holds (7c)
+        if k in prior:
+            entry[k] = prior[k]
     if data is None:
         for k in _QUESTIONS_KEYS:  # #964: keep its earlier record, if any
             if k in prior:
@@ -1346,6 +1351,8 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
             qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
             entry["questions_hash"] = _file_hash(qp)
         print("    Canvas already has these questions.")
+        if entry.get(_REBUILD_MARK):  # sent by an earlier update, not yet to students
+            return _for_students(quiz, label, run, entry)
         return True
     recorded = entry.get("questions_canvas_hash")
     same_as_recorded = _text_hash(now_text) == recorded or (
@@ -1400,6 +1407,8 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
             made = {}  # its id is found by name in the read-back
         if isinstance(made, dict) and made.get("id"):
             created.append((q, made["id"]))
+    if isinstance(quiz, dict) and quiz.get("published"):
+        entry[_REBUILD_MARK] = True  # until students get it, however this run ends
     for why in refused:
         print(f"    {why}")
     for q, new_id in created:  # recorded even if something else failed: never created twice
@@ -1454,8 +1463,9 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
                   f"sent. If Canvas changed it on purpose (it tidies some HTML), take "
                   f"Canvas's version by refreshing that file (--pull {label}).")
             if isinstance(quiz, dict) and quiz.get("published"):
-                print("    Students keep the quiz as it was published until everything lands; "
-                      "it's rebuilt for them then.")
+                print("    Students keep the quiz as it was published for now. Once nothing is "
+                      "left to send (or you refresh that file), the next update gets the new "
+                      "questions to them.")
             run["failed"].append(label)
             return False
         # What wasn't sent was said; the file stops waiting, and the next refresh puts
@@ -1464,24 +1474,33 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
               f"{len(p['delete'])} removed). What wasn't sent stays in the file until the "
               f"next refresh puts Canvas's back.")
-        return _for_students(quiz, label, run)
+        return _for_students(quiz, label, run, entry)
     qp.write_text(after_text, encoding="utf-8")  # everything landed: Canvas's version
     entry["questions_hash"] = _file_hash(qp)
     print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
           f"{len(p['delete'])} removed)")
-    return _for_students(quiz, label, run)
+    return _for_students(quiz, label, run, entry)
+
+
+# On a quiz's index entry (#996 7c): questions were sent to it while published, and
+# students don't have them yet; and a quiz unpublished to rebuild it that wasn't
+# published again. Each is acted on, or said, by every update until it's done.
+_REBUILD_MARK = "questions_rebuild"
+_HIDDEN_MARK = "questions_left_unpublished"
 
 
 class _LeftUnpublished(Exception):
     """A quiz unpublished to rebuild it couldn't be read back as published."""
 
 
-def _for_students(quiz, label: str, run: dict) -> bool:
+def _for_students(quiz, label: str, run: dict, entry: dict) -> bool:
     """After a published quiz's questions landed, get them to students (decision 3,
     L57): unpublish and publish a quiz no student has taken; name one students have
     taken, which the instructor saves in Canvas. Past attempts aren't changed."""
     if not (isinstance(quiz, dict) and quiz.get("published")):
+        entry.pop(_REBUILD_MARK, None)
         return True
+    entry.pop(_REBUILD_MARK, None)  # rebuilt, named, or said hidden below
     why = "Students have taken this quiz"
     if quiz.get("can_unpublish"):
         try:  # form-encoded, so no JSON content type (L1)
@@ -1490,6 +1509,8 @@ def _for_students(quiz, label: str, run: dict) -> bool:
                                             quiz, _LeftUnpublished)
         except _LeftUnpublished as exc:
             print(f"    ⛔ {exc}")
+            entry[_HIDDEN_MARK] = str(exc)
+            run.setdefault("left_unpublished", []).append(str(exc))
             run["failed"].append(label)
             return False
         if rebuilt:
@@ -3877,8 +3898,12 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             pushed_course_level.append(f"Module settings ({entry.get('title')})")
         _save_index(index)
 
-    # A Classic Quiz's questions file (#996)
-    for fp in _questions_changed(index):
+    # A Classic Quiz's questions file (#996): edited, or sent while the quiz was
+    # published and students don't have it yet (7c)
+    owed = [m["questions_path"] for m in files.values() if isinstance(m, dict)
+            and m.get(_REBUILD_MARK) and m.get("questions_path")
+            and Path(m["questions_path"]).exists()]
+    for fp in dict.fromkeys(_questions_changed(index) + owed):
         if target and not _names(fp, target):
             continue
         entry = next(m for m in files.values() if isinstance(m, dict)
@@ -3886,6 +3911,16 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         if _push_quiz_questions(entry, overwrite, used, run):
             pushed_course_level.append(f"Quiz questions ({entry.get('title')})")
         _save_index(index)
+    for entry in [m for m in files.values() if isinstance(m, dict) and m.get(_HIDDEN_MARK)]:
+        try:
+            quiz_now = _get(f"/courses/{CANVAS_COURSE_ID}/quizzes/{entry.get('canvas_id')}")
+        except _cr.requests.RequestException:
+            quiz_now = None
+        if isinstance(quiz_now, dict) and quiz_now.get("published"):
+            entry.pop(_HIDDEN_MARK)  # published again since
+            _save_index(index)
+        else:
+            run.setdefault("left_unpublished", []).append(entry[_HIDDEN_MARK])
 
     push_candidates = {}
     for filepath_str, meta in files.items():
@@ -3932,6 +3967,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             summary = input("Update summary (required): ").strip()
             if not summary:
                 print("Aborted — summary is required.")
+                _report_not_tried(run, overwrite, used)  # what already happened this run
                 return
             comment = input("Additional comments (optional, Enter to skip): ").strip()
         except (EOFError, KeyboardInterrupt):

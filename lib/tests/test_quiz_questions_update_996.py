@@ -275,7 +275,46 @@ def test_a_published_quiz_isnt_rebuilt_when_something_didnt_land(quiz, monkeypat
     fake.refuse_put = True
     _edit(qp, lambda d: d["questions"][0].update(question_text="edited (fake)"))
     assert cs._push_quiz_questions(entry, [], set(), _run()) is False
-    assert not states and "rebuilt for them then" in capsys.readouterr().out
+    assert not states and "the next update gets the new questions to them" in capsys.readouterr().out
+    assert entry[cs._REBUILD_MARK] is True
+    fake.refuse_put = False
+    assert cs._push_quiz_questions(entry, [], set(), _run()) is True
+    assert states == [False, True] and cs._REBUILD_MARK not in entry
+
+
+def test_after_an_unsure_send_the_next_update_rebuilds(quiz, monkeypatch, capsys):
+    """Review: the edits landed, the read-back failed; nothing is left to send next time."""
+    fake, qp, entry = quiz
+    states = _publishing(monkeypatch, fake)
+    fake.unreadable_after = True
+    _edit(qp, lambda d: d["questions"][0].update(question_text="edited (fake)"))
+    assert cs._push_quiz_questions(entry, [], set(), _run()) is False and not states
+    fake.unreadable_after = False
+    assert cs._push_quiz_questions(entry, [], set(), _run()) is True
+    out = capsys.readouterr().out
+    assert "Canvas already has these questions" in out and "Students get the new questions now" in out
+    assert states == [False, True]
+
+
+def test_a_refresh_keeps_what_students_are_owed(tmp_path):
+    prior = {cs._REBUILD_MARK: True, cs._HIDDEN_MARK: "hidden (fake)"}
+    entry: dict = {}
+    cs._write_questions(tmp_path / "quiz-1.json", entry, prior, _canvas(_q(1, "A (fake)")))
+    assert entry[cs._REBUILD_MARK] is True and entry[cs._HIDDEN_MARK] == "hidden (fake)"
+
+
+def test_a_hidden_quiz_is_marked_and_said_first(quiz, monkeypatch, capsys):
+    fake, qp, entry = quiz
+    _publishing(monkeypatch, fake, stuck=True)
+    _edit(qp, lambda d: d["questions"][0].update(question_text="edited (fake)"))
+    run = _run()
+    run["changed"].append("other-file.json")
+    cs._push_quiz_questions(entry, [], set(), run)
+    assert "Check it in Canvas right away" in entry[cs._HIDDEN_MARK]
+    capsys.readouterr()
+    cs._report_not_tried(run, [], set())
+    out = capsys.readouterr().out
+    assert out.startswith("⛔") and out.index("⛔") < out.index("Not tried")
 
 
 def test_another_quiz_s_file_isnt_sent(quiz, capsys):
