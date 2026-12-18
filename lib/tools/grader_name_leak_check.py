@@ -149,7 +149,14 @@ def _near(word: str, roster_parts: list[str]) -> bool:
     """A word that is a roster name part, a short form of one (its first 3+ letters),
     or a near-spelling of one (a transcript's)."""
     w = word.lower()
-    for p in (x.lower() for x in roster_parts):
+    for orig in roster_parts:
+        p = orig.lower()
+        if len(p) <= 2:
+            # A 2-letter name only as written or in capitals, as the scrub matches it:
+            # lowercase it is an ordinary word.
+            if word in (orig, orig.upper()):
+                return True
+            continue
         if w == p or (len(w) >= 3 and len(p) >= 5 and p.startswith(w)):
             return True
         if len(w) >= 4 and len(p) >= 5 and SequenceMatcher(None, w, p).ratio() >= 0.8:

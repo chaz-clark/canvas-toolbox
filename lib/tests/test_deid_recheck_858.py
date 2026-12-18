@@ -319,13 +319,19 @@ def test_scan_says_the_same_as_the_name_check(tmp_path):
 # Poka-yoke: the way names are removed, pinned to SCRUB_VERSION. If this fails you
 # changed it: bump deid_recheck.SCRUB_VERSION to the new toolkit version, so every
 # course folder's next update checks its copies, then put the new fingerprint here.
-SCRUB_FINGERPRINT = {"2.30.1": "44ebf9f16478e51d", "2.42.11": "c9bd4d7048a325ac"}
+SCRUB_FINGERPRINT = {"2.30.1": "44ebf9f16478e51d", "2.42.11": "c9bd4d7048a325ac",
+                     "2.42.31": "14adcedeb61d04c9"}
 
 
 def test_a_change_to_the_scrub_bumps_scrub_version():
     src = (scrub_src.USERPATH_RE.pattern + "\n" + scrub_src.HANDLE_URL_RE.pattern + "\n"
            + scrub_src.VERIFIER_RE.pattern + "\n" + inspect.getsource(scrub_src.redact_handle_urls)
            + inspect.getsource(scrub_src.name_aware_subn)
+           + inspect.getsource(scrub_src._term_pattern) + inspect.getsource(scrub_src._plain)
+           + inspect.getsource(scrub_src.name_parts) + scrub_src._LETTER
+           + inspect.getsource(scrub_src._nfc) + inspect.getsource(scrub_src._keep)
+           + scrub_src._UNSPACED.pattern + repr(sorted(scrub_src._FOLD.items()))
+           + repr(sorted(scrub_src._COMMON_TWO))
            + inspect.getsource(scrub_src.expand_name_terms)
            + inspect.getsource(scrub_src.scrub))
     got = hashlib.sha256(src.encode()).hexdigest()[:16]
