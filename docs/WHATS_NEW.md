@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.51
+- A refresh now writes each Classic Quiz's questions into a questions file beside the quiz in your course folder, so you can read and check them there. An update doesn't send them yet; that comes next. If you already wrote a questions file by hand, it's kept: it's only tracked if its questions match Canvas's.
+
 ## 2.42.50
 - When Canvas doesn't keep your course's end date because the course doesn't limit students to its dates, the update now says so and tells you the setting to turn on, instead of sending you to a Canvas admin. Once you turn it on, the next update sends the end date again.
 
