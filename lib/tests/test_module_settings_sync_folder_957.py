@@ -29,8 +29,8 @@ def tool(folder, monkeypatch):
         "PUT", base + ep, data=list(data.items()) if isinstance(data, dict) else data
     ).status_code, ""))
     monkeypatch.setattr(mss.guard, "enforce", lambda **k: None)
-    monkeypatch.setattr(mss.subprocess, "run",
-                        lambda cmd, cwd=None, check=False: canvas_sync.cmd_push(target=cmd[3]))
+    monkeypatch.setattr(mss.subprocess, "run", lambda cmd, cwd=None, check=False: (
+        canvas_sync.cmd_push(target=cmd[3]) if cmd[2] == "--update" else canvas_sync.cmd_pull(cmd[3])))
     monkeypatch.setenv("CANVAS_COURSE_ID", "29")
     return folder
 
@@ -48,7 +48,7 @@ def _mod(name):
 def test_in_its_course_folder_the_plan_goes_through_it(tool, monkeypatch, capsys):
     _main(monkeypatch, "--apply", "--yes")
     out = capsys.readouterr().out
-    assert "Through the course folder" in out and "VERIFIED" in out
+    assert "Through the course folder" in out and "Done: the matched modules" in out
     assert tool.mods[27]["prerequisite_module_ids"] == [26]
     assert tool.mods[26]["items"][1]["completion_requirement"] == {"type": "must_submit"}
     assert _mod("week-2-fake")["prerequisites"] == ["Week 1 (fake)"]
@@ -94,32 +94,103 @@ def test_another_course_is_written_directly(tool, monkeypatch, capsys):
     monkeypatch.setenv("CANVAS_COURSE_ID", "30")  # the folder is another course's
     _main(monkeypatch, "--apply", "--yes")
     out = capsys.readouterr().out
-    assert "Directly in Canvas" in out and "VERIFIED" in out
+    assert "Directly in Canvas: this course folder is for course 30, not course 29" in out
+    assert "Done: the matched modules" in out
     assert tool.mods[27]["prerequisite_module_ids"] == [26]
     assert _mod("week-2-fake")["prerequisites"] == []  # the folder isn't touched
 
 
-def test_complete_one_is_seen_and_never_reported_done(tool, monkeypatch, capsys):
+def test_complete_one_is_a_note_where_canvas_cant_change_it(tool, monkeypatch, capsys):
     tool.mods[26]["requirement_type"] = "one"  # no requirement_count: not Canvas Career
     canvas_sync.cmd_init()
     capsys.readouterr()
+    _main(monkeypatch, "--apply", "--yes")
+    out = capsys.readouterr().out
+    assert "Canvas's API can't change this in this course" in out
+    assert not any(("module[requirement_count]", "") in f or ("module[requirement_count]", "1") in f
+                   for _p, f in tool.sent)
+    assert "Still to do in Canvas" in out and _mod("week-1-fake")["requirement_mode"] == "one"
+
+
+def test_complete_one_is_sent_in_a_canvas_career_course(tool, monkeypatch, capsys):
+    tool.mods[26].update(requirement_type="one", requirement_count=1)
+    canvas_sync.cmd_init()
+    capsys.readouterr()
+    _main(monkeypatch, "--apply", "--yes")
+    out = capsys.readouterr().out
+    assert "REQUIREMENT MODE: 'complete one' -> 'complete all'" in out
+    assert tool.mods[26]["requirement_type"] == "all" and "Done: the matched modules" in out
+
+
+def test_directly_a_change_canvas_ignores_is_not_done_and_exits_1(tool, monkeypatch, capsys):
+    tool.mods[26].update(requirement_type="one", requirement_count=1)
+    monkeypatch.setattr(tool, "_put_module", lambda m, form: None)  # Canvas keeps nothing
+    monkeypatch.setenv("CANVAS_COURSE_ID", "30")
     with pytest.raises(SystemExit) as e:
         _main(monkeypatch, "--apply", "--yes")
     out = capsys.readouterr().out
-    assert e.value.code == 1
-    assert "REQUIREMENT MODE: 'complete one' -> 'complete all'" in out
-    assert "Not done: Canvas didn't keep \"complete all\" or \"complete one\"" in out
-    assert "INCOMPLETE" in out and "change it to \"complete all\" in Canvas" in out
+    assert e.value.code == 1 and "[Week 1 (fake)] requirement mode sent; checked below" in out
+    assert "Not done:" in out and "OK" not in out.split("Sent ")[1].split("Checking")[0]
 
 
-def test_complete_one_directly_says_sent_not_ok(tool, monkeypatch, capsys):
-    tool.mods[26]["requirement_type"] = "one"
-    monkeypatch.setenv("CANVAS_COURSE_ID", "30")
+def test_a_change_in_canvas_since_the_refresh_stops_before_asking(tool, monkeypatch, capsys):
+    tool.mods[27]["require_sequential_progress"] = True
+    monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("asked before stopping"))
+    with pytest.raises(SystemExit) as e:
+        _main(monkeypatch, "--apply")
+    out = capsys.readouterr().out
+    assert e.value.code == 2 and tool.sent == [] and "was changed in Canvas" in out
+    assert _mod("week-2-fake")["prerequisites"] == []
+
+
+def test_the_preview_warns_of_the_stop(tool, monkeypatch, capsys):
+    tool.mods[27]["require_sequential_progress"] = True
+    _main(monkeypatch)
+    out = capsys.readouterr().out
+    assert "was changed in Canvas" in out and "Nothing was written" not in out
+
+
+def test_an_update_canvas_didnt_keep_leaves_no_plan_waiting(tool, monkeypatch, capsys):
+    monkeypatch.setattr(tool, "_put_module", lambda m, form: None)  # drops prerequisites
+    with pytest.raises(SystemExit) as e:
+        _main(monkeypatch, "--apply", "--yes")
+    out = capsys.readouterr().out
+    assert e.value.code == 1 and "set back to what Canvas has" in out
+    assert _mod("week-2-fake")["prerequisites"] == []
+    capsys.readouterr()
+    canvas_sync.cmd_status()
+    assert "Nothing to update" in capsys.readouterr().out
+
+
+def test_modules_sharing_a_folder_are_written_directly(tool, monkeypatch, capsys):
+    tool.mods[28] = {"id": 28, "name": "Week 2 (fake)!", "position": 3, "published": True,
+                     "prerequisite_module_ids": [], "require_sequential_progress": False,
+                     "requirement_type": "all", "items": []}
+    canvas_sync.cmd_init()
+    capsys.readouterr()
     _main(monkeypatch, "--apply", "--yes")
     out = capsys.readouterr().out
-    assert "[Week 1 (fake)] requirement mode sent; checked below" in out
-    assert "[Week 1 (fake)] requirement mode OK" not in out
-    assert "INCOMPLETE" in out
+    assert "Directly in Canvas" in out and "shares its folder" in out
+    assert tool.mods[27]["prerequisite_module_ids"] == [26]
+
+
+def test_a_prerequisite_title_two_modules_share_is_written_directly(tool, monkeypatch, capsys):
+    # Two modules with one title always share a folder too, so either reason sends it directly.
+    tool.mods[24] = {"id": 24, "name": "Week 1 (fake)", "position": 5, "published": True,
+                     "prerequisite_module_ids": [], "require_sequential_progress": False,
+                     "requirement_type": "all", "items": []}
+    canvas_sync.cmd_init()
+    capsys.readouterr()
+    _main(monkeypatch, "--apply", "--yes")
+    out = capsys.readouterr().out
+    assert "Directly in Canvas" in out and "Done: the matched modules" in out
+    assert tool.mods[27]["prerequisite_module_ids"] == [26]
+
+
+def test_outside_a_course_folder_it_says_so(tool, monkeypatch, capsys):
+    monkeypatch.setattr(mss._folders, "course_root", lambda *a: None)
+    _main(monkeypatch)
+    assert "Directly in Canvas: there's no course folder here" in capsys.readouterr().out
 
 
 def test_every_tool_that_runs_the_update_flushes_first():

@@ -24,7 +24,9 @@ def run(monkeypatch):
     monkeypatch.setattr(mss, "CANVAS_API_TOKEN", "fake")
     monkeypatch.setattr(mss, "build_plan", lambda *a: {"plan": True})
     monkeypatch.setattr(mss, "print_plan", lambda r: 3)
-    monkeypatch.setattr(mss, "apply_plan", lambda r: seen.__setitem__("applied", seen["applied"] + 1))
+    # apply_plan returns whether Canvas then matched the plan (#957); done here
+    monkeypatch.setattr(mss, "apply_plan",
+                        lambda r: seen.__setitem__("applied", seen["applied"] + 1) or True)
     monkeypatch.setattr(mss.guard, "enforce", lambda **kw: seen["guard"].append(kw))
 
     def go(argv, typed=""):

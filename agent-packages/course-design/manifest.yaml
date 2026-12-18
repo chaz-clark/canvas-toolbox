@@ -254,7 +254,8 @@ tools:
   approval: always
   summary: "Sets module prerequisites and requirements through the course folder; for another course, directly."
   skill: course-build
-  canvas_route: folder
+  canvas_route: direct
+  canvas_route_why: "Its settings go through the course folder (#957), but renaming items and another course's settings are written directly."
 - id: grading-scheme-setup
   command: lib/tools/grading_scheme_setup.py
   effect: canvas_content_write
