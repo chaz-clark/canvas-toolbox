@@ -298,6 +298,30 @@ def _version_checks(kind: str, meta: dict) -> list:
     return checks
 
 
+# An assignment's peer-review settings, in its file only when peer review is on (#979),
+# so an assignment without it keeps the file it had. An update sends whichever of them
+# the file holds; a file without them leaves Canvas's alone.
+_PEER_REVIEW_FIELDS = ("peer_reviews", "automatic_peer_reviews", "peer_review_count",
+                       "anonymous_peer_reviews", "peer_reviews_assign_at")
+
+
+def _recorded_before_979(kind: str, text: str, recorded_hash: str) -> bool:
+    """A course folder refreshed before #979 recorded a peer-reviewed assignment
+    without its peer-review settings. Canvas's other fields matching that record
+    means nothing else changed: the file holds no peer-review settings to send, so
+    Canvas's stay as they are."""
+    if kind != "Assignment":
+        return False
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return False
+    if not (isinstance(d, dict) and d.get("peer_reviews")):
+        return False
+    old = {k: v for k, v in d.items() if k not in _PEER_REVIEW_FIELDS}
+    return _text_hash(_item_text(kind, old)) == recorded_hash
+
+
 def _canvas_check(kind: str, meta: dict, recorded: str) -> str:
     """same / changed / unchecked (no recorded version) / unreadable / missing / no_answer."""
     global _LAST_GET_ERROR
@@ -311,7 +335,9 @@ def _canvas_check(kind: str, meta: dict, recorded: str) -> str:
     if text is None:
         return "missing" if "does not exist" in _LAST_GET_ERROR.lower() else "unreadable"
     _SEEN["text"] = text
-    return "same" if _text_hash(text) == meta[recorded] else "changed"
+    if _text_hash(text) == meta[recorded] or _recorded_before_979(kind, text, meta[recorded]):
+        return "same"
+    return "changed"
 
 
 _NOT_SENT = {
@@ -1095,6 +1121,7 @@ def _pull_assignment(course_id: str, assignment_id: int) -> Optional[dict]:
         "allowed_extensions": data.get("allowed_extensions", []),
         "omit_from_final_grade": data.get("omit_from_final_grade", False),
         "published": data.get("published", False),
+        **({k: data.get(k) for k in _PEER_REVIEW_FIELDS} if data.get("peer_reviews") else {}),
     }
 
 
@@ -2763,6 +2790,9 @@ def _push_assignment(filepath: Path, meta: dict) -> bool:
         payload["allowed_extensions"] = data["allowed_extensions"]
     if "omit_from_final_grade" in data:
         payload["omit_from_final_grade"] = data["omit_from_final_grade"]
+    for f in _PEER_REVIEW_FIELDS:  # #979
+        if f in data:
+            payload[f] = data[f]
     if "grading_type" in data:
         gt = data["grading_type"]
         if gt not in _VALID_GRADING_TYPES:
