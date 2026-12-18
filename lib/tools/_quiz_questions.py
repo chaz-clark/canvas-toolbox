@@ -80,21 +80,57 @@ def file_data(quiz_id, questions: list, groups: list) -> dict:
 
 
 _IDS = ("id", "quiz_group_id")
+# Not compared: ids, and a matching question's `matches`, which Canvas rebuilds from its
+# answers and distractors on every update, with new ids for the distractors.
+_SKIP = _IDS + ("matches",)
 
 
-def _same(mine, canvas) -> bool:
-    """Every value `mine` holds equals Canvas's (a number as a number). A dict may leave
-    out what Canvas fills in; a list must hold the same number of items, in order."""
+def _number(v):
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str):
+        try:
+            return float(v)
+        except ValueError:
+            return None
+    return None
+
+
+def _same(mine, canvas, kept_only: bool = False) -> bool:
+    """Every value `mine` holds equals Canvas's (a number as a number, "2" as 2). A dict
+    may leave out what Canvas fills in; a list must hold the same number of items.
+    `kept_only`: a field Canvas doesn't hold for this question at all (a matching
+    answer's weight) isn't compared, since no update could make Canvas keep it."""
     if isinstance(mine, dict):
         return isinstance(canvas, dict) and all(
-            _same(v, canvas.get(k)) for k, v in mine.items() if k not in _IDS)
+            _same(v, canvas.get(k), kept_only) for k, v in mine.items()
+            if k not in _SKIP and not (kept_only and k not in canvas))
     if isinstance(mine, list):
         return isinstance(canvas, list) and len(mine) == len(canvas) and all(
-            _same(m, c) for m, c in zip(mine, canvas))
-    if isinstance(mine, (int, float)) and not isinstance(mine, bool) \
-            and isinstance(canvas, (int, float)) and not isinstance(canvas, bool):
-        return float(mine) == float(canvas)
+            _same(m, c, kept_only) for m, c in zip(mine, canvas))
+    if (isinstance(mine, (int, float)) or isinstance(canvas, (int, float))) \
+            and _number(mine) is not None:
+        return _number(mine) == _number(canvas)
     return mine == canvas
+
+
+def _cleared(mine: dict, canvas: dict) -> dict:
+    """`mine` with each feedback text Canvas holds but the file took out sent as empty:
+    deleting a question's or an answer's feedback from the file clears it. Only
+    feedback: Canvas fills in other fields itself (a matching answer's `answer_text`
+    copies its left side), and those mustn't be cleared."""
+    out = dict(mine)
+    for k, v in canvas.items():
+        if k not in out and k.endswith(("_comments", "_comments_html", "answer_comment",
+                                        "answer_comment_html")) and isinstance(v, str) and v:
+            out[k] = ""
+    ma, ca = out.get("answers"), canvas.get("answers")
+    if isinstance(ma, list) and isinstance(ca, list) and len(ma) == len(ca):
+        out["answers"] = [_cleared(m, c) if isinstance(m, dict) and isinstance(c, dict) else m
+                          for m, c in zip(ma, ca)]
+    return out
 
 
 def same_questions(mine: dict, canvas: dict) -> bool:
@@ -114,7 +150,7 @@ def same_questions(mine: dict, canvas: dict) -> bool:
 def payload(q: dict, *, with_group: bool = False) -> dict:
     """A question as Canvas takes it on create or update: the file's fields, without
     its id and empty values. Its group only when creating (moving one isn't sent)."""
-    out = {k: v for k, v in question(q).items() if k not in _IDS and v is not None}
+    out = {k: v for k, v in question(q).items() if k not in _SKIP and v is not None}
     if with_group and q.get("quiz_group_id"):
         out["quiz_group_id"] = q["quiz_group_id"]
     if isinstance(out.get("answers"), list):
@@ -166,8 +202,9 @@ def plan(local: dict, canvas: dict) -> dict:
             continue
         if q.get("quiz_group_id", have[qid].get("quiz_group_id")) != have[qid].get("quiz_group_id"):
             out["not_sent"].append(f"moving question {n} into or out of a group")
-        if not _same(question(q), have[qid]):
-            out["update"].append(q)
+        sent = _cleared(question(q), have[qid])
+        if not _same(sent, have[qid], kept_only=True):
+            out["update"].append(sent)
     out["delete"] = [i for i in have if i not in seen]
     order = [i for i in (q.get("id") for q in qs) if i in have]
     if order != [i for i in have if i in seen]:

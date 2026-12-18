@@ -942,11 +942,12 @@ A bank can be imported, though. A content export with `select[assessment_questio
 - **Feedback: `answer_comment` or `comments`, `answer_comment_html` or `comments_html`.** The plural `answer_comments` that Canvas's API docs give is ignored, so the answer is saved with no feedback and the request still succeeds.
 - **Matching: `answer_match_left`, `answer_match_right`, `answer_match_left_html` only.** `left` and `right` are ignored.
 - **Numerical: `answer_exact`, `answer_error_margin`, `answer_approximate`, `answer_precision`, `answer_range_start`, `answer_range_end` only.** `numerical_answer_type` and `blank_id` keep their names.
-- **An answer's `id` is kept** when it's sent with the answer; Canvas reads `id` or `answer_id`.
+- **An answer's `id` is kept** when it's sent with the answer; Canvas reads `id` or `answer_id`. So is a matching answer's `match_id`.
+- **A matching question:** its answers hold no weight (`answer_weight` is dropped), each answer's `text` is a copy of its left side, and its `matches` list is rebuilt on every update, with new ids for the distractors (`matching_answer_incorrect_matches`).
 
 **Why it matters:** a tool that sends an answer the way Canvas returned it, or the way the docs spell its feedback, loses the feedback, the matching pairs or the numeric answer without an error.
 
-**How the toolkit handles it:** a questions file uses the names Canvas reads (`_quiz_questions.py`), and an update sends those. `canvas_quiz_questions` sends `answer_comment` and `answer_comment_html`, and reads either spelling from a file (#999). Files written by 2.42.51 use the plural and the returned numeric names; they're read as aliases (#996).
+**How the toolkit handles it:** a questions file uses the names Canvas reads (`_quiz_questions.py`), and an update sends those. Its read-back doesn't compare `matches`, or a field Canvas doesn't hold for that question. `canvas_quiz_questions` sends `answer_comment` and `answer_comment_html`, and reads either spelling from a file (#999). Files written by 2.42.51 use the plural and the returned numeric names; they're read as aliases (#996).
 
 **Provenance:** on a local Canvas (fake course 29, 2026-12-18), an answer sent with `answer_comments` read back with empty `comments`; sent with `answer_comment`, it read back. The parsers were read in that Canvas's source: `multiple_choice.rb`, `matching.rb`, `numerical.rb`, `fill_in_multiple_blanks.rb`, `multiple_dropdowns.rb`, `missing_word.rb`, `essay.rb`. Issues #996, #999.
 

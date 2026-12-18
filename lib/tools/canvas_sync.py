@@ -1211,7 +1211,7 @@ def _pull_quiz_questions(course_id: str, quiz_id) -> Optional[dict]:
 
 
 _QUESTIONS_KEYS = ("questions_path", "questions_hash", "questions_canvas_hash",
-                   "questions_format")
+                   "questions_format", "questions_unsure")
 
 
 def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[dict],
@@ -1318,18 +1318,37 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         if Path(o).as_posix() == qp.as_posix():
             used.add(o)
             forced = True
+    unsure_before = entry.get("questions_unsure")
+    if unsure_before:
+        # The last update couldn't confirm what it sent: a question it added may be in
+        # Canvas without its id in the file. Found by name, so it isn't added twice.
+        named = {q.get("id") for q in local.get("questions") or [] if isinstance(q, dict)}
+        spare = [q for q in now["questions"] if q.get("id") not in named]
+        for q in local.get("questions") or []:
+            if isinstance(q, dict) and q.get("id") is None:
+                found = next((s for s in spare if s.get("question_name") == q.get("question_name")), None)
+                if found is not None:
+                    spare.remove(found)
+                    q["id"] = found["id"]
     p = _qq.plan(local, now)
     if not (p["update"] or p["create"] or p["delete"] or p["problems"] or p["not_sent"]):
         entry["questions_hash"] = _file_hash(qp)  # Canvas already has them
         entry["questions_canvas_hash"] = _text_hash(now_text)
         entry["questions_format"] = _qq.FORMAT
+        entry.pop("questions_unsure", None)
+        if unsure_before:
+            qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
+            entry["questions_hash"] = _file_hash(qp)
         print("    Canvas already has these questions.")
         return True
     recorded = entry.get("questions_canvas_hash")
     same_as_recorded = _text_hash(now_text) == recorded or (
         entry.get("questions_format") != _qq.FORMAT  # recorded by 2.42.51
         and _text_hash(json.dumps(_qq.format_1(now), indent=2, default=str)) == recorded)
-    if not same_as_recorded:
+    if unsure_before and not same_as_recorded:
+        print("    The last update couldn't confirm what it sent, so this one checks each "
+              "question against Canvas instead.")
+    elif not same_as_recorded:
         if not forced:
             print("    Not tried: this quiz's questions were changed in Canvas since your last "
                   f"refresh. Refresh them from Canvas (--pull {label}) and make your change "
@@ -1346,17 +1365,22 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
     if isinstance(quiz, dict) and quiz.get("published"):
         print("    Not tried: the quiz is published, and students keep the copy made when it "
               "was published until it's rebuilt. Sending a published quiz's questions comes "
-              "with that rebuild (#996).")
+              "with that rebuild (#996). Your edits stay in the file; a refresh would "
+              "replace them, so keep a copy if you refresh before then.")
         run.setdefault("invalid", []).append(label)
         return False
 
     base = f"{CANVAS_BASE_URL}/api/v1/courses/{cid}/quizzes/{qid}/questions"
     refused: list = []
+    dropped: list = []  # sends the connection dropped during; the read-back decides
     created: list = []  # (the file's question, Canvas's new id)
 
     def send(method, url, body=None):
         try:
             resp = _http(method, url, headers=_headers(), json=body, timeout=20)
+        except _cr.UnsureWrite:  # the read-back below finds what landed
+            dropped.append(method)
+            return None
         except _cr.requests.RequestException as exc:
             refused.append(f"Canvas didn't answer ({type(exc).__name__})")
             return None
@@ -1371,7 +1395,10 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         send("DELETE", f"{base}/{gone}")
     for q in p["create"]:
         resp = send("POST", base, {"question": _qq.payload(q, with_group=True)})
-        made = resp.json() if resp is not None and resp.text else {}
+        try:
+            made = _cr.json_of(resp) if resp is not None and resp.text else {}
+        except _cr.requests.RequestException:
+            made = {}  # its id is found by name in the read-back
         if isinstance(made, dict) and made.get("id"):
             created.append((q, made["id"]))
     for why in refused:
@@ -1388,18 +1415,35 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
             qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
         print("    Unsure: sent, but Canvas couldn't be read back to confirm it. Check the "
               "quiz in Canvas before sending it again.")
+        entry["questions_unsure"] = True  # the next update checks against Canvas
         run["unsure"].append(label)
         return False
     have = {q.get("id"): q for q in after["questions"]}
+    # A question added without its id confirmed (a dropped connection, a reply that
+    # wasn't JSON) is found by name among the questions new in Canvas, so the next
+    # update doesn't add it twice.
+    before = {q.get("id") for q in now["questions"]} | {i for _, i in created}
+    new = [q for q in after["questions"] if q.get("id") not in before]
+    for q in p["create"]:
+        if not q.get("id"):
+            found = next((n for n in new if n.get("question_name") == q.get("question_name")), None)
+            if found is not None:
+                new.remove(found)
+                q["id"] = found["id"]
+                created.append((q, found["id"]))
     missed = [q.get("question_name") or f"question {q.get('id')}"
               for q in p["update"] + [c for c, _ in created]
-              if not _qq._same(_qq.question(q), have.get(q.get("id")))]
+              if not _qq._same(_qq.question(q), have.get(q.get("id")), kept_only=True)]
     missed += [f"removing question {i}" for i in p["delete"] if i in have]
     missed += [f"adding {q.get('question_name') or 'a new question'}"
                for q in p["create"] if not q.get("id")]
     after_text = json.dumps(after, indent=2, default=str)
     entry["questions_canvas_hash"] = _text_hash(after_text)  # this update's doing (#992)
     entry["questions_format"] = _qq.FORMAT
+    entry.pop("questions_unsure", None)
+    if dropped:
+        print(f"    The connection dropped during {len(dropped)} send(s); the read-back "
+              f"{'found them in Canvas' if not missed else 'shows what Canvas has'}.")
     for why in p["not_sent"]:
         print(f"    Not sent: {why}.")
     if missed or refused or p["not_sent"]:
@@ -1407,11 +1451,17 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         # update tries only what's still different.
         qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
         if missed or refused:
-            print(f"    Not done: Canvas doesn't have {', '.join(missed) or 'all of it'}.")
+            print(f"    Not done: Canvas doesn't have {', '.join(missed) or 'all of it'} as "
+                  f"sent. If Canvas changed it on purpose (it tidies some HTML), take "
+                  f"Canvas's version by refreshing that file (--pull {label}).")
             run["failed"].append(label)
             return False
+        # What wasn't sent was said; the file stops waiting, and the next refresh puts
+        # Canvas's version back in it.
+        entry["questions_hash"] = _file_hash(qp)
         print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
-              f"{len(p['delete'])} removed); the rest stays in the file.")
+              f"{len(p['delete'])} removed). What wasn't sent stays in the file until the "
+              f"next refresh puts Canvas's back.")
         return True
     qp.write_text(after_text, encoding="utf-8")  # everything landed: Canvas's version
     entry["questions_hash"] = _file_hash(qp)
@@ -1519,6 +1569,9 @@ def cmd_init(discard_local: bool = False) -> None:
     except (OSError, ValueError):
         pass
     _unsaved += _questions_changed(index_check)  # a quiz's questions file (#996)
+    _published_questions = [m["questions_path"] for m in index_check.get("files", {}).values()
+                            if isinstance(m, dict) and m.get("published")
+                            and m.get("questions_path") in _unsaved]
     for _m in index_check.get("modules") or []:  # module settings not yet sent (#956)
         if isinstance(_m, dict) and module_settings_changed(_m):
             _unsaved.append(str(module_file(_m)))
@@ -1527,6 +1580,9 @@ def cmd_init(discard_local: bool = False) -> None:
         for fp in _unsaved:
             print(f"  M  {fp}")
         print("\n  If YOUR local edits should win → abort and run --update first, then --pull.")
+        if _published_questions:
+            print("  An update can't send a published quiz's questions yet (#996): to keep "
+                  "those edits, copy the file elsewhere before refreshing.")
         print("  If CANVAS edits should win (you made changes in Canvas UI) → continue.")
         if discard_local:
             confirm = "y"

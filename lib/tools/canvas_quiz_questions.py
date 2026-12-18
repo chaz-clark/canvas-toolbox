@@ -281,13 +281,19 @@ def _kept_by_course_folder(file_path: str) -> bool:
     except (OSError, ValueError):
         return False
     want = Path(file_path).resolve()
+    try:
+        quiz_id = json.loads(want.read_text(encoding="utf-8")).get("canvas_quiz_id")
+    except (OSError, ValueError, AttributeError):
+        quiz_id = None
     for meta in (index.get("files") or {}).values() if isinstance(index, dict) else []:
         qp = meta.get("questions_path") if isinstance(meta, dict) else None
-        if qp and (root / qp).resolve() == want:
+        # this file, or a copy of it for the same quiz
+        if qp and ((root / qp).resolve() == want
+                   or (quiz_id is not None and str(meta.get("canvas_id")) == str(quiz_id))):
             print(f"Nothing was sent. The course folder keeps this quiz's questions file up to "
-                  f"date, so update Canvas from it instead: it changes only the questions you "
-                  f"edited, and each keeps its id and its students' results "
-                  f"(canvas_sync --update {qp}). This tool removes every question first.")
+                  f"date, so update Canvas from it instead: that changes only the questions "
+                  f"you edited, and each keeps its students' results, where this would remove "
+                  f"every question first (canvas_sync --update {qp}).")
             return True
     return False
 

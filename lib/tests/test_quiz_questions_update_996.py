@@ -102,6 +102,7 @@ class FakeCanvas:
         self.calls: list = []
         self.refuse_put = False
         self.unreadable_after = False
+        self.drop_post = False
 
     def get(self, path, params=None):
         if path.endswith("/groups"):
@@ -126,6 +127,10 @@ class FakeCanvas:
             self.qs.pop(int(tail))
             return _R(204, {})
         if method == "POST":
+            if self.drop_post:  # it lands, but the reply is lost
+                self.next_id += 1
+                self.qs[self.next_id] = {**json["question"], "id": self.next_id, "answers": []}
+                raise cs._cr.UnsureWrite("dropped")
             self.next_id += 1
             self.qs[self.next_id] = {**json["question"], "id": self.next_id,
                                      "quiz_group_id": json["question"].get("quiz_group_id"),
@@ -283,3 +288,119 @@ def test_the_question_tool_points_to_the_update(tmp_path, monkeypatch, capsys):
     other = tmp_path / "elsewhere.questions.json"
     other.write_text("{}")
     assert cqq._kept_by_course_folder(str(other)) is False
+
+
+def test_a_dropped_add_is_found_by_name_and_not_added_twice(quiz, capsys):
+    """Review: a connection dropped while adding a question."""
+    fake, qp, entry = quiz
+    fake.drop_post = True
+    _edit(qp, lambda d: d["questions"].append({"question_name": "C (fake)",
+                                               "question_type": "essay_question"}))
+    run = _run()
+    assert cs._push_quiz_questions(entry, [], set(), run) is True    # found in the read-back
+    assert "the read-back found them in Canvas" in capsys.readouterr().out
+    assert json.loads(qp.read_text())["questions"][-1]["id"] == 101
+    fake.drop_post = False
+    assert cs._push_quiz_questions(entry, [], set(), _run()) is True
+    assert [m for m, _ in fake.calls].count("POST") == 1
+
+
+def test_a_reply_that_isnt_json_doesnt_stop_the_update(quiz, monkeypatch):
+    fake, qp, entry = quiz
+    real = fake.http
+
+    def garbled(method, url, **kw):
+        r = real(method, url, **kw)
+        if method == "POST":
+            r.text = "<html>"
+            r.json = lambda: (_ for _ in ()).throw(cs._cr.requests.exceptions.JSONDecodeError("x", "<html>", 0))
+        return r
+    monkeypatch.setattr(cs, "_http", garbled)
+    _edit(qp, lambda d: d["questions"].append({"question_name": "C (fake)",
+                                               "question_type": "essay_question"}))
+    assert cs._push_quiz_questions(entry, [], set(), _run()) is True
+    assert json.loads(qp.read_text())["questions"][-1]["id"] == 101
+
+
+# --- spec review fixes ---------------------------------------------------------------
+
+def test_a_matching_question_s_rebuilt_matches_and_a_number_as_text_compare_equal():
+    canvas = _canvas(_q(1, "M (fake)", question_type="matching_question",
+                        matches=[{"match_id": 5, "text": "x"}, {"match_id": 6, "text": "d"}]))
+    local = json.loads(json.dumps(canvas))
+    local["questions"][0]["matches"] = [{"match_id": 9, "text": "x"}]   # Canvas's own list
+    local["questions"][0]["points_possible"] = "1"
+    assert not qq.plan(local, canvas)["update"]
+    assert "matches" not in qq.payload(local["questions"][0])
+
+
+def test_a_field_taken_out_of_the_file_is_cleared():
+    canvas = _canvas(_q(1, "A (fake)", correct_comments="old (fake)",
+                        answers=[{"id": 7, "text": "x", "weight": 100, "comments": "gone (fake)"}]))
+    local = json.loads(json.dumps(canvas))
+    del local["questions"][0]["correct_comments"]
+    del local["questions"][0]["answers"][0]["answer_comment"]
+    [sent] = qq.plan(local, canvas)["update"]
+    assert sent["correct_comments"] == "" and sent["answers"][0]["answer_comment"] == ""
+    assert qq.payload(sent)["correct_comments"] == ""
+
+
+def test_after_an_unsure_update_the_next_checks_against_canvas(quiz, capsys):
+    fake, qp, entry = quiz
+    fake.unreadable_after = True
+    fake.drop_post = True
+    _edit(qp, lambda d: d["questions"].append({"question_name": "C (fake)",
+                                               "question_type": "essay_question"}))
+    assert cs._push_quiz_questions(entry, [], set(), _run()) is False
+    assert entry["questions_unsure"] is True
+    fake.unreadable_after = fake.drop_post = False
+    run = _run()
+    assert cs._push_quiz_questions(entry, [], set(), run) is True and not run["changed"]
+    assert "Canvas already has these questions" in capsys.readouterr().out  # adopted, not resent
+    assert [m for m, _ in fake.calls].count("POST") == 1           # adopted by name
+    assert json.loads(qp.read_text())["questions"][-1]["id"] == 101
+    assert "questions_unsure" not in entry
+
+
+def test_what_isnt_sent_stops_waiting(quiz, capsys):
+    fake, qp, entry = quiz
+    _edit(qp, lambda d: d["questions"].reverse())
+    assert cs._push_quiz_questions(entry, [], set(), _run()) is True
+    out = capsys.readouterr().out
+    assert "Not sent: a change of order" in out and "next refresh puts Canvas's back" in out
+    assert entry["questions_hash"] == cs._file_hash(qp) and not fake.calls
+
+
+def test_a_copy_of_a_kept_file_is_refused_too(tmp_path, monkeypatch, capsys):
+    (tmp_path / ".canvas").mkdir()
+    (tmp_path / ".env").write_text("CANVAS_COURSE_ID=29\n")
+    (tmp_path / ".canvas" / "index.json").write_text(json.dumps({"files": {
+        "canvas-copy/w1/quiz-1.json": {"type": "Quiz", "canvas_id": 21,
+                                       "questions_path": "canvas-copy/w1/quiz-1.questions.json"}}}))
+    (tmp_path / "canvas-copy").mkdir()
+    copy = tmp_path / "my-copy.questions.json"
+    copy.write_text(json.dumps({"canvas_quiz_id": 21, "questions": []}))
+    monkeypatch.chdir(tmp_path)
+    assert cqq._kept_by_course_folder(str(copy)) is True
+
+
+def test_a_field_canvas_doesnt_hold_for_the_question_isnt_resent():
+    """Live, 2026-12-18: a matching answer has no weight in Canvas."""
+    canvas = _canvas(_q(1, "M (fake)", question_type="matching_question",
+                        answers=[{"id": 7, "answer_match_left": "a", "answer_match_right": "1"}]))
+    local = json.loads(json.dumps(canvas))
+    local["questions"][0]["answers"][0]["answer_weight"] = 100
+    assert not qq.plan(local, canvas)["update"]
+    assert not qq.same_questions(local, canvas)   # a hand-written file still matches strictly
+    local["questions"][0]["answers"][0]["answer_match_right"] = "2"
+    assert qq.plan(local, canvas)["update"]
+
+
+def test_a_field_canvas_fills_in_itself_isnt_cleared():
+    """Live, 2026-12-18: a matching answer's answer_text is Canvas's copy of its left side."""
+    canvas = _canvas(_q(1, "M (fake)", question_type="matching_question",
+                        answers=[{"id": 7, "text": "a", "answer_match_left": "a",
+                                  "answer_match_right": "1", "comments": ""}]))
+    local = json.loads(json.dumps(canvas))
+    del local["questions"][0]["answers"][0]["answer_text"]
+    assert not qq.plan(local, canvas)["update"]
