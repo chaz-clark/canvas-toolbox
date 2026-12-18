@@ -108,13 +108,29 @@ def _side(c: dict, uid: int, students: set[int]) -> str:
     return "other" if a in students else "staff"
 
 
+def _has_file(c: dict) -> bool:
+    return bool(c.get("attachments")) or bool(c.get("media_comment"))
+
+
 def threads(submissions: list[dict], students: set[int], since: dt.datetime | None,
-            published: dict[int, str]) -> list[dict]:
-    """The threads to report, one per submission of a course student: those whose
-    latest comment from the student or staff is the student's (waiting on you), plus,
-    with `since`, those with a student comment since then. Each lists the student's
-    comments to show. Other students' comments are left out. A submission by someone
-    not on the course's student list (Student View's test student) is skipped."""
+            published: dict[int, str], peer_reviewed: frozenset[int] | set[int] = frozenset()
+            ) -> list[dict]:
+    """The threads to report, one per submission of a course student:
+      - those whose latest comment from a student or staff is a student's (waiting on you);
+      - with `since`, those with a student comment since then;
+      - those with a student comment that has a file, even one staff answered: a file
+        is new work, and a later grade doesn't mean the file was what got graded.
+    A comment from another student counts as the student's (a group-mate posting the
+    team's file on a member's submission, #931), except:
+      - on a peer-review assignment, where it's a review;
+      - a group comment's copy, the same comment also on its author's own submission,
+        so it's listed once, under its author.
+    A submission by someone not on the course's student list (Student View's test
+    student) is skipped."""
+    own = {(s.get("assignment_id"), c.get("author_id"), c.get("created_at"), c.get("comment"))
+           for s in submissions for c in s.get("submission_comments") or []
+           if c.get("author_id") is not None and s.get("user_id") is not None
+           and int(c["author_id"]) == int(s["user_id"])}
     out = []
     for s in submissions:
         aid, uid = s.get("assignment_id"), s.get("user_id")
@@ -125,26 +141,28 @@ def threads(submissions: list[dict], students: set[int], since: dt.datetime | No
         for c in sorted(s.get("submission_comments") or [],
                         key=lambda c: c.get("created_at") or ""):
             side = _side(c, uid, students)
-            if side != "other":
-                comments.append((side, c))
+            if side == "other" and (aid in peer_reviewed or (
+                    aid, c.get("author_id"), c.get("created_at"), c.get("comment")) in own):
+                continue
+            comments.append((side, {**c, "_side": side}))
         if not comments:
             continue
         waiting = comments[-1][0] != "staff"
-        recent = [c for side, c in comments if side != "staff" and since
-                  and (_when(c.get("created_at")) or since) > since]
-        if not (waiting or recent):
-            continue
-        if waiting:  # the student's comments since staff last wrote
-            tail = []
+        tail: list[dict] = []
+        if waiting:  # the students' comments since staff last wrote
             for side, c in reversed(comments):
                 if side == "staff":
                     break
                 tail.append(c)
-            shown = list(reversed(tail))
-        else:
-            shown = recent
+        recent = [c for side, c in comments if side != "staff" and since
+                  and (_when(c.get("created_at")) or since) > since]
+        filed = [c for side, c in comments if side != "staff" and _has_file(c)]
+        shown_ids = {id(c) for c in tail + recent + filed}
+        if not shown_ids:
+            continue
         out.append({"assignment_id": aid, "assignment": published[aid], "user_id": uid,
-                    "waiting": waiting, "comments": shown})
+                    "waiting": waiting, "recent": bool(recent),
+                    "comments": [c for _side_, c in comments if id(c) in shown_ids]})
     out.sort(key=lambda t: (t["assignment"].lower(), t["user_id"]))
     return out
 
@@ -154,8 +172,9 @@ def comment_line(c: dict, names: list[str]) -> tuple[str, bool]:
     has a file, and its scrubbed text. True when the text was withheld."""
     text, _n = scrub_comment(c.get("comment") or "", names)
     withheld = leak_count(text, names) > 0
-    has_file = bool(c.get("attachments")) or bool(c.get("media_comment"))
-    who = "unknown author" if c.get("author_id") is None else "student"
+    has_file = _has_file(c)
+    who = {"unknown": "unknown author", "other": "another student"}.get(
+        c.get("_side") or "", "unknown author" if c.get("author_id") is None else "student")
     body = _WITHHELD if withheld else " ".join(text.split())
     return (f"  - {c.get('created_at')} · {who}{' · **has a file**' if has_file else ''}: "
             f"{body}", withheld)
@@ -194,7 +213,9 @@ def write_report(found: list[dict], names: list[str], base: str, cid: str,
                                           if t["user_id"] in code_of else "")
         link = (f"{base}/courses/{cid}/gradebook/speed_grader?assignment_id="
                 f"{t['assignment_id']}&student_id={t['user_id']}")
-        lines.append(f"- **{who}** · {'waiting on you' if t['waiting'] else 'since the date'}"
+        why = ("waiting on you" if t["waiting"] else "since the date" if t.get("recent")
+               else "a file to check")
+        lines.append(f"- **{who}** · {why}"
                      f" · [SpeedGrader]({link})")
         for c in t["comments"]:
             line, w = comment_line(c, names)
@@ -238,6 +259,7 @@ def main(argv: list[str] | None = None) -> int:
         assignments = _get_all(f"{api}/assignments", headers, {})
         published = {a["id"]: a.get("name") or f"assignment {a['id']}"
                      for a in assignments if a.get("published")}
+        peer_reviewed = {a["id"] for a in assignments if a.get("peer_reviews")}
         roster = fetch_roster(base, cid, headers)
         # Never include[]=read_state: it marks the submission as read (#857).
         subs = _get_all(f"{api}/students/submissions", headers,
@@ -253,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
         names += [ln.strip() for ln in known.read_text(encoding="utf-8").splitlines()
                   if ln.strip()]
     students = {int(r["user_id"]) for r in roster if r.get("user_id") is not None}
-    found = threads(subs, students, since, published)
+    found = threads(subs, students, since, published, peer_reviewed)
     path, withheld = write_report(found, names, base, cid,
                                   codes(Path("grading") / ".deid_master.csv"), since)
     waiting = sum(t["waiting"] for t in found)

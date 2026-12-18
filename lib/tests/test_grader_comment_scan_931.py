@@ -45,7 +45,36 @@ def test_peer_reviewers_unpublished_assignments_and_staff_only_threads_are_left_
                  _c(99, "Peer review: good.", "2026-12-02T00:00:00Z")),
             _sub(12, 20, _c(20, "On an unpublished assignment", "2026-12-02T00:00:00Z")),
             _sub(10, 23, _c(1, "Only the teacher.", "2026-12-02T00:00:00Z"))]
-    assert scan.threads(subs, STUDENTS, None, PUB) == []
+    assert scan.threads(subs, STUDENTS, None, PUB, peer_reviewed={10}) == []
+
+
+def test_a_teammates_file_on_a_members_submission_is_listed_even_after_a_reply():
+    # A group-mate (31) posted the team's updated file on member 30's submission only,
+    # then the teacher commented: the file is still new work to check (#931).
+    subs = [_sub(10, 30, _c(31, "This is the updated one.", "2026-10-09T00:00:00Z",
+                            attachments=[{"id": 5}]),
+                 _c(1, "Graded.", "2026-10-12T00:00:00Z"))]
+    found = scan.threads(subs, STUDENTS, None, PUB)
+    assert [(t["user_id"], t["waiting"]) for t in found] == [(30, False)]
+    assert [c["_side"] for c in found[0]["comments"]] == ["other"]
+
+
+def test_a_teammates_comment_counts_toward_waiting():
+    subs = [_sub(10, 30, _c(1, "Fix part 2.", "2026-12-01T00:00:00Z"),
+                 _c(31, "We fixed it, please look.", "2026-12-02T00:00:00Z"))]
+    found = scan.threads(subs, STUDENTS, None, PUB)
+    assert found and found[0]["waiting"]
+
+
+def test_a_students_file_is_listed_after_the_teacher_answered(tmp_path):
+    subs = [_sub(11, 20, _c(20, "Resubmitting here.", "2026-11-01T00:00:00Z",
+                            attachments=[{"id": 6}]),
+                 _c(1, "Thanks.", "2026-11-02T00:00:00Z"))]
+    found = scan.threads(subs, STUDENTS, None, PUB)
+    assert [(t["user_id"], t["waiting"]) for t in found] == [(20, False)]
+    path, _w = scan.write_report(found, [], "https://canvas.example", "5", {}, None,
+                                 out_dir=tmp_path)
+    assert "a file to check" in path.read_text(encoding="utf-8")
 
 
 def test_a_hidden_author_is_listed_not_hidden():
