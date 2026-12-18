@@ -189,7 +189,7 @@ tools:
   summary: "Checks whether a scheduled peer-review pairing is due, and pairs reviewers when it is."
   skill: scheduled-peer-review
   canvas_route: direct
-  canvas_route_why: "An update from the course folder doesn't send peer-review settings or pairings."
+  canvas_route_why: "Who reviews whom isn't in the course folder; an assignment's peer-review settings are, since #979."
 - id: github-actions-setup
   command: lib/tools/github_actions_setup.py
   effect: external_write
@@ -205,7 +205,7 @@ tools:
   summary: "Makes each group member a peer reviewer of their groupmates on an individual assignment."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "An update from the course folder doesn't send peer-review settings or pairings."
+  canvas_route_why: "Who reviews whom isn't in the course folder; an assignment's peer-review settings are, since #979."
 - id: peer-review-setup
   command: lib/tools/peer_review_setup.py
   effect: canvas_content_write
@@ -214,7 +214,7 @@ tools:
   summary: "Creates a peer-reviewed assignment with a rubric for the ratings."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "An update from the course folder doesn't send peer-review settings or pairings."
+  canvas_route_why: "Canvas has to create the assignment and its rubric; once it exists, its peer-review settings are in its file in the course folder (#979)."
 - id: assign-to-report
   command: lib/tools/assign_to_report.py
   effect: read

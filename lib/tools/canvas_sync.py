@@ -303,14 +303,25 @@ def _version_checks(kind: str, meta: dict) -> list:
 # the file holds; a file without them leaves Canvas's alone.
 _PEER_REVIEW_FIELDS = ("peer_reviews", "automatic_peer_reviews", "peer_review_count",
                        "anonymous_peer_reviews", "peer_reviews_assign_at")
+# Canvas peer reviews only these (L22); an update won't turn it on for another kind.
+_PEER_REVIEWABLE = {"online_text_entry", "online_upload"}
+# On an index entry: its Canvas version was recorded with the peer-review settings.
+_PEER_MARK = "peer_review_recorded"
 
 
-def _recorded_before_979(kind: str, text: str, recorded_hash: str) -> bool:
-    """A course folder refreshed before #979 recorded a peer-reviewed assignment
-    without its peer-review settings. Canvas's other fields matching that record
-    means nothing else changed: the file holds no peer-review settings to send, so
-    Canvas's stay as they are."""
-    if kind != "Assignment":
+def _mark_recorded(kind: str, entry: dict) -> None:
+    if kind == "Assignment":
+        entry[_PEER_MARK] = True
+
+
+def _recorded_before_979(kind: str, meta: dict, text: str, file_data: dict | None) -> bool:
+    """An assignment whose Canvas version was recorded before #979, without its
+    peer-review settings, and whose file holds none of them. Canvas's other fields
+    matching that record means nothing else changed; the update sends no peer-review
+    settings, so Canvas's stay as they are. Canvas's settings then were never
+    recorded, so a change to them since can't be told apart, only left alone."""
+    if kind != "Assignment" or meta.get(_PEER_MARK) or file_data is None \
+            or set(file_data) & set(_PEER_REVIEW_FIELDS):
         return False
     try:
         d = json.loads(text)
@@ -319,10 +330,10 @@ def _recorded_before_979(kind: str, text: str, recorded_hash: str) -> bool:
     if not (isinstance(d, dict) and d.get("peer_reviews")):
         return False
     old = {k: v for k, v in d.items() if k not in _PEER_REVIEW_FIELDS}
-    return _text_hash(_item_text(kind, old)) == recorded_hash
+    return _text_hash(_item_text(kind, old)) == meta.get("canvas_hash")
 
 
-def _canvas_check(kind: str, meta: dict, recorded: str) -> str:
+def _canvas_check(kind: str, meta: dict, recorded: str, file_data: dict | None = None) -> str:
     """same / changed / unchecked (no recorded version) / unreadable / missing / no_answer."""
     global _LAST_GET_ERROR
     if not meta.get(recorded):
@@ -335,7 +346,8 @@ def _canvas_check(kind: str, meta: dict, recorded: str) -> str:
     if text is None:
         return "missing" if "does not exist" in _LAST_GET_ERROR.lower() else "unreadable"
     _SEEN["text"] = text
-    if _text_hash(text) == meta[recorded] or _recorded_before_979(kind, text, meta[recorded]):
+    if _text_hash(text) == meta[recorded] or (
+            recorded == "canvas_hash" and _recorded_before_979(kind, meta, text, file_data)):
         return "same"
     return "changed"
 
@@ -352,6 +364,14 @@ _NOT_SENT = {
 }
 
 
+def _file_data(label: str) -> dict | None:
+    try:
+        d = json.loads(Path(label).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
 def _ok_to_send(label: str, kind: str, meta: dict, overwrite: list, used: set) -> str:
     """Check one item before it's sent, and print why not. Returns "same" or
     "unchecked" (send it), or the reason it isn't sent."""
@@ -362,7 +382,7 @@ def _ok_to_send(label: str, kind: str, meta: dict, overwrite: list, used: set) -
             return "same"
     result = "same"
     for k, recorded in _version_checks(kind, meta):
-        status = _canvas_check(k, meta, recorded)
+        status = _canvas_check(k, meta, recorded, _file_data(label))
         if status == "unchecked":
             result = "unchecked"
         elif status != "same":
@@ -390,6 +410,8 @@ def _record_canvas_version(kind: str, entry: dict) -> dict:
             entry.pop(recorded, None)  # unknown: the next update sends it unchecked
         else:
             entry[recorded] = _text_hash(text)
+            if recorded == "canvas_hash":
+                _mark_recorded(kind, entry)
     return before
 
 
@@ -422,6 +444,8 @@ def _share_canvas_version(index: dict, kind: str, entry: dict, before: dict) -> 
                 continue
             if version:
                 m[recorded] = version
+                if recorded == "canvas_hash" and entry.get(_PEER_MARK):
+                    m[_PEER_MARK] = True
             else:
                 m.pop(recorded, None)
 
@@ -1121,7 +1145,8 @@ def _pull_assignment(course_id: str, assignment_id: int) -> Optional[dict]:
         "allowed_extensions": data.get("allowed_extensions", []),
         "omit_from_final_grade": data.get("omit_from_final_grade", False),
         "published": data.get("published", False),
-        **({k: data.get(k) for k in _PEER_REVIEW_FIELDS} if data.get("peer_reviews") else {}),
+        **({k: data[k] for k in _PEER_REVIEW_FIELDS if data.get(k) is not None}
+           if data.get("peer_reviews") else {}),
     }
 
 
@@ -1543,6 +1568,7 @@ def cmd_init(discard_local: bool = False) -> None:
                         "module_canvas_id": mod.get("id"),
                         "hash": h,
                         "canvas_hash": _text_hash(_item_text(entry_type, data)),  # #646
+                        **({_PEER_MARK: True} if entry_type == "Assignment" else {}),
                         "published": published,
                     }
 
@@ -2790,6 +2816,12 @@ def _push_assignment(filepath: Path, meta: dict) -> bool:
         payload["allowed_extensions"] = data["allowed_extensions"]
     if "omit_from_final_grade" in data:
         payload["omit_from_final_grade"] = data["omit_from_final_grade"]
+    kinds = set(data.get("submission_types") or [])
+    if data.get("peer_reviews") and not (kinds and kinds <= _PEER_REVIEWABLE):
+        print(f"    Not tried: Canvas peer reviews only text entry and file upload "
+              f"assignments, and this one takes {', '.join(sorted(kinds)) or 'no submissions'}. "
+              f"Set \"peer_reviews\" to false in {filepath}, or change its submission type.")
+        return False
     for f in _PEER_REVIEW_FIELDS:  # #979
         if f in data:
             payload[f] = data[f]
@@ -3968,6 +4000,7 @@ def cmd_pull(target: str):
             path.write_text(text, encoding="utf-8")
         entry["hash"] = _file_hash(path)
         entry["canvas_hash"] = _text_hash(text)  # #646
+        _mark_recorded(item_type, entry)
         if item_type == "Page" and entry.get("markdown_path"):
             # #856: the page's course text too, as a full refresh does, so the next
             # build doesn't put the old text back over Canvas's version.

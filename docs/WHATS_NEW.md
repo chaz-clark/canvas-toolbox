@@ -13,7 +13,7 @@ counted, not listed. The full record is CHANGELOG.md.
 -->
 
 ## 2.42.46
-- A peer-reviewed assignment's settings are now in its file in your course folder: whether peer review is on, how many reviews each student gets, whether they're anonymous, and when reviews are assigned. Change them there and update Canvas like anything else. To turn peer review on for an existing assignment, add it to the file. Setting up a new peer-review assignment and pairing students work as before.
+- A peer-reviewed assignment's settings are now in its file in your course folder: whether peer review is on, how many reviews each student gets, whether they're anonymous, and when reviews are assigned. Change them there and update Canvas like anything else. To turn peer review on for an existing text entry or file upload assignment, add it to the file; to turn it off, set it to off there. Setting up a new peer-review assignment, pairing students, and a graded discussion's peer review work as before.
 
 ## 2.42.45
 - Changing the class's Until or due date on an assignment in a module now goes through your course folder. The new dates are written into the assignment's file there, and Canvas is updated from it, so a later update doesn't put the old dates back. A quiz's dates still change directly in Canvas, and its file is refreshed from Canvas after. A section's or a student's own dates, a graded discussion's, and an item not in a module still change directly. If the item's file has changes not yet in Canvas, or its dates were changed in Canvas since your last refresh, nothing is changed until that's sorted out.

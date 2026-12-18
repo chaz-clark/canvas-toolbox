@@ -7,6 +7,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import canvas_sync as cs  # noqa: E402
 
@@ -48,6 +50,7 @@ def _push(monkeypatch, tmp_path, file_data):
 
 def test_an_update_sends_the_settings_the_file_holds(monkeypatch, tmp_path):
     sent = _push(monkeypatch, tmp_path, {"name": "Lab (fake)", "peer_reviews": True,
+                                          "submission_types": ["online_upload"],
                                           "automatic_peer_reviews": True, "peer_review_count": 3})
     assert sent["peer_reviews"] is True and sent["peer_review_count"] == 3
     assert "anonymous_peer_reviews" not in sent  # not in the file, not sent
@@ -67,7 +70,7 @@ def test_a_folder_refreshed_before_979_isnt_told_the_assignment_changed(monkeypa
     now = cs._pull_assignment("1", 2)
     before = {k: v for k, v in now.items() if k not in cs._PEER_REVIEW_FIELDS}
     assert cs._canvas_check("Assignment", {"canvas_id": 2, "canvas_hash": _recorded(before)},
-                            "canvas_hash") == "same"
+                            "canvas_hash", {"name": "Lab (fake)"}) == "same"
     assert cs._canvas_check("Assignment", {"canvas_id": 2, "canvas_hash": _recorded(now)},
                             "canvas_hash") == "same"
 
@@ -81,4 +84,53 @@ def test_a_change_made_in_canvas_is_still_caught(monkeypatch):
     old = {k: v for k, v in then.items() if k not in cs._PEER_REVIEW_FIELDS}
     _canvas(monkeypatch, {**PEER, "points_possible": 20})           # another field, old record
     assert cs._canvas_check("Assignment", {"canvas_id": 2, "canvas_hash": _recorded(old)},
-                            "canvas_hash") == "changed"
+                            "canvas_hash", {"name": "Lab (fake)"}) == "changed"
+
+
+def test_a_record_made_after_979_still_catches_peer_review_turned_on_in_canvas(monkeypatch):
+    """Peer review off at a refresh after #979 (no fields recorded), then turned on
+    in Canvas: that's a change, not an old record."""
+    _canvas(monkeypatch, PLAIN)
+    then = cs._pull_assignment("1", 2)
+    _canvas(monkeypatch, PEER)
+    meta = {"canvas_id": 2, "canvas_hash": _recorded(then), cs._PEER_MARK: True}
+    assert cs._canvas_check("Assignment", meta, "canvas_hash", {"name": "x"}) == "changed"
+
+
+def test_an_old_record_with_peer_settings_in_the_file_is_still_checked(monkeypatch):
+    _canvas(monkeypatch, PEER)
+    old = {k: v for k, v in cs._pull_assignment("1", 2).items()
+           if k not in cs._PEER_REVIEW_FIELDS}
+    meta = {"canvas_id": 2, "canvas_hash": _recorded(old)}
+    assert cs._canvas_check("Assignment", meta, "canvas_hash", {"peer_reviews": False}) == "changed"
+    assert cs._canvas_check("Assignment", meta, "canvas_hash", None) == "changed"
+
+
+def test_manual_peer_review_writes_no_empty_settings(monkeypatch):
+    manual = {**PEER, "automatic_peer_reviews": False, "peer_review_count": None,
+              "peer_reviews_assign_at": None}
+    _canvas(monkeypatch, manual)
+    got = cs._pull_assignment("1", 2)
+    assert got["peer_reviews"] is True and "peer_review_count" not in got
+    assert "peer_reviews_assign_at" not in got
+
+
+def test_peer_review_isnt_turned_on_for_a_kind_canvas_doesnt_peer_review(monkeypatch, tmp_path, capsys):
+    f = tmp_path / "paper.json"
+    f.write_text(json.dumps({"name": "x", "submission_types": ["on_paper"], "peer_reviews": True}))
+    monkeypatch.setattr(cs, "_put", lambda *a: pytest.fail("sent"))
+    assert cs._push_assignment(f, {"canvas_id": 2}) is False
+    assert "only text entry and file upload" in capsys.readouterr().out
+    f.write_text(json.dumps({"name": "x", "submission_types": ["on_paper"], "peer_reviews": False}))
+    monkeypatch.setattr(cs, "_put", lambda *a: {})
+    assert cs._push_assignment(f, {"canvas_id": 2})  # turning it off is fine
+
+
+def test_each_new_record_is_marked(monkeypatch):
+    entry = {"canvas_id": 2}
+    monkeypatch.setattr(cs, "_canvas_text", lambda k, m: "{}")
+    cs._record_canvas_version("Assignment", entry)
+    assert entry[cs._PEER_MARK] is True
+    page = {"page_url": "x"}
+    cs._record_canvas_version("Page", page)
+    assert cs._PEER_MARK not in page
