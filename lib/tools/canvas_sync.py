@@ -24,7 +24,10 @@ Folder structure:
     course/
       _course.json
       sprint-1-setup-dag-demo/
-        _module.json          # module metadata: position, published, canvas_id, item order
+        _module.json          # module metadata: position, published, canvas_id, item order;
+                              # and the settings an update sends (#956): prerequisites (titles),
+                              # require_sequential_progress, requirement_mode, and each item's
+                              # completion_requirement
         sprint-1-overview.html
         w01-reading-quiz-ch1.json
         w01-standup-report.json
@@ -72,7 +75,9 @@ from canvas_course_guard import enforce as _course_guard
 # the computer's own Python, without this tool's packages).
 from _sync_state import (_COURSE_DATE_FIELDS, _course_pushable_hash, _file_hash,  # noqa: F401
                          scheme_changed, scheme_value,
-                         _special_file_changes, pending_changes)
+                         _special_file_changes, pending_changes,
+                         module_file, module_settings, module_settings_changed,
+                         requirement_value, settings_differ)
 
 # Load .env via the shared helper — finds .env regardless of where the tool
 # is invoked from (issue #43). Walks up from CWD, then __file__ as fallback.
@@ -445,13 +450,18 @@ def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
               f"for each one to replace Canvas's version:")
         for f in run["changed"][:10]:
             print(f"  - {f}")
+    if run.get("invalid"):  # #956: a value checked before sending
+        print(f"Not tried because a value in it can't be sent: {len(run['invalid'])} "
+              "file(s). The reason is above each:")
+        for f in run["invalid"][:10]:
+            print(f"  - {f}")
     if run["not_checked"]:
         print(f"Not tried because Canvas couldn't be checked: {len(run['not_checked'])} file(s):")
         for f in run["not_checked"][:10]:
             print(f"  - {f}")
     if run.get("failed"):
-        print(f"Not done: Canvas refused or didn't answer for {len(run['failed'])} "
-              "file(s):")
+        print(f"Not done: Canvas refused, didn't answer or didn't keep it, for "
+              f"{len(run['failed'])} file(s):")
         for f in run["failed"][:10]:
             print(f"  - {f}")
     if run.get("unsure"):
@@ -1122,6 +1132,9 @@ def cmd_init(discard_local: bool = False) -> None:
             _unsaved.append(str(_course_file))
     except (OSError, ValueError):
         pass
+    for _m in index_check.get("modules") or []:  # module settings not yet sent (#956)
+        if isinstance(_m, dict) and module_settings_changed(_m):
+            _unsaved.append(str(module_file(_m)))
     if _unsaved:
         print(f"WARNING: {len(_unsaved)} local file(s) have unpushed changes that will be overwritten:")
         for fp in _unsaved:
@@ -1295,9 +1308,15 @@ def cmd_init(discard_local: bool = False) -> None:
     modules = _get(f"/courses/{course_id}/modules", params={"per_page": 50, "include[]": "items"})
     item_cards = _read_assign_to_cards(course_id)  # #894
     print(f"Pulling {len(modules)} modules...")
+    # #956: a module's prerequisites are kept by title; Canvas gives their ids.
+    module_titles = {m.get("id"): m.get("name", f"module-{m['id']}") for m in modules}
 
     for mod in modules:
         mod_title = mod.get("name", f"module-{mod['id']}")
+        if "items" not in mod and mod.get("items_count"):
+            # #959: Canvas leaves out the items of a module with more than 100.
+            mod["items"] = _get(f"/courses/{course_id}/modules/{mod['id']}/items",
+                                params={"per_page": 100})
         mod_slug = _slug(mod_title)
         mod_dir = COURSE_DIR / mod_slug
         mod_dir.mkdir(exist_ok=True)
@@ -1332,6 +1351,8 @@ def cmd_init(discard_local: bool = False) -> None:
                 "position": item.get("position"),
                 "published": published,
                 "filename": None,
+                # #956: sent by an update when changed here
+                "completion_requirement": requirement_value(item.get("completion_requirement")),
             }
 
             filepath = None  # resolved below per type
@@ -1547,10 +1568,31 @@ def cmd_init(discard_local: bool = False) -> None:
             "title": mod_title,
             "position": mod.get("position"),
             "published": mod.get("published", False),
+            # #956: the module settings an update sends when they're changed here
+            "prerequisites": [module_titles.get(i, f"module-{i}")
+                              for i in mod.get("prerequisite_module_ids") or []],
+            "requirement_mode": mod.get("requirement_type") or "all",
+            "require_sequential_progress": bool(mod.get("require_sequential_progress")),
             "items": items_meta,
         }
         (mod_dir / "_module.json").write_text(json.dumps(module_json, indent=2), encoding="utf-8")
+        mod_index_entry["module_file"] = str(mod_dir / "_module.json")
+        mod_index_entry["settings"] = module_settings(module_json)  # what Canvas has (#956)
         index["modules"].append(mod_index_entry)
+
+    # #956: two modules whose titles make the same folder share one _module.json, so
+    # neither's settings can be kept there: no record, so an update never sends them.
+    _by_file: dict = {}
+    for m in index["modules"]:
+        _by_file.setdefault(m.get("module_file"), []).append(m)
+    for f, same in _by_file.items():
+        if f and len(same) > 1:
+            for m in same:
+                m.pop("settings", None)
+            print(f"  Note: {len(same)} modules share the folder {Path(f).parent} ("
+                  + ", ".join(f'"{m.get("title")}"' for m in same) + "), so their settings "
+                  "aren't kept in the course folder. Change them in Canvas, or give the "
+                  "modules titles that differ by more than punctuation.")
 
     # Remove local files that no longer exist in Canvas (renames, deletes)
     stale = set(prior_hashes) - set(index["files"]) - {
@@ -2179,6 +2221,272 @@ def cmd_migrate_from(source_course_id: str, new_course_id: str,
     return cmd_rebind(new_course_id, apply=True)
 
 
+# #956: requirement types. Canvas keeps the first three on any item, and the rest
+# only on graded work: on anything else it answers 200, drops them, and clears the
+# requirement the item had (L62).
+_REQ_ANY = ("must_view", "must_mark_done", "must_contribute")
+_REQ_GRADED = ("must_submit", "min_score", "min_percentage")
+
+
+def _canvas_module(mid) -> tuple[Optional[dict], int]:
+    """A module with all its items (and whether each is graded), read from Canvas now:
+    (module, 0), or (None, the HTTP status, or -1 when Canvas didn't answer)."""
+    global _LAST_GET_STATUS
+    _LAST_GET_STATUS = 0
+    try:
+        mod = _get(f"/courses/{CANVAS_COURSE_ID}/modules/{mid}")
+        if not isinstance(mod, dict) or _LAST_GET_STATUS:
+            return None, _LAST_GET_STATUS or -1
+        items = _get(f"/courses/{CANVAS_COURSE_ID}/modules/{mid}/items",
+                     params={"per_page": 100, "include[]": "content_details"})
+    except _cr.requests.RequestException:
+        return None, -1
+    if _LAST_GET_STATUS or not isinstance(items, list):
+        return None, _LAST_GET_STATUS or -1
+    mod["items"] = items
+    return mod, 0
+
+
+def _canvas_module_settings(mod: dict, titles: dict) -> dict:
+    """What Canvas has for a module's settings, in _module.json's terms (#956)."""
+    return module_settings({
+        "prerequisites": [titles.get(i, f"module-{i}") for i in mod.get("prerequisite_module_ids") or []],
+        "requirement_mode": mod.get("requirement_type") or "all",
+        "require_sequential_progress": bool(mod.get("require_sequential_progress")),
+        "items": [{"module_item_id": i.get("id"),
+                   "completion_requirement": i.get("completion_requirement")}
+                  for i in mod.get("items") or []],
+    })
+
+
+def _requirement_words(req) -> str:
+    """A requirement as the instructor wrote it, in plain words."""
+    if isinstance(req, dict):
+        kind = req.get("type")
+        score = req.get("min_score", req.get("min_percentage"))
+        return f"{kind} {score:g}" if isinstance(score, float) else str(kind)
+    return str(req)
+
+
+def _module_settings_problems(local: dict, now: dict, mod: dict, modules: list,
+                              local_titles: dict) -> tuple[list, list]:
+    """Why a module's settings can't be sent as written, checked before anything is
+    sent (#956), and the prerequisite module ids. Only what the file changes is
+    checked: a prerequisite or requirement Canvas already has never blocks another
+    change."""
+    problems: list = []
+    ids: list = []
+    if local["requirement_mode"] != now["requirement_mode"] and \
+            local["requirement_mode"] not in ("all", "one"):
+        problems.append(f'requirement_mode is "{local["requirement_mode"]}"; use "all" '
+                        '(complete all) or "one" (complete one).')
+    if not isinstance(local["require_sequential_progress"], bool):
+        problems.append("require_sequential_progress must be true or false.")
+    if not isinstance(local["prerequisites"], list):
+        problems.append("prerequisites must be a list of module titles.")
+    elif local["prerequisites"] != now["prerequisites"]:
+        here = mod.get("position") or 0
+        for t in local["prerequisites"]:
+            same = [m for m in modules if m.get("name") == t]
+            if len(same) != 1:
+                problems.append(f'prerequisite "{t}" matches {"no" if not same else len(same)} '
+                                f'module{"" if len(same) == 1 else "s"} in Canvas; give one '
+                                "module's exact title.")
+            elif same[0].get("id") == mod.get("id") or (same[0].get("position") or 0) >= here:
+                problems.append(f'prerequisite "{t}" isn\'t an earlier module. Canvas keeps '
+                                "only earlier modules as prerequisites.")
+            else:
+                ids.append(same[0]["id"])
+    items = {str(i.get("id")): i for i in mod.get("items") or []}
+    for iid, req in local["requirements"].items():
+        if req == now["requirements"].get(iid):
+            continue
+        item = items.get(iid)
+        name = (item or {}).get("title") or local_titles.get(iid) or f"item {iid}"
+        if item is None:
+            problems.append(f'"{name}" isn\'t in this module in Canvas any more; refresh '
+                            "from Canvas first.")
+            continue
+        if req is None:
+            continue
+        kind = req.get("type") if isinstance(req, dict) else None
+        graded = "points_possible" in (item.get("content_details") or {})
+        if kind not in _REQ_ANY + _REQ_GRADED:
+            problems.append(f'"{name}": "{_requirement_words(req)}" isn\'t a requirement Canvas '
+                            "has; use must_view, must_mark_done, must_contribute, "
+                            "must_submit, min_score or min_percentage, or null for none.")
+        elif item.get("type") == "SubHeader":
+            problems.append(f'"{name}" is a text header, which can\'t have a requirement.')
+        elif kind in _REQ_GRADED and not graded:
+            problems.append(f'"{name}" isn\'t graded, so it can\'t have {kind}; use '
+                            "must_view, must_mark_done or must_contribute.")
+        elif kind in ("min_score", "min_percentage"):
+            v = req.get(kind)
+            if not isinstance(v, float) or v < 0 or (kind == "min_percentage" and v > 100):
+                problems.append(f'"{name}": {kind} needs a number'
+                                f'{" from 0 to 100" if kind == "min_percentage" else ""}.')
+    return problems, ids
+
+
+def _module_titles(ctx: dict) -> Optional[dict]:
+    """The course's modules by id, read once a run; None when Canvas can't be read."""
+    if "modules" not in ctx:
+        try:
+            got = _get(f"/courses/{CANVAS_COURSE_ID}/modules", params={"per_page": 100})
+        except _cr.requests.RequestException:
+            got = None
+        ctx["modules"] = got if isinstance(got, list) and got else None
+    return None if ctx["modules"] is None else {m.get("id"): m.get("name") for m in ctx["modules"]}
+
+
+def _push_module_settings(entry: dict, overwrite: list, used: set, run: dict,
+                          ctx: dict) -> bool:
+    """Send one module's changed settings from its _module.json, then read them back
+    (#956). True when Canvas has them all. `ctx` keeps the course's module list for
+    the run. A module changed in Canvas since the last refresh is left alone unless
+    --overwrite names its file."""
+    path = module_file(entry)
+    label = str(path)
+    print(f"  [Module settings] {label}")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        local = module_settings(raw)
+    except (OSError, ValueError):
+        print("    Not tried: the file can't be read as JSON.")
+        run.setdefault("invalid", []).append(label)
+        return False
+    local_titles = {str(i.get("module_item_id")): i.get("title", "")
+                    for i in raw.get("items") or [] if isinstance(i, dict)}
+    titles = _module_titles(ctx)
+    mod, status = _canvas_module(entry.get("canvas_id"))
+    if titles is None or mod is None:
+        if status == 404:
+            print("    Not tried: Canvas says this module doesn't exist in this course any "
+                  "more. Refresh from Canvas.")
+        else:
+            print("    Not tried: Canvas couldn't be checked. Safe to run again.")
+        run["not_checked"].append(label)
+        return False
+    now = _canvas_module_settings(mod, titles)
+    if not settings_differ(local, now):  # Canvas already has them (made there, or an earlier send)
+        entry["settings"] = now
+        print("    Canvas already has these settings.")
+        return True
+    forced = False
+    for o in overwrite:
+        if Path(o).as_posix() == path.as_posix():
+            used.add(o)
+            forced = True
+    if now != entry.get("settings"):
+        if not forced:
+            print("    Not tried: this module's settings were changed in Canvas since your "
+                  f"last refresh. Refresh them from Canvas (--pull {label}) and make your "
+                  f"change again, or run the update again with --overwrite {label} to "
+                  "replace Canvas's settings.")
+            run["changed"].append(label)
+            return False
+        print("    Sending anyway, replacing Canvas's settings, as asked (--overwrite).")
+    problems, prereq_ids = _module_settings_problems(local, now, mod, ctx["modules"], local_titles)
+    if problems:
+        for why in problems:
+            print(f"    Not tried: {why}")
+        run.setdefault("invalid", []).append(label)
+        return False
+
+    form_headers = {"Authorization": f"Bearer {CANVAS_API_TOKEN}"}
+    base = f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}/modules/{entry.get('canvas_id')}"
+    sends: list = []
+    data: list = []
+    if local["prerequisites"] != now["prerequisites"]:  # form-encoded (L1)
+        data += ([("module[prerequisite_module_ids][]", i) for i in prereq_ids]
+                 or [("module[prerequisite_module_ids]", "")])
+    if local["require_sequential_progress"] != now["require_sequential_progress"]:
+        data.append(("module[require_sequential_progress]",
+                     "true" if local["require_sequential_progress"] else "false"))
+    if local["requirement_mode"] != now["requirement_mode"]:
+        data.append(("module[requirement_count]", "1" if local["requirement_mode"] == "one" else ""))
+    if data:
+        sends.append((base, data))
+    for iid, want in local["requirements"].items():
+        if want == now["requirements"].get(iid):
+            continue
+        if want is None:
+            item_data = [("module_item[completion_requirement]", "")]  # the whole object (L16)
+        else:
+            item_data = [("module_item[completion_requirement][type]", want["type"])]
+            for k in ("min_score", "min_percentage"):
+                if k in want:
+                    item_data.append((f"module_item[completion_requirement][{k}]", want[k]))
+        sends.append((f"{base}/items/{iid}", item_data))
+    for url, form in sends:
+        try:
+            resp = _http("PUT", url, headers=form_headers, data=form, timeout=20)
+            if resp.status_code >= 400:
+                print(f"    Canvas refused part of it: {resp.text[:200]}")
+        except _cr.requests.RequestException as exc:
+            print(f"    Canvas didn't answer part of it ({type(exc).__name__}).")
+
+    # Canvas answers 200 and drops what it won't keep, so read it back (#956, L62).
+    after, _ = _canvas_module(entry.get("canvas_id"))
+    if after is None:
+        print("    Unsure: sent, but Canvas couldn't be read back to confirm it. Check the "
+              "module in Canvas before sending it again.")
+        run["unsure"].append(label)
+        return False
+    got = _canvas_module_settings(after, titles)
+    entry["settings"] = got  # what Canvas has now
+    names = {str(i.get("id")): i.get("title", "") for i in after.get("items") or []}
+    missed = []
+    if got["prerequisites"] != local["prerequisites"]:
+        missed.append("the prerequisites")
+    if got["require_sequential_progress"] != local["require_sequential_progress"]:
+        missed.append("the sequential order")
+    if got["requirement_mode"] != local["requirement_mode"]:
+        missed.append('"complete all" or "complete one": in most courses only the module\'s '
+                      "settings in Canvas can change this, so change it there")
+    for iid, want in local["requirements"].items():
+        if got["requirements"].get(iid) != want:
+            lost = (" (and it removed the requirement the item had)"
+                    if got["requirements"].get(iid) is None and now["requirements"].get(iid)
+                    else "")
+            missed.append(f'the requirement on "{names.get(iid, iid)}"{lost}')
+    if not missed:
+        print("    OK")
+        return True
+    for m in missed:
+        print(f"    Not done: Canvas didn't keep {m}.")
+    run["failed"].append(label)
+    return False
+
+
+def _pull_module_settings(entry: dict) -> bool:
+    """--pull <module>/_module.json: put Canvas's settings for this module in its file
+    (#956), keeping the rest of the file, so "refresh it from Canvas" works for module
+    settings as for any item. True when done."""
+    path = module_file(entry)
+    titles = _module_titles({})
+    mod, _ = _canvas_module(entry.get("canvas_id"))
+    if titles is None or mod is None:
+        print("  Canvas couldn't be read; the file is unchanged.")
+        return False
+    now = _canvas_module_settings(mod, titles)
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    d["prerequisites"] = [titles.get(i, f"module-{i}") for i in mod.get("prerequisite_module_ids") or []]
+    d["requirement_mode"] = now["requirement_mode"]
+    d["require_sequential_progress"] = now["require_sequential_progress"]
+    reqs = now["requirements"]
+    for it in d.get("items") or []:
+        if isinstance(it, dict) and str(it.get("module_item_id")) in reqs:
+            it["completion_requirement"] = reqs[str(it.get("module_item_id"))]
+    path.write_text(json.dumps(d, indent=2), encoding="utf-8")
+    entry["settings"] = now
+    print("  Module settings refreshed from Canvas.")
+    return True
+
+
 def _push_summary(pushed_course_level: list) -> str:
     """The line cmd_push prints when no index["files"] entry needed pushing.
 
@@ -2796,6 +3104,9 @@ def _target_problem(target: str, index: dict) -> Optional[str]:
     course_file = str(COURSE_DIR / "_course.json")
     if (COURSE_DIR / "_course.json").exists():
         items.append(course_file)
+    for m in index.get("modules") or []:  # #956: a module's settings file
+        if isinstance(m, dict) and m.get("settings") is not None and module_file(m).exists():
+            items.append(str(module_file(m)))
     files = {f for f in items if _names_file(f, target)}
     meta = named.get(target)
     if meta and meta.get("filepath"):
@@ -2982,6 +3293,17 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     print(f"    FAILED: {result.get('error')}")
                 _save_index(index)
 
+    # Module settings: prerequisites, requirements, sequential order (#956)
+    module_ctx: dict = {}
+    for entry in index.get("modules") or []:
+        if not (isinstance(entry, dict) and module_settings_changed(entry)):
+            continue
+        if target and not _names(str(module_file(entry)), target):
+            continue
+        if _push_module_settings(entry, overwrite, used, run, module_ctx):
+            pushed_course_level.append(f"Module settings ({entry.get('title')})")
+        _save_index(index)
+
     push_candidates = {}
     for filepath_str, meta in files.items():
         path = Path(filepath_str)
@@ -3002,7 +3324,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     if not push_candidates:
         if pushed_course_level or not (run["changed"] or run["not_checked"]
-                                       or run["failed"] or run["unsure"]):
+                                       or run["failed"] or run["unsure"]
+                                       or run.get("invalid")):
             print(_push_summary(pushed_course_level))
         _report_not_tried(run, overwrite, used)
         return
@@ -3370,6 +3693,16 @@ def cmd_pull(target: str):
         entry = index.get(key)
         if entry and target in entry.get("filepath", ""):
             matches[entry["filepath"]] = dict(entry, type=key, _key=key)
+    # A module's settings file refreshes on its own too (#956).
+    mod_matches = [m for m in index.get("modules") or []
+                   if isinstance(m, dict) and m.get("settings") is not None
+                   and target in str(module_file(m))]
+    if mod_matches and not matches:
+        for m in mod_matches:
+            print(f"Pulling {module_file(m)} from Canvas...")
+            _pull_module_settings(m)
+        _save_index(index)
+        return
     if not matches:
         print(f"No tracked file matching: {target}")
         return

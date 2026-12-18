@@ -55,6 +55,72 @@ def scheme_changed(course_path: Path, index: dict) -> bool:
     return scheme_value(d["grading_standard_id"]) != scheme_value(rec["grading_standard_id"])
 
 
+def requirement_value(r):
+    """An item's completion requirement as an update compares it (#956): None, or
+    {"type": ..., plus "min_score" or "min_percentage" for those types}. A bare type
+    ("must_view") reads as {"type": "must_view"}; Canvas's per-student "completed" is
+    dropped. Anything else is kept as it is, for the update to refuse."""
+    if r is None or r == "" or r == {}:
+        return None
+    if isinstance(r, str):
+        return {"type": r}
+    if not isinstance(r, dict):
+        return r
+    out = {"type": r.get("type")}
+    for k in ("min_score", "min_percentage"):
+        if r.get("type") == k and k in r:
+            v = r[k]
+            out[k] = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v
+    return out
+
+
+def module_settings(d: dict) -> dict:
+    """The settings an update sends from a module's _module.json (#956): the
+    prerequisites (module titles, order ignored), the requirement mode, sequential
+    progress, and each item's completion requirement by module item id."""
+    prereqs = d.get("prerequisites") or []
+    return {
+        "prerequisites": (sorted(str(t) for t in prereqs) if isinstance(prereqs, list)
+                          else prereqs),
+        "requirement_mode": d.get("requirement_mode", "all"),
+        "require_sequential_progress": d.get("require_sequential_progress", False),
+        "requirements": {str(i["module_item_id"]): requirement_value(i.get("completion_requirement"))
+                         for i in d.get("items") or []
+                         if isinstance(i, dict) and i.get("module_item_id") is not None},
+    }
+
+
+def module_file(entry: dict) -> Path:
+    """A module's _module.json, from its record in the index."""
+    return Path(entry.get("module_file") or _folders.folder("canvas") / entry["slug"] / "_module.json")
+
+
+def settings_differ(local: dict, other: dict) -> bool:
+    """Whether a module's settings from its file differ from `other` (a record, or what
+    Canvas has), item by item for the items the file lists: an item the file leaves
+    out isn't a change (#956)."""
+    if any(local[k] != other.get(k) for k in
+           ("prerequisites", "requirement_mode", "require_sequential_progress")):
+        return True
+    theirs = other.get("requirements") or {}
+    return any(k not in theirs or theirs[k] != v for k, v in local["requirements"].items())
+
+
+def module_settings_changed(entry: dict) -> bool:
+    """Whether a module's settings in its _module.json differ from what the last
+    refresh or update recorded from Canvas (#956). With no record (a folder refreshed
+    by a toolkit too old to keep one, or a module sharing its folder with another),
+    it's never counted as changed."""
+    rec = entry.get("settings")
+    if not isinstance(rec, dict):
+        return False
+    try:
+        d = json.loads(module_file(entry).read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError):
+        return False
+    return isinstance(d, dict) and settings_differ(module_settings(d), rec)
+
+
 def load_index() -> dict:
     """The recorded sync state, or {} when the folder was never refreshed from Canvas."""
     try:
@@ -94,7 +160,8 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
     _course.json is diffed by the fields cmd_push writes: the late policy and the
     course dates (_course_pushable_hash), and the grading scheme (scheme_changed,
     #949). An edit to anything else (the name) isn't sent and must not show as a
-    pending [Course] change (#182).
+    pending [Course] change (#182). Each module's _module.json is diffed by its
+    settings only (module_settings_changed, #956).
 
     Returns a list of (label, filepath) for whatever is dirty.
     """
@@ -119,6 +186,10 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
     if course_path.exists() and (_course_pushable_hash(course_path) != index.get("course_hash")
                                  or scheme_changed(course_path, index)):
         changes.append(("Course", str(course_path)))
+
+    for entry in index.get("modules") or []:  # #956: module settings
+        if isinstance(entry, dict) and module_settings_changed(entry):
+            changes.append(("Module settings", str(module_file(entry))))
 
     return changes
 

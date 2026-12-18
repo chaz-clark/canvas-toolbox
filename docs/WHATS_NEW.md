@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.38
+- Module prerequisites, sequential order and each item's requirement are now kept in the course folder, in each module's settings file, and a refresh brings them down. Change them there, and the course's update sends them and checks that Canvas kept them. A prerequisite that isn't an earlier module, or a graded requirement on an ungraded item, isn't sent, and the update says why, because Canvas would quietly drop it. Switching a module between "complete all" and "complete one" still has to be done in Canvas, and the update says so.
+- A refresh now brings down every item of a module with more than 100 items. Before, such a module came down empty.
+
 ## 2.42.37
 - A comment sent to a student by user id on one assignment no longer stops a new comment to that student on another assignment sent from the same grading folder. Only a comment already sent on the same assignment is skipped, and the message says so.
 

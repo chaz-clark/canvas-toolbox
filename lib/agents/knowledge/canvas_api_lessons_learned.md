@@ -907,6 +907,24 @@ A bank can be imported, though. A content export with `select[assessment_questio
 - **On a local Canvas** (fake course 29, 2026-12-17): id 99999 answered 200 and the course kept no scheme; null, 0 and 4 each read back as sent with the pairs above.
 - **From Canvas's source:** the admin-only setting and the `||= 0` behaviour (`courses_controller.rb#update`, `Course#grading_standard_enabled=`). The admin-only setting was not tested.
 
+
+### L62 — Module settings: three more 200s that change nothing, and one that clears
+
+**What Canvas does:** `PUT /api/v1/courses/:id/modules/:mid` and `…/items/:iid` answer 200 in each case below, and the setting isn't what was sent:
+- **A prerequisite on a module that isn't earlier** is dropped (`ContextModule#validate_prerequisites` keeps only lower positions).
+- **`module[requirement_count]`** ("complete one" is 1, "complete all" is null) is read only when `requirement_count_api_enabled?`, which is `horizon_course?`. In an ordinary course the API can't switch a module between "complete all" and "complete one"; only Canvas's own module settings page can.
+- **A graded requirement (`must_submit`, `min_score`, `min_percentage`) on an ungraded item** (a page, a link, a text header) is dropped by `validate_completion_requirements`. The item's earlier requirement is cleared too, so a page set to `must_view` ends with none.
+- **`min_score` without a score** is dropped.
+- **An unknown type** is the one case refused: 400 "Invalid completion requirement type".
+
+**Why it matters:** a tool that trusts the 200 reports a prerequisite chain or a requirement students don't have. The graded-requirement case also removes a requirement that was there.
+
+**How the toolkit handles it:** an update sends a module's settings from its `_module.json` (#956). It doesn't send a later module as a prerequisite, a graded requirement on an item Canvas doesn't show as graded (no `points_possible` in the item's `content_details`), or a missing score, and says why ("Not tried"). It reads the module back, so "complete one" is reported as "Not done". `module_settings_sync` claimed a requirement-mode fix it couldn't make (#958).
+
+**Provenance:**
+- **On a local Canvas** (fake course 29, 2026-12-17): each case above, with `must_view`, `must_mark_done`, `must_contribute`, `min_score` and `min_percentage` kept as sent, clearing a requirement by blanking the whole object (L16), and clearing prerequisites with a blank `module[prerequisite_module_ids]`.
+- **From Canvas's source:** `context_modules_api_controller.rb#update`, `Course#requirement_count_api_enabled?`, and `ContextModule#validate_prerequisites` and `#validate_completion_requirements`.
+
 ---
 
 ## References
