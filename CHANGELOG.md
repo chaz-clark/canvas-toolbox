@@ -38,6 +38,11 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
   - **Tests:** a test shows each tag surviving the scrub with the default header.
 
 ### Added
+- **A published Classic Quiz's questions are sent, and reach students (2.42.53, #996 ticket 7c, #914 item 7).**
+  - **Decision 3:** after a published quiz's questions all land, an update unpublishes and publishes it if no student has taken it (`can_unpublish`), so students get them (L57). Otherwise it says to open the quiz in Canvas and click Save, and lists it at the end of the run. If Canvas wouldn't unpublish it, the update says so instead of blaming students. A quiz left unpublished is said first, loudly. If something didn't land, the quiz isn't rebuilt.
+  - **`_quiz_rebuild.py`:** the rebuild steps move out of `question_bank_update` into a shared module; the bank tool's names and behaviour are unchanged.
+  - **Form-encoded:** sent with `canvas_sync`'s JSON content type, Canvas ignored the unpublish, found live.
+  - **Tried on a local Canvas:** a published fake quiz that no student had taken got an edited question; it was rebuilt, and the copy students get (`quiz_data`) held the edit, with no unsaved changes.
 - **An update sends a Classic Quiz's questions file (2.42.52, #996 ticket 7b, #914 item 7).**
   - **Question by question (decision 1):** `canvas_sync --update` changes each edited question (`PUT`), removes each taken out of the file (`DELETE`), and adds each without an id at the end (`POST`). Each keeps its id. Then it reads them back. When everything landed, the file becomes Canvas's version, with the new questions' ids. Otherwise the file keeps what wasn't sent, with the ids of any added, so nothing is added twice.
   - **Checked first:** the file is this quiz's (`canvas_quiz_id`); Canvas's questions haven't changed since the last refresh (#646; `--overwrite <file>` replaces them); no question id is repeated or missing from Canvas; a new question has a type and an existing group. A published quiz isn't sent yet (ticket 7c rebuilds it).

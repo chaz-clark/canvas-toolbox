@@ -112,7 +112,8 @@ class FakeCanvas:
                 cs._LAST_GET_ERROR = "down"
                 return []
             return [dict(q) for q in self.qs.values()]
-        return {"id": 21, "published": self.published}
+        return {"id": 21, "title": "Quiz (fake)", "published": self.published,
+                "can_unpublish": getattr(self, "can_unpublish", True)}
 
     def http(self, method, url, headers=None, json=None, timeout=None):
         self.calls.append((method, url))
@@ -146,6 +147,10 @@ class _R:
 
     def json(self):
         return self._b
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise cs._cr.requests.HTTPError(str(self.status_code))
 
 
 @pytest.fixture
@@ -215,14 +220,62 @@ def test_a_record_made_by_2_42_51_is_checked_in_its_own_format(quiz):
     assert cs._push_quiz_questions(entry, [], set(), run) is True and not run["changed"]
 
 
-def test_a_published_quiz_isnt_sent_yet(quiz, capsys):
+def _publishing(monkeypatch, fake, can_unpublish=True, stuck=False):
+    """The quiz's own publish state, as _quiz_rebuild reads and sets it."""
+    fake.published, fake.can_unpublish = True, can_unpublish
+    states = []
+
+    def request(method, url, headers=None, timeout=None, client=None, data=None, **kw):
+        if method == "PUT":
+            want = data["quiz[published]"] == "true"
+            states.append(want)
+            if not (want and stuck):
+                fake.published = want
+        return _R(200, {"published": fake.published})
+    monkeypatch.setattr(cs._quiz_rebuild._cr, "request", request)
+    return states
+
+
+def test_a_published_quiz_no_one_has_taken_is_rebuilt(quiz, monkeypatch, capsys):
     fake, qp, entry = quiz
-    fake.published = True
+    states = _publishing(monkeypatch, fake)
+    _edit(qp, lambda d: d["questions"][0].update(question_text="edited (fake)"))
+    run = _run()
+    assert cs._push_quiz_questions(entry, [], set(), run) is True
+    assert states == [False, True] and fake.published
+    assert "Students get the new questions now" in capsys.readouterr().out
+
+
+def test_a_published_quiz_students_have_taken_is_named_for_save(quiz, monkeypatch, capsys):
+    fake, qp, entry = quiz
+    states = _publishing(monkeypatch, fake, can_unpublish=False)
+    _edit(qp, lambda d: d["questions"][0].update(question_text="edited (fake)"))
+    run = _run()
+    assert cs._push_quiz_questions(entry, [], set(), run) is True
+    assert not states and fake.calls                       # sent, never unpublished
+    assert run["needs_save"] == [f"Quiz (fake) ({qp})"]
+    cs._report_not_tried(run, [], set())
+    out = capsys.readouterr().out
+    assert "click Save" in out and "Past attempts aren't changed" in out
+
+
+def test_a_quiz_left_unpublished_is_said_loudly(quiz, monkeypatch, capsys):
+    fake, qp, entry = quiz
+    _publishing(monkeypatch, fake, stuck=True)
     _edit(qp, lambda d: d["questions"][0].update(question_text="edited (fake)"))
     run = _run()
     assert cs._push_quiz_questions(entry, [], set(), run) is False
-    assert run["invalid"] == [str(qp)] and not fake.calls
-    assert "the quiz is published" in capsys.readouterr().out
+    assert run["failed"] == [str(qp)]
+    assert "Check it in Canvas right away" in capsys.readouterr().out
+
+
+def test_a_published_quiz_isnt_rebuilt_when_something_didnt_land(quiz, monkeypatch, capsys):
+    fake, qp, entry = quiz
+    states = _publishing(monkeypatch, fake)
+    fake.refuse_put = True
+    _edit(qp, lambda d: d["questions"][0].update(question_text="edited (fake)"))
+    assert cs._push_quiz_questions(entry, [], set(), _run()) is False
+    assert not states and "rebuilt for them then" in capsys.readouterr().out
 
 
 def test_another_quiz_s_file_isnt_sent(quiz, capsys):
@@ -404,3 +457,21 @@ def test_a_field_canvas_fills_in_itself_isnt_cleared():
     local = json.loads(json.dumps(canvas))
     del local["questions"][0]["answers"][0]["answer_text"]
     assert not qq.plan(local, canvas)["update"]
+
+
+def test_the_rebuild_is_sent_as_a_form_and_a_refusal_isnt_blamed_on_students(quiz, monkeypatch, capsys):
+    """Live, 2026-12-18: a JSON content type made Canvas ignore the form."""
+    fake, qp, entry = quiz
+    seen = []
+
+    def request(method, url, headers=None, timeout=None, client=None, data=None, **kw):
+        seen.append(headers)
+        return _R(200, {"published": True})       # Canvas wouldn't unpublish
+    fake.published, fake.can_unpublish = True, True
+    monkeypatch.setattr(cs._quiz_rebuild._cr, "request", request)
+    _edit(qp, lambda d: d["questions"][0].update(question_text="edited (fake)"))
+    run = _run()
+    assert cs._push_quiz_questions(entry, [], set(), run) is True
+    assert all("Content-Type" not in h for h in seen)
+    out = capsys.readouterr().out
+    assert "Canvas wouldn't unpublish this quiz" in out and "Students have taken" not in out

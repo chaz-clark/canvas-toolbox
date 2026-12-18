@@ -67,6 +67,7 @@ import _canvas_retry as _cr  # retry through a dropped connection; never re-send
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
 import _quiz_questions as _qq  # #996: a Classic Quiz's questions file
+import _quiz_rebuild  # #996 7c: students get a published quiz's new questions
 from _course_rebind import (apply_rebind, index_target, plan_rebind,
                              summarize)
 
@@ -519,6 +520,11 @@ def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
         print(f"Unsure: sent, but Canvas couldn't be read back to confirm it, for "
               f"{len(run['unsure'])} file(s). Check Canvas before sending it again:")
         for f in run["unsure"][:10]:
+            print(f"  - {f}")
+    if run.get("needs_save"):  # #996 7c
+        print(f"Open in Canvas and click Save, so students get the new questions "
+              f"({len(run['needs_save'])} quiz(zes) students have taken):")
+        for f in run["needs_save"][:10]:
             print(f"  - {f}")
     if run.get("frame_only"):
         print(f"Nothing to change: {len(run['frame_only'])} page(s) an earlier build had "
@@ -1362,13 +1368,6 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
             print(f"    Not tried: {why}")
         run.setdefault("invalid", []).append(label)
         return False
-    if isinstance(quiz, dict) and quiz.get("published"):
-        print("    Not tried: the quiz is published, and students keep the copy made when it "
-              "was published until it's rebuilt. Sending a published quiz's questions comes "
-              "with that rebuild (#996). Your edits stay in the file; a refresh would "
-              "replace them, so keep a copy if you refresh before then.")
-        run.setdefault("invalid", []).append(label)
-        return False
 
     base = f"{CANVAS_BASE_URL}/api/v1/courses/{cid}/quizzes/{qid}/questions"
     refused: list = []
@@ -1454,6 +1453,9 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
             print(f"    Not done: Canvas doesn't have {', '.join(missed) or 'all of it'} as "
                   f"sent. If Canvas changed it on purpose (it tidies some HTML), take "
                   f"Canvas's version by refreshing that file (--pull {label}).")
+            if isinstance(quiz, dict) and quiz.get("published"):
+                print("    Students keep the quiz as it was published until everything lands; "
+                      "it's rebuilt for them then.")
             run["failed"].append(label)
             return False
         # What wasn't sent was said; the file stops waiting, and the next refresh puts
@@ -1462,11 +1464,42 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
               f"{len(p['delete'])} removed). What wasn't sent stays in the file until the "
               f"next refresh puts Canvas's back.")
-        return True
+        return _for_students(quiz, label, run)
     qp.write_text(after_text, encoding="utf-8")  # everything landed: Canvas's version
     entry["questions_hash"] = _file_hash(qp)
     print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
           f"{len(p['delete'])} removed)")
+    return _for_students(quiz, label, run)
+
+
+class _LeftUnpublished(Exception):
+    """A quiz unpublished to rebuild it couldn't be read back as published."""
+
+
+def _for_students(quiz, label: str, run: dict) -> bool:
+    """After a published quiz's questions landed, get them to students (decision 3,
+    L57): unpublish and publish a quiz no student has taken; name one students have
+    taken, which the instructor saves in Canvas. Past attempts aren't changed."""
+    if not (isinstance(quiz, dict) and quiz.get("published")):
+        return True
+    why = "Students have taken this quiz"
+    if quiz.get("can_unpublish"):
+        try:  # form-encoded, so no JSON content type (L1)
+            rebuilt = _quiz_rebuild.rebuild(f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}",
+                                            {"Authorization": f"Bearer {CANVAS_API_TOKEN}"},
+                                            quiz, _LeftUnpublished)
+        except _LeftUnpublished as exc:
+            print(f"    ⛔ {exc}")
+            run["failed"].append(label)
+            return False
+        if rebuilt:
+            print("    Students get the new questions now: the quiz was unpublished and "
+                  "published again, since no student has taken it.")
+            return True
+        why = "Canvas wouldn't unpublish this quiz to rebuild it (a student may have just started it)"
+    print(f"    {why}, so Canvas keeps giving the questions as they were published until you "
+          f"open it in Canvas and click Save. Past attempts aren't changed.")
+    run.setdefault("needs_save", []).append(f"{quiz.get('title')} ({label})")
     return True
 
 
@@ -1569,9 +1602,6 @@ def cmd_init(discard_local: bool = False) -> None:
     except (OSError, ValueError):
         pass
     _unsaved += _questions_changed(index_check)  # a quiz's questions file (#996)
-    _published_questions = [m["questions_path"] for m in index_check.get("files", {}).values()
-                            if isinstance(m, dict) and m.get("published")
-                            and m.get("questions_path") in _unsaved]
     for _m in index_check.get("modules") or []:  # module settings not yet sent (#956)
         if isinstance(_m, dict) and module_settings_changed(_m):
             _unsaved.append(str(module_file(_m)))
@@ -1580,9 +1610,6 @@ def cmd_init(discard_local: bool = False) -> None:
         for fp in _unsaved:
             print(f"  M  {fp}")
         print("\n  If YOUR local edits should win → abort and run --update first, then --pull.")
-        if _published_questions:
-            print("  An update can't send a published quiz's questions yet (#996): to keep "
-                  "those edits, copy the file elsewhere before refreshing.")
         print("  If CANVAS edits should win (you made changes in Canvas UI) → continue.")
         if discard_local:
             confirm = "y"

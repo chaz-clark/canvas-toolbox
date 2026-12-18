@@ -63,6 +63,7 @@ except ImportError:  # pragma: no cover
 
 import _canvas_retry as _cr
 import question_bank_find as qbf
+import _quiz_rebuild  # unpublish and publish, shared with canvas_sync (#996)
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 from canvas_course_guard import enforce as guard_enforce
 from grader_push import _env_canvas
@@ -478,42 +479,9 @@ class LeftUnpublished(Stop):
     """A quiz unpublished to rebuild it may not be published again."""
 
 
-def _published(url: str, headers: dict) -> bool | None:
-    """The quiz's published state as Canvas reads it now; None if Canvas can't say."""
-    try:
-        return bool(_call("GET", url, headers).json().get("published"))
-    except (requests.RequestException, ValueError):
-        return None
-
-
 def rebuild(api: str, headers: dict, quiz: dict) -> bool:
-    """Unpublish and publish a quiz no student has taken, so students get the moved
-    groups (L57). Each step is checked by reading the quiz back: the API doesn't report
-    unpublished changes, and a cut reply says nothing. False if Canvas wouldn't
-    unpublish it (a student started it meanwhile): it stays published and needs saving
-    in Canvas. Raises LeftUnpublished, which the run reports first, if it can't be read
-    back as published again."""
-    url = f"{api}/quizzes/{quiz['id']}"
-    hidden = (f'Quiz "{quiz.get("title")}" was unpublished to rebuild it and may not be '
-              "published again, so students may not see it. Check it in Canvas right away "
-              f"and publish it: {url.replace('/api/v1', '')}")
-    try:
-        _call("PUT", url, headers, data={"quiz[published]": "false"})
-    except requests.RequestException:
-        pass  # refused, or it landed and the reply was lost: the reading below says
-    state = _published(url, headers)
-    if state is None:
-        raise LeftUnpublished(hidden)
-    if state:
-        return False
-    for _attempt in range(2):
-        try:
-            _call("PUT", url, headers, data={"quiz[published]": "true"})
-        except requests.RequestException:
-            pass
-        if _published(url, headers):
-            return True
-    raise LeftUnpublished(hidden)
+    """Unpublish and publish a quiz no student has taken (L57); see _quiz_rebuild."""
+    return _quiz_rebuild.rebuild(api, headers, quiz, LeftUnpublished)
 
 
 # --- the plan -------------------------------------------------------------------------
