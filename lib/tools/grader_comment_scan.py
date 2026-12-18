@@ -300,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
     known = Path("grading") / ".known_names.txt"
     if known.is_file():
         names += [ln.strip() for ln in known.read_text(encoding="utf-8").splitlines()
-                  if ln.strip()]
+                  if ln.strip() and not ln.lstrip().startswith("#")]  # #984
     students = {int(r["user_id"]) for r in roster if r.get("user_id") is not None}
     found = threads(subs, students, since, published, peer_reviewed)
     path, withheld = write_report(found, names, base, cid,

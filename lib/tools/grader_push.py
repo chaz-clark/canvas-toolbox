@@ -2704,6 +2704,7 @@ def _main() -> int:
             from grader_deidentify_comments import (
                 build_role_map,
                 deidentify_submission_comments,
+                read_known_names,
             )
         except ImportError as e:
             print(f"WARN: collision guard disabled — couldn't import grader_deidentify_comments "
@@ -2714,8 +2715,7 @@ def _main() -> int:
             full_by_uid = {int(s["user_id"]): s for s in full_subs if s.get("user_id") is not None}
             role_map = build_role_map(base, headers, cid)
             namesfile = challenge / ".known_names.txt"
-            roster = ([ln.strip() for ln in namesfile.read_text(encoding="utf-8").splitlines() if ln.strip()]
-                      if namesfile.exists() else [])
+            roster = read_known_names(namesfile)  # without its "#" header (#984)
 
             for key, uid, _grade, _comment, ok in plan:
                 if not ok or uid is None:
