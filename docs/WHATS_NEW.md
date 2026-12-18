@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.30
+- Finding text in Classic question banks works for big banks. A bank with more than 100 questions stopped the search every time.
+
 ## 2.42.29
 - **NEW: find student comments still waiting on you.** At the end of a term, students sometimes send work or a request in a comment instead of a submission: a fixed notebook attached to a comment, or "I clicked the wrong option". Canvas doesn't put those on your To-Do list. One run now lists every thread across the course where a student wrote last, marks the ones with a file, and links each to SpeedGrader. It changes nothing in Canvas, and students are listed by ID and code, never by name.
 

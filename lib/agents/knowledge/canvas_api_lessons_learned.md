@@ -878,6 +878,18 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 ---
 
+### L60 — A question bank's question list gives its next page as a bare path
+
+**What Canvas does:** `GET /api/v1/question_banks/:id/questions` builds its `Link` header from `api_v1_question_bank_questions_path` (`AssessmentQuestionBanksController#questions`), a path, not a full address: `</api/v1/question_banks/14/questions?page=2&per_page=100>; rel="next"`. Canvas's other lists (`/courses/:id/quizzes` and the rest) give full addresses.
+
+**Why it matters:** a tool that follows `rel="next"` as it comes asks `requests` for `/api/v1/...` and gets `MissingSchema` on page 2. That means any bank with more questions than one page holds (over 100 at `per_page=100`). A small bank never shows it.
+
+**How the toolkit handles it:** `question_bank_find._get_all` (also used by `question_bank_update`) resolves the next link against the page it came from (`urljoin`). Any new reader of these lists should do the same.
+
+**Provenance:** a real course on 2.42.29, where every run of `question_bank_find` failed with `MissingSchema` (#934). On a local Canvas, 2026-12-17, `per_page=1` on a bank's questions gave a path-only `Link` header, while `/courses/:id/quizzes` gave full addresses. Read in Canvas's source: `assessment_question_banks_controller.rb` (`api_v1_question_bank_questions_path`), `Api.paginate` / `build_links_hash`.
+
+---
+
 ## References
 
 Full provenance per fact in the frontmatter's `provenance.sources` — each lesson cites its discovery issue, the production incident (if any), and the defending tool.

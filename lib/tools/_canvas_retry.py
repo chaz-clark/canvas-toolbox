@@ -46,6 +46,8 @@ from __future__ import annotations
 import sys
 import time
 
+import re
+
 import requests
 from urllib.parse import urlparse
 
@@ -79,6 +81,12 @@ def why_unread(exc: BaseException) -> str:
         return f"Canvas took too long to answer{where}"
     if isinstance(exc, requests.exceptions.ConnectionError):
         return "no connection"
+    if isinstance(exc, (requests.exceptions.MissingSchema, requests.exceptions.InvalidSchema,
+                        requests.exceptions.InvalidURL)):
+        # Raised before sending, so there's no request: the address is in the message.
+        m = re.search(r"'([^']*)'", str(exc))
+        bad = urlparse(m.group(1)).path if m else ""
+        return f"an address the tool couldn't use{f' ({bad})' if bad else ''}"
     return f"an unexpected {type(exc).__name__}{where}"
 
 
