@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.53
+- An update now sends a published Classic Quiz's questions too. If no student has taken the quiz, it's unpublished and published again so students get the new questions right away. If students have taken it, the update says to open it in Canvas and click Save; until then, students get the questions as they were published. Past attempts are never changed.
+
 ## 2.42.52
 - An update now sends a Classic Quiz's questions from its questions file: it changes the questions you edited, adds new ones, and removes the ones you took out, and each keeps its place in students' results. A published quiz isn't changed yet; that comes next. A change of question order or to a question group isn't sent, and the update says so.
 - Answer feedback written in a questions file now reaches Canvas. Before, Canvas dropped it without saying so.
