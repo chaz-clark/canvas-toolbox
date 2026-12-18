@@ -1754,7 +1754,8 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
                 if given("--remove-whole-course-override") else "")
         later = ", only where the new date is later" if given("--only-later") else ""
         return (f"Change the {dates} of the chosen assignments in {c} and of their "
-                f"overrides{later}{gone}.", "Students see the new dates right away.")
+                f"overrides{later}{gone}; an assignment's own dates go through the course "
+                "folder when it has the item.", "Students see the new dates right away.")
     if name == "course_quality_check.py":
         return (f"Delete duplicate items in {c}, keeping one of each; a deleted duplicate "
                 "assignment takes its submissions and grades with it.",

@@ -31,7 +31,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `sandbox_rubric_fixtures.py` (audit): Fills a sandbox course with known rubric examples to check the rubric audits against.
 - `syllabus_audit.py` (audit): Checks the syllabus for the parts it should have.
 - `workload_audit.py` (audit): Shows how student workload is spread across the weeks of the term.
-- `assign_to_dates.py` (course-build): Sets the Until (and due) date on chosen assignments and on every override, so the dates students get are the ones asked for.
+- `assign_to_dates.py` (course-build): Sets the Until (and due) date on chosen assignments and on every override, through the course folder for an assignment it holds, so the dates students get are the ones asked for.
 - `assign_to_report.py` (course-build): Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them.
 - `blueprint_orphan_pages.py` (course-build): Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them.
 - `blueprint_presync_check.py` (course-build): Checks that the Blueprint's items are locked as expected before Course Sections are updated from it.

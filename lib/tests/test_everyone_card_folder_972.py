@@ -35,7 +35,7 @@ def folder(tmp_path, monkeypatch, canvas):
     calls: list = []
     state = {"take": True}
 
-    def sync(root, *args):  # canvas_sync, as far as the folder is concerned
+    def canvas_sync(root, *args):  # canvas_sync, as far as the folder is concerned
         calls.append(args[:2])
         idx = json.loads(Path(".canvas/index.json").read_text())
         if args[0] == "--update" and state["take"]:
@@ -46,7 +46,7 @@ def folder(tmp_path, monkeypatch, canvas):
             Path(args[1]).write_text(json.dumps(d, indent=2))
             idx["files"][args[1]]["hash"] = _file_hash(Path(args[1]))
         Path(".canvas/index.json").write_text(json.dumps(idx))
-    monkeypatch.setattr(atd, "_sync", sync)
+    monkeypatch.setattr(atd, "_run_canvas_sync", canvas_sync)
     sent, _ = canvas
     return calls, sent, state
 
@@ -145,3 +145,67 @@ def test_an_item_in_two_modules_sends_one_copy_and_refreshes_the_other(folder, m
     assert atd.main(["--assignment-id", "150", "--until", "2026-12-17", "--apply"]) == 0
     assert calls == [("--update", LAB), ("--pull", copy)]
     assert "and its 1 other copy" in capsys.readouterr().out
+
+
+def test_overrides_are_left_as_they_were_when_the_own_dates_werent_sent(folder, monkeypatch, capsys):
+    calls, sent, state = folder
+    state["take"] = False
+    monkeypatch.setattr(atd, "read_back", lambda *x: _a())
+    assert atd.main(["--assignment-id", "150", "--until", "2026-12-17", "--apply"]) == 1
+    assert sent == []  # the section override isn't changed on its own
+    assert "left as it was" in capsys.readouterr().out
+
+
+def test_a_file_canvas_took_but_doesnt_show_gets_canvas_dates_back(folder, monkeypatch):
+    calls, sent, _ = folder
+    monkeypatch.setattr(atd, "read_back", lambda *x: _a())  # taken, but not in Canvas
+    assert atd.main(["--assignment-id", "150", "--until", "2026-12-17", "--apply"]) == 1
+    assert calls == [("--update", LAB), ("--pull", LAB)]
+    assert json.loads(Path(LAB).read_text())["lock_at"] == _a()["lock_at"]
+
+
+@pytest.mark.parametrize("ftype, extra", [("Quiz", {"quiz_id": 77}), ("NewQuiz", {})])
+def test_a_quiz_goes_directly_and_its_file_is_refreshed_after(folder, monkeypatch, capsys,
+                                                              ftype, extra):
+    calls, sent, _ = folder
+    idx = json.loads(Path(".canvas/index.json").read_text())
+    idx["files"][LAB].update(type=ftype, canvas_id=extra.get("quiz_id", 150))
+    Path(".canvas/index.json").write_text(json.dumps(idx))
+    monkeypatch.setattr(atd, "read_assignments", lambda *a: [_a(**extra)])
+    _done(monkeypatch)
+    assert atd.main(["--assignment-id", "150", "--until", "2026-12-17", "--apply"]) == 0
+    assert calls == [("--pull", LAB)]  # nothing sent through the folder
+    assert ("PUT", "https://canvas.invalid/api/v1/courses/1/assignments/150") in sent
+    assert "a quiz's update sends more than its dates" in capsys.readouterr().out
+
+
+def test_a_new_quizs_unsent_questions_stop_the_run(folder, capsys):
+    calls, sent, _ = folder
+    Path("canvas-copy/week-1-fake/fake-alta-1.newquiz.json").write_text('{"items": []}')
+    idx = json.loads(Path(".canvas/index.json").read_text())
+    idx["files"][LAB].update(type="NewQuiz", sidecar_hash="old",
+                             settings_path="canvas-copy/week-1-fake/fake-alta-1.newquiz.json")
+    Path(".canvas/index.json").write_text(json.dumps(idx))
+    assert atd.main(["--assignment-id", "150", "--until", "2026-12-17", "--apply"]) == 2
+    assert "changes not yet in Canvas" in capsys.readouterr().err and sent == [] and calls == []
+
+
+def test_one_item_to_bring_up_to_date_stops_every_change(folder, monkeypatch, capsys):
+    calls, sent, _ = folder
+    monkeypatch.setattr(atd, "read_assignments", lambda *a: [
+        _a(due_at="2026-12-16T06:59:00Z"), _a(id=151, name="2 -- Fake Alta 2")])
+    assert atd.main(["--assignment-id", "150,151", "--until", "2026-12-17", "--apply"]) == 2
+    assert sent == [] and calls == []
+
+
+def test_outside_a_course_folder_it_goes_directly(folder, monkeypatch, tmp_path_factory, capsys):
+    monkeypatch.chdir(tmp_path_factory.mktemp("elsewhere"))
+    assert atd.main(["--assignment-id", "150", "--until", "2026-12-17"]) == 0
+    assert "directly: there's no course folder here" in capsys.readouterr().out
+
+
+def test_canvas_sync_is_never_left_asking_in_the_terminal(monkeypatch, tmp_path):
+    seen = {}
+    monkeypatch.setattr(atd.subprocess, "run", lambda cmd, **kw: seen.update(cmd=cmd, **kw))
+    atd._run_canvas_sync(tmp_path, "--update", "x.json", "--summary", atd._SUMMARY)
+    assert seen["env"]["CANVAS_SYNC_NO_PROMPT"] == atd._SUMMARY and "--summary" in seen["cmd"]

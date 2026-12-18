@@ -30,11 +30,24 @@ an earlier date: to shorten one, use student_late_accommodation.py. An override 
 assignment's new one. An unassign override is left alone. It stops, changing nothing,
 when a new Until would close the work before its due date: give --due too.
 
+Where it writes (#972). Run in the course's own course folder, an assignment's own
+dates (its Everyone card) are written into its file there and sent with canvas_sync
+--update, so a later update doesn't put the old ones back; its other copies (one per
+module) are refreshed from Canvas after, and so is a file whose new dates Canvas doesn't
+show. A quiz's dates go directly and its files are refreshed after, since a quiz's
+update sends more than its dates. Overrides, a graded discussion's dates and an item not
+in a module go directly. The preview says which way each goes. It stops, changing
+nothing, when an item's file has changes not yet in Canvas or its dates were changed in
+Canvas since the last refresh. When the update doesn't send an assignment's own dates,
+that assignment is left as it was, overrides too (Not tried).
+
 Students are counted, never named. Choosing assignments is as in assign_to_report.py.
 
 EXIT CODES
-  0  preview printed, or every change done      1  a change not done or unsure
-  2  nothing chosen, a date that can't be read, a conflict, or Canvas couldn't be read
+  0  preview printed, or every change done
+  1  a change not done, unsure, or not tried
+  2  nothing chosen, a date that can't be read, a conflict, Canvas couldn't be read, or
+     an item's file in the course folder must be brought up to date first
 """
 from __future__ import annotations
 
@@ -247,27 +260,39 @@ def course_folder(cid: str) -> tuple[Path | None, dict, str]:
     return root, index if isinstance(index, dict) else {}, ""
 
 
-def folder_files(index: dict, a: dict) -> tuple[list[str], str]:
-    """(the item's files in the course folder, "") or ([], why its own dates go
-    directly). An assignment or New Quiz by its id; a Classic Quiz by its quiz_id. An
-    item in two modules has a file in each."""
+def folder_files(index: dict, a: dict) -> tuple[list[str], str, str]:
+    """(the item's files in the course folder, their type, "") or ([], "", why its own
+    dates go directly). An assignment or New Quiz by its id; a Classic Quiz by its
+    quiz_id. An item in two modules has a file in each."""
     if "discussion_topic" in (a.get("submission_types") or []):
-        return [], "a graded discussion's file doesn't hold its due date"
-    files = [fp for fp, r in (index.get("files") or {}).items() if isinstance(r, dict) and (
-        (r.get("type") in ("Assignment", "NewQuiz") and r.get("canvas_id") == a["id"])
-        or (r.get("type") == "Quiz" and a.get("quiz_id") and r.get("canvas_id") == a["quiz_id"]))]
-    return files, "" if files else "the course folder has no file for it (it isn't in a module)"
+        return [], "", "a graded discussion's file doesn't hold its due date"
+    found = [(fp, r["type"]) for fp, r in (index.get("files") or {}).items()
+             if isinstance(r, dict) and (
+                 (r.get("type") in ("Assignment", "NewQuiz") and r.get("canvas_id") == a["id"])
+                 or (r.get("type") == "Quiz" and a.get("quiz_id")
+                     and r.get("canvas_id") == a["quiz_id"]))]
+    if not found:
+        return [], "", "the course folder has no file for it (it isn't in a module)"
+    return [fp for fp, _ in found], found[0][1], ""
 
 
 def folder_problem(root: Path, index: dict, fp: str, a: dict) -> str:
-    """Why the item's file can't take the change now ("" when it can): it has changes
-    not yet in Canvas, or its dates were changed in Canvas since the last refresh."""
-    path = root / fp
+    """Why the item's file can't take the change now ("" when it can): it (or a New
+    Quiz's questions file) has changes not yet in Canvas, or its dates were changed in
+    Canvas since the last refresh."""
+    path, rec = root / fp, index["files"][fp] or {}
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return f"its file in the course folder ({fp}) couldn't be read"
-    if _file_hash(path) != (index["files"][fp] or {}).get("hash"):
+    unsent = _file_hash(path) != rec.get("hash")
+    side = rec.get("settings_path")
+    if side and not unsent:
+        try:
+            unsent = _file_hash(root / side) != rec.get("sidecar_hash")
+        except OSError:
+            unsent = True
+    if unsent:
         return (f"its file in the course folder ({fp}) has changes not yet in Canvas. "
                 "Update Canvas with them, or refresh it from Canvas, then run this again")
     if any(not _same(d.get(k), a.get(k)) for k in LABEL):
@@ -276,18 +301,20 @@ def folder_problem(root: Path, index: dict, fp: str, a: dict) -> str:
     return ""
 
 
-def _sync(root: Path, *args: str) -> None:
+_SUMMARY = "Class dates changed with assign_to_dates"
+
+
+def _run_canvas_sync(root: Path, *args: str) -> None:
     sys.stdout.flush()  # its output after ours, in order (#962)
+    # Nothing asked in the terminal: the change log gets this summary (#798).
     subprocess.run([sys.executable, str(Path(__file__).with_name("canvas_sync.py")), *args],
-                   cwd=root, check=False)
+                   cwd=root, check=False, env={**os.environ, "CANVAS_SYNC_NO_PROMPT": _SUMMARY})
 
 
-def send_through_folder(root: Path, files: list[str], step: dict, allow_enrolled: bool) -> str:
-    """Write the new dates into the item's file and update Canvas from it. "sent" when
-    the update took the file; "not sent" when it left it (its reason is printed above),
-    and the file then gets Canvas's dates back, so the change isn't left waiting. The
-    item's other copies (one per module) are refreshed from Canvas either way."""
-    fp, others = files[0], files[1:]
+def send_through_folder(root: Path, fp: str, step: dict, allow_enrolled: bool) -> str:
+    """Write the new dates into an assignment's file and update Canvas from it: "sent"
+    when the update took the file, "not sent" when it left it (its reason is printed
+    above). Whether Canvas shows the change is the read-back's to say."""
     path = root / fp
     d = json.loads(path.read_text(encoding="utf-8"))
     d.update(step["set"])
@@ -295,18 +322,13 @@ def send_through_folder(root: Path, files: list[str], step: dict, allow_enrolled
     if isinstance(card, dict):  # the recorded Everyone card is these same dates (#894)
         card.update(step["set"])
     path.write_text(json.dumps(d, indent=2, default=str), encoding="utf-8")
-    _sync(root, "--update", fp, *(["--allow-enrolled"] if allow_enrolled else []))
+    _run_canvas_sync(root, "--update", fp, "--summary", _SUMMARY,
+          *(["--allow-enrolled"] if allow_enrolled else []))
     try:
         rec = json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8"))
-        taken = _file_hash(path) == rec["files"][fp].get("hash")
+        return "sent" if _file_hash(path) == rec["files"][fp].get("hash") else "not sent"
     except (OSError, ValueError, KeyError, TypeError):
-        taken = False
-    if not taken:
-        print(f"The update didn't send {fp}, so it gets Canvas's dates back.")
-        _sync(root, "--pull", fp)
-    for other in others:  # the same item in another module
-        _sync(root, "--pull", other)
-    return "sent" if taken else "not sent"
+        return "not sent"
 
 
 # --- applying -------------------------------------------------------------------
@@ -446,24 +468,31 @@ def main(argv: list[str] | None = None) -> int:
     # #972: each assignment's own dates (the Everyone card) go through the course folder
     # when it holds the item's file; overrides always go directly.
     root, index, no_folder = course_folder(cid)
-    route: dict[int, list[str]] = {}  # assignment id -> its files, through the folder
+    # assignment id -> (route, its files): "folder" sends the first through the course
+    # folder; "refresh" sends directly and refreshes the files from Canvas after.
+    route: dict[int, tuple[str, list[str]]] = {}
     stops: list[str] = []
     for a, steps in plans:
         if steps[0]["action"] != "edit":
             continue
-        files, why = folder_files(index, a) if root else ([], no_folder)
-        if files and root:
-            for fp in files:
-                problem = folder_problem(root, index, fp, a)
-                if problem:
-                    stops.append(f'"{a.get("name")}": {problem}.')
-            route[a["id"]] = files
-            steps[0]["note"] = f"through the course folder: {files[0]}" + (
-                f" (and its {len(files) - 1} other copy, refreshed after)"
-                if len(files) == 2 else f" (and its {len(files) - 1} other copies, "
-                "refreshed after)" if len(files) > 2 else "")
-        else:
+        files, ftype, why = folder_files(index, a) if root else ([], "", no_folder)
+        if not (files and root):
             steps[0]["note"] = f"directly: {why}"
+            continue
+        for fp in files:
+            problem = folder_problem(root, index, fp, a)
+            if problem:
+                stops.append(f'"{a.get("name")}": {problem}.')
+        more = len(files) - 1
+        others = (f" (and its {more} other cop{'y' if more == 1 else 'ies'}, "
+                  "refreshed after)") if more else ""
+        if ftype == "Assignment":
+            route[a["id"]] = ("folder", files)
+            steps[0]["note"] = f"through the course folder: {files[0]}{others}"
+        else:  # a quiz's file sends its settings (and a New Quiz's, its questions) too
+            route[a["id"]] = ("refresh", files)
+            steps[0]["note"] = ("directly, since a quiz's update sends more than its dates; "
+                                f"its file is refreshed from Canvas after: {files[0]}{others}")
     print(f"New Until {_when(until, tz)}" + (f", new Due {_when(due, tz)}" if due else "")
           + (" (only where it's later)" if args.only_later else "") + ".\n")
     print("\n\n".join(describe(a, steps, tz) for a, steps in plans))
@@ -491,17 +520,19 @@ def main(argv: list[str] | None = None) -> int:
               "dates right away.")
         return 0
 
-    results: dict[str, list[str]] = {"done": [], "not done": [], "unsure": []}
+    results: dict[str, list[str]] = {"done": [], "not done": [], "unsure": [], "not tried": []}
     for a in {id(a): a for a, _ in todo}.values():
         sent: list[tuple[dict, str]] = []
         for s in (s for aa, s in todo if aa is a):
             own = next((how for x, how in sent if x["target"] == "assignment"), "sent")
             # removing an override hands students the assignment's own dates: not
-            # unless those are the new ones
-            if s["action"] == "remove" and own != "sent":
+            # unless those are the new ones. When the course folder's update didn't
+            # send them, the assignment is left as it was, overrides too (#972).
+            if (s["action"] == "remove" and own != "sent") or own == "not sent":
                 how = "held"
-            elif s["target"] == "assignment" and a["id"] in route and root:
-                how = send_through_folder(root, route[a["id"]], s, args.allow_enrolled)
+            elif s["target"] == "assignment" and route.get(a["id"], ("",))[0] == "folder" \
+                    and root:
+                how = send_through_folder(root, route[a["id"]][1][0], s, args.allow_enrolled)
             else:
                 how = apply_step(api, headers, a, s)
             sent.append((s, how))
@@ -511,27 +542,41 @@ def main(argv: list[str] | None = None) -> int:
                 break
             _time.sleep(wait)
             after = read_back(api, headers, a["id"])
+        own_step, own_how = sent[0] if sent and sent[0][0]["target"] == "assignment" \
+            else (None, "")
+        if a["id"] in route and root:  # #972: the course folder ends up as Canvas is
+            how_route, files = route[a["id"]]
+            refresh = files[1:] if how_route == "folder" else files
+            if how_route == "folder" and own_step and not landed(own_step, after):
+                print(f"Canvas doesn't show the new dates, so {files[0]} gets Canvas's back.")
+                refresh = files
+            for fp in refresh:
+                _run_canvas_sync(root, "--pull", fp)
         for s, how in sent:
             what = f'"{a.get("name")}": {s["who"]}'
-            if how == "held":
-                results["not done"].append(what + " (left in place: the assignment's own "
-                                           "dates weren't changed)")
+            if how == "held":  # never sent (glossary: Not tried)
+                results["not tried"].append(what + (
+                    " (left as it was: the course folder's update didn't send the "
+                    "assignment's own dates; the reason is above)" if own_how == "not sent"
+                    else " (left in place: the assignment's own dates weren't changed)"))
             elif landed(s, after):
                 results["done"].append(what)
+            elif how == "not sent":
+                results["not tried"].append(what + " (the course folder's update didn't send "
+                                            "it; the reason is above)")
             elif after is None:
                 results["unsure"].append(what + " (couldn't read it back)")
             else:
                 results["not done"].append(what + {
                     "refused": " (Canvas refused it)",
-                    "not sent": " (the course folder's update didn't send it)",
                     "failed": " (Canvas had an error)"}.get(how, " (Canvas doesn't show it)"))
     print(f"\nDone: {len(results['done'])} change(s).")
-    for k in ("not done", "unsure"):
+    for k in ("not done", "unsure", "not tried"):
         if results[k]:
             print(f"{k.capitalize()}: {len(results[k])}")
             for line in results[k]:
                 print(f"  - {line}")
-    return 0 if not (results["not done"] or results["unsure"]) else 1
+    return 0 if not (results["not done"] or results["unsure"] or results["not tried"]) else 1
 
 
 if __name__ == "__main__":
