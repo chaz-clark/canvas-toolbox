@@ -14,6 +14,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **The comment check flags questions never answered (2.42.34, #945).** A waiting thread where a student comment since staff last wrote has a "?" outside a web address is marked "a question, never answered". Such threads are listed, oldest question first, in a section at the top of the report and counted in the summary line. The summary's "since" count no longer includes threads listed only for a file. Seen on real course data: one real question, four weeks old, looked the same as 19 notes that needed no reply.
 - **An end-of-term check for student comments waiting on the instructor (2.42.29, #931; built on #857's research).** `grader_comment_scan.py`, with optional `--since YYYY-MM-DD`, is read only.
   - **How it reads:** one paged read of `GET /courses/:id/students/submissions?student_ids[]=all&include[]=submission_comments` for the course's published assignments. It never asks for `read_state`, which would mark the submission read.
   - **What it reports:**
