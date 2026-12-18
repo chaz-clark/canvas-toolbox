@@ -190,6 +190,10 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
     for entry in index.get("modules") or []:  # #956: module settings
         if isinstance(entry, dict) and module_settings_changed(entry):
             changes.append(("Module settings", str(module_file(entry))))
+    for meta in index.get("files", {}).values():  # #996: a Classic Quiz's questions file
+        qp = meta.get("questions_path") if isinstance(meta, dict) else None
+        if qp and Path(qp).exists() and _file_hash(Path(qp)) != meta.get("questions_hash"):
+            changes.append(("Quiz questions", qp))
 
     return changes
 

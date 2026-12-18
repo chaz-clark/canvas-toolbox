@@ -237,8 +237,10 @@ def test_answer_comments_html_passed_per_answer(monkeypatch):
         "answers": [{"answer_text": "A", "answer_weight": 0, "answer_comments_html": "<em>no</em>"},
                     {"answer_text": "B", "answer_weight": 100}],
     })
-    assert q["answers"][0]["answer_comments_html"] == "<em>no</em>"
-    assert "answer_comments_html" not in q["answers"][1]
+    # Canvas reads the singular; the plural its docs give is ignored (#999)
+    assert q["answers"][0]["answer_comment_html"] == "<em>no</em>"
+    assert "answer_comment_html" not in q["answers"][1]
+    assert "answer_comments_html" not in q["answers"][0]
 
 
 # --- the course check runs before quiz questions change (slice 1 of the skills work) ---
