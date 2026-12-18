@@ -229,3 +229,27 @@ def test_equivalent_timestamp_formats_are_not_read_as_a_failure(monkeypatch):
                         lambda *a, **k: {"start_at": "2026-09-14T00:00:00+00:00"})
     ok, _ = canvas_sync._push_course_dates({"start_at": "2026-09-14T00:00:00Z"})
     assert ok is True
+
+
+
+def test_an_end_date_dropped_for_a_course_not_limited_to_its_dates_says_so(monkeypatch):
+    """#992, L63: the start date took, so it isn't the account setting."""
+    monkeypatch.setattr(canvas_sync, "_put", lambda *a, **k: {})
+    monkeypatch.setattr(canvas_sync, "_get",
+                        lambda *a, **k: {"start_at": "2026-12-01T07:00:00Z", "end_at": None,
+                                         "restrict_enrollments_to_course_dates": False})
+    ok, msg = canvas_sync._push_course_dates(
+        {"start_at": "2026-12-01T07:00:00Z", "end_at": "2027-01-10T06:59:00Z",
+         "restrict_enrollments_to_course_dates": False})
+    assert ok is False and "keeps one only when the course limits students" in msg
+    assert "prevent_course_availability_editing_by_teachers" not in msg
+
+
+def test_a_dropped_start_date_still_points_to_the_account_setting(monkeypatch):
+    monkeypatch.setattr(canvas_sync, "_put", lambda *a, **k: {})
+    monkeypatch.setattr(canvas_sync, "_get",
+                        lambda *a, **k: {"start_at": None, "end_at": None,
+                                         "restrict_enrollments_to_course_dates": False})
+    ok, msg = canvas_sync._push_course_dates(
+        {"start_at": "2026-12-01T07:00:00Z", "end_at": "2027-01-10T06:59:00Z"})
+    assert ok is False and "prevent_course_availability_editing_by_teachers" in msg

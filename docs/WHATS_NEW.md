@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.50
+- When Canvas doesn't keep your course's end date because the course doesn't limit students to its dates, the update now says so and tells you the setting to turn on, instead of sending you to a Canvas admin. Once you turn it on, the next update sends the end date again.
+
 ## 2.42.49
 - When the course check finds a date outside the term, it now names the item's file in your course folder, so the date is changed there and Canvas is updated from it. Picking the right date is still yours. An item in two modules names its other copy to refresh too. Removing duplicates works as before.
 

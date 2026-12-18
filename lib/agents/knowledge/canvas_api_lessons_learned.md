@@ -925,6 +925,16 @@ A bank can be imported, though. A content export with `select[assessment_questio
 - **On a local Canvas** (fake course 29, 2026-12-17): each case above, with `must_view`, `must_mark_done`, `must_contribute`, `min_score` and `min_percentage` kept as sent, clearing a requirement by blanking the whole object (L16), and clearing prerequisites with a blank `module[prerequisite_module_ids]`.
 - **From Canvas's source:** `context_modules_api_controller.rb#update`, `Course#requirement_count_api_enabled?`, and `ContextModule#validate_prerequisites` and `#validate_completion_requirements`.
 
+### L63 — A course end date is kept only when the course limits students to its dates
+
+**What Canvas does:** `PUT /api/v1/courses/:id` with `course[start_at]`, `course[end_at]` and `course[restrict_enrollments_to_course_dates]=false`, from a teacher token, answered 200. The start date was kept, and `end_at` came back `null`, clearing an end date the course already had. The same PUT with `restrict_enrollments_to_course_dates=true` kept both.
+
+**Why it matters:** the account setting `prevent_course_availability_editing_by_teachers` also makes Canvas answer 200 and keep nothing. When only the end date is dropped and the start date took, the teacher can set dates, and the fix is the course's own setting, not a Canvas admin.
+
+**How the toolkit handles it:** `canvas_sync`'s `_push_course_dates` reads the dates back. When only `end_at` wasn't kept and the course doesn't limit students to its dates, it says to set `restrict_enrollments_to_course_dates` to true in `_course.json`. Any other date not kept still points to the account setting. After the send it records what Canvas now holds for each field it sent, so the cleared end date isn't later called a change made in Canvas (#992).
+
+**Provenance:** on a local Canvas (fake course 29, 2026-12-18), two updates of `_course.json` through `canvas_sync`, read back with `GET /courses/29`. Issue #992.
+
 ---
 
 ## References
