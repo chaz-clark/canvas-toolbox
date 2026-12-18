@@ -14,6 +14,17 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Fixed
+- **De-identifying requires a known-names list (2.42.48).**
+  - **Where the list comes from:** `load_known_names` (in `grader_deidentify_databricks`) uses the list asked for (`--names`). Failing that, it searches each folder from there, or from the submissions folder when none is given, up to the course's `grading/`, and says which list it used. So a nested grading folder and files copied in by hand find the course's list. `#` lines are skipped.
+  - **`known_names_or_stop`:** the text, notebook, spreadsheet and Databricks tools stop (exit 2) when no list has a name. The stop comes before the output folder is made or cleaned, and the message says where it looked.
+  - **Word and PDF:** these scrub with the same list. The #538 set-aside rule is still judged on the assignment's own list (`own_known_names`), so a free-form file is set aside whenever that's missing.
+  - **The course's list now has preferred names:** `build_deid_master` adds the name each student goes by in Canvas, by the same rule `grader_fetch` uses.
+  - **The leak check** (`grader_name_leak_check`, and `flagged_keys` for `deid_recheck`) uses the same list. `deid_recheck` prints a tool's stop reason instead of only counting copies not made.
+  - **The text tool blanks the author** whether or not the name is listed, and scrubs that name everywhere else in the file:
+    - in YAML front matter only: an `author:` value, block or list;
+    - on a rendered page: the author meta tag, author-classed elements, and what follows an "Author" heading in Quarto's title block (a few languages).
+  - **Docs:** the ferpa-deid skill says so.
+
 - **A regrade no longer flags the toolkit's own earlier comment (2.42.46, #984).**
   - **The cause:** `grader_push`'s collision guard and `grader_deidentify_comments` read `.known_names.txt` without skipping `grader_fetch`'s `#` header, so "AI" and "py" were taken as names. Since 2-letter name parts are kept, the disclosure tag lost its "AI", and `without_own_tagged` didn't find it. That affected the `ai`, `ai-ta`, `hybrid` and `hybrid-ta` tags.
   - **The fix:** `read_known_names()` in `grader_deidentify_comments` skips `#` lines, and both tools use it. `grader_comment_scan` skips them too.

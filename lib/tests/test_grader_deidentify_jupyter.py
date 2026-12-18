@@ -126,7 +126,8 @@ def test_scrub_redacts_email_userpath_and_secrets_without_terms():
 # main — end to end in a tmp folder
 # ---------------------------------------------------------------------------
 
-def _run(monkeypatch, tmp_path, files, names=None, extra=()):
+def _run(monkeypatch, tmp_path, files, names="Fakey Notinthefiles\n", extra=()):
+    # the tool needs a known-names list; these tests pass a fake one by default
     raw, out, mp = tmp_path / "raw", tmp_path / "deid", tmp_path / ".keymap.json"
     raw.mkdir()
     for name, content in files.items():

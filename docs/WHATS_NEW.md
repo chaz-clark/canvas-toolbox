@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.48
+- Removing names from student work now always uses a known-names list. If an assignment's folder doesn't have one (files you copied in yourself, for example), the course's list is used, which now includes the names students go by. With neither, the tool stops and says how to make one. The author of a Quarto or web page file is always removed too.
+
 ## 2.42.47
 - A peer-reviewed assignment's settings are now in its file in your course folder: whether peer review is on, how many reviews each student gets, whether they're anonymous, and when reviews are assigned. Change them there and update Canvas like anything else. To turn peer review on for an existing text entry or file upload assignment, add it to the file; to turn it off, set it to off there. Setting up a new peer-review assignment, pairing students, and a graded discussion's peer review work as before.
 

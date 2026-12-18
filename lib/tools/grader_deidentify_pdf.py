@@ -74,6 +74,8 @@ except ImportError:
     __version__ = "0.0.0+unknown"
 
 from grader_deidentify_databricks import (  # noqa: E402
+    own_known_names,  # #538 is judged on the assignment's own list
+    load_known_names,  # the known-names list, or the course's
     strip_ansi,  # BYU-311 — colour codes hide names from the scrub
     EMAIL_RE,
     USERPATH_RE,
@@ -210,16 +212,14 @@ def main() -> int:
     indir = Path(args.indir)
     outdir = Path(args.outdir)
     mapfile = Path(args.mapfile)
+    # The known-names list first: a stop changes nothing, not even the output folder.
+    nf = Path(args.namesfile) if args.namesfile else None
+    extra_names = load_known_names(nf, Path(args.indir))
     outdir.mkdir(parents=True, exist_ok=True)
 
     # Issue #54 sub-D: refuse to write a second prefix family into this dir.
     check_stale_prefix_files(outdir, args.prefix, cleanup=args.cleanup_legacy)
 
-    extra_names: list[str] = []
-    nf = Path(args.namesfile) if args.namesfile else None
-    if nf and nf.exists():
-        extra_names = [ln.strip() for ln in nf.read_text(encoding="utf-8").splitlines()
-                       if ln.strip() and not ln.lstrip().startswith("#")]
 
     files = sorted(indir.glob("*.pdf"))
     if not files:
@@ -229,7 +229,7 @@ def main() -> int:
     # issue #538 — the same rule as the Word adapter: a submission with no
     # Name:/From:/sign-off line goes through when the class roster is complete,
     # and waits in _REVIEW for a person when it isn't.
-    weak = roster_weakness(extra_names, len(files))
+    weak = roster_weakness(own_known_names(nf), len(files))  # #538: its own list
     review_dir = outdir / "_REVIEW"
     if weak:
         print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "

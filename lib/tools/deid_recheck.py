@@ -247,8 +247,11 @@ def redo(cd: Path, keys: set[str], adapter: str, prefix: str) -> dict[str, int]:
                "--map", str(tmp / ".keymap.json"), "--prefix", prefix]
         if (cd / ".known_names.txt").is_file():
             cmd += ["--names", str(cd / ".known_names.txt")]
-        subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", timeout=1800)
+        ran = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=1800)
+        for line in (ran.stderr or "").splitlines():
+            if line.startswith("⛔"):  # the tool stopped: say why, not just a count
+                print(line, file=sys.stderr)
         try:
             new_map = json.loads((tmp / ".keymap.json").read_text(encoding="utf-8")).get("map", {})
         except (OSError, ValueError, AttributeError):
