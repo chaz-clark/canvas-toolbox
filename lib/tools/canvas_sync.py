@@ -1172,6 +1172,7 @@ def cmd_init(discard_local: bool = False) -> None:
     had_homepage = bool(index.get("homepage"))  # #912: a front page Canvas had before
     # #672: the Markdown pages earlier pulls wrote, to move aside any whose item is gone
     prior_md = _markdown_paths(index.get("files", {}))
+    prior_files = dict(index.get("files", {}))  # #964: kept for an item Canvas won't give
     index["files"] = {}  # rebuild from scratch — removes stale entries from renames/deletes
     index["modules"] = []  # rebuilt fresh each init
     # METADATA_ONLY_TYPES sidecars written this run. Canvas-backed but not
@@ -1305,7 +1306,16 @@ def cmd_init(discard_local: bool = False) -> None:
         _vprint(f"  [outcomes] _outcomes.json ({len(outcomes)} outcomes)")
 
     # Modules
+    _LAST_GET_STATUS = 0
     modules = _get(f"/courses/{course_id}/modules", params={"per_page": 50, "include[]": "items"})
+    if _LAST_GET_STATUS or not isinstance(modules, list):
+        # #964: a refused read isn't a course with no modules; the cleanup below would
+        # remove every module's copy in the course folder.
+        print(f"⛔ Canvas didn't give the course's modules (HTTP {_LAST_GET_STATUS}), so the "
+              "refresh stopped before changing any module's folder; nothing was removed. "
+              "Try again in a minute.")
+        raise SystemExit(2)
+    unread: list = []  # items Canvas wouldn't give: their copies are kept (#964)
     item_cards = _read_assign_to_cards(course_id)  # #894
     print(f"Pulling {len(modules)} modules...")
     # #956: a module's prerequisites are kept by title; Canvas gives their ids.
@@ -1548,6 +1558,15 @@ def cmd_init(discard_local: bool = False) -> None:
                 item_record["filename"] = filename
                 _vprint(f"      [meta] {filename}")
 
+            if item_type in ("Page", "Assignment", "Discussion", "Quiz") and filepath \
+                    and not item_record["filename"]:
+                # #964: Canvas didn't give it. Keep its copy and its record as they were,
+                # so the cleanup below doesn't remove what Canvas still has.
+                unread.append(str(filepath))
+                if str(filepath) in prior_files:
+                    index["files"][str(filepath)] = prior_files[str(filepath)]
+                    item_record["filename"] = filepath.name
+
             items_meta.append(item_record)
 
             # Add to structured module index for agent lookup
@@ -1594,6 +1613,11 @@ def cmd_init(discard_local: bool = False) -> None:
                   "aren't kept in the course folder. Change them in Canvas, or give the "
                   "modules titles that differ by more than punctuation.")
 
+    if unread:
+        print(f"  Canvas didn't give {len(unread)} item(s); their copies in the course "
+              "folder were kept as they were. Refresh again later to bring them up to date:")
+        for fp in unread[:10]:
+            print(f"    {fp}")
     # Remove local files that no longer exist in Canvas (renames, deletes)
     stale = set(prior_hashes) - set(index["files"]) - {
         index.get("homepage", {}).get("filepath", ""),
