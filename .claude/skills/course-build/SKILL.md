@@ -304,7 +304,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 
 | Tool | What it does | How it changes Canvas | Asks first, every time |
 |---|---|---|---|
-| `assign_to_dates.py` | Sets the Until (and due) date on chosen assignments and on every override, so the dates students get are the ones asked for. | directly in Canvas | yes |
+| `assign_to_dates.py` | Sets the Until (and due) date on chosen assignments and on every override, through the course folder for an assignment it holds, so the dates students get are the ones asked for. | directly in Canvas | yes |
 | `assign_to_report.py` | Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them. | doesn't | no |
 | `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | directly in Canvas | yes |
 | `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | doesn't | no |

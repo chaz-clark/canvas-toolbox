@@ -130,13 +130,15 @@ CONTENT = {
          "published again.", "Students get it in quizzes nobody has taken right away, and "
          "in a taken quiz once you save it in Canvas."),
     "assign_to_dates.py --module 'Week 3' --until 2026-12-17 --apply":
-        ("Change the Until date of the chosen assignments in ABC 101 and of their overrides.",
+        ("Change the Until date of the chosen assignments in ABC 101 and of their overrides; "
+         "an assignment's own dates go through the course folder when it has the item.",
          "Students see the new dates right away."),
     "assign_to_dates.py --assignment-id 1 --until 2026-12-17 --due 2026-12-17 --only-later "
     "--remove-whole-course-override --apply":
         ("Change the Until and due dates of the chosen assignments in ABC 101 and of their "
          "overrides, only where the new date is later, and remove overrides that cover every "
-         "student.", "Students see the new dates right away."),
+         "student; an assignment's own dates go through the course folder when it has the "
+         "item.", "Students see the new dates right away."),
     "module_settings_sync.py --apply":
         ("Change module prerequisites and requirements in the Master course.",
          "Students see the new requirements right away."),

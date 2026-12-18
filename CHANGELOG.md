@@ -14,6 +14,16 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **`assign_to_dates` sends the Everyone card's dates through the course folder (2.42.45, #972, #914 item 4).**
+  - **Through the folder:** in the course's own course folder, an assignment's own dates are written into its file (and its recorded Everyone card, #894) and sent with `canvas_sync --update --summary`, so nothing is asked in the terminal. The tool's own read-back still decides Done / Not done / Unsure.
+  - **A quiz goes directly, then its files are refreshed:** a Classic Quiz (found by its `quiz_id`) or New Quiz update sends its settings (and a New Quiz's questions) too, which would put the old dates back or send other edits. A New Quiz's questions file with changes not yet in Canvas stops the run too.
+  - **An item in two modules** has a file in each. One is sent, and the others are refreshed from Canvas after.
+  - **A file whose new dates Canvas doesn't show** after the read-back gets Canvas's dates back, so the folder never holds dates Canvas doesn't.
+  - **When the update doesn't send an assignment's own dates,** its overrides are left as they were too, and both are reported Not tried.
+  - **Directly, with the reason in the preview:** overrides, a graded discussion (its file doesn't hold its due date), an item not in a module, and a run outside this course's folder.
+  - **Stops before changing anything** (exit 2) when the item's file has changes not yet in Canvas, or its dates were changed in Canvas since the last refresh.
+  - **Docs:** the manifest's summary and `canvas_route_why`, the permission prompt's sentence, the tool's docstring and the tools README say so.
+  - **Tried on a local Canvas:** an assignment in two modules got its Until through the course folder. Both copies matched Canvas, the read-back said Done, and the status was clean. A change in its file not yet in Canvas stopped the run.
 - **`canvas_shell_create --place` previews each module (2.42.43, #838).**
   - **The preview** prints `will add to module N` or `already in module N` for each `--module-id`, using `item_in_module`, the same check `--apply` makes, and ends with how many placements `--apply` would make. A module named twice is counted and placed once. Run again after `--apply`, it shows what landed.
   - **A module the preview can't check** is listed ("couldn't check module N"), the others are still checked, and it exits 3, since the preview isn't complete. The banner now reads "PREVIEW", as `--publish`'s does.

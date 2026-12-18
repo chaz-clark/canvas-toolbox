@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.45
+- Changing the class's Until or due date on an assignment in a module now goes through your course folder. The new dates are written into the assignment's file there, and Canvas is updated from it, so a later update doesn't put the old dates back. A quiz's dates still change directly in Canvas, and its file is refreshed from Canvas after. A section's or a student's own dates, a graded discussion's, and an item not in a module still change directly. If the item's file has changes not yet in Canvas, or its dates were changed in Canvas since your last refresh, nothing is changed until that's sorted out.
+
 ## 2.42.44
 - Running a new item's description again for an item that already exists now stops if two items share its title, instead of placing the first one into modules. With modules named, its preview says for each module whether the item will be added or is already there.
 
