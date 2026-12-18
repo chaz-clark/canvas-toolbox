@@ -312,7 +312,8 @@ def _run(monkeypatch, tmp_path, argv, existing=None, post_ok=True, published_bac
     monkeypatch.setattr(sc, "CANVAS_API_TOKEN", "t")
     monkeypatch.setattr(sc, "CANVAS_BASE_URL", "https://x")
     monkeypatch.setattr(sc.guard, "enforce", lambda **k: None)
-    monkeypatch.setattr(sc, "find_existing", lambda cid, kind, title: existing)
+    monkeypatch.setattr(sc, "find_all_by_title",
+                        lambda cid, kind, title: [existing] if existing else [])
 
     def fake_post(ep, form):
         calls.append(ep)

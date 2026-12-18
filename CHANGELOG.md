@@ -20,6 +20,11 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
   - **Tried on a local Canvas:** the preview showed one module that already had the item and two to add. After placing into one, the preview showed it as "already in".
 
 ### Fixed
+- **`canvas_shell_create --draft` stops on a title two items share (2.42.44, #970).** For an item that already existed, it took the first match (`find_existing`) and, with `--module-id` and `--apply`, placed that one.
+  - **Now it uses `find_all_by_title`:** a shared title stops the run (preview and `--apply`, with or without modules), naming the ids: "Nothing was created or placed". The same applies to `--place` and `--publish` (#838, #920).
+  - **For an existing item with `--module-id`,** the preview prints the per-module lines from #838 (`_preview_placement`), and a module named twice is placed once.
+  - **The banner** reads "PREVIEW" / "MAKING THE CHANGE".
+  - **Tried on a local Canvas** (preview only): an existing assignment showed two modules already holding it and one to add.
 - **`canvas_shell_create --place` stops on a title two items share (2.42.43, #838).** It used to place whichever item the list gave first. Now the preview and `--apply` both stop and name the ids, as `--publish` does. The shared-title message also said "quizs" (in `--publish` too); it now says "quizzes".
 - **`canvas_shell_create` reads every page, and a failed read isn't "none found" (2.42.42, #839).** Its title lookups (`find_existing`, `find_all_by_title`) and the module check (`item_in_module`) read only the first 100 results, and treated a failed read as an empty list. So an item past the first page wasn't found: a create could make a duplicate, and `--place` or `--publish` said it didn't exist. A read with no answer could also skip the "already exists" check.
   - **`_get_all`** follows Canvas's `Link: rel="next"` to the last page. It raises `ReadFailed` (naming the list and the HTTP status, or "no answer") on any failed page.

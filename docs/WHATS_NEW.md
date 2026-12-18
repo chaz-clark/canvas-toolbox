@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.44
+- Running a new item's description again for an item that already exists now stops if two items share its title, instead of placing the first one into modules. With modules named, its preview says for each module whether the item will be added or is already there.
+
 ## 2.42.43
 - Previewing a placement of an existing item into modules now says, for each module, whether the item will be added or is already there. Run the preview again after placing it to see what landed. If two items share the title, the tool stops and names them instead of picking one.
 
