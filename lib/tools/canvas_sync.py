@@ -156,6 +156,7 @@ def _headers() -> dict:
 
 
 _LAST_GET_ERROR = ""  # Canvas's text for the last refused GET (#646)
+_LAST_GET_STATUS = 0  # its HTTP status (#925)
 # What the check before sending read from Canvas for the item being sent (#856).
 _SEEN: dict = {"text": None}
 
@@ -167,8 +168,9 @@ def _get(endpoint: str, params: Optional[dict] = None) -> list | dict:
     while url:
         resp = _http("GET", url, headers=_headers(), params=params, timeout=20)
         if resp.status_code >= 400:
-            global _LAST_GET_ERROR
+            global _LAST_GET_ERROR, _LAST_GET_STATUS
             _LAST_GET_ERROR = resp.text[:200]  # #646: "does not exist" → the rebind hint
+            _LAST_GET_STATUS = resp.status_code
             print(f"  ERROR {resp.status_code}: {resp.text[:200]}")
             return []
         data = resp.json()
@@ -1039,7 +1041,7 @@ _CARD_KINDS = {"Assignment": "Assignment", "NewQuiz": "Assignment", "Quiz": "Qui
                "Discussion": "Discussion"}
 
 
-def _check_env():
+def _check_env() -> None:
     """Fail fast if required env vars are missing."""
     missing = [v for v in ("CANVAS_API_TOKEN", "CANVAS_BASE_URL", "CANVAS_COURSE_ID") if not os.environ.get(v)]
     if missing:
@@ -1048,7 +1050,7 @@ def _check_env():
         sys.exit(1)
 
 
-def cmd_init(discard_local=False):  # untyped, as before: a typed signature makes mypy check its whole body (#925)
+def cmd_init(discard_local: bool = False) -> None:
     """Pull the full course down into course/ folder. `discard_local`: the instructor
     said Canvas's version wins for files with local changes not yet in Canvas (#921)."""
     _check_env()
@@ -1119,14 +1121,28 @@ def cmd_init(discard_local=False):  # untyped, as before: a typed signature make
     referenced_by: dict = {}  # {canvas_file_id: [content_filepath, ...]}
 
     # Course metadata + Syllabus
+    global _LAST_GET_STATUS
+    _LAST_GET_STATUS = 0  # this read's status, not an earlier one's
     course = _get(f"/courses/{course_id}?include[]=syllabus_body")
+    if not isinstance(course, dict) or not course.get("id"):
+        # Nothing is written before this read, so stopping here leaves the folder as it was (#925).
+        status = _LAST_GET_STATUS
+        why = {401: "The Canvas token was refused: enter a new one with "
+                    "cb_enter_token.py --popup",
+               403: "This Canvas account isn't allowed to read this course",
+               404: "Canvas has no course with this number: check CANVAS_COURSE_ID in .env"
+               }.get(status, "Check the connection and try again in a minute")
+        print(f"⛔ Canvas didn't give me the course{f' (HTTP {status})' if status else ''}, "
+              f"so nothing was refreshed and the course folder wasn't changed. {why}.")
+        sys.exit(2)
     COURSE_DIR.mkdir(exist_ok=True)
     COURSE_SRC_DIR.mkdir(exist_ok=True)
     _folders.folder("instructor").mkdir(exist_ok=True)
 
     # Late policy
     late_policy_resp = _get(f"/courses/{course_id}/late_policy")
-    late_policy = late_policy_resp.get("late_policy", {}) if late_policy_resp else {}
+    late_policy = (late_policy_resp.get("late_policy", {})
+                   if isinstance(late_policy_resp, dict) else {})
 
     course_meta = {
         "canvas_id": course.get("id"),
@@ -2127,7 +2143,7 @@ def _push_summary(pushed_course_level: list) -> str:
     return "Nothing to update — all files match Canvas."
 
 
-def cmd_status():
+def cmd_status() -> None:
     """Show which local files differ from what was last synced to Canvas."""
     index = _load_index()
     files = index.get("files", {})
@@ -3206,7 +3222,7 @@ def cmd_upload(target: str, folder: str = "course_assets") -> None:
 # Build: course_src/*.md → course/*.html
 # ---------------------------------------------------------------------------
 
-def cmd_build():
+def cmd_build() -> None:
     """Convert course_src markdown files to Canvas-ready HTML in course/.
 
     Reads all pages tracked in the index that have a markdown_path, converts
