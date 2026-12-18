@@ -1,7 +1,6 @@
 lib/tools/_course_rebind.py: [var-annotated] Need type annotation for "by_how" (hint: "by_how: dict[<type>, <type>] = ...")
 lib/tools/_course_rebind.py: [var-annotated] Need type annotation for "dupe" (hint: "dupe: set[<type>] = ...")
 lib/tools/_course_rebind.py: [var-annotated] Need type annotation for "seen" (hint: "seen: set[<type>] = ...")
-lib/tools/accessibility_audit.py: [arg-type] Argument 1 to "search" of "Pattern" has incompatible type "str | AttributeValueList | None"; expected "str"
 lib/tools/accessibility_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "dict[Any, Any]")
 lib/tools/accessibility_audit.py: [assignment] Incompatible types in assignment (expression has type "object", variable has type "dict[Any, Any]")
 lib/tools/accessibility_audit.py: [assignment] Incompatible types in assignment (expression has type "str | Any | None", variable has type "str")

@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.35
+- When Canvas won't give the course during a refresh (an expired token, no access, a wrong course number), the refresh now stops with a plain message saying why, and changes nothing in the course folder. It used to stop with an error dump.
+
 ## 2.42.34
 - The end-of-term comment check puts student questions no one has answered at the top of its report, and counts them, so a real question doesn't hide among notes that need no reply.
 
