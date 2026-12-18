@@ -43,6 +43,12 @@ Usage:
   uv run python lib/tools/grading_scheme_setup.py --title ... --tiers ... \
       --apply --set-course-default
 
+  In the course folder for this course, the course default is chosen through the
+  folder (#949): the scheme's id is written into _course.json and sent with the
+  course's update, which reads it back. A hand edit of grading_standard_id there
+  (or null to clear it) is sent the same way by the next update. Outside a course
+  folder, or for another course, it's set directly.
+
 Requires in .env: CANVAS_API_TOKEN, CANVAS_BASE_URL, and the env var named by
 --target (default CANVAS_COURSE_ID).
 
@@ -64,12 +70,16 @@ try:
 except ImportError:
     def force_utf8_console() -> None:
         pass  # No-op if _env_loader not available
+import json
 import os
+import subprocess
 import sys
+from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
 
+import _folders
 import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 import canvas_course_guard as guard
 from __toolbox_version__ import __version__
@@ -323,6 +333,42 @@ def attach_to_assignments(course_id: str, standard_id: int,
     return problems
 
 
+def course_file(course_id: str) -> tuple[Path, Path] | None:
+    """(the course folder, its _course.json) when this runs in the course folder for
+    `course_id`: there the course's scheme is chosen through the folder (#949). None
+    outside a course folder, or for another course (--course-id, --target)."""
+    root = _folders.course_root()
+    if not root or os.environ.get("CANVAS_COURSE_ID", "").strip() != str(course_id):
+        return None
+    f = root / _folders.folder("canvas", root) / "_course.json"
+    return (root, f) if f.is_file() else None
+
+
+def choose_through_course_folder(root: Path, course_json: Path, standard_id: int | None,
+                                 allow_enrolled: bool) -> tuple[bool, str]:
+    """Write the scheme into the course folder's _course.json, then send it with the
+    course's update, which reads it back (#949). True only when the course folder then
+    records it as Canvas's."""
+    data = json.loads(course_json.read_text(encoding="utf-8"))
+    data["grading_standard_id"] = standard_id
+    course_json.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    cmd = [sys.executable, str(Path(__file__).with_name("canvas_sync.py")),
+           "--update", str(course_json.relative_to(root))]
+    if allow_enrolled:
+        cmd.append("--allow-enrolled")
+    code = subprocess.run(cmd, cwd=root, check=False).returncode
+    try:
+        recorded = (json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8"))
+                    .get("course") or {}).get("grading_standard_id")
+    except (OSError, ValueError):
+        recorded = None
+    if code == 0 and str(recorded) == str(standard_id):
+        return True, ""
+    return False, ("The course's grading scheme wasn't changed in Canvas; the lines above "
+                   f"say why. The choice is in the course folder ({course_json}) for the "
+                   "next update.")
+
+
 def set_course_default(course_id: str, standard_id: int) -> tuple[bool, str]:
     """Point the course at the standard, then READ IT BACK (#182's lesson)."""
     why = _put_outcome(f"/courses/{course_id}",
@@ -365,7 +411,8 @@ def main() -> int:
     add_write_flag(ap, "--apply", action="store_true",
                     help="Write to Canvas. Without this the run is a dry run.")
     ap.add_argument("--set-course-default", action="store_true",
-                    help="Also point the course's grading_standard_id at this scheme")
+                    help="Also make it the course's scheme: through the course folder's "
+                         "_course.json in its course folder, else directly")
     ap.add_argument("--assignment-ids", metavar="ID,ID,...",
                     help="Also attach the scheme to these assignments "
                          "(grading_type=letter_grade; points_possible untouched)")
@@ -469,10 +516,19 @@ def main() -> int:
         print(f"\n  ✓ created and verified (id {standard_id})")
 
     if args.set_course_default:
+        folder = course_file(course_id)
         if not args.apply:
-            print("  would set it as the course default")
+            print("  would set it as the course default"
+                  + (" through the course folder's _course.json and the course's update"
+                     if folder else ""))
         else:
-            ok, err = set_course_default(course_id, standard_id)
+            if folder:
+                print(f"  choosing it in the course folder ({folder[1]}) and updating "
+                      f"the course:")
+                ok, err = choose_through_course_folder(*folder, standard_id,
+                                                       args.allow_enrolled)
+            else:  # outside a course folder: straight to Canvas
+                ok, err = set_course_default(course_id, standard_id)
             print("  ✓ course default set" if ok else f"\n  {err}")
             if not ok:
                 if assignment_ids:

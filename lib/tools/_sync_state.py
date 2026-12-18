@@ -20,6 +20,23 @@ INDEX_PATH = Path(".canvas/index.json")
 _COURSE_DATE_FIELDS = ("start_at", "end_at", "restrict_enrollments_to_course_dates")
 
 
+def scheme_changed(course_path: Path, index: dict) -> bool:
+    """Whether the course's grading scheme in _course.json differs from the one the
+    last refresh or update recorded (#949). It's compared with that record rather than
+    added to the file's hash, so updating the toolkit doesn't mark every course folder's
+    _course.json as changed. With no record (a folder refreshed by a toolkit too old to
+    keep one), it's never counted as changed."""
+    rec = index.get("course")
+    if not isinstance(rec, dict) or "grading_standard_id" not in rec:
+        return False
+    try:
+        d = json.loads(course_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return (isinstance(d, dict) and "grading_standard_id" in d
+            and str(d["grading_standard_id"]) != str(rec["grading_standard_id"]))
+
+
 def load_index() -> dict:
     """The recorded sync state, or {} when the folder was never refreshed from Canvas."""
     try:
@@ -81,7 +98,8 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
     if not index.get("homepage") and built.exists():
         changes.append(("Homepage", str(built)))
 
-    if course_path.exists() and _course_pushable_hash(course_path) != index.get("course_hash"):
+    if course_path.exists() and (_course_pushable_hash(course_path) != index.get("course_hash")
+                                 or scheme_changed(course_path, index)):
         changes.append(("Course", str(course_path)))
 
     return changes

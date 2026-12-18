@@ -71,6 +71,7 @@ from canvas_course_guard import enforce as _course_guard
 # Local sync state, read without Canvas (#806: the update reminder's hook runs it on
 # the computer's own Python, without this tool's packages).
 from _sync_state import (_COURSE_DATE_FIELDS, _course_pushable_hash, _file_hash,  # noqa: F401
+                         scheme_changed,
                          _special_file_changes, pending_changes)
 
 # Load .env via the shared helper — finds .env regardless of where the tool
@@ -520,6 +521,29 @@ def _push_course_dates(meta: dict) -> tuple[bool, str]:
         f"      Canvas → Settings → Course Details, or ask a Canvas admin. The local "
         f"file is unchanged."
     )
+
+
+def _push_course_scheme(standard_id) -> tuple[bool, str]:
+    """Choose the course's grading scheme from _course.json (#949), and READ IT BACK:
+    Canvas answers 200 and keeps the old scheme when the id isn't one this course can
+    use, and when the account setting `restrict_grading_scheme_editing_to_admins` drops
+    it from a teacher's token. `null` clears the course's scheme."""
+    if isinstance(standard_id, str) and standard_id.strip().isdigit():
+        standard_id = int(standard_id)
+    _put(f"/courses/{CANVAS_COURSE_ID}", {"course": {"grading_standard_id": standard_id}})
+    after = _get(f"/courses/{CANVAS_COURSE_ID}")
+    if not isinstance(after, dict):
+        return False, ("the course couldn't be read back to confirm the grading scheme; "
+                       "safe to run again")
+    got = after.get("grading_standard_id")
+    if str(got) == str(standard_id):
+        return True, (f"grading scheme {standard_id} chosen" if standard_id is not None
+                      else "grading scheme cleared")
+    kept = f"grading scheme {got}" if got is not None else "no grading scheme"
+    return False, (
+        f"Canvas kept {kept} instead of scheme {standard_id}. Either that scheme "
+        f"isn't one this course can use (Canvas -> Settings -> Grading Schemes lists "
+        f"them), or the account lets only admins change it. The local file is unchanged.")
 
 
 def _push_late_policy(lp: dict) -> tuple:
@@ -2844,41 +2868,53 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                                  or _names(str(course_path), target)):
         course_hash = _course_pushable_hash(course_path)  # what push round-trips (#182)
         stored_hash = index.get("course_hash")
-        if course_hash != stored_hash:
+        scheme = scheme_changed(course_path, index)  # the course's grading scheme (#949)
+        if course_hash != stored_hash or scheme:
             print(f"  [Course] {course_path}")
             data = json.loads(course_path.read_text(encoding="utf-8"))
             ok = True
-            lp = data.get("late_policy", {})
-            if lp:
+            if course_hash != stored_hash:
+                lp = data.get("late_policy", {})
+                if lp:
+                    try:
+                        resp, created = _push_late_policy(lp)
+                    except _cr.requests.RequestException as exc:
+                        resp, created = None, False
+                        ok = False
+                        print(f"    FAILED late_policy: Canvas didn't answer ({type(exc).__name__}); "
+                              f"not done, safe to run again")
+                    if resp is None:
+                        pass
+                    elif resp.status_code < 400:
+                        print(f"    OK (late_policy {'created' if created else 'updated'})")
+                    else:
+                        ok = False
+                        print(f"    FAILED late_policy: {resp.text[:200]}")
+                # Course dates (#182). Verified by read-back — see _push_course_dates.
                 try:
-                    resp, created = _push_late_policy(lp)
+                    dates_ok, msg = _push_course_dates(data)
                 except _cr.requests.RequestException as exc:
-                    resp, created = None, False
-                    ok = False
-                    print(f"    FAILED late_policy: Canvas didn't answer ({type(exc).__name__}); "
-                          f"not done, safe to run again")
-                if resp is None:
-                    pass
-                elif resp.status_code < 400:
-                    print(f"    OK (late_policy {'created' if created else 'updated'})")
-                else:
-                    ok = False
-                    print(f"    FAILED late_policy: {resp.text[:200]}")
-            # Course dates (#182). Verified by read-back — see _push_course_dates.
-            try:
-                dates_ok, msg = _push_course_dates(data)
-            except _cr.requests.RequestException as exc:
-                dates_ok, msg = False, f"Canvas didn't answer ({type(exc).__name__}); not done, safe to run again"
-            if msg != "no date fields in _course.json":
-                print(f"    {'OK (' + msg + ')' if dates_ok else 'NOT APPLIED: ' + msg}")
-            ok = ok and dates_ok
+                    dates_ok, msg = False, f"Canvas didn't answer ({type(exc).__name__}); not done, safe to run again"
+                if msg != "no date fields in _course.json":
+                    print(f"    {'OK (' + msg + ')' if dates_ok else 'NOT APPLIED: ' + msg}")
+                ok = ok and dates_ok
+            if scheme:
+                try:
+                    scheme_ok, msg = _push_course_scheme(data.get("grading_standard_id"))
+                except _cr.requests.RequestException as exc:
+                    scheme_ok, msg = False, (f"Canvas didn't answer ({type(exc).__name__}); "
+                                             f"not done, safe to run again")
+                print(f"    {'OK (' + msg + ')' if scheme_ok else 'NOT APPLIED: ' + msg}")
+                ok = ok and scheme_ok
             if ok:
                 # Only advance the hash when EVERYTHING round-tripped. Advancing it
                 # after a partial push is what made a discarded edit look clean (#182).
                 index["course_hash"] = course_hash
-                index["course"] = data
+                # Keep what the refresh recorded beside it (settings, tabs, default view).
+                index["course"] = {**(index.get("course") or {}), **data}
                 pushed_course_level.append("Course")
             else:
+                run["failed"].append(str(course_path))  # not "all files match Canvas"
                 print("    (course_hash NOT advanced — --status will keep showing "
                       "this as modified until it applies)")
             _save_index(index)

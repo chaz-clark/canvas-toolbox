@@ -264,7 +264,7 @@ tools:
   summary: "Creates a grading scheme in Canvas and reads it back to confirm it."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "An update from the course folder doesn't send grading schemes."
+  canvas_route_why: "Creating a scheme needs a Canvas id; choosing the course's scheme goes through the course folder (#949) except outside one."
 - id: course-audit
   command: lib/tools/course_audit.py
   effect: read
