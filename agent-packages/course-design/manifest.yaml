@@ -246,7 +246,7 @@ tools:
   summary: "Sets the Until (and due) date on chosen assignments and on every override, so the dates students get are the ones asked for."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "An update from the course folder sends an assignment's own dates only; the course folder doesn't hold its overrides."
+  canvas_route_why: "The course folder doesn't hold overrides, so only the Everyone card's dates go through it, and only for an item it holds that isn't a graded discussion (#972)."
 - id: module-settings-sync
   command: lib/tools/module_settings_sync.py
   effect: canvas_content_write

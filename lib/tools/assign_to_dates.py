@@ -39,10 +39,14 @@ EXIT CODES
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import re
+import subprocess
 import sys
 import time as _time
 from datetime import datetime, time, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import requests
@@ -55,6 +59,8 @@ except ImportError:  # pragma: no cover
         pass
 
 import _canvas_retry as _cr
+import _folders
+from _sync_state import _file_hash
 from _override_recalc_helper import build_touch_payload
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 from assign_to_report import (_get, _when, choose, module_assignment_ids, override_who,
@@ -224,6 +230,85 @@ def describe(a: dict, steps: list[dict], tz: ZoneInfo | None) -> str:
     return "\n".join(lines)
 
 
+# --- the Everyone card through the course folder (#972, #914 item 4) -------------
+
+def course_folder(cid: str) -> tuple[Path | None, dict, str]:
+    """(the course folder, its index, "") when this runs in course `cid`'s own course
+    folder; else (None, {}, why the assignment's own dates go directly)."""
+    root = _folders.course_root()
+    if not root:
+        return None, {}, "there's no course folder here"
+    if os.environ.get("CANVAS_COURSE_ID", "").strip() != str(cid):
+        return None, {}, "this course folder is for another course"
+    try:
+        index = json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, {}, "the course folder hasn't been refreshed from Canvas"
+    return root, index if isinstance(index, dict) else {}, ""
+
+
+def folder_files(index: dict, a: dict) -> tuple[list[str], str]:
+    """(the item's files in the course folder, "") or ([], why its own dates go
+    directly). An assignment or New Quiz by its id; a Classic Quiz by its quiz_id. An
+    item in two modules has a file in each."""
+    if "discussion_topic" in (a.get("submission_types") or []):
+        return [], "a graded discussion's file doesn't hold its due date"
+    files = [fp for fp, r in (index.get("files") or {}).items() if isinstance(r, dict) and (
+        (r.get("type") in ("Assignment", "NewQuiz") and r.get("canvas_id") == a["id"])
+        or (r.get("type") == "Quiz" and a.get("quiz_id") and r.get("canvas_id") == a["quiz_id"]))]
+    return files, "" if files else "the course folder has no file for it (it isn't in a module)"
+
+
+def folder_problem(root: Path, index: dict, fp: str, a: dict) -> str:
+    """Why the item's file can't take the change now ("" when it can): it has changes
+    not yet in Canvas, or its dates were changed in Canvas since the last refresh."""
+    path = root / fp
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return f"its file in the course folder ({fp}) couldn't be read"
+    if _file_hash(path) != (index["files"][fp] or {}).get("hash"):
+        return (f"its file in the course folder ({fp}) has changes not yet in Canvas. "
+                "Update Canvas with them, or refresh it from Canvas, then run this again")
+    if any(not _same(d.get(k), a.get(k)) for k in LABEL):
+        return (f"its dates were changed in Canvas since the course folder's last refresh. "
+                f"Refresh it from Canvas (canvas_sync --pull {fp}), then run this again")
+    return ""
+
+
+def _sync(root: Path, *args: str) -> None:
+    sys.stdout.flush()  # its output after ours, in order (#962)
+    subprocess.run([sys.executable, str(Path(__file__).with_name("canvas_sync.py")), *args],
+                   cwd=root, check=False)
+
+
+def send_through_folder(root: Path, files: list[str], step: dict, allow_enrolled: bool) -> str:
+    """Write the new dates into the item's file and update Canvas from it. "sent" when
+    the update took the file; "not sent" when it left it (its reason is printed above),
+    and the file then gets Canvas's dates back, so the change isn't left waiting. The
+    item's other copies (one per module) are refreshed from Canvas either way."""
+    fp, others = files[0], files[1:]
+    path = root / fp
+    d = json.loads(path.read_text(encoding="utf-8"))
+    d.update(step["set"])
+    card = (d.get("assign_to") or {}).get("everyone_card_dates")
+    if isinstance(card, dict):  # the recorded Everyone card is these same dates (#894)
+        card.update(step["set"])
+    path.write_text(json.dumps(d, indent=2, default=str), encoding="utf-8")
+    _sync(root, "--update", fp, *(["--allow-enrolled"] if allow_enrolled else []))
+    try:
+        rec = json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8"))
+        taken = _file_hash(path) == rec["files"][fp].get("hash")
+    except (OSError, ValueError, KeyError, TypeError):
+        taken = False
+    if not taken:
+        print(f"The update didn't send {fp}, so it gets Canvas's dates back.")
+        _sync(root, "--pull", fp)
+    for other in others:  # the same item in another module
+        _sync(root, "--pull", other)
+    return "sent" if taken else "not sent"
+
+
 # --- applying -------------------------------------------------------------------
 
 def _form(step: dict, a: dict) -> list[tuple[str, object]]:
@@ -358,6 +443,27 @@ def main(argv: list[str] | None = None) -> int:
 
     plans = [(a, plan(a, until, due, args.only_later, args.remove_whole_course_override,
                       secs, course.get("total_students"))) for a in chosen]
+    # #972: each assignment's own dates (the Everyone card) go through the course folder
+    # when it holds the item's file; overrides always go directly.
+    root, index, no_folder = course_folder(cid)
+    route: dict[int, list[str]] = {}  # assignment id -> its files, through the folder
+    stops: list[str] = []
+    for a, steps in plans:
+        if steps[0]["action"] != "edit":
+            continue
+        files, why = folder_files(index, a) if root else ([], no_folder)
+        if files and root:
+            for fp in files:
+                problem = folder_problem(root, index, fp, a)
+                if problem:
+                    stops.append(f'"{a.get("name")}": {problem}.')
+            route[a["id"]] = files
+            steps[0]["note"] = f"through the course folder: {files[0]}" + (
+                f" (and its {len(files) - 1} other copy, refreshed after)"
+                if len(files) == 2 else f" (and its {len(files) - 1} other copies, "
+                "refreshed after)" if len(files) > 2 else "")
+        else:
+            steps[0]["note"] = f"directly: {why}"
     print(f"New Until {_when(until, tz)}" + (f", new Due {_when(due, tz)}" if due else "")
           + (" (only where it's later)" if args.only_later else "") + ".\n")
     print("\n\n".join(describe(a, steps, tz) for a, steps in plans))
@@ -369,6 +475,12 @@ def main(argv: list[str] | None = None) -> int:
     if conflicts:
         print(f"\n⛔ {conflicts} date(s) marked ⛔ would close the work before it's due or opens. "
               "Nothing was changed.", file=sys.stderr)
+        return 2
+    if stops:
+        print("\n⛔ The course folder must be brought up to date first, so nothing was "
+              "changed:", file=sys.stderr)
+        for line in stops:
+            print(f"  - {line}", file=sys.stderr)
         return 2
     todo = [(a, s) for a, steps in plans for s in steps if s["action"] in ("edit", "remove")]
     if not todo:
@@ -386,8 +498,13 @@ def main(argv: list[str] | None = None) -> int:
             own = next((how for x, how in sent if x["target"] == "assignment"), "sent")
             # removing an override hands students the assignment's own dates: not
             # unless those are the new ones
-            sent.append((s, "held" if s["action"] == "remove" and own != "sent"
-                         else apply_step(api, headers, a, s)))
+            if s["action"] == "remove" and own != "sent":
+                how = "held"
+            elif s["target"] == "assignment" and a["id"] in route and root:
+                how = send_through_folder(root, route[a["id"]], s, args.allow_enrolled)
+            else:
+                how = apply_step(api, headers, a, s)
+            sent.append((s, how))
         after = read_back(api, headers, a["id"])
         for wait in READ_AGAIN:  # Canvas can show a change a little late
             if all(landed(s, after) for s, how in sent if how != "held"):
@@ -406,6 +523,7 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 results["not done"].append(what + {
                     "refused": " (Canvas refused it)",
+                    "not sent": " (the course folder's update didn't send it)",
                     "failed": " (Canvas had an error)"}.get(how, " (Canvas doesn't show it)"))
     print(f"\nDone: {len(results['done'])} change(s).")
     for k in ("not done", "unsure"):

@@ -14,6 +14,14 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
+- **`assign_to_dates` sends the Everyone card's dates through the course folder (2.42.45, #972, #914 item 4).**
+  - **Through the folder:** in the course's own course folder, an item's own dates are written into its file and sent with `canvas_sync --update`. That covers an assignment, a New Quiz, and a Classic Quiz (found by its `quiz_id`). The recorded Everyone card in that file gets the same dates (#894). The tool's own read-back still decides Done / Not done / Unsure.
+  - **An item in two modules** has a file in each. One is sent, and the others are refreshed from Canvas after.
+  - **A file the update didn't send** gets Canvas's dates back, so the change isn't left waiting.
+  - **Directly, with the reason in the preview:** overrides, a graded discussion (its file doesn't hold its due date), an item not in a module, and a run outside this course's folder.
+  - **Stops before changing anything** (exit 2) when the item's file has changes not yet in Canvas, or its dates were changed in Canvas since the last refresh.
+  - **Docs:** the manifest's `canvas_route_why` (shown in the course-build skill) and the tools README say so.
+  - **Tried on a local Canvas:** an assignment in two modules got its Until through the course folder. Both copies matched Canvas, the read-back said Done, and the status was clean. A change in its file not yet in Canvas stopped the run.
 - **`canvas_shell_create --place` previews each module (2.42.43, #838).**
   - **The preview** prints `will add to module N` or `already in module N` for each `--module-id`, using `item_in_module`, the same check `--apply` makes, and ends with how many placements `--apply` would make. A module named twice is counted and placed once. Run again after `--apply`, it shows what landed.
   - **A module the preview can't check** is listed ("couldn't check module N"), the others are still checked, and it exits 3, since the preview isn't complete. The banner now reads "PREVIEW", as `--publish`'s does.
