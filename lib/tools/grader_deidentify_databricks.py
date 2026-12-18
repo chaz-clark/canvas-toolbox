@@ -241,6 +241,39 @@ def extract_cells(model: dict) -> list[dict]:
 #   letters; a 2-letter name only as written.
 # ---------------------------------------------------------------------------
 
+def load_known_names(nf: Path | None) -> list[str]:
+    """The class list for the name scrub: the assignment's .known_names.txt, or the
+    course's (grading/.known_names.txt, one folder up) when the assignment's is
+    missing or empty, as when files were copied in by hand instead of fetched.
+    "#" lines are notes, not names. [] when neither has a name."""
+    for i, f in enumerate([nf, nf.parent.parent / ".known_names.txt"] if nf else []):
+        try:
+            names = [ln.strip() for ln in f.read_text(encoding="utf-8").splitlines()
+                     if ln.strip() and not ln.lstrip().startswith("#")]
+        except OSError:
+            continue
+        if names:
+            if i and nf:
+                print(f"No class list in {nf.parent.name}; using the course's ({f}).",
+                      file=sys.stderr)
+            return names
+    return []
+
+
+def known_names_or_stop(nf: Path | None) -> list[str]:
+    """load_known_names, or stop (exit 2) before anything is written: without the
+    class list, the scrub can't remove students' names."""
+    names = load_known_names(nf)
+    if not names:
+        print("⛔ Stopped before de-identifying anything: there's no class list to remove "
+              f"students' names with ({nf or 'no --names file given'}, and none for the "
+              "course in grading/). Run grader_fetch.py for this assignment (it writes "
+              "one) or build_deid_master.py for the course, then run this again.",
+              file=sys.stderr)
+        sys.exit(2)
+    return names
+
+
 def roster_weakness(roster: list, n_files: int) -> str | None:
     """Why the known-names list (.known_names.txt) can't be relied on to scrub a
     submission with no Name: / From: / sign-off line, or None when it can (#538).
@@ -491,11 +524,8 @@ def main() -> int:
     # Issue #54 sub-D: refuse to write a second prefix family into this dir.
     check_stale_prefix_files(outdir, args.prefix, cleanup=args.cleanup_legacy)
 
-    extra_names: list[str] = []
     nf = Path(args.namesfile) if args.namesfile else None
-    if nf and nf.exists():
-        extra_names = [ln.strip() for ln in nf.read_text(encoding="utf-8").splitlines()
-                       if ln.strip() and not ln.lstrip().startswith("#")]
+    extra_names = known_names_or_stop(nf)  # the class list; the course's when this one's missing
 
     files = sorted(indir.glob("*.html"))
     if not files:

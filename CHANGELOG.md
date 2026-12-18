@@ -14,6 +14,13 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Fixed
+- **De-identifying requires a names file (2.42.48).**
+  - **`load_known_names`** (in `grader_deidentify_databricks`): the assignment's `.known_names.txt`, or the course's `grading/.known_names.txt` when that's missing or empty, with a note saying so. `#` lines are skipped.
+  - **`known_names_or_stop`:** the text, notebook, spreadsheet and Databricks tools stop (exit 2) before writing anything when neither has a name.
+  - **Word and PDF:** these use the course's list too. With none, they still set free-form files aside (#538).
+  - **The text tool** blanks author lines whether or not the name is on the list: a Quarto/YAML `author:` value or list, the author meta tag, and Quarto's rendered author block.
+  - **Docs:** the ferpa-deid skill says so.
+
 - **A regrade no longer flags the toolkit's own earlier comment (2.42.46, #984).**
   - **The cause:** `grader_push`'s collision guard and `grader_deidentify_comments` read `.known_names.txt` without skipping `grader_fetch`'s `#` header, so "AI" and "py" were taken as names. Since 2-letter name parts are kept, the disclosure tag lost its "AI", and `without_own_tagged` didn't find it. That affected the `ai`, `ai-ta`, `hybrid` and `hybrid-ta` tags.
   - **The fix:** `read_known_names()` in `grader_deidentify_comments` skips `#` lines, and both tools use it. `grader_comment_scan` skips them too.

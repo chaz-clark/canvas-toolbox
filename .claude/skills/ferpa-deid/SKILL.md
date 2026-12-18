@@ -35,6 +35,14 @@ auto-derives `.known_names.txt` (the scrub roster). Run `--force` to refresh fro
 current enrollment. This is the identity surface every keyed tool and accommodation
 consumes.
 
+**The class list is required.** The de-id tools read the assignment's `.known_names.txt`
+(`grader_fetch` writes it) and, when that's missing or empty, the course's
+`grading/.known_names.txt` from this tool. The text, notebook, spreadsheet and
+Databricks tools stop when neither exists; Word and PDF set free-form files aside
+(#538). So for files copied in by hand, build the master first. The text tool also
+blanks an author line (Quarto/YAML `author:`, a page's author) whether or not the
+name is on the list.
+
 ## Checking a code or the Canvas user IDs
 
 `deid_lookup.py --code S-68BC40` says whether a code is in the master, and prints its

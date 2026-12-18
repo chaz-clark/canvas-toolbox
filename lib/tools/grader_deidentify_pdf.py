@@ -74,6 +74,7 @@ except ImportError:
     __version__ = "0.0.0+unknown"
 
 from grader_deidentify_databricks import (  # noqa: E402
+    load_known_names,  # the class list (or the course's), or stop
     strip_ansi,  # BYU-311 — colour codes hide names from the scrub
     EMAIL_RE,
     USERPATH_RE,
@@ -215,11 +216,8 @@ def main() -> int:
     # Issue #54 sub-D: refuse to write a second prefix family into this dir.
     check_stale_prefix_files(outdir, args.prefix, cleanup=args.cleanup_legacy)
 
-    extra_names: list[str] = []
     nf = Path(args.namesfile) if args.namesfile else None
-    if nf and nf.exists():
-        extra_names = [ln.strip() for ln in nf.read_text(encoding="utf-8").splitlines()
-                       if ln.strip() and not ln.lstrip().startswith("#")]
+    extra_names = load_known_names(nf)  # the class list; the course's when this one's missing
 
     files = sorted(indir.glob("*.pdf"))
     if not files:

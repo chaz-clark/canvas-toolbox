@@ -64,6 +64,7 @@ except ImportError:
 # Reuse the scrub regexes + key_for from the databricks adapter (single source of truth).
 sys.path.insert(0, str(Path(__file__).parent))
 from grader_deidentify_databricks import (  # noqa: E402
+    load_known_names,  # the class list, or the course's
     strip_ansi,  # BYU-311 — colour codes hide names from the scrub
     EMAIL_RE,
     USERPATH_RE,
@@ -279,11 +280,8 @@ def main() -> int:
         print(f"No .docx files in {indir}/ — drop the uploaded reviews there first.")
         return 1
 
-    extra: list[str] = []
     nf = Path(args.namesfile) if args.namesfile else None
-    if nf and nf.exists():
-        extra = [ln.strip() for ln in nf.read_text(encoding="utf-8").splitlines()
-                 if ln.strip() and not ln.lstrip().startswith("#")]
+    extra = load_known_names(nf)  # the class list; the course's when this one's missing
 
     # issue #50 / #538 — the .known_names.txt roster is the safety net for the
     # no-structural-name case. When it is missing or empty, a file with no
