@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import re
 import sys
 from pathlib import Path
 
@@ -108,6 +109,14 @@ def _side(c: dict, uid: int, students: set[int]) -> str:
     return "other" if a in students else "staff"
 
 
+_URL = re.compile(r"\S+://\S+|www\.\S+")
+
+
+def asks(c: dict) -> bool:
+    """The comment asks something: a "?" outside any web address (#945)."""
+    return "?" in _URL.sub(" ", c.get("comment") or "")
+
+
 def _has_file(c: dict) -> bool:
     return bool(c.get("attachments")) or bool(c.get("media_comment"))
 
@@ -162,6 +171,8 @@ def threads(submissions: list[dict], students: set[int], since: dt.datetime | No
             continue
         out.append({"assignment_id": aid, "assignment": published[aid], "user_id": uid,
                     "waiting": waiting, "recent": bool(recent),
+                    "question": next((c.get("created_at") for c in reversed(tail)
+                                      if asks(c)), None),
                     "comments": [c for _side_, c in comments if id(c) in shown_ids]})
     out.sort(key=lambda t: (t["assignment"].lower(), t["user_id"]))
     return out
@@ -190,6 +201,16 @@ def codes(master: Path) -> dict[int, str]:
         return {}
 
 
+def _who(t: dict, code_of: dict[int, str]) -> str:
+    return f"user_id {t['user_id']}" + (f" ({code_of[t['user_id']]})"
+                                       if t["user_id"] in code_of else "")
+
+
+def _link(t: dict, base: str, cid: str) -> str:
+    return (f"{base}/courses/{cid}/gradebook/speed_grader?assignment_id="
+            f"{t['assignment_id']}&student_id={t['user_id']}")
+
+
 def write_report(found: list[dict], names: list[str], base: str, cid: str,
                  code_of: dict[int, str], since: dt.datetime | None,
                  out_dir: Path = _REPORT_DIR) -> tuple[Path, int]:
@@ -203,17 +224,23 @@ def write_report(found: list[dict], names: list[str], base: str, cid: str,
              "and de-id code.", ""]
     if since:
         lines += [f"Also listed: every student comment since {since.date().isoformat()}.", ""]
+    asked = [t for t in found if t.get("question")]
+    if asked:
+        lines += [f"## Questions never answered ({len(asked)})", "",
+                  "A student asked something and no one has replied since. Each is also "
+                  "listed under its assignment below.", ""]
+        for t in sorted(asked, key=lambda t: t["question"] or ""):
+            lines.append(f"- {t['assignment']} · {_who(t, code_of)} · asked "
+                         f"{(t['question'] or '')[:10]} · [SpeedGrader]({_link(t, base, cid)})")
     withheld = 0
     current = None
     for t in found:
         if t["assignment"] != current:
             current = t["assignment"]
             lines += ["", f"## {current} (assignment {t['assignment_id']})", ""]
-        who = f"user_id {t['user_id']}" + (f" ({code_of[t['user_id']]})"
-                                          if t["user_id"] in code_of else "")
-        link = (f"{base}/courses/{cid}/gradebook/speed_grader?assignment_id="
-                f"{t['assignment_id']}&student_id={t['user_id']}")
-        why = ("waiting on you" if t["waiting"] else "since the date" if t.get("recent")
+        who, link = _who(t, code_of), _link(t, base, cid)
+        why = ("a question, never answered" if t.get("question")
+               else "waiting on you" if t["waiting"] else "since the date" if t.get("recent")
                else "a file to check")
         lines.append(f"- **{who}** · {why}"
                      f" · [SpeedGrader]({link})")
@@ -282,9 +309,11 @@ def main(argv: list[str] | None = None) -> int:
     files = sum(bool(c.get("attachments") or c.get("media_comment"))
                 for t in found for c in t["comments"])
     unknown = sum(c.get("author_id") is None for t in found for c in t["comments"])
+    asked = sum(bool(t.get("question")) for t in found)
+    recent = sum(1 for t in found if not t["waiting"] and t.get("recent"))
     print(f"Read {len(published)} published assignment(s): {waiting} thread(s) waiting on "
-          f"you" + (f", {len(found) - waiting} more with student comments since "
-                    f"{args.since}" if since else "")
+          f"you" + (f", {asked} with a question never answered" if asked else "")
+          + (f", {recent} more with student comments since {args.since}" if since else "")
           + f"; {files} comment(s) with a file"
           + (f"; {unknown} by an author Canvas doesn't show" if unknown else "")
           + f". Nothing was changed in Canvas.")

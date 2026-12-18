@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.34
+- The end-of-term comment check puts student questions no one has answered at the top of its report, and counts them, so a real question doesn't hide among notes that need no reply.
+
 ## 2.42.33
 - When two question banks in a course share a name, finding text in banks now says so and gives each bank's number, so you fix the right copy.
 

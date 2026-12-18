@@ -144,3 +144,28 @@ def test_the_run_prints_counts_only_and_never_asks_for_read_state(tmp_path, monk
     assert all("read_state" not in str(p) for _u, p in calls)
     report = next((tmp_path / "grading" / "comment_scan").glob("*.md")).read_text()
     assert "Avery" not in report and "Quill" not in report and "wrong option" in report
+
+
+def test_a_waiting_question_is_flagged_and_listed_first(tmp_path):
+    # #945: a question no one answered stands out from notes that need no reply.
+    subs = [_sub(10, 20, _c(20, "Stand-up: did the joins.", "2026-12-01T00:00:00Z")),
+            _sub(11, 21, _c(21, "Should I turn it in again?", "2026-11-10T00:00:00Z"),
+                 _c(21, "Here is my link https://x.example/a?b=1", "2026-11-11T00:00:00Z")),
+            _sub(10, 22, _c(22, "See https://x.example/p?id=3 for my project",
+                            "2026-12-02T00:00:00Z"))]
+    found = scan.threads(subs, STUDENTS, None, PUB)
+    flagged = {t["user_id"]: t["question"] for t in found}
+    assert flagged == {20: None, 21: "2026-11-10T00:00:00Z", 22: None}
+    path, _w = scan.write_report(found, [], "https://canvas.example", "5", {}, None,
+                                 out_dir=tmp_path)
+    text = path.read_text(encoding="utf-8")
+    top = text.index("## Questions never answered (1)")
+    assert top < text.index("## Lab 3 (fake)")
+    assert "Lab 4 (fake) · user_id 21 · asked 2026-11-10" in text
+    assert "a question, never answered" in text
+
+
+def test_an_answered_question_is_not_flagged():
+    subs = [_sub(10, 20, _c(20, "Can I resubmit?", "2026-12-01T00:00:00Z"),
+                 _c(1, "Yes.", "2026-12-02T00:00:00Z"))]
+    assert scan.threads(subs, STUDENTS, None, PUB) == []
