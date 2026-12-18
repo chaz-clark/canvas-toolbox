@@ -47,7 +47,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `course_mirror.py` (course-build): Makes a second Canvas course match this course folder, matching items by title.
 - `export_imscc.py` (course-build): Exports the course from Canvas as a Common Cartridge file.
 - `grader_quiz_mirror.py` (course-build): Copies New Quizzes as unpublished Classic Quizzes so each student's answers can be read for grading.
-- `grading_scheme_setup.py` (course-build): Creates a grading scheme in Canvas and reads it back to confirm it.
+- `grading_scheme_setup.py` (course-build): Creates a grading scheme in Canvas and reads it back; makes it the course's scheme through the course folder.
 - `imscc_adjust_dates.py` (course-build): Moves every date in a Common Cartridge file by a number of days, for a new term.
 - `imscc_record.py` (course-build): Writes the course folder's edits back into its Common Cartridge file.
 - `module_settings_sync.py` (course-build): Sets module prerequisites and requirements, without touching any content.

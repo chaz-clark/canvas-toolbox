@@ -244,7 +244,8 @@ GRADING_TOOLS = {
         ("Pair students for peer review in the course its schedule names, if it's inside the scheduled "
          "window.", "Students see their peer reviews to do right away."),
     "grading_scheme_setup.py --file s.json --set-course-default --apply":
-        ("Create a grading scheme in ABC 101 and make it the course's grading scheme.",
+        ("Create a grading scheme in ABC 101 and make it the course's grading scheme "
+         "(through the course folder when it's run in one).",
          "Students see their course grade shown in it right away."),
     "sandbox_new_quiz_fixtures.py --apply --teardown --quiz-id 5":
         ("Delete the test quiz from the sandbox course.", "Only the sandbox course changes."),

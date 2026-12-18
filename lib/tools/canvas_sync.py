@@ -71,7 +71,7 @@ from canvas_course_guard import enforce as _course_guard
 # Local sync state, read without Canvas (#806: the update reminder's hook runs it on
 # the computer's own Python, without this tool's packages).
 from _sync_state import (_COURSE_DATE_FIELDS, _course_pushable_hash, _file_hash,  # noqa: F401
-                         scheme_changed,
+                         scheme_changed, scheme_value,
                          _special_file_changes, pending_changes)
 
 # Load .env via the shared helper — finds .env regardless of where the tool
@@ -454,6 +454,11 @@ def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
               "file(s):")
         for f in run["failed"][:10]:
             print(f"  - {f}")
+    if run.get("unsure"):
+        print(f"Unsure: sent, but Canvas couldn't be read back to confirm it, for "
+              f"{len(run['unsure'])} file(s). Check Canvas before sending it again:")
+        for f in run["unsure"][:10]:
+            print(f"  - {f}")
     if run.get("frame_only"):
         print(f"Nothing to change: {len(run['frame_only'])} page(s) an earlier build had "
               f"only rebuilt from course text nobody edited, dropping their stylesheet and "
@@ -523,27 +528,41 @@ def _push_course_dates(meta: dict) -> tuple[bool, str]:
     )
 
 
-def _push_course_scheme(standard_id) -> tuple[bool, str]:
-    """Choose the course's grading scheme from _course.json (#949), and READ IT BACK:
-    Canvas answers 200 and keeps the old scheme when the id isn't one this course can
-    use, and when the account setting `restrict_grading_scheme_editing_to_admins` drops
-    it from a teacher's token. `null` clears the course's scheme."""
-    if isinstance(standard_id, str) and standard_id.strip().isdigit():
-        standard_id = int(standard_id)
-    _put(f"/courses/{CANVAS_COURSE_ID}", {"course": {"grading_standard_id": standard_id}})
+def _push_course_scheme(raw) -> tuple[Optional[bool], str]:
+    """Choose the course's grading scheme from _course.json (#949), and READ IT BACK
+    (lesson L61): Canvas answers 200 and keeps the old scheme when the id isn't one this
+    course can use, and when the account setting `restrict_grading_scheme_editing_to_admins`
+    drops it from a teacher's token. null clears the scheme; 0 is Canvas's own default
+    scheme. True: Canvas has it. False: not done. None: unsure (sent, not confirmed)."""
+    valid, standard_id = scheme_value(raw)
+    if not valid:
+        return False, (f"grading_standard_id {raw!r} isn't a grading scheme's number (or "
+                       f"null for none, 0 for Canvas's default), so nothing was sent")
+    if standard_id is None:  # clearing needs enabled=false too, or a default (0) stays
+        course: dict = {"grading_standard_id": None, "grading_standard_enabled": False}
+    elif standard_id == 0:   # Canvas's default scheme: no scheme, then enabled
+        course = {"grading_standard_id": None, "grading_standard_enabled": True}
+    else:
+        course = {"grading_standard_id": standard_id}
+    _put(f"/courses/{CANVAS_COURSE_ID}", {"course": course})
     after = _get(f"/courses/{CANVAS_COURSE_ID}")
-    if not isinstance(after, dict):
-        return False, ("the course couldn't be read back to confirm the grading scheme; "
-                       "safe to run again")
-    got = after.get("grading_standard_id")
-    if str(got) == str(standard_id):
-        return True, (f"grading scheme {standard_id} chosen" if standard_id is not None
-                      else "grading scheme cleared")
-    kept = f"grading scheme {got}" if got is not None else "no grading scheme"
+    if not isinstance(after, dict) or not after.get("id"):
+        return None, ("the course couldn't be read back, so it isn't known whether Canvas "
+                      "took the grading scheme. Check Canvas -> Settings -> Course Details "
+                      "before sending it again")
+    got = scheme_value(after.get("grading_standard_id"))[1]
+    if got == standard_id:
+        return True, ("grading scheme cleared" if standard_id is None
+                      else "Canvas's default grading scheme chosen" if standard_id == 0
+                      else f"grading scheme {standard_id} chosen")
+    kept = (f"grading scheme {got}" if got else "Canvas's default grading scheme"
+            if got == 0 else "no grading scheme")
+    want = ("no grading scheme" if standard_id is None
+            else "its default scheme" if standard_id == 0 else f"scheme {standard_id}")
     return False, (
-        f"Canvas kept {kept} instead of scheme {standard_id}. Either that scheme "
-        f"isn't one this course can use (Canvas -> Settings -> Grading Schemes lists "
-        f"them), or the account lets only admins change it. The local file is unchanged.")
+        f"Canvas kept {kept} instead of {want}. Either that scheme isn't one this course "
+        f"can use (Canvas -> Settings -> Grading Schemes lists them), or the account lets "
+        f"only admins change it. The local file is unchanged.")
 
 
 def _push_late_policy(lp: dict) -> tuple:
@@ -1094,6 +1113,15 @@ def cmd_init(discard_local: bool = False) -> None:
             p = Path(m["filepath"])
             if p.exists() and _file_hash(p) != m.get("hash"):
                 _unsaved.append(m["filepath"])
+    # The course settings: late policy, dates, grading scheme not yet sent (#949).
+    _course_file = COURSE_DIR / "_course.json"
+    try:
+        if _course_file.exists() and (
+                _course_pushable_hash(_course_file) != index_check.get("course_hash")
+                or scheme_changed(_course_file, index_check)):
+            _unsaved.append(str(_course_file))
+    except (OSError, ValueError):
+        pass
     if _unsaved:
         print(f"WARNING: {len(_unsaved)} local file(s) have unpushed changes that will be overwritten:")
         for fp in _unsaved:
@@ -2804,7 +2832,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     used: set = set()  # --overwrite paths that matched an item
     # Not tried: changed in Canvas / Canvas couldn't be checked; and sent unchecked.
     run: dict = {"changed": [], "not_checked": [], "unchecked": [], "frame_only": [],
-                 "failed": []}
+                 "failed": [], "unsure": []}
 
     index = _load_index()
     files = index.get("files", {})
@@ -2899,13 +2927,16 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     print(f"    {'OK (' + msg + ')' if dates_ok else 'NOT APPLIED: ' + msg}")
                 ok = ok and dates_ok
             if scheme:
+                scheme_ok: Optional[bool]
                 try:
                     scheme_ok, msg = _push_course_scheme(data.get("grading_standard_id"))
                 except _cr.requests.RequestException as exc:
                     scheme_ok, msg = False, (f"Canvas didn't answer ({type(exc).__name__}); "
                                              f"not done, safe to run again")
-                print(f"    {'OK (' + msg + ')' if scheme_ok else 'NOT APPLIED: ' + msg}")
-                ok = ok and scheme_ok
+                print(f"    {'OK (' + msg + ')' if scheme_ok else 'Unsure: ' + msg if scheme_ok is None else 'NOT APPLIED: ' + msg}")
+                if scheme_ok is None:
+                    run["unsure"].append(str(course_path))
+                ok = ok and bool(scheme_ok)
             if ok:
                 # Only advance the hash when EVERYTHING round-tripped. Advancing it
                 # after a partial push is what made a discarded edit look clean (#182).
@@ -2914,7 +2945,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 index["course"] = {**(index.get("course") or {}), **data}
                 pushed_course_level.append("Course")
             else:
-                run["failed"].append(str(course_path))  # not "all files match Canvas"
+                if str(course_path) not in run["unsure"]:  # not "all files match Canvas"
+                    run["failed"].append(str(course_path))
                 print("    (course_hash NOT advanced — --status will keep showing "
                       "this as modified until it applies)")
             _save_index(index)
@@ -2970,7 +3002,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     if not push_candidates:
         if pushed_course_level or not (run["changed"] or run["not_checked"]
-                                       or run["failed"]):
+                                       or run["failed"] or run["unsure"]):
             print(_push_summary(pushed_course_level))
         _report_not_tried(run, overwrite, used)
         return

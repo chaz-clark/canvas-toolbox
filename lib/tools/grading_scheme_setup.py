@@ -344,11 +344,24 @@ def course_file(course_id: str) -> tuple[Path, Path] | None:
     return (root, f) if f.is_file() else None
 
 
-def choose_through_course_folder(root: Path, course_json: Path, standard_id: int | None,
+def choose_through_course_folder(root: Path, course_json: Path, course_id: str,
+                                 standard_id: int | None,
                                  allow_enrolled: bool) -> tuple[bool, str]:
     """Write the scheme into the course folder's _course.json, then send it with the
-    course's update, which reads it back (#949). True only when the course folder then
-    records it as Canvas's."""
+    course's update (#949). Only the scheme: if the course settings file has other
+    changes not yet in Canvas, nothing is written or sent, since the instructor's yes
+    was for the scheme. Success is read from Canvas, not from the course folder."""
+    from _sync_state import _course_pushable_hash, scheme_value
+    index_path = root / ".canvas" / "index.json"
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        index = {}
+    if _course_pushable_hash(course_json) != index.get("course_hash"):
+        return False, (f"The course settings file ({course_json}) has other changes not yet "
+                       f"in Canvas (late policy or dates), so the grading scheme wasn't sent "
+                       f"with them. Update those first, or refresh them from Canvas, then "
+                       f"run this again.")
     data = json.loads(course_json.read_text(encoding="utf-8"))
     data["grading_standard_id"] = standard_id
     course_json.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -356,14 +369,24 @@ def choose_through_course_folder(root: Path, course_json: Path, standard_id: int
            "--update", str(course_json.relative_to(root))]
     if allow_enrolled:
         cmd.append("--allow-enrolled")
-    code = subprocess.run(cmd, cwd=root, check=False).returncode
+    subprocess.run(cmd, cwd=root, check=False)
+    after = _get(f"/courses/{course_id}")
+    if not isinstance(after, dict) or not after.get("id"):
+        return False, ("Unsure: the course couldn't be read back, so it isn't known whether "
+                       "Canvas took the grading scheme. Check Canvas -> Settings -> Course "
+                       "Details before running this again.")
+    got = scheme_value(after.get("grading_standard_id"))[1]
+    if got == standard_id:
+        return True, ""
     try:
-        recorded = (json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8"))
-                    .get("course") or {}).get("grading_standard_id")
+        recorded = scheme_value((json.loads(index_path.read_text(encoding="utf-8"))
+                                 .get("course") or {}).get("grading_standard_id"))[1]
     except (OSError, ValueError):
         recorded = None
-    if code == 0 and str(recorded) == str(standard_id):
-        return True, ""
+    if recorded == standard_id:  # nothing was sent: the folder thought Canvas had it
+        return False, (f"Canvas has grading scheme {got}, chosen in Canvas since the course "
+                       f"folder's last refresh, so it was left as it is. Refresh the course "
+                       f"from Canvas, then run this again.")
     return False, ("The course's grading scheme wasn't changed in Canvas; the lines above "
                    f"say why. The choice is in the course folder ({course_json}) for the "
                    "next update.")
@@ -525,7 +548,7 @@ def main() -> int:
             if folder:
                 print(f"  choosing it in the course folder ({folder[1]}) and updating "
                       f"the course:")
-                ok, err = choose_through_course_folder(*folder, standard_id,
+                ok, err = choose_through_course_folder(*folder, course_id, standard_id,
                                                        args.allow_enrolled)
             else:  # outside a course folder: straight to Canvas
                 ok, err = set_course_default(course_id, standard_id)
