@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.41
+- An update no longer replaces course settings someone changed in Canvas since your last refresh: the late policy, the course dates and the grading scheme. It leaves them alone and says so, as it already does for pages and assignments. Refresh the course settings from Canvas, or update again with the overwrite option to replace Canvas's. Settings Canvas already has aren't sent again.
+
 ## 2.42.40
 - A refresh no longer removes the course folder's copy of something Canvas still has. If Canvas doesn't give the course's modules, or the connection drops while reading them, the refresh stops and leaves the course folder as it was. If Canvas doesn't give one item, its copy is kept as it was and the refresh lists it.
 
