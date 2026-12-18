@@ -3,7 +3,7 @@
 peer_review_setup.py — create a peer-reviewed assignment with a rating rubric (#331).
 
 WHY THIS EXISTS
-  `canvas_sync` assignment JSON has no peer-review fields, and `rubric_recommender
+  `canvas_sync` can't create an assignment with a peer rubric, and `rubric_recommender
   --apply` only attaches rubrics to assignments that already exist. So "students rate
   each other's preparation" — a peer-review assignment plus a structured rubric — had
   to be hand-built in the Canvas UI. This creates ONE assignment (unpublished) with
@@ -13,7 +13,9 @@ WHY THIS EXISTS
 WHAT IT DELIBERATELY DOES NOT DO
   - Publish. The assignment is created unpublished; publishing is student-facing.
   - Edit an existing assignment. A same-titled assignment is reported, never changed
-    (Canvas peer-review settings interact with existing submissions and reviews).
+    (Canvas peer-review settings interact with existing submissions and reviews). Its
+    peer-review settings are in its file in the course folder (#979): change them
+    there and update Canvas.
   - Grade with the peer rubric. `use_for_grading` is always false.
 
 LIVE COURSES (students enrolled)
@@ -442,8 +444,9 @@ def main() -> int:
                   f"and differs:")
             for d in diffs:
                 print(f"    - {d}")
-            print("  This tool never edits an existing assignment. Change it in Canvas "
-                  "or use a different --title.")
+            print("  This tool never edits an existing assignment. Change its peer-review "
+                  "settings in its file in the course folder and update Canvas, or use a "
+                  "different --title.")
             return 1
         if has_rubric(existing):
             print(f"\n  already set up (id {aid}) — nothing to do")

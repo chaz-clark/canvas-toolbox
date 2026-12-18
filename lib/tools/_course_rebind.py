@@ -175,6 +175,7 @@ def apply_rebind(index: dict, plan: dict, new_course_id: str) -> dict:
         # the refresh's file hash instead, and an update says when they don't match.
         entry.pop("canvas_hash", None)
         entry.pop("sidecar_canvas_hash", None)
+        entry.pop("peer_review_recorded", None)  # canvas_sync._PEER_MARK (#979)
     for key in ("homepage", "syllabus"):
         if isinstance(out.get(key), dict):
             out[key].pop("canvas_hash", None)

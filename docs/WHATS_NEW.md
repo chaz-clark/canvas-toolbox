@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.47
+- A peer-reviewed assignment's settings are now in its file in your course folder: whether peer review is on, how many reviews each student gets, whether they're anonymous, and when reviews are assigned. Change them there and update Canvas like anything else. To turn peer review on for an existing text entry or file upload assignment, add it to the file; to turn it off, set it to off there. Setting up a new peer-review assignment, pairing students, and a graded discussion's peer review work as before.
+
 ## 2.42.46
 - When you regrade, the toolkit again recognizes its own earlier comment instead of asking you to acknowledge it as someone else's. A note at the top of the class list file was being read as names, so "AI" was blanked out of the comment's AI-drafted note.
 
