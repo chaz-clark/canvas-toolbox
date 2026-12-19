@@ -94,7 +94,7 @@ A Classic Quiz's questions, in a file beside the quiz's own file in the course f
 _Avoid_: Question sidecar, quiz JSON
 
 **Bank file**:
-A Classic question bank in the course folder, as Canvas's own export of it (`question_banks/<bank>.bank.xml`), which the instructor edits. A refresh writes it only when asked for banks (`--pull-banks`), for the banks this course owns that its quizzes draw from. A bank file edited since that refresh, or written by hand, is kept unless the instructor asks for Canvas's (#1002). Not the per-question search copies `question_bank_find --save` writes beside it.
+A Classic question bank in the course folder, as Canvas's own export of it (`question_banks/<bank>.bank.xml`), which the instructor edits. A refresh writes it only when asked for banks (`--pull-banks`), for the banks this course owns that its quizzes draw from. A bank file edited since that refresh, or written by hand, is kept unless the instructor asks for Canvas's. An update sends an edited bank file as a new bank with the same name, moves the quizzes to it, and leaves the old bank to delete once taken quizzes are saved (#1002). Not the per-question search copies `question_bank_find --save` writes beside it.
 _Avoid_: Bank export, QTI file
 
 ### Changing Canvas

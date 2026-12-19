@@ -38,6 +38,22 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
   - **Tests:** a test shows each tag surviving the scrub with the default header.
 
 ### Added
+- **An update sends an edited question bank file (2.42.55, #1002 ticket "bank b", #914).**
+  - **The steps (spec steps 1–7):**
+    - Check that the file reads as one bank.
+    - Export the bank now and stop if it changed in Canvas since the refresh (`--overwrite <file>` replaces it).
+    - Import the file as a new bank with the same name and new import keys (`question_bank_update.package_with`).
+    - Read it back question by question: Canvas's export of the new bank must match the file. Import keys, the source course, a lone wrapping `<p>`, spacing between tags, and `1` vs `1.0` are ignored.
+    - Move each quiz group and rebuild the quiz, or name it for Save (decision 3).
+    - Record the new bank and write Canvas's version into the file.
+    - A stopped run is picked up by the next update, which finds the copy it imported.
+  - **`question_bank_update`:** its run takes the package and the read-back as inputs (`_apply(build=, check=)`), so both paths share the import, move, rebuild and done / not done / unsure report. It refuses a bank the course folder keeps.
+  - **Status and the update reminder** now count an edited bank file as a change an update sends.
+  - **L56:** a re-imported bank exports its whole-number points as decimals (found live; every question first read as different, and no quiz was moved).
+  - **Tried on a local Canvas:** a fake 105-question bank drawn on by a fake quiz students had taken.
+    - **First run:** it stopped at the read-back (the `1.0` finding) before moving any quiz.
+    - **The next update:** it reused that import, moved the quiz's group, named the quiz for Save (it has submissions), and listed the old bank to delete.
+    - **After it:** status was clean.
 - **A refresh writes each Classic question bank's file, when asked (2.42.54, #1002 ticket "bank a", #914).**
   - **`canvas_sync --pull-banks`** exports each bank this course owns that one of its Classic Quizzes draws from. It writes the bank's QTI file as `canvas-copy/question_banks/<bank>.bank.xml`, keeps the whole export in `.canvas/question_banks/`, and records the bank in the index (`question_banks`). An everyday refresh leaves banks alone (decision 2).
   - **Kept, never overwritten:** a bank file edited since the last refresh, or one written by hand whose questions differ from Canvas's (import keys and the course aside). `--pull <file>.bank.xml` takes Canvas's version.

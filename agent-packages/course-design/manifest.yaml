@@ -237,7 +237,7 @@ tools:
   summary: "Fixes text in a question bank by importing a corrected copy and moving the quizzes drawing from it to the copy."
   skill: course-build
   canvas_route: direct
-  canvas_route_why: "An update from the course folder doesn't send question banks, and Canvas changes a bank's questions only through an import."
+  canvas_route_why: "For a bank the course folder doesn't keep; a kept bank is fixed in its file and sent by an update, and this tool refuses it (#1002)."
 - id: assign-to-dates
   command: lib/tools/assign_to_dates.py
   effect: canvas_content_write

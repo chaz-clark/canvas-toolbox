@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.55
+- You can now fix a question bank in its file in your course folder and update Canvas from it. Canvas can't change a bank's questions in place, so the update adds the fixed bank as a new bank with the same name and moves your quizzes to it. A quiz no student has taken gets the fix right away. One students have taken is listed for you to open in Canvas and click Save. The old bank stays until then, and the update tells you when it's safe to delete.
+
 ## 2.42.54
 - Your course folder can now hold the Classic question banks your quizzes draw from, one file per bank. Ask for a refresh of the banks to get them. An everyday refresh leaves them alone, since Canvas takes a while to export each one. Edits you make in a bank file are kept, and a bank from another course or your account is named but not copied. Sending a bank file back to Canvas comes next.
 

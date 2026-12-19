@@ -43,11 +43,13 @@ from __future__ import annotations
 import argparse
 import html
 import io
+import json
 import re
 import sys
 import time
 import uuid
 import zipfile
+from pathlib import Path
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape as _xml_escape
 from xml.sax.saxutils import unescape as _xml_unescape
@@ -248,6 +250,27 @@ def corrected_package(data: bytes, term: str, new: str, expect_questions: int) -
     and an import updates a bank already holding that key. Without new keys, fixing the
     same bank twice would change the first run's copy, which quizzes draw from."""
     src = zipfile.ZipFile(io.BytesIO(data))
+    name = _the_bank(src)
+    fixed, _n, items = edit_bank_xml(src.read(name).decode("utf-8"), term, new)
+    if items != expect_questions:
+        raise Stop(f'"{term}" was replaced in {items} question(s) of the exported bank, but '
+                   f"it's in {expect_questions} of the bank's questions, so nothing was "
+                   "imported. A question's text may be stored differently in the export.")
+    return _rekeyed(src, name, fixed)
+
+
+def package_with(data: bytes, xml: str) -> bytes:
+    """Canvas's export of the bank with its bank file replaced by `xml` (a course
+    folder's bank file, #1002) and new import keys; the same checks as above."""
+    src = zipfile.ZipFile(io.BytesIO(data))
+    name = _the_bank(src)
+    if xml.count("<objectbank") != 1:
+        raise Stop("The bank file doesn't hold exactly one bank, so nothing was imported.")
+    return _rekeyed(src, name, xml)
+
+
+def _the_bank(src: zipfile.ZipFile) -> str:
+    """The export's one bank file; stops if it holds anything else."""
     names = [n for n in src.namelist() if not n.endswith("/")]
     banks = [n for n in names if n.startswith("non_cc_assessments/") and n.endswith(".qti")]
     other = [n for n in names if n not in banks and n != "imsmanifest.xml"
@@ -256,14 +279,13 @@ def corrected_package(data: bytes, term: str, new: str, expect_questions: int) -
         raise Stop("Canvas's export held more than the one bank"
                    f"{' (' + ', '.join(other[:3]) + ')' if other else ''}, so nothing was "
                    "imported.")
-    xml = src.read(banks[0]).decode("utf-8")
-    if "<objectbank" not in xml:
+    if "<objectbank" not in src.read(banks[0]).decode("utf-8"):
         raise Stop("Canvas's export of the bank has no bank in it, so nothing was imported.")
-    fixed, _n, items = edit_bank_xml(xml, term, new)
-    if items != expect_questions:
-        raise Stop(f'"{term}" was replaced in {items} question(s) of the exported bank, but '
-                   f"it's in {expect_questions} of the bank's questions, so nothing was "
-                   "imported. A question's text may be stored differently in the export.")
+    return banks[0]
+
+
+def _rekeyed(src: zipfile.ZipFile, name: str, fixed: str) -> bytes:
+    """The export with `fixed` as its bank file, under new import keys."""
     keys = {k: "g" + uuid.uuid4().hex for k in _KEY.findall(fixed)}
     pattern = re.compile("|".join(map(re.escape, sorted(keys, key=len, reverse=True))))
 
@@ -272,7 +294,7 @@ def corrected_package(data: bytes, term: str, new: str, expect_questions: int) -
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for info in src.infolist():
-            if info.filename == banks[0]:
+            if info.filename == name:
                 z.writestr(zipfile.ZipInfo(rekey(info.filename), info.date_time),
                            rekey(fixed).encode("utf-8"), zipfile.ZIP_DEFLATED)
             elif info.filename == "imsmanifest.xml":
@@ -547,6 +569,18 @@ def _why(e: Exception) -> str:
     return f"Canvas answered in a way this tool doesn't expect ({type(e).__name__}: {e})"
 
 
+def _kept_by_course_folder(bank_id: int) -> str | None:
+    """The course folder's file for this bank, if a refresh keeps one (#1002)."""
+    try:
+        index = json.loads(Path(".canvas/index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    for fp, m in (index.get("question_banks") or {}).items():
+        if isinstance(m, dict) and m.get("canvas_bank_id") == bank_id:
+            return fp
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -570,6 +604,12 @@ def main(argv: list[str] | None = None) -> int:
         print("⛔ Give the text to replace as a student reads it, without HTML tags or "
               "codes like &nbsp;. To change a link, give its address (old.csv → new.csv).",
               file=sys.stderr)
+        return 2
+    kept = _kept_by_course_folder(args.bank_id)
+    if kept:
+        print(f"⛔ This course folder keeps that bank in a file ({kept}), so it isn't changed "
+              "here: the file would no longer match Canvas. Make the change in that file "
+              "and update Canvas from it.", file=sys.stderr)
         return 2
     tok, env_cid, base = _env_canvas()
     cid = args.course_id or env_cid
@@ -611,11 +651,21 @@ def main(argv: list[str] | None = None) -> int:
     if not args.apply:
         print("\nNothing was changed. Run again with --apply to do this.")
         return 0
-    return _apply(p, api, base, cid, headers, term, new)
+    banks_url = f"{base}/api/v1/question_banks"
+    return _apply(
+        p, api, base, cid, headers,
+        build=lambda: corrected_package(export_bank(api, headers, bank["id"]), term, new,
+                                        len(p["hits"])),
+        check=lambda nb: [qbf._name(q) for q in unmatched(
+            p["questions"], qbf._get_all(f"{banks_url}/{nb['id']}/questions", headers),
+            term, new)])
 
 
-def _apply(p: dict, api: str, base: str, cid: str, headers: dict, term: str,
-           new: str) -> int:
+def _apply(p: dict, api: str, base: str, cid: str, headers: dict, build, check) -> int:
+    """Import the bank `build()` makes, check it with `check(new bank)` (the names of
+    questions that don't read as expected), move the quizzes and rebuild them. Shared
+    by this tool and a course folder's bank file (#1002); `p["new_bank"]` is set once
+    the new bank is in Canvas and read back."""
     bank = p["bank"]
     banks_url = f"{base}/api/v1/question_banks"
     done: list[str] = []
@@ -632,8 +682,7 @@ def _apply(p: dict, api: str, base: str, cid: str, headers: dict, term: str,
         else:
             before = {b["id"] for b in qbf._get_all(
                 banks_url, headers, {"context_type": "Course", "context_id": cid})}
-            data = corrected_package(export_bank(api, headers, bank["id"]), term, new,
-                                     len(p["hits"]))
+            data = build()
             unsure = (f'Canvas may still finish importing the corrected bank as a new bank '
                       f'named "{bank.get("title")}". Look in the course\'s question banks: '
                       f"{base}/courses/{cid}/question_banks")
@@ -650,14 +699,14 @@ def _apply(p: dict, api: str, base: str, cid: str, headers: dict, term: str,
                         f"({qbf.bank_link(nb, base, cid)}).")
             for i in issues:
                 done.append(f"  Canvas said about the import: {i}")
-            new_qs = qbf._get_all(f"{banks_url}/{nb['id']}/questions", headers)
-            missing = unmatched(p["questions"], new_qs, term, new)
+            missing = check(nb)
             if missing:
                 raise Stop("The new bank doesn't read as expected for: "
-                           + ", ".join(f'"{qbf._name(q)}"' for q in missing)
+                           + ", ".join(f'"{n}"' for n in missing)
                            + ". No quiz was moved; delete the new bank in Canvas "
                            f"({qbf.bank_link(nb, base, cid)}) once you've looked.")
         ready = True
+        p["new_bank"] = nb
         for qz in list(left):
             current = qz
             link = f"{base}/courses/{cid}/quizzes/{qz['id']}/edit"
