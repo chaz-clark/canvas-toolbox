@@ -203,8 +203,16 @@ class _Bank:
 
         def apply(p, api, base, cid, headers, build, check):
             self.applied.append(p)
+            if self.fail == "unsure":
+                p["unsure"] = "Canvas may still finish importing (fake)."
+                return 1
+            if self.fail == "hidden":
+                p["to_save"] = [{"id": 2, "title": "Taken (fake)"}]
+                p["left_unpublished"] = ({"id": 1}, "Quiz (fake) may be unpublished (fake).")
+                return 1
             if self.fail:
                 return 1
+            p["to_save"] = [{"id": 2, "title": "Taken (fake)"}]
             data = build()
             self.exports[30] = data                               # Canvas imports it as-is
             assert not check({"id": 30})
@@ -231,14 +239,14 @@ def _kept(folder, text="Pick the fake answer."):
 
 
 def _run():
-    return {"changed": [], "failed": []}
+    return {"changed": [], "failed": [], "not_checked": [], "unsure": []}
 
 
 def test_an_edited_bank_file_is_imported_and_the_file_becomes_canvas_s(folder, monkeypatch):
     canvas = _Bank(monkeypatch, folder)
     index, fp = _kept(folder)
     Path(fp).write_text(_qti(text="Fixed (fake)."))
-    assert cs._push_bank(index, fp, [], set(), _run()) is True
+    assert cs._send_bank(index, fp, [], set(), _run()) is True
     assert [q["id"] for q in canvas.applied[0]["quizzes"]] == [1]
     rec = index["question_banks"][fp]
     assert rec["canvas_bank_id"] == 30 and rec["hash"] == cs._file_hash(Path(fp))
@@ -250,19 +258,20 @@ def test_a_bank_changed_in_canvas_isn_t_replaced_unless_asked(folder, monkeypatc
     index, fp = _kept(folder)
     Path(fp).write_text(_qti(text="Fixed (fake)."))
     run = _run()
-    assert cs._push_bank(index, fp, [], set(), run) is False
+    assert cs._send_bank(index, fp, [], set(), run) is False
     assert run["changed"] == [fp] and not canvas.applied
     assert "changed in Canvas since your last refresh" in capsys.readouterr().out
     used: set = set()
-    assert cs._push_bank(index, fp, [fp], used, _run()) is True and used == {fp}
+    assert cs._send_bank(index, fp, [fp], used, _run()) is True and used == {fp}
 
 
 def test_a_file_canvas_already_has_sends_nothing(folder, monkeypatch, capsys):
     canvas = _Bank(monkeypatch, folder)
     index, fp = _kept(folder)
     Path(fp).write_text(_qti(text="&lt;p&gt;Pick the fake answer.&lt;/p&gt;"))
-    assert cs._push_bank(index, fp, [], set(), _run()) is True
+    assert cs._send_bank(index, fp, [], set(), _run()) is False  # nothing sent
     assert not canvas.applied and "Canvas already has this bank" in capsys.readouterr().out
+    assert not cs._banks_changed(index)
 
 
 def test_a_file_that_isn_t_a_bank_isn_t_sent(folder, monkeypatch, capsys):
@@ -270,7 +279,7 @@ def test_a_file_that_isn_t_a_bank_isn_t_sent(folder, monkeypatch, capsys):
     index, fp = _kept(folder)
     Path(fp).write_text("<questestinterop><objectbank>")
     run = _run()
-    assert cs._push_bank(index, fp, [], set(), run) is False
+    assert cs._send_bank(index, fp, [], set(), run) is False
     assert run["invalid"] == [fp] and not canvas.applied
 
 
@@ -279,7 +288,7 @@ def test_a_stopped_run_is_failed_and_the_file_waits(folder, monkeypatch):
     index, fp = _kept(folder)
     Path(fp).write_text(_qti(text="Fixed (fake)."))
     run = _run()
-    assert cs._push_bank(index, fp, [], set(), run) is False
+    assert cs._send_bank(index, fp, [], set(), run) is False
     assert run["failed"] == [fp] and cs._banks_changed(index) == [fp]
 
 
@@ -296,3 +305,86 @@ def test_the_bank_tool_refuses_a_bank_the_course_folder_keeps(folder, capsys):
     Path(".canvas/index.json").write_text(json.dumps(index))
     assert qbu.main(["--bank-id", "15", "--find", "a", "--replace-with", "b"]) == 2
     assert "keeps that bank in a file" in capsys.readouterr().err
+
+
+def test_a_run_cut_off_while_importing_is_unsure_not_failed(folder, monkeypatch):
+    """Review: "Unsure" from the run is reported as unsure, not as not done."""
+    _Bank(monkeypatch, folder, fail="unsure")
+    index, fp = _kept(folder)
+    Path(fp).write_text(_qti(text="Fixed (fake)."))
+    run = _run()
+    assert cs._send_bank(index, fp, [], set(), run) is False
+    assert run["unsure"] == [fp] and not run["failed"]
+
+
+def test_canvas_unreadable_before_sending_is_not_checked(folder, monkeypatch):
+    _Bank(monkeypatch, folder)
+    monkeypatch.setattr(qbu, "export_bank", lambda *a: (_ for _ in ()).throw(
+        qbu.requests.ConnectionError("down")))
+    index, fp = _kept(folder)
+    Path(fp).write_text(_qti(text="Fixed (fake)."))
+    run = _run()
+    assert cs._send_bank(index, fp, [], set(), run) is False
+    assert run["not_checked"] == [fp] and not run["failed"]
+
+
+def test_a_renamed_bank_isn_t_imported(folder, monkeypatch, capsys):
+    """Review: a new name would import a bank no later update finds."""
+    canvas = _Bank(monkeypatch, folder)
+    index, fp = _kept(folder)
+    Path(fp).write_text(_qti(text="Fixed (fake).", title="Renamed (fake)"))
+    run = _run()
+    assert cs._send_bank(index, fp, [], set(), run) is False
+    assert run["invalid"] == [fp] and not canvas.applied
+    assert "doesn't rename a bank" in capsys.readouterr().out
+
+
+def test_taken_quizzes_and_a_hidden_quiz_reach_the_end_of_the_update(folder, monkeypatch):
+    _Bank(monkeypatch, folder, fail="hidden")
+    index, fp = _kept(folder)
+    Path(fp).write_text(_qti(text="Fixed (fake)."))
+    run = _run()
+    cs._send_bank(index, fp, [], set(), run)
+    assert run["needs_save"] == [f"Taken (fake) (bank file {fp})"]
+    assert run["left_unpublished"] == ["Quiz (fake) may be unpublished (fake)."]
+    assert index["question_banks"][fp][cs._HIDDEN_MARK]["quiz_id"] == 1
+
+
+def test_old_banks_are_kept_listed_across_updates(folder, monkeypatch, capsys):
+    canvas = _Bank(monkeypatch, folder)
+    index, fp = _kept(folder)
+    Path(fp).write_text(_qti(text="Fixed (fake)."))
+    cs._send_bank(index, fp, [], set(), _run())
+    assert index["question_banks"][fp]["old_bank_ids"] == [15]
+    # a second fix: the bank is now 30, Canvas exports it, and the import makes 31
+    canvas.exports[30] = _export(Path(fp).read_text())
+    monkeypatch.setattr(qbu, "_call", lambda m, url, h, **k: _Reply(
+        {"id": 30, "title": "Bank (fake)", "context_id": 29}))
+    def apply(p, api, base, cid, headers, build, check):
+        canvas.exports[31] = build()
+        assert not check({"id": 31})
+        p["new_bank"] = {"id": 31, "title": "Bank (fake)"}
+        return 0
+    monkeypatch.setattr(qbu, "_apply", apply)
+    Path(fp).write_text(_qti(text="Fixed again (fake)."))
+    assert cs._send_bank(index, fp, [], set(), _run()) is True
+    assert index["question_banks"][fp]["old_bank_ids"] == [15, 30]
+    assert "Old banks from earlier updates" in capsys.readouterr().out
+
+
+def test_a_failed_read_back_after_moving_is_unsure(folder, monkeypatch, capsys):
+    """Review: an earlier copy re-read after the quizzes moved mustn't crash the update."""
+    _Bank(monkeypatch, folder)
+    index, fp = _kept(folder)
+    Path(fp).write_text(_qti(text="Fixed (fake)."))
+    def apply(p, api, base, cid, headers, build, check):
+        p["new_bank"] = {"id": 40, "title": "Bank (fake)"}      # an earlier copy, used
+        return 0
+    monkeypatch.setattr(qbu, "_apply", apply)
+    real = qbu.export_bank
+    monkeypatch.setattr(qbu, "export_bank", lambda api, h, bid: (
+        _ for _ in ()).throw(qbu.requests.ConnectionError("down")) if bid == 40 else real(api, h, bid))
+    run = _run()
+    assert cs._send_bank(index, fp, [], set(), run) is False
+    assert run["unsure"] == [fp] and cs._banks_changed(index) == [fp]
+    assert "The next update finishes it" in capsys.readouterr().out

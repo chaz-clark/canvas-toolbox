@@ -49,7 +49,6 @@ import sys
 import time
 import uuid
 import zipfile
-from pathlib import Path
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape as _xml_escape
 from xml.sax.saxutils import unescape as _xml_unescape
@@ -65,6 +64,7 @@ except ImportError:  # pragma: no cover
 
 import _canvas_retry as _cr
 import question_bank_find as qbf
+from _sync_state import INDEX_PATH  # the course folder's index (#1002)
 import _quiz_rebuild  # unpublish and publish, shared with canvas_sync (#996)
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 from canvas_course_guard import enforce as guard_enforce
@@ -572,7 +572,7 @@ def _why(e: Exception) -> str:
 def _kept_by_course_folder(bank_id: int) -> str | None:
     """The course folder's file for this bank, if a refresh keeps one (#1002)."""
     try:
-        index = json.loads(Path(".canvas/index.json").read_text(encoding="utf-8"))
+        index = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     for fp, m in (index.get("question_banks") or {}).items():
@@ -670,6 +670,7 @@ def _apply(p: dict, api: str, base: str, cid: str, headers: dict, build, check) 
     banks_url = f"{base}/api/v1/question_banks"
     done: list[str] = []
     to_save: list[dict] = []
+    p["to_save"] = to_save  # for a caller's own end-of-run list (#1002)
     left = p["quizzes"] + p["already"]  # not yet finished
     unsure = ""     # what may or may not have happened, if the run stops now
     current: dict | None = None  # the quiz being moved
@@ -728,11 +729,13 @@ def _apply(p: dict, api: str, base: str, cid: str, headers: dict, build, check) 
     except Exception as e:  # noqa: BLE001 - every stop is reported: done, unsure, not done
         if isinstance(e, LeftUnpublished):
             print(f"\n⛔ {e}")
+            p["left_unpublished"] = (current, str(e))
         print("\nDone:" if done else "\nNothing was done.")
         for d in done:
             print(f"  {d}")
         if unsure:
             print(f"Unsure: {unsure}")
+            p["unsure"] = unsure
         rest = [qz for qz in left if qz is not current or not unsure]
         if rest:
             print("Not done: " + ", ".join(f'quiz "{qz.get("title")}"' for qz in rest))

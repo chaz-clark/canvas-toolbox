@@ -49,6 +49,15 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
     - A stopped run is picked up by the next update, which finds the copy it imported.
   - **`question_bank_update`:** its run takes the package and the read-back as inputs (`_apply(build=, check=)`), so both paths share the import, move, rebuild and done / not done / unsure report. It refuses a bank the course folder keeps.
   - **Status and the update reminder** now count an edited bank file as a change an update sends.
+  - **Review fixes:**
+    - A bank file whose bank name differs from Canvas's is refused, since a new name would import a bank no later update finds.
+    - Taken quizzes reach the end-of-update Save list.
+    - A quiz left unpublished is marked on the bank's record and said first on every update until it's published again.
+    - A failed read-back after the quizzes moved is Unsure (the next update finishes it), not a crash.
+    - Every old bank stays listed until it's deleted.
+    - "Canvas already has this bank" isn't counted as sent.
+    - A read before anything is sent is "not checked", and an unsure import is "unsure".
+    - The function is named `_send_bank`, and the tool reuses the index path.
   - **L56:** a re-imported bank exports its whole-number points as decimals (found live; every question first read as different, and no quiz was moved).
   - **Tried on a local Canvas:** a fake 105-question bank drawn on by a fake quiz students had taken.
     - **First run:** it stopped at the read-back (the `1.0` finding) before moving any quiz.
