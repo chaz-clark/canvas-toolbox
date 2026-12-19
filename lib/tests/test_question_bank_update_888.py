@@ -380,7 +380,8 @@ def test_a_stop_partway_says_what_was_done_what_is_unsure_and_what_was_not(canva
                 "groups": [{"assessment_question_bank_id": 7}]} for i in (5, 6)]
     earlier = {"id": 8, "title": "Fake Bank", "context_type": "Course", "context_id": 1}
     code = qbu._apply(_p(quizzes, earlier), API, "https://c.invalid", "1", {},
-                      "old.csv", "new.csv")
+                      build=lambda: pytest.fail("imported again"),
+                      check=lambda nb: pytest.fail("checked again"))
     out = capsys.readouterr().out
     assert code == 1
     assert 'Removed the old group "A" from quiz "Quiz 5"' in out

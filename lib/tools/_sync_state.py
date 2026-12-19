@@ -194,6 +194,9 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
         qp = meta.get("questions_path") if isinstance(meta, dict) else None
         if qp and Path(qp).exists() and _file_hash(Path(qp)) != meta.get("questions_hash"):
             changes.append(("Quiz questions", qp))
+    for fp, meta in (index.get("question_banks") or {}).items():  # #1002: a bank file
+        if Path(fp).exists() and _file_hash(Path(fp)) != meta.get("hash"):
+            changes.append(("Question bank", fp))
 
     return changes
 

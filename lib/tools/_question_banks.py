@@ -8,6 +8,7 @@ same way each time, so comparing two exports says whether the bank changed in Ca
 """
 from __future__ import annotations
 
+import html
 import io
 import re
 import zipfile
@@ -41,11 +42,53 @@ def bank_xml(export: bytes) -> str:
     return xml
 
 
+_ITEM = re.compile(r"<item\b[^>]*>.*?</item>", re.S)
+_ITEM_TITLE = re.compile(r'<item\b[^>]*?\btitle="([^"]*)"')
+_MATTEXT = re.compile(r"(<mattext\b[^>]*>)(.*?)(</mattext>)", re.S)
+# A setting's number: Canvas's import writes points of 1 back as 1.0 (local Canvas,
+# 2026-12-18), so numbers are compared as numbers.
+_NUMBER = re.compile(r"(<fieldentry>)(-?\d+(?:\.\d+)?)(</fieldentry>)")
+
+
+def _shown(text: str) -> str:
+    """A text as a student reads it: entities decoded, spacing between tags and a lone
+    wrapping <div>/<p> ignored (Canvas's import drops a lone <p>, L56)."""
+    s = html.unescape(html.unescape(text)).replace("\xa0", " ").replace("\r\n", "\n")
+    s = re.sub(r">\s+<", "><", s).strip()
+    while True:
+        m = re.fullmatch(r"<(div|p)>(.*)</\1>", s, re.S)
+        if not m or re.search(rf"</?{m.group(1)}\b", m.group(2)):
+            return s
+        s = m.group(2).strip()
+
+
+def _items(xml: str) -> list[tuple[str, str]]:
+    """(title, the question as compared) for each question in the bank file."""
+    out = []
+    for item in _ITEM.findall(_CONTEXT.sub(r"\1", _IDENT.sub('ident=""', xml))):
+        t = _ITEM_TITLE.search(item)
+        body = _MATTEXT.sub(lambda m: m.group(1) + _shown(m.group(2)) + m.group(3), item)
+        body = _NUMBER.sub(lambda m: f"{m.group(1)}{float(m.group(2))!r}{m.group(3)}", body)
+        out.append((html.unescape(t.group(1)) if t else "?", re.sub(r">\s+<", "><", body)))
+    return out
+
+
+def differing(mine: str, canvas: str) -> list[str]:
+    """The titles of the questions in `mine` that `canvas` doesn't hold the same, in the
+    same place; empty when every question matches. Import keys and the course exported
+    from are ignored, so are a lone wrapping <p> and spacing between tags."""
+    a, b = _items(mine), _items(canvas)
+    out = [t for (t, x), (_u, y) in zip(a, b) if x != y]
+    if len(a) != len(b):
+        out.append(f"{abs(len(a) - len(b))} question(s) {'more' if len(a) > len(b) else 'fewer'}"
+                   " than Canvas's")
+    return out
+
+
 def same_bank(a: str, b: str) -> bool:
-    """The same questions, apart from import keys and the course exported from."""
-    def norm(x: str) -> str:
-        return _CONTEXT.sub(r"\1", _IDENT.sub('ident=""', x)).strip()
-    return norm(a) == norm(b)
+    """The same questions, apart from import keys, the course exported from, and how a
+    text is wrapped and spaced."""
+    return not differing(a, b) and title(a) == title(b)
 
 
 def title(xml: str) -> str | None:

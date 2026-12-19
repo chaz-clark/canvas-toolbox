@@ -1653,6 +1653,143 @@ def cmd_pull_banks(only: Optional[Path] = None) -> int:
     return 1 if failed else 0
 
 
+def _send_bank(index: dict, fp: str, overwrite: list, used: set, run: dict) -> bool:
+    """Send an edited bank file (#1002 "bank b"). No API changes a bank's question
+    (L56), so the file is imported as a new bank with the same name, read back question
+    by question, and each quiz drawing from the old bank is moved to it and rebuilt or
+    named for Save (question_bank_update's steps). The old banks stay, listed to delete
+    once their quizzes are saved (decision 3). True when something was sent and every
+    step landed."""
+    import xml.etree.ElementTree as ET
+
+    import question_bank_find as _qbf
+    import question_bank_update as _qbu
+    rec = index["question_banks"][fp]
+    print(f"  [Question bank] {fp}")
+    try:
+        mine = Path(fp).read_text(encoding="utf-8")
+        ET.fromstring(mine)
+        if mine.count("<objectbank") != 1:
+            raise ValueError("it doesn't hold exactly one bank")
+    except (OSError, ValueError, ET.ParseError) as exc:
+        print(f"    Not tried: the file can't be read as a bank ({exc}). Fix it, or take "
+              f"Canvas's version by refreshing it (--pull {fp}).")
+        run.setdefault("invalid", []).append(fp)
+        return False
+    cid, base = str(CANVAS_COURSE_ID), CANVAS_BASE_URL
+    api, headers = f"{base}/api/v1/courses/{cid}", {"Authorization": f"Bearer {CANVAS_API_TOKEN}"}
+    banks_url = f"{base}/api/v1/question_banks"
+    try:
+        read = _cr.json_of(_qbu._call("GET", f"{banks_url}/{rec['canvas_bank_id']}", headers))
+        bank: dict = read if isinstance(read, dict) else {}
+        if bank.get("workflow_state") == "deleted" or str(bank.get("context_id")) != cid:
+            print("    Not tried: this course no longer has that bank in Canvas. Refresh the "
+                  "banks (--pull-banks) to see which ones its quizzes draw from now.")
+            run["failed"].append(fp)
+            return False
+        print("    Canvas is exporting the bank to check it hasn't changed there, which can "
+              "take a minute...")
+        now_export = _qbu.export_bank(api, headers, int(bank["id"]))
+        now = _qb.bank_xml(now_export)
+        if _qb.title(mine) != _qb.title(now):  # a new name would import a bank never found again
+            print("    Not tried: the bank's name in the file differs from Canvas's, and an "
+                  "update doesn't rename a bank. Rename it in Canvas if you want to, then "
+                  f"refresh that file (--pull {fp}) and make your change again.")
+            run.setdefault("invalid", []).append(fp)
+            return False
+        if _qb.same_bank(mine, now):
+            rec.update(hash=_file_hash(Path(fp)), canvas_hash=_text_hash(now))
+            print("    Canvas already has this bank.")
+            return False  # nothing sent
+        if _text_hash(now) != rec.get("canvas_hash"):
+            forced = False
+            for o in overwrite:
+                if _names(fp, o):
+                    used.add(o)
+                    forced = True
+            if not forced:
+                print("    Not tried: this bank was changed in Canvas since your last "
+                      f"refresh. Refresh it from Canvas (--pull {fp}) and make your change "
+                      f"again, or run the update again with --overwrite {fp} to replace "
+                      "Canvas's version.")
+                run["changed"].append(fp)
+                return False
+            print("    Sending anyway, replacing Canvas's version, as asked (--overwrite).")
+        quizzes, groups_ok = _qbf.read_quizzes(base, headers, cid)
+        if not groups_ok:
+            print("    Not tried: this Canvas doesn't list a quiz's question groups, so the "
+                  "quizzes drawing from the bank can't be found.")
+            run["not_checked"].append(fp)
+            return False
+        earlier = None  # a copy an earlier, stopped update imported
+        for b in _qbf._get_all(banks_url, headers, {"context_type": "Course", "context_id": cid}):
+            if b["id"] != bank["id"] and b.get("title") == bank.get("title") and _qb.same_bank(
+                    mine, _qb.bank_xml(_qbu.export_bank(api, headers, int(b["id"])))):
+                earlier = b
+                break
+    except (_qbu.Stop, _qb.NotOneBank, _cr.requests.RequestException, ValueError) as exc:
+        why = (_cr.why_unread(exc) if isinstance(exc, _cr.requests.RequestException)
+               else str(exc) or type(exc).__name__)
+        print(f"    Not tried: Canvas couldn't be read ({why}), so nothing was sent.")
+        run["not_checked"].append(fp)
+        return False
+
+    def drawing(bid) -> list:
+        return [qz for qz in quizzes if any(g.get("assessment_question_bank_id") == bid
+                                            for g in qz.get("groups") or [])]
+    moving = drawing(bank["id"])
+    p: dict = {"bank": bank, "quizzes": moving, "earlier": earlier,
+              "already": [qz for qz in drawing(earlier["id"]) if qz not in moving] if earlier else []}
+    got: dict = {}
+
+    def check(nb: dict) -> list:
+        got["export"] = _qbu.export_bank(api, headers, int(nb["id"]))
+        got["xml"] = _qb.bank_xml(got["export"])
+        return _qb.differing(mine, got["xml"])
+    rc = _qbu._apply(p, api, base, cid, headers,
+                     build=lambda: _qbu.package_with(now_export, mine), check=check)
+    for qz in p.get("to_save") or []:  # at the end of the run too, with the quizzes' own
+        run.setdefault("needs_save", []).append(f"{qz.get('title')} (bank file {fp})")
+    hidden = p.get("left_unpublished")
+    if hidden:  # said first on every update until it's published again (as 7c's mark)
+        rec[_HIDDEN_MARK] = {"quiz_id": (hidden[0] or {}).get("id"), "message": hidden[1]}
+        run.setdefault("left_unpublished", []).append(hidden[1])
+    if rc != 0:  # the run said what was done, not done and unsure
+        run["unsure" if p.get("unsure") else "failed"].append(fp)
+        return False
+    nb = p["new_bank"]
+    try:
+        if "xml" not in got:  # an earlier copy was used: read it as Canvas has it now
+            if check(nb):
+                raise ValueError("the bank an earlier update imported no longer matches the file")
+    except (_qbu.Stop, _qb.NotOneBank, _cr.requests.RequestException, ValueError) as exc:
+        print(f"    Unsure: the quizzes were moved, but the new bank couldn't be read back to "
+              f"record it ({exc or type(exc).__name__}). The next update finishes it.")
+        run["unsure"].append(fp)
+        return False
+    Path(fp).write_text(got["xml"], encoding="utf-8")  # Canvas's version of the new bank
+    _qb.export_path(Path(fp)).write_bytes(got["export"])
+    olds = [b for b in rec.get("old_bank_ids") or [] if b != nb["id"]]
+    if bank["id"] != nb["id"] and bank["id"] not in olds:
+        olds.append(bank["id"])
+    still = []
+    for b in olds:  # every old bank a taken quiz may still draw from, until it's deleted
+        try:
+            got_b = _cr.json_of(_qbu._call("GET", f"{banks_url}/{b}", headers))
+        except _cr.requests.RequestException:
+            got_b = {"id": b}
+        if isinstance(got_b, dict) and got_b.get("workflow_state") != "deleted":
+            still.append(b)
+    if len(still) > 1:
+        print("    Old banks from earlier updates of this file, to delete once the quizzes "
+              "drawing from them are saved:")
+        for b in still:
+            print(f"      {base}/courses/{cid}/question_banks/{b}")
+    rec.update(canvas_bank_id=nb["id"], title=nb.get("title"), hash=_file_hash(Path(fp)),
+               canvas_hash=_text_hash(got["xml"]), old_bank_ids=still)
+    return True
+
+
 def _banks_changed(index: dict) -> list:
     """Bank files changed in the course folder since the last refresh (#1002)."""
     return [fp for fp, m in (index.get("question_banks") or {}).items()
@@ -3179,13 +3316,6 @@ def cmd_status() -> None:
     changed, missing, special = pending["changed"], pending["missing"], pending["special"]
     unindexed_md = _unindexed_markdown(index)
     _print_stray_questions(index)
-    banks = _banks_changed(index)
-    if banks:  # #1002: an update can't send a bank file yet (ticket "bank b")
-        print(f"Changed, not sent yet ({len(banks)} question bank file(s)): an update "
-              f"can't send a question bank yet (#1002), so these edits wait in the course "
-              f"folder. A refresh of the banks keeps them.")
-        for fp in banks:
-            print(f"  M  {fp}  [Question bank]")
 
     if not changed and not missing and not special:
         if unindexed_md:
@@ -3790,6 +3920,7 @@ def _target_problem(target: str, index: dict) -> Optional[str]:
     items += [m["questions_path"] for m in index.get("files", {}).values()  # #996
               if isinstance(m, dict) and m.get("questions_path")
               and Path(m["questions_path"]).exists()]
+    items += [fp for fp in index.get("question_banks") or {} if Path(fp).exists()]  # #1002
     files = {f for f in items if _names_file(f, target)}
     meta = named.get(target)
     if meta and meta.get("filepath"):
@@ -4045,6 +4176,22 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         if _push_quiz_questions(entry, overwrite, used, run):
             pushed_course_level.append(f"Quiz questions ({entry.get('title')})")
         _save_index(index)
+    for fp in _banks_changed(index):  # a Classic question bank's file (#1002)
+        if target and not _names(fp, target):
+            continue
+        if _send_bank(index, fp, overwrite, used, run):
+            pushed_course_level.append(f"Question bank ({Path(fp).name})")
+        _save_index(index)
+    for rec in [m for m in (index.get("question_banks") or {}).values() if m.get(_HIDDEN_MARK)]:
+        try:  # a quiz a bank update left unpublished (#1002)
+            quiz_now = _get(f"/courses/{CANVAS_COURSE_ID}/quizzes/{rec[_HIDDEN_MARK].get('quiz_id')}")
+        except _cr.requests.RequestException:
+            quiz_now = None
+        if isinstance(quiz_now, dict) and quiz_now.get("published"):
+            rec.pop(_HIDDEN_MARK)
+            _save_index(index)
+        else:
+            run.setdefault("left_unpublished", []).append(rec[_HIDDEN_MARK]["message"])
     for entry in [m for m in files.values() if isinstance(m, dict) and m.get(_HIDDEN_MARK)]:
         try:
             quiz_now = _get(f"/courses/{CANVAS_COURSE_ID}/quizzes/{entry.get('canvas_id')}")
