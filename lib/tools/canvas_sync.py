@@ -68,6 +68,7 @@ from _update_flag import add_update_flag, note_old_flag  # --update / --push (#4
 
 import _quiz_questions as _qq  # #996: a Classic Quiz's questions file
 import _quiz_rebuild  # #996 7c: students get a published quiz's new questions
+import _question_banks as _qb  # #1002: a Classic question bank's file
 from _course_rebind import (apply_rebind, index_target, plan_rebind,
                              summarize)
 
@@ -1530,6 +1531,132 @@ def _questions_changed(index: dict) -> list:
             if isinstance(m, dict) and m.get("questions_path")
             and Path(m["questions_path"]).exists()
             and _file_hash(Path(m["questions_path"])) != m.get("questions_hash")]
+
+
+# --- Classic question banks (#1002) --------------------------------------------------
+
+def _bank_file(index: dict, bank_id: int, bank_title: str) -> Path:
+    """The bank's file: the one recorded for it, else a new one named for its title."""
+    banks = index.get("question_banks") or {}
+    for fp, m in banks.items():
+        if m.get("canvas_bank_id") == bank_id:
+            return Path(fp)
+    top = COURSE_DIR / _qb.FOLDER
+    base = _slug(bank_title or "") or "bank"
+    fp, n = top / f"{base}{_qb.SUFFIX}", 2
+    while str(fp) in banks:
+        fp, n = top / f"{base}-{n}{_qb.SUFFIX}", n + 1
+    return fp
+
+
+def _write_bank(index: dict, fp: Path, bank: dict, export: bytes,
+                take_canvas: bool = False) -> bool:
+    """Write a bank's file from Canvas's export and record it (#1002). A file edited
+    since the last refresh, or one written by hand that differs from Canvas's, is kept
+    (as a questions file is, #996) unless asked (`take_canvas`). True if written."""
+    xml = _qb.bank_xml(export)
+    banks = index.setdefault("question_banks", {})
+    prior = banks.get(str(fp))
+    if fp.exists() and not take_canvas:
+        mine = fp.read_text(encoding="utf-8")
+        if prior and _file_hash(fp) != prior.get("hash"):
+            print(f"      Kept your edits: {fp} changed in the course folder since the last "
+                  f"refresh, so it isn't replaced. To take Canvas's version, refresh that "
+                  f"file (--pull {fp}).")
+            return False
+        if not prior and not _qb.same_bank(mine, xml):
+            print(f"      Kept the bank file you wrote: its questions differ from Canvas's. "
+                  f"To take Canvas's version, refresh that file (--pull {fp}).")
+            return False
+    fp.parent.mkdir(parents=True, exist_ok=True)
+    fp.write_text(xml, encoding="utf-8")
+    kept = _qb.export_path(fp)
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_bytes(export)
+    banks[str(fp)] = {"canvas_bank_id": bank["id"], "title": bank.get("title"),
+                      "hash": _file_hash(fp), "canvas_hash": _text_hash(xml)}
+    return True
+
+
+def _banks_drawn_from(course_id: str) -> Optional[dict]:
+    """{bank id: [quiz titles]} for the banks the course's Classic Quizzes draw from;
+    None when Canvas couldn't be read."""
+    global _LAST_GET_ERROR
+    _LAST_GET_ERROR = ""
+    quizzes = _get(f"/courses/{course_id}/quizzes", {"per_page": 100})
+    if _LAST_GET_ERROR or not isinstance(quizzes, list):
+        return None
+    drawn: dict = {}
+    for qz in quizzes:
+        groups = _get(f"/courses/{course_id}/quizzes/{qz['id']}/groups", {"per_page": 100})
+        if _LAST_GET_ERROR or not isinstance(groups, dict):
+            return None
+        for g in groups.get("quiz_groups") or []:
+            if g.get("assessment_question_bank_id"):
+                drawn.setdefault(int(g["assessment_question_bank_id"]), []).append(qz.get("title"))
+    return drawn
+
+
+def cmd_pull_banks(only: Optional[Path] = None) -> int:
+    """Refresh the question banks the course's quizzes draw from into the course folder
+    (#1002, decision 2: only on request, since each bank is an export job in Canvas).
+    A bank owned by another course or the account is named, not fetched (decision 4).
+    `only`: refresh that one bank file, taking Canvas's version."""
+    import question_bank_update as _qbu  # its export steps (#888)
+    index = _load_index()
+    drawn = _banks_drawn_from(CANVAS_COURSE_ID)
+    own = _get("/question_banks", {"context_type": "Course", "context_id": CANVAS_COURSE_ID,
+                                   "per_page": 100})
+    if drawn is None or _LAST_GET_ERROR or not isinstance(own, list):
+        print("Canvas couldn't be read, so no bank file was refreshed.")
+        return 1
+    mine = {int(b["id"]): b for b in own}
+    outside = sorted(set(drawn) - set(mine))
+    todo = [mine[b] for b in sorted(drawn) if b in mine]
+    if only is not None:
+        rec = (index.get("question_banks") or {}).get(str(only))
+        todo = [b for b in todo if rec and b["id"] == rec.get("canvas_bank_id")]
+        if not todo:
+            print(f"{only} isn't a bank file this course's quizzes draw from now.")
+            return 2
+    if not todo and not outside:
+        print("No Classic Quiz in this course draws from a question bank, so there's no "
+              "bank file to refresh.")
+        return 0
+    api = f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}"
+    headers = {"Authorization": f"Bearer {CANVAS_API_TOKEN}"}
+    written, failed = 0, 0
+    for b in todo:
+        fp = _bank_file(index, int(b["id"]), b.get("title") or "")
+        print(f"  Bank \"{b.get('title')}\" (drawn on by {len(drawn[int(b['id'])])} quiz(zes)): "
+              f"Canvas is exporting it, which can take a minute...")
+        try:
+            export = _qbu.export_bank(api, headers, int(b["id"]))
+            before = fp.read_text(encoding="utf-8") if fp.exists() else None
+            if _write_bank(index, fp, b, export, take_canvas=only is not None):
+                if fp.read_text(encoding="utf-8") == before:
+                    print("      Already up to date.")
+                else:
+                    written += 1
+                    print(f"      Written: {fp}")
+        except (_qbu.Stop, _qb.NotOneBank, _cr.requests.RequestException, ValueError) as exc:
+            failed += 1
+            print(f"      Not refreshed: {exc or type(exc).__name__}. Its file is unchanged.")
+        _save_index(index)
+    for bid in outside:
+        quizzes = ", ".join(t or "?" for t in drawn[bid][:3])
+        print(f"  Not this course's bank (id {bid}, drawn on by {quizzes}): it's changed in "
+              f"the course or account that owns it, so it has no file here.")
+    print(f"{written} bank file(s) refreshed" + (f", {failed} not refreshed." if failed else "."))
+    if written and only is not None:
+        _log_push(f"Canvas-side edit accepted: {only}", "", [str(only)], direction="pull")
+    return 1 if failed else 0
+
+
+def _banks_changed(index: dict) -> list:
+    """Bank files changed in the course folder since the last refresh (#1002)."""
+    return [fp for fp, m in (index.get("question_banks") or {}).items()
+            if Path(fp).exists() and _file_hash(Path(fp)) != m.get("hash")]
 
 
 def _read_assign_to_cards(course_id: str):
@@ -3052,6 +3179,13 @@ def cmd_status() -> None:
     changed, missing, special = pending["changed"], pending["missing"], pending["special"]
     unindexed_md = _unindexed_markdown(index)
     _print_stray_questions(index)
+    banks = _banks_changed(index)
+    if banks:  # #1002: an update can't send a bank file yet (ticket "bank b")
+        print(f"Changed, not sent yet ({len(banks)} question bank file(s)): an update "
+              f"can't send a question bank yet (#1002), so these edits wait in the course "
+              f"folder. A refresh of the banks keeps them.")
+        for fp in banks:
+            print(f"  M  {fp}  [Question bank]")
 
     if not changed and not missing and not special:
         if unindexed_md:
@@ -4346,6 +4480,12 @@ def cmd_pull(target: str):
         _save_index(index)
         print("  Course settings refreshed from Canvas.")
         return
+    if not matches and target.endswith(_qb.SUFFIX):
+        # A question bank's file refreshes on its own, taking Canvas's version (#1002).
+        hits = [fp for fp in (index.get("question_banks") or {}) if target in fp]
+        if len(hits) == 1:
+            print(f"Refreshing {hits[0]} from Canvas...")
+            sys.exit(cmd_pull_banks(Path(hits[0])))
     if not matches and target.endswith(_qq.SUFFIX):
         # A Classic Quiz's questions file refreshes on its own (#996), and replaces one
         # written by hand: naming it is asking for Canvas's questions.
@@ -4718,6 +4858,10 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
     parser.add_argument("--quiet", action="store_true", help="Suppress per-file output; show only headers and totals")
 
     # File-aware pulling (issue #16) — separate, opt-in commands
+    parser.add_argument("--pull-banks", action="store_true",
+                        help="Refresh the Classic question banks this course's quizzes draw "
+                             "from into canvas-copy/question_banks/ (#1002). Each bank is an "
+                             "export in Canvas, so an everyday refresh leaves them.")
     parser.add_argument("--pull-files", action="store_true",
                         help="Download referenced Canvas files into canvas-copy/_files/ (course/_files/ by the old names) "
                              "(requires --pull to have been run first to populate the linked_files map)")
@@ -4771,6 +4915,8 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
     elif args.update is not None:
         cmd_push(args.update if args.update else None, overwrite=args.overwrite,
                  summary=args.summary)
+    elif args.pull_banks:
+        sys.exit(cmd_pull_banks())
     elif args.pull:
         cmd_pull(args.pull)
     elif args.build:

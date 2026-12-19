@@ -50,6 +50,7 @@ canvas_sync.py --max-total-size
 canvas_sync.py --migrate-from
 canvas_sync.py --overwrite
 canvas_sync.py --pull
+canvas_sync.py --pull-banks
 canvas_sync.py --pull-file
 canvas_sync.py --pull-files
 canvas_sync.py --quiet
