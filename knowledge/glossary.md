@@ -93,6 +93,10 @@ _Avoid_: Quiz bank, question pool
 A Classic Quiz's questions, in a file beside the quiz's own file in the course folder (`<quiz>.questions.json`). A refresh writes it, and an update sends the questions edited in it, each keeping its id. A questions file written by hand is kept unless it matches Canvas's questions or the instructor asks for Canvas's (#996).
 _Avoid_: Question sidecar, quiz JSON
 
+**Bank file**:
+A Classic question bank in the course folder, as Canvas's own export of it (`question_banks/<bank>.bank.xml`), which the instructor edits. A refresh writes it only when asked for banks (`--pull-banks`), for the banks this course owns that its quizzes draw from. A bank file edited since that refresh, or written by hand, is kept unless the instructor asks for Canvas's (#1002). Not the per-question search copies `question_bank_find --save` writes beside it.
+_Avoid_: Bank export, QTI file
+
 ### Changing Canvas
 
 The words for how every tool that changes Canvas checks first, asks, and says what happened.

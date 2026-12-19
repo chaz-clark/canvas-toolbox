@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.54
+- Your course folder can now hold the Classic question banks your quizzes draw from, one file per bank. Ask for a refresh of the banks to get them. An everyday refresh leaves them alone, since Canvas takes a while to export each one. Edits you make in a bank file are kept, and a bank from another course or your account is named but not copied. Sending a bank file back to Canvas comes next.
+
 ## 2.42.53
 - An update now sends a published Classic Quiz's questions too. If no student has taken the quiz, it's unpublished and published again so students get the new questions right away. If students have taken it, the update says to open it in Canvas and click Save; until then, students get the questions as they were published. Past attempts are never changed.
 

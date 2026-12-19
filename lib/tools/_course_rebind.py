@@ -177,9 +177,15 @@ def apply_rebind(index: dict, plan: dict, new_course_id: str) -> dict:
         entry.pop("sidecar_canvas_hash", None)
         entry.pop("questions_canvas_hash", None)  # a Classic Quiz's questions file (#996)
         entry.pop("peer_review_recorded", None)  # canvas_sync._PEER_MARK (#979)
+        # Owed to the old course's students (#996 7c), not the new course's.
+        entry.pop("questions_rebuild", None)
+        entry.pop("questions_left_unpublished", None)
     for key in ("homepage", "syllabus"):
         if isinstance(out.get(key), dict):
             out[key].pop("canvas_hash", None)
+    # The old course's banks (#1002): the next bank refresh finds the new course's
+    # copies and keeps each file whose questions match.
+    out.pop("question_banks", None)
     return out
 
 

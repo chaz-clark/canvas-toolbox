@@ -38,6 +38,14 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
   - **Tests:** a test shows each tag surviving the scrub with the default header.
 
 ### Added
+- **A refresh writes each Classic question bank's file, when asked (2.42.54, #1002 ticket "bank a", #914).**
+  - **`canvas_sync --pull-banks`** exports each bank this course owns that one of its Classic Quizzes draws from. It writes the bank's QTI file as `canvas-copy/question_banks/<bank>.bank.xml`, keeps the whole export in `.canvas/question_banks/`, and records the bank in the index (`question_banks`). An everyday refresh leaves banks alone (decision 2).
+  - **Kept, never overwritten:** a bank file edited since the last refresh, or one written by hand whose questions differ from Canvas's (import keys and the course aside). `--pull <file>.bank.xml` takes Canvas's version.
+  - **A bank owned by another course or the account** is named with the quizzes drawing from it, not fetched (decision 4).
+  - **Status** lists an edited bank file as changed but not sent yet; an update doesn't send it until ticket "bank b".
+  - **A rebind to another course** drops the old course's bank records, and 7c's marks owed to the old course's students (found along the way).
+  - **New:** `_question_banks.py`; glossary "Bank file"; L56 notes that a bank's export is the same each time.
+  - **Tried on a local Canvas:** a fake 105-question bank drawn on by a fake quiz was written in about 8 seconds. An edit survived a bank refresh and an everyday refresh, status listed it, and refreshing that file took Canvas's version back.
 - **A published Classic Quiz's questions are sent, and reach students (2.42.53, #996 ticket 7c, #914 item 7).**
   - **Decision 3:** after a published quiz's questions all land, an update unpublishes and publishes it if no student has taken it (`can_unpublish`), so students get them (L57). Otherwise it says to open the quiz in Canvas and click Save, and lists it at the end of the run. If Canvas wouldn't unpublish it, the update says so instead of blaming students. If something didn't land, the quiz isn't rebuilt yet.
   - **Owed to students until done:** once questions are sent to a published quiz, its record carries a mark (`questions_rebuild`). Every later update gets them to students once nothing is left to send, even after an unsure run, a refusal or a refresh, and then clears it. A quiz left unpublished carries `questions_left_unpublished`, and it's said first (⛔) at the end of every update until it's published again.
