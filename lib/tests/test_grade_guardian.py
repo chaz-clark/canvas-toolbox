@@ -948,6 +948,13 @@ def test_asks_on_release_apply_but_not_on_dry_run_hold_or_status():
     assert ask_reason("Bash", {"command": f"{base} --restore --apply"}).startswith("Drop the review hold")
 
 
+def test_bug_report_prose_naming_a_canvas_writer_does_not_ask_for_canvas_approval():
+    cmd = ('uv run python canvas-toolbox/lib/tools/cb_report_bug.py '
+           '--title "bug: approval prompt" '
+           '--body "Canvas sync command canvas-toolbox/lib/tools/canvas_sync.py --update was blocked"')
+    assert ask_reason("Bash", {"command": cmd}) is None
+
+
 def test_run_catch_exempts_bare_name_resolving_into_lib_tools(tmp_path, monkeypatch):
     """#423: a bare `peer_review_assign.py` (a mention, or a shell sitting in
     lib/tools/) has no `/lib/tools/` in its text but resolves INTO the reviewed
