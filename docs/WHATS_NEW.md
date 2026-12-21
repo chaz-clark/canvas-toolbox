@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.56
+- Filing a toolkit bug report no longer triggers Canvas approval just because the report describes a Canvas command.
+
 ## 2.42.55
 - You can now fix a question bank in its file in your course folder and update Canvas from it. Canvas can't change a bank's questions in place, so the update adds the fixed bank as a new bank with the same name and moves your quizzes to it. A quiz no student has taken gets the fix right away. One students have taken is listed for you to open in Canvas and click Save. The old bank stays until then, and the update tells you when it's safe to delete.
 
