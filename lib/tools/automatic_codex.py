@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import sys
 import time
@@ -162,6 +163,20 @@ def _looks_like_a_run(cmd: str) -> bool:
 
 def _pre_tool(event: dict, root: Path) -> str:
     cmd = _unwrap(((event.get("tool_input") or {}).get("command") or "").strip())
+    # A report's title/body can name a Canvas writer while describing a bug. If the
+    # shell command is exactly one toolkit run, classify the executable, not words in
+    # its arguments (otherwise cb_report_bug can consume the Canvas change allowance).
+    # `_single_tool_run` intentionally rejects extra `lib/tools/` strings in
+    # arguments. Bug report prose often includes a full example command, so identify
+    # the leading toolkit executable independently for this early classification.
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        words = []
+    leading_tool = next((Path(w).name for w in words
+                         if re.fullmatch(r"(?:[\w.-]+/)*lib/tools/[\w-]+\.py", w)), None)
+    if leading_tool and leading_tool not in _WRITERS:
+        return ""
     if not _mentions_writer(cmd):
         return ""
     if not automatic_mode.is_on(root):

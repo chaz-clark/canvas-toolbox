@@ -14,6 +14,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Fixed
+- **Bug reports no longer trigger Canvas approval when their text mentions a writer.** The approval and automatic-mode hooks now classify a plain toolkit command by its executable, so example Canvas commands in a report title or body do not count as a Canvas change.
 - **A Classic Quiz answer's feedback from `canvas_quiz_questions` reaches Canvas (2.42.52, #999).** It was sent as `answer_comments`/`answer_comments_html`, the names in Canvas's API docs, which Canvas ignores (L64). It's now sent as `answer_comment`/`answer_comment_html`, and either spelling is read from the file. Tried on a local Canvas: both spellings read back.
 - **A course end date Canvas drops gets the right reason, and is tried again (2.42.50, #992).**
   - **The reason:** on a local Canvas, an update from a Teacher token with `restrict_enrollments_to_course_dates: false` kept the start date and cleared the end date (L63). `_push_course_dates` blamed the account setting `prevent_course_availability_editing_by_teachers`. When only `end_at` isn't kept, Canvas now has none (the account setting keeps the old one), and the course doesn't limit students to its dates, it now says to set that to true in `_course.json`. Any other date not kept still points to the account setting.

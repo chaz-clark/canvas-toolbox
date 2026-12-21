@@ -1893,6 +1893,17 @@ def canvas_write_ask(cmd: str) -> str | None:
     message, a PR body) changes nothing (#779)."""
     if _only_records_text(cmd):
         return None
+    # A toolkit CLI may accept prose that mentions a Canvas writer (for example a
+    # bug report describing a blocked command). For a single plain toolkit run,
+    # classify the executable rather than scanning its arguments as shell commands.
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        words = []
+    leading_tool = next((Path(w).name for w in words
+                         if re.fullmatch(r"(?:[\w.-]+/)*lib/tools/[\w-]+\.py", w)), None)
+    if leading_tool and leading_tool not in CANVAS_WRITERS:
+        return None
     parts = []
     for seg in re.split(r"\|\||&&|[;|\n]", cmd.replace("\\", "/")):
         m = _TOOL_RUN.search(seg)

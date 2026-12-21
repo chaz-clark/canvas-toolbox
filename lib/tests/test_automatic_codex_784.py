@@ -197,6 +197,15 @@ def test_a_shell_wrapper_around_one_plain_run_is_read_through(course):
     assert _bash(course, f"bash -lc '{SYNC}'") is None
 
 
+def test_bug_report_prose_that_names_a_writer_is_not_a_canvas_change(course):
+    _on(course)
+    report = ('uv run python canvas-toolbox/lib/tools/cb_report_bug.py '
+              '--title "bug: approval prompt" '
+              '--body "Canvas sync command canvas-toolbox/lib/tools/canvas_sync.py --update was blocked"')
+    assert _bash(course, report) is None
+    assert _bash(course, SYNC) is None  # reporting the bug did not use the one-change pass
+
+
 def test_a_change_that_still_asks_doesnt_use_up_the_turn(course):  # #784 review
     _on(course)
     assert _bash(course, "uv run python lib/tools/grader_push.py --assignment 5 --update") is None
