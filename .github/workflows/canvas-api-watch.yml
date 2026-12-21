@@ -42,7 +42,7 @@ jobs:
             --report report.md >> "$GITHUB_OUTPUT"
 
       - name: Keep this week's copies
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: canvas-api-snapshot
           path: snapshot/
