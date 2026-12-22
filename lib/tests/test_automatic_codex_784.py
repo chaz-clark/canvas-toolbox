@@ -484,6 +484,12 @@ def test_a_pass_does_not_allow_a_different_course_switch(course):
     assert _refused(course, env={**CODEX_ENV, "CB_COURSE_SWITCH": "456"})
 
 
+def test_a_pass_without_course_switch_rejects_a_scoped_retry(course):
+    _on(course)
+    _bash_call(course, SYNC, call="call-1")
+    assert _refused(course, env={**CODEX_ENV, "CB_COURSE_SWITCH": "456"})
+
+
 def test_every_covered_tool_runs_the_startup_check_that_wants_the_pass():
     """The pass is checked in the settings loader every tool runs at start; a covered tool
     that skipped it would change Canvas from Codex with no limit."""
