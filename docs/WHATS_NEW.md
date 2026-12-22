@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.61
+- An update that leaves a file failed, skipped, uncertain or needing a manual Save now returns a failure status, so a script can tell the instructor the full update did not finish.
+
 ## 2.42.60
 - Codex automatic mode no longer rejects an instructor-approved Canvas change because the tool process receives a different call ID from the approval hook. The approval remains bound to the script path, arguments, and leading environment assignments.
 

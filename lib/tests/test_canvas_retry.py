@@ -166,8 +166,8 @@ def _push(monkeypatch, tmp_path, capsys, page_result):
     monkeypatch.setattr(cs, "_record_canvas_version", lambda *a: None)
     monkeypatch.setattr(cs, "_UNSURE", [])
     monkeypatch.setenv("CANVAS_SYNC_NO_PROMPT", "test")
-    cs.cmd_push()
-    return capsys.readouterr().out, cs
+    code = cs.cmd_push()
+    return capsys.readouterr().out, cs, code
 
 
 def test_an_update_run_stops_when_canvas_stops_answering(monkeypatch, tmp_path, capsys):
@@ -176,10 +176,11 @@ def test_an_update_run_stops_when_canvas_stops_answering(monkeypatch, tmp_path, 
     def down(path, meta):
         tried.append(path)
         raise requests.exceptions.ConnectionError("down")
-    out, _ = _push(monkeypatch, tmp_path, capsys, down)
+    out, _, code = _push(monkeypatch, tmp_path, capsys, down)
     assert len(tried) == 3  # not all 5: stop instead of waiting out every file
     assert "hasn't answered for 3 files in a row" in out
     assert "Not done: 5 file(s)" in out
+    assert code == 1
 
 
 def test_a_file_whose_create_may_have_landed_is_unsure_not_not_done(monkeypatch, tmp_path, capsys):
@@ -190,10 +191,44 @@ def test_a_file_whose_create_may_have_landed_is_unsure_not_not_done(monkeypatch,
             cs._UNSURE.append("POST /quiz/items")
             return False
         return True
-    out, _ = _push(monkeypatch, tmp_path, capsys, first_unsure)
+    out, _, code = _push(monkeypatch, tmp_path, capsys, first_unsure)
     assert "Unsure: 1 file(s)" in out and "page0.html" in out.split("Unsure: 1 file(s)")[1]
     assert "Not done" not in out
     assert "Updated 4/5 files" in out
+    assert code == 1
+
+
+def test_a_successful_update_returns_zero(monkeypatch, tmp_path, capsys):
+    out, _, code = _push(monkeypatch, tmp_path, capsys, lambda path, meta: True)
+    assert "Updated 5/5 files" in out
+    assert code == 0
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_a_failed_syllabus_only_update_returns_nonzero(monkeypatch, tmp_path, capsys, raises):
+    import canvas_sync as cs
+    monkeypatch.chdir(tmp_path)
+    syllabus = tmp_path / "syllabus.html"
+    syllabus.write_text("<p>Updated</p>", encoding="utf-8")
+    monkeypatch.setattr(cs, "_check_env", lambda: None)
+    monkeypatch.setattr(cs, "_load_index", lambda: {
+        "files": {}, "syllabus": {"filepath": str(syllabus), "hash": "old"}})
+    monkeypatch.setattr(cs, "_save_index", lambda index: None)
+    monkeypatch.setattr(cs, "_log_push", lambda *a, **k: None)
+    monkeypatch.setattr(cs, "_ok_to_send", lambda *a: "same")
+    def fail(*a, **k):
+        if raises:
+            raise requests.exceptions.ConnectionError("down")
+        return type("Response", (), {"status_code": 403, "text": "Forbidden"})()
+    monkeypatch.setattr(cs, "_http", fail)
+    monkeypatch.setenv("CANVAS_SYNC_NO_PROMPT", "test")
+
+    assert cs.cmd_push() == 1
+    output = capsys.readouterr().out
+    assert "FAILED:" in output
+    assert ("Canvas didn't answer" in output) if raises else ("Forbidden" in output)
+
+
 
 
 def test_settle_looks_twice_then_gives_up_and_never_raises():

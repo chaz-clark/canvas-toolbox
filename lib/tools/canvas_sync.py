@@ -543,6 +543,13 @@ def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
                   f"nothing was replaced for it.")
 
 
+def _push_exit_code(run: dict) -> int:
+    """Return failure when an update left work incomplete, unverified, or unsafe."""
+    return int(any(run.get(key) for key in (
+        "changed", "not_checked", "failed", "unsure", "invalid",
+        "left_unpublished", "needs_save")))
+
+
 def _norm_dt(v):
     """Compare Canvas timestamps by instant, not by string. Canvas may echo a date
     back in a different but equivalent format, and a textual compare would read that
@@ -4077,7 +4084,7 @@ def _target_problem(target: str, index: dict) -> Optional[str]:
 
 
 def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
-             summary: Optional[str] = None):
+             summary: Optional[str] = None) -> int:
     """Update Canvas with changed local files: all of them, or only the one file or
     folder `target` names exactly (#816).
 
@@ -4095,7 +4102,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     problem = _target_problem(target, index) if target else None
     if problem:
         print(problem)  # before anything is sent
-        return
+        return 2
 
     # Course-level files written this run (homepage / _course.json / syllabus).
     # They live outside index["files"], so the summary below must count them —
@@ -4281,6 +4288,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     print(f"    OK")
                 else:
                     print(f"    FAILED: {result.get('error')}")
+                    run["failed"].append(str(syllabus_path))
                 _save_index(index)
 
     # Module settings: prerequisites, requirements, sequential order (#956)
@@ -4358,7 +4366,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                                        or run.get("invalid")):
             print(_push_summary(pushed_course_level))
         _report_not_tried(run, overwrite, used)
-        return
+        return _push_exit_code(run)
 
     # Commit-style log prompt
     print(f"\n{len(push_candidates)} file(s) ready to update in Canvas.")
@@ -4380,7 +4388,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             if not summary:
                 print("Aborted — summary is required.")
                 _report_not_tried(run, overwrite, used)  # what already happened this run
-                return
+                return 1
             comment = input("Additional comments (optional, Enter to skip): ").strip()
         except (EOFError, KeyboardInterrupt):
             summary = "Automated update"
@@ -4511,6 +4519,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     _report_not_tried(run, overwrite, used)
     _report_unsure()
     print(f"Logged to {PUSH_LOG}")
+    return int(bool(not_done or unsure_files or _push_exit_code(run)))
 
 
 # ---------------------------------------------------------------------------
@@ -5209,8 +5218,8 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
     elif args.status:
         cmd_status()
     elif args.update is not None:
-        cmd_push(args.update if args.update else None, overwrite=args.overwrite,
-                 summary=args.summary)
+        sys.exit(cmd_push(args.update if args.update else None, overwrite=args.overwrite,
+                          summary=args.summary))
     elif args.pull_banks:
         sys.exit(cmd_pull_banks())
     elif args.pull:
