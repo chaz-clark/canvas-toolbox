@@ -57,11 +57,12 @@ CONFIG SHAPE (JSON; YAML supported if pyyaml is installed)
     }
   }
 
-`completion_basis` (issue #59 — gradebook source only):
+`completion_basis` (issue #59; `pass_fail` reads the submission's grade status):
   "submitted"   submitted_at is set                       (default; legacy)
   "nonzero"     submitted AND score > 0                   (partial-credit work)
   "full_credit" submitted AND score == points_possible    (1-pt complete /
                                                            incomplete tasks)
+  "pass_fail"   Canvas grade status is complete/pass       (quiz versions)
 Each row of the keyed actuals CSV now includes `<dim>_complete` alongside
 the existing `<dim>_sum`/`<dim>_submitted`/`<dim>_missing` columns. This
 is the input the competency grader (#60) consumes.
@@ -161,6 +162,7 @@ def submissions(base: str, cid: str, headers: dict, aid: int) -> dict[int, dict]
         for s in r:
             out[s["user_id"]] = {
                 "score": s.get("score"),
+                "grade": s.get("grade"),
                 "state": s.get("workflow_state"),
                 "submitted": s.get("submitted_at") is not None,
                 "id": s.get("id"),
@@ -175,7 +177,7 @@ def submissions(base: str, cid: str, headers: dict, aid: int) -> dict[int, dict]
 # `full_credit` (score == points_possible) cleanly handles 1-pt
 # complete/incomplete tasks; `nonzero` handles partial-credit work; the
 # legacy `submitted` remains the default for backward compatibility.
-_VALID_BASES = {"submitted", "nonzero", "full_credit"}
+_VALID_BASES = {"submitted", "nonzero", "full_credit", "pass_fail"}
 
 
 def fetch_assignment_points_possible(base: str, cid: str, headers: dict, aid: int) -> float | None:
@@ -196,10 +198,14 @@ def _is_complete_under_basis(
 ) -> bool:
     """True if this submission counts as 'complete' under the given basis.
     None/missing scores never count as complete (submitted_at alone is
-    not enough for 'nonzero' / 'full_credit')."""
+    not enough for 'nonzero' / 'full_credit'). The pass_fail basis reads Canvas's
+    grade status directly and never infers a pass from the numeric score."""
     score = submission.get("score")
     if basis == "submitted":
         return bool(submission.get("submitted"))
+    if basis == "pass_fail":
+        status = str(submission.get("grade") or "").strip().casefold()
+        return status in {"complete", "pass"}
     if score is None:
         return False
     try:
