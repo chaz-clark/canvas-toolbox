@@ -42,6 +42,7 @@ canvas_shell_create.py --version
 canvas_sync.py --allow-enrolled
 canvas_sync.py --build
 canvas_sync.py --discard-local
+canvas_sync.py --destination
 canvas_sync.py --find-file
 canvas_sync.py --folder
 canvas_sync.py --init
@@ -52,6 +53,7 @@ canvas_sync.py --overwrite
 canvas_sync.py --pull
 canvas_sync.py --pull-banks
 canvas_sync.py --pull-file
+canvas_sync.py --pull-reference
 canvas_sync.py --pull-files
 canvas_sync.py --quiet
 canvas_sync.py --rebind

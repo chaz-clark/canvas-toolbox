@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.57
+- You can now refresh a named, read-only course reference into its own folder. Its files and sync state stay separate, and it does not change which course your folder can update.
+
 ## 2.42.56
 - Filing a toolkit bug report no longer triggers Canvas approval just because the report describes a Canvas command.
 

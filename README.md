@@ -709,6 +709,7 @@ Voting is anonymous, no GitHub account needed. Votes help prioritize development
 - **Your Canvas token is shared.** It lives once in the token file in your user folder (`~/.canvas/config`), and every course folder on the computer uses it. Setup saves it there through a small password window; you never paste it into chat or into a course's `.env`.
 - **Working on two courses at once?** Open each course folder in its own window. Each assistant then sees only its own course.
 - **A Master, a Blueprint and Course Sections of one course** are set in that course folder's `.env` (`MASTER_COURSE_ID`, `BLUEPRINT_COURSE_ID`, `S1_COURSE_ID`, …). That's one course with several copies, not several courses.
+- **A read-only comparison reference** can be refreshed into its own child mirror by naming a `*_REFERENCE` setting and destination, for example `canvas_sync.py --pull-reference INPERSON_MASTER_REFERENCE --destination inperson-master`. This never changes the primary course ID or creates a Canvas write target; the course guard also refuses Canvas writes from inside that mirror.
 
 ### Naming course folders
 

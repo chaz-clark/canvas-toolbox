@@ -1837,6 +1837,111 @@ _CARD_KINDS = {"Assignment": "Assignment", "NewQuiz": "Assignment", "Quiz": "Qui
                "Discussion": "Discussion"}
 
 
+def cmd_pull_reference(reference: str, destination: str) -> None:
+    """Refresh one named, read-only Canvas reference into its own child folder.
+
+    The reference is an environment variable ending in ``_REFERENCE`` whose value is
+    a Canvas course ID. It never replaces the session's primary CANVAS_COURSE_ID and
+    is used only while the existing full-refresh routine runs in the destination.
+    """
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*_REFERENCE", reference or ""):
+        raise SystemExit("Choose a named reference variable ending in _REFERENCE, "
+                         "such as INPERSON_MASTER_REFERENCE.")
+    reference_id = os.environ.get(reference, "").strip()
+    if not reference_id.isdigit():
+        raise SystemExit(f"{reference} must contain a numeric Canvas course ID.")
+    if not CANVAS_COURSE_ID:
+        raise SystemExit("CANVAS_COURSE_ID must be set for this course folder first.")
+
+    root = Path.cwd().resolve()
+    relative = Path(destination)
+    if relative.is_absolute() or len(relative.parts) != 1 or relative.name in (".", ".."):
+        raise SystemExit("The reference destination must be one new folder directly "
+                         "inside this course folder, such as inperson-master.")
+    reserved_dirs = (set(_folders.OLD.values()) | set(_folders.NEW.values())
+                     | {"grading", "canvas-toolbox", "blueprint", "handoffs"})
+    if relative.name.startswith(".") or relative.name in reserved_dirs:
+        raise SystemExit("Choose a separate destination folder that is not used by the "
+                         "primary course or toolkit.")
+    target = (root / relative).resolve()
+    if target.parent != root:
+        raise SystemExit("The reference destination must stay directly inside this "
+                         "course folder.")
+    if target.exists() and not target.is_dir():
+        raise SystemExit(f"The reference destination exists and is not a folder: {target}")
+    if target.is_dir():
+        existing_marker = target / ".canvas" / "reference.json"
+        if existing_marker.is_file():
+            try:
+                previous_ref = json.loads(existing_marker.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise SystemExit("The reference marker is unreadable; nothing was refreshed.") from exc
+            previous_id = str(previous_ref.get("course_id") or "") if isinstance(previous_ref, dict) else ""
+            if previous_id and previous_id != reference_id:
+                raise SystemExit(f"The destination is marked for Canvas course {previous_id}; "
+                                 f"it cannot be reused for {reference_id}.")
+        existing_index = target / ".canvas" / "index.json"
+        if existing_index.is_file():
+            try:
+                previous = json.loads(existing_index.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise SystemExit("The reference destination has unreadable sync state; "
+                                 "nothing was refreshed.") from exc
+            previous_id = str(previous.get("course_id") or "") if isinstance(previous, dict) else ""
+            if previous_id and previous_id != reference_id:
+                raise SystemExit(f"The destination already tracks Canvas course {previous_id}; "
+                                 f"it cannot be reused for {reference_id}.")
+        else:
+            readme = target / "REFERENCE.md"
+            if any(child.name != "REFERENCE.md" for child in target.iterdir()):
+                raise SystemExit("The destination already contains files but has no reference "
+                                 "sync state; choose an empty folder.")
+            if readme.is_file():
+                try:
+                    marker = readme.read_text(encoding="utf-8")
+                except OSError as exc:
+                    raise SystemExit("The reference destination description could not be "
+                                     "read; nothing was refreshed.") from exc
+                if f"`{reference}` (Canvas course {reference_id})" not in marker:
+                    raise SystemExit("The destination is marked for a different course "
+                                     "reference; choose another folder.")
+
+    _course_guard(CANVAS_BASE_URL, _headers(), reference_id, "read",
+                  label=f"read-only reference {reference}")
+    target.mkdir(parents=True, exist_ok=True)
+    marker_path = target / ".canvas" / "reference.json"
+    marker_path.parent.mkdir(parents=True, exist_ok=True)
+    marker_path.write_text(json.dumps({"reference": reference, "course_id": reference_id},
+                                      indent=2) + "\n", encoding="utf-8")
+    original_cwd = Path.cwd()
+    original_id = CANVAS_COURSE_ID
+    original_env_id = os.environ.get("CANVAS_COURSE_ID")
+    print(f"Refreshing read-only reference {reference} (Canvas course {reference_id}) "
+          f"into {relative}/. Canvas will not be changed.")
+    try:
+        os.chdir(target)
+        os.environ["CANVAS_COURSE_ID"] = reference_id
+        globals()["CANVAS_COURSE_ID"] = reference_id
+        _folders.check()
+        cmd_init()
+        readme = target / "REFERENCE.md"
+        if not readme.exists():
+            readme.write_text(
+                "# Read-only Canvas reference\n\n"
+                f"This mirror is for `{reference}` (Canvas course {reference_id}). "
+                "Refresh it from the primary course folder with `canvas_sync.py "
+                f"--pull-reference {reference} --destination {relative.name}`. "
+                "It is not the primary course and is never a Canvas write target.\n",
+                encoding="utf-8")
+    finally:
+        os.chdir(original_cwd)
+        globals()["CANVAS_COURSE_ID"] = original_id
+        if original_env_id is None:
+            os.environ.pop("CANVAS_COURSE_ID", None)
+        else:
+            os.environ["CANVAS_COURSE_ID"] = original_env_id
+
+
 def _check_env() -> None:
     """Fail fast if required env vars are missing."""
     missing = [v for v in ("CANVAS_API_TOKEN", "CANVAS_BASE_URL", "CANVAS_COURSE_ID") if not os.environ.get(v)]
@@ -4979,6 +5084,11 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
                              "nothing is asked in the terminal (#798)")
     parser.add_argument("--pull", nargs="?", const="", metavar="PATH",
                         help="Full course pull (no path) or re-pull one file from Canvas (with path)")
+    parser.add_argument("--pull-reference", metavar="NAME",
+                        help="Read a named *_REFERENCE course into a separate local folder; "
+                             "requires --destination and never changes Canvas")
+    parser.add_argument("--destination", metavar="FOLDER",
+                        help="With --pull-reference: one separate folder inside this course folder")
     parser.add_argument("--discard-local", action="store_true",
                         help="With a full refresh (--pull): Canvas's version replaces files "
                              "with changes in the course folder not yet in Canvas. Only on "
@@ -5030,6 +5140,19 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
 
     if args.quiet:
         globals()["QUIET"] = True
+
+    if args.pull_reference:
+        other_actions = (args.init or args.status or args.update is not None or args.pull is not None
+                         or args.build or args.rebind or args.migrate_from or args.to or args.apply
+                         or args.upload or args.set_todo_dates or args.pull_banks or args.pull_files
+                         or args.find_file or args.pull_file or args.discard_local)
+        if other_actions or args.destination is None:
+            parser.error("--pull-reference requires --destination and cannot be combined with "
+                         "another Canvas sync action")
+        cmd_pull_reference(args.pull_reference, args.destination)
+        sys.exit(0)
+    if args.destination is not None:
+        parser.error("--destination is only used with --pull-reference")
 
     # Migration paths target a DIFFERENT course than CANVAS_COURSE_ID, so the guard
     # (#27) has to check the TARGET — guarding the env var would verify the course we

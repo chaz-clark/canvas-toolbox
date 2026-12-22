@@ -39,6 +39,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+from pathlib import Path
 
 import requests
 
@@ -120,6 +121,16 @@ def check_session_scope(course_id: str, mode: str, label: str = "course") -> Non
           "the instructor explicitly wants this, re-run with "
           f"CB_COURSE_SWITCH={cid}.", file=sys.stderr)
     sys.exit(2)
+
+
+def _read_only_reference_marker(start: Path | None = None) -> Path | None:
+    """Find a named reference mirror containing the current working directory."""
+    here = (start or Path.cwd()).resolve()
+    for folder in (here, *here.parents):
+        marker = folder / ".canvas" / "reference.json"
+        if marker.is_file():
+            return marker
+    return None
 
 
 # ── Wrong-folder guard (#444) ───────────────────────────────────────────────────
@@ -252,6 +263,12 @@ def enforce(
     not a refusal. The folder and session-scope checks still refuse."""
     if mode not in ("read", "write"):
         raise ValueError(f"mode must be 'read' or 'write', got {mode!r}")
+
+    if mode == "write" and _read_only_reference_marker():
+        print("🔴 canvas_course_guard: REFUSING WRITE — this folder is a read-only "
+              "course reference. Make changes in the primary course folder.",
+              file=sys.stderr)
+        sys.exit(2)
 
     if opened_above_courses():
         if mode == "write":
