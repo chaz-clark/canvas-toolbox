@@ -446,11 +446,16 @@ def test_without_the_hook_a_change_from_codex_is_refused(course):
     assert _refused(course)
 
 
-def test_a_pass_is_for_one_tool_one_call_and_doesnt_keep(course, monkeypatch):
+def test_a_pass_is_for_one_invocation_and_doesnt_keep(course, monkeypatch):
     _on(course)
     _bash_call(course, SYNC, call="call-1")
+    # Codex does not expose a stable tool call id to the child process environment.
+    # The pass is bound to the exact tool arguments and consumed exactly once.
+    assert not _refused(course, env={**CODEX_ENV, "CODEX_TOOL_CALL_ID": "call-2"})
+    _bash_call(course, SYNC, call="call-1")
+    assert _refused(course, [*SYNC_ARGV, "--course-id", "different"])
+    _bash_call(course, SYNC, call="call-1")
     assert _refused(course, ["lib/tools/student_late_accommodation.py", "--apply"])
-    assert _refused(course, env={**CODEX_ENV, "CODEX_TOOL_CALL_ID": "call-2"})
     _bash_call(course, SYNC, call="call-1", turn="t2")
     import time
     later = time.time() + am.PASS_SECONDS + 1
@@ -470,6 +475,13 @@ def _bash_call(root, cmd, call, turn="t1"):
         _run(root, "UserPromptSubmit", turn_id=turn, prompt="yes")
     return _run(root, "PreToolUse", tool_name="Bash", tool_input={"command": cmd},
                 turn_id=turn, tool_use_id=call)
+
+
+def test_a_pass_does_not_allow_a_different_course_switch(course):
+    _on(course)
+    command = "CB_COURSE_SWITCH=123 uv run python lib/tools/canvas_sync.py --update"
+    _bash_call(course, command, call="call-1")
+    assert _refused(course, env={**CODEX_ENV, "CB_COURSE_SWITCH": "456"})
 
 
 def test_every_covered_tool_runs_the_startup_check_that_wants_the_pass():

@@ -217,8 +217,22 @@ def _pre_tool(event: dict, root: Path) -> str:
         data["changed_turns"] = ((data.get("changed_turns") or []) + [turn])[-_KEEP_SESSIONS:]
         # The pass the tool itself checks before changing Canvas (review, #784): with
         # allow rules, it is what stops a change when this hook isn't running.
-        data["pass"] = {"tool": gg._single_tool_run(cmd), "at": time.time(),
-                        "call": event.get("tool_use_id") or ""}
+        tool = gg._single_tool_run(cmd)
+        if tool is None:  # _covered() already ruled this out; keep the type and fail closed.
+            raise ValueError("covered command has no single toolkit tool")
+        tool_index = next(i for i, word in enumerate(words)
+                          if re.fullmatch(r"(?:[\w.-]+/)*lib/tools/" +
+                                          re.escape(tool), word))
+        scoped_environment = {}
+        for word in words[:tool_index]:
+            match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)", word)
+            if match:
+                scoped_environment[match.group(1)] = match.group(2)
+        data["pass"] = {"tool": tool, "path": words[tool_index],
+                        "args": words[tool_index + 1:], "env": scoped_environment,
+                        "course_switch": scoped_environment.get(
+                            "CB_COURSE_SWITCH", os.environ.get("CB_COURSE_SWITCH")),
+                        "at": time.time()}
         _save(root, data)
     return ""
 

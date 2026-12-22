@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.60
+- Codex automatic mode no longer rejects an instructor-approved Canvas change because the tool process receives a different call ID from the approval hook. The approval remains bound to the script path, arguments, and leading environment assignments.
+
 ## 2.42.59
 - You can now hide a published Classic Quiz from everyone while you prepare a reserve version, then assign it to selected student or section IDs later. The tool previews the course and quiz, keeps existing assignments when adding targets, and confirms the result in Canvas. Classic Quizzes can use pass/fail grading from their course file or when a shell is created, and a competency element can count a unit as passed when any listed version has Canvas's passing status.
 

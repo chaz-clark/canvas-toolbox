@@ -134,7 +134,7 @@ def refuse_without_codex_pass(root: Path | None, argv: list[str], environ=None) 
     """Called as every tool starts (review, #784). With automatic mode on, a covered tool
     run by Codex goes outside its sandbox without asking (allow rules); only the hook
     limits it to one change per message. So a change from Codex needs the hook's pass for
-    this tool (and this call, when Codex names it), used once: if the hook isn't running,
+    this tool, used once: if the hook isn't running,
     nothing reaches Canvas."""
     env = os.environ if environ is None else environ
     if root is None or not env.get("CODEX_THREAD_ID") or not is_on(root) or not argv:
@@ -150,10 +150,11 @@ def refuse_without_codex_pass(root: Path | None, argv: list[str], environ=None) 
             data = ac._load(root)
             ticket = data.pop("pass", None) or {}
             ac._save(root, data)
-        call = env.get("CODEX_TOOL_CALL_ID") or ""
         ok = (ticket.get("tool") == tool
-              and time.time() - float(ticket.get("at") or 0) <= PASS_SECONDS
-              and (not ticket.get("call") or not call or ticket["call"] == call))
+              and ticket.get("path") == argv[0]
+              and ticket.get("args") == argv[1:]
+              and all(env.get(key) == value for key, value in ticket.get("env", {}).items())
+              and time.time() - float(ticket.get("at") or 0) <= PASS_SECONDS)
     except Exception:  # noqa: BLE001 - when it can't be checked, nothing changes
         ok = False
     if not ok:
