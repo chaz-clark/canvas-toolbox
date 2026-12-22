@@ -291,3 +291,8 @@ submit_on_behalf.py --file
 submit_on_behalf.py --master
 submit_on_behalf.py --user-id
 sync_to_new.py --resume
+quiz_assign_to.py --allow-enrolled
+quiz_assign_to.py --clear
+quiz_assign_to.py --section-id
+quiz_assign_to.py --student-id
+quiz_assign_to.py --title

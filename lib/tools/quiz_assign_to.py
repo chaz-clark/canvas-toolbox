@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover
 
 import _canvas_retry as _cr
 import canvas_course_guard as guard
+from _write_flag import add_write_flag
 
 BASE_URL = os.environ.get("CANVAS_BASE_URL", "").strip().rstrip("/")
 if BASE_URL and not BASE_URL.startswith("http"):
@@ -104,7 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--student-id", action="append", default=[], help="opaque Canvas student ID; repeatable")
     ap.add_argument("--section-id", action="append", default=[], help="Canvas section ID; repeatable")
     ap.add_argument("--clear", action="store_true", help="remove every current override; assign the quiz to nobody")
-    ap.add_argument("--apply", action="store_true", help="make the previewed change in Canvas")
+    add_write_flag(ap, "--apply", action="store_true",
+                   help="make the previewed change in Canvas")
     ap.add_argument("--allow-enrolled", action="store_true")
     args = ap.parse_args(argv)
     if not args.title.strip():
