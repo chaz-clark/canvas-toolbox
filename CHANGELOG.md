@@ -13,6 +13,9 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ## [Unreleased]
 
+### Fixed
+- **The rubric copy tool now explains Canvas's read-only rule correctly (#1006).** Canvas marks a rubric read-only when it is associated with multiple assignments, regardless of whether scores exist. A rubric on one assignment remains editable after scores are recorded.
+
 ### Added
 - **Named, read-only course references.** `canvas_sync.py --pull-reference <NAME> --destination <folder>` refreshes a named `*_REFERENCE` course ID into a separate child mirror with independent files and sync state. It leaves the primary course ID unchanged and cannot update Canvas.
 

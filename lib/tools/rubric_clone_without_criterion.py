@@ -2,9 +2,11 @@
 """Change a shared rubric for some assignments only: copy it without one criterion (#425).
 
 One Canvas rubric is often shared by several assignments (a per-module peer-review
-rubric, say). Editing it changes every assignment on it, and once it has been used
-to assess students Canvas marks it read-only. To drop a criterion for the coming
-assignments while leaving earlier ones as they were, this tool:
+rubric, say). Editing it changes every assignment on it. Canvas marks a rubric
+read-only when it is associated with more than one assignment, whether or not students
+have been assessed; a rubric associated with one assignment remains editable after
+scores are recorded. To drop a criterion for the coming assignments while leaving
+earlier ones as they were, this tool:
 
   1. copies the rubric without the named criterion, scaling the remaining criteria
      and their ratings so the rubric's total points are unchanged;

@@ -2,7 +2,8 @@
 assignments only (#425).
 
 One Canvas rubric shared by several assignments can't be edited for some of them:
-editing changes every assignment on it, and Canvas marks a used rubric read-only.
+editing changes every assignment on it, and Canvas marks rubrics shared by several
+assignments read-only, regardless of whether scores exist.
 The tool copies the rubric without one criterion, scales the rest (criteria AND
 their ratings) so the total is unchanged, and moves only the named assignments
 onto the copy. This file covers the pure parts; the Canvas side is checked in the
