@@ -17,7 +17,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 - **Published Classic Quizzes can be assigned only to selected students or sections (#1018).** `quiz_assign_to.py` previews the exact course, quiz, and targets, preserves current overrides when adding targets, and can clear all overrides while keeping `only_visible_to_overrides` enabled so the quiz is assigned to nobody. It stops unless Canvas reports Differentiated Assignments enabled, then reads visibility, publication state and targets back after the change. Classic Quiz pass/fail grading is set on its linked Assignment during shell creation and course-folder updates. Competency counts can use the pass/fail status directly, so any passing initial or reserve version counts without relying on numeric points (2.42.59).
 
 ### Fixed
-- **Codex automatic mode no longer rejects an approved change because of a mismatched tool-call ID (#1020).** Its one-use approval pass is bound to the tool and expires after two minutes; Codex does not reliably expose the hook's call ID to the tool process.
+- **Codex automatic mode no longer rejects an approved change because of a mismatched tool-call ID (#1020).** Its one-use approval pass is bound to the exact tool invocation and expires after two minutes; Codex does not reliably expose the hook's call ID to the tool process.
 - **The rubric copy tool now explains Canvas's read-only rule correctly (#1006).** Canvas marks a rubric read-only when it is associated with multiple assignments, regardless of whether scores exist. A rubric on one assignment remains editable after scores are recorded.
 
 ### Added

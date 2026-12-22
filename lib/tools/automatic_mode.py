@@ -151,6 +151,7 @@ def refuse_without_codex_pass(root: Path | None, argv: list[str], environ=None) 
             ticket = data.pop("pass", None) or {}
             ac._save(root, data)
         ok = (ticket.get("tool") == tool
+              and ticket.get("args") == argv[1:]
               and time.time() - float(ticket.get("at") or 0) <= PASS_SECONDS)
     except Exception:  # noqa: BLE001 - when it can't be checked, nothing changes
         ok = False
