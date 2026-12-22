@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.59
+- You can now hide a published Classic Quiz from everyone while you prepare a reserve version, then assign it to selected student or section IDs later. The tool previews the course and quiz, keeps existing assignments when adding targets, and confirms the result in Canvas. Classic Quizzes can also use pass/fail grading from their course file or when a shell is created.
+
 ## 2.42.58
 - Plus 1 fix.
 
