@@ -477,6 +477,13 @@ def _bash_call(root, cmd, call, turn="t1"):
                 turn_id=turn, tool_use_id=call)
 
 
+def test_a_pass_does_not_allow_a_different_course_switch(course):
+    _on(course)
+    command = "CB_COURSE_SWITCH=123 uv run python lib/tools/canvas_sync.py --update"
+    _bash_call(course, command, call="call-1")
+    assert _refused(course, env={**CODEX_ENV, "CB_COURSE_SWITCH": "456"})
+
+
 def test_every_covered_tool_runs_the_startup_check_that_wants_the_pass():
     """The pass is checked in the settings loader every tool runs at start; a covered tool
     that skipped it would change Canvas from Codex with no limit."""
