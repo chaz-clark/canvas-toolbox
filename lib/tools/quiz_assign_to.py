@@ -44,7 +44,7 @@ def _request(method: str, url: str, *, params=None, data=None):
 def _all(url: str, params: dict | None = None) -> list[dict]:
     found: list[dict] = []
     next_url = url
-    next_params = {**(params or {}), "per_page": 100}
+    next_params: dict | None = {**(params or {}), "per_page": 100}
     seen: set[str] = set()
     while next_url and next_url not in seen:
         seen.add(next_url)
