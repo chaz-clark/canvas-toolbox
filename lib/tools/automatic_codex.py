@@ -218,6 +218,8 @@ def _pre_tool(event: dict, root: Path) -> str:
         # The pass the tool itself checks before changing Canvas (review, #784): with
         # allow rules, it is what stops a change when this hook isn't running.
         tool = gg._single_tool_run(cmd)
+        if tool is None:  # _covered() already ruled this out; keep the type and fail closed.
+            raise ValueError("covered command has no single toolkit tool")
         tool_index = next(i for i, word in enumerate(words)
                           if re.fullmatch(r"(?:[\w.-]+/)*lib/tools/" +
                                           re.escape(tool), word))
@@ -228,6 +230,8 @@ def _pre_tool(event: dict, root: Path) -> str:
                 assignments[match.group(1)] = match.group(2)
         data["pass"] = {"tool": tool, "path": words[tool_index],
                         "args": words[tool_index + 1:], "env": assignments,
+                        "course_switch": assignments.get(
+                            "CB_COURSE_SWITCH", os.environ.get("CB_COURSE_SWITCH")),
                         "at": time.time()}
         _save(root, data)
     return ""
