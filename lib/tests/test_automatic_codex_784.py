@@ -446,11 +446,14 @@ def test_without_the_hook_a_change_from_codex_is_refused(course):
     assert _refused(course)
 
 
-def test_a_pass_is_for_one_tool_one_call_and_doesnt_keep(course, monkeypatch):
+def test_a_pass_is_for_one_tool_and_doesnt_keep(course, monkeypatch):
     _on(course)
     _bash_call(course, SYNC, call="call-1")
+    # Codex does not expose a stable tool call id to the child process environment.
+    # The hook's one-use pass is bound to the tool and consumed exactly once.
+    assert not _refused(course, env={**CODEX_ENV, "CODEX_TOOL_CALL_ID": "call-2"})
+    _bash_call(course, SYNC, call="call-1")
     assert _refused(course, ["lib/tools/student_late_accommodation.py", "--apply"])
-    assert _refused(course, env={**CODEX_ENV, "CODEX_TOOL_CALL_ID": "call-2"})
     _bash_call(course, SYNC, call="call-1", turn="t2")
     import time
     later = time.time() + am.PASS_SECONDS + 1

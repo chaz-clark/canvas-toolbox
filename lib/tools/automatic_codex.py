@@ -217,8 +217,7 @@ def _pre_tool(event: dict, root: Path) -> str:
         data["changed_turns"] = ((data.get("changed_turns") or []) + [turn])[-_KEEP_SESSIONS:]
         # The pass the tool itself checks before changing Canvas (review, #784): with
         # allow rules, it is what stops a change when this hook isn't running.
-        data["pass"] = {"tool": gg._single_tool_run(cmd), "at": time.time(),
-                        "call": event.get("tool_use_id") or ""}
+        data["pass"] = {"tool": gg._single_tool_run(cmd), "at": time.time()}
         _save(root, data)
     return ""
 
