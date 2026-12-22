@@ -223,14 +223,14 @@ def _pre_tool(event: dict, root: Path) -> str:
         tool_index = next(i for i, word in enumerate(words)
                           if re.fullmatch(r"(?:[\w.-]+/)*lib/tools/" +
                                           re.escape(tool), word))
-        assignments = {}
+        scoped_environment = {}
         for word in words[:tool_index]:
             match = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)", word)
             if match:
-                assignments[match.group(1)] = match.group(2)
+                scoped_environment[match.group(1)] = match.group(2)
         data["pass"] = {"tool": tool, "path": words[tool_index],
-                        "args": words[tool_index + 1:], "env": assignments,
-                        "course_switch": assignments.get(
+                        "args": words[tool_index + 1:], "env": scoped_environment,
+                        "course_switch": scoped_environment.get(
                             "CB_COURSE_SWITCH", os.environ.get("CB_COURSE_SWITCH")),
                         "at": time.time()}
         _save(root, data)
