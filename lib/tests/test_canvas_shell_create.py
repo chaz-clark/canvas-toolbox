@@ -123,6 +123,11 @@ def test_quiz_payload_is_nested_json():
     assert not any("[" in k for k in payload["quiz"])
 
 
+def test_quiz_grading_type_is_not_sent_to_quiz_resource():
+    payload = build_quiz_payload({"kind": "quiz", "title": "x", "grading_type": "pass_fail"})
+    assert "grading_type" not in payload["quiz"]
+
+
 def test_assignment_created_unpublished_always():
     assert build_assignment_payload(_ASSIGN_DRAFT)["assignment"]["published"] is False
 
@@ -256,6 +261,21 @@ def test_create_shell_verifies_title_and_unpublished(monkeypatch):
     monkeypatch.setattr(sc, "_get", lambda ep: {"id": 9, "title": "Prep check", "published": False})
     back, err = sc.create_shell("1", _QUIZ_DRAFT)
     assert back and back["id"] == 9 and err == ""
+
+
+def test_create_shell_sets_quiz_grading_type_on_linked_assignment(monkeypatch):
+    draft = {**_QUIZ_DRAFT, "grading_type": "pass_fail"}
+    monkeypatch.setattr(sc, "_post", lambda ep, form: ({"id": 9, "assignment_id": 19}, ""))
+    seen = []
+    monkeypatch.setattr(sc, "_put_form", lambda ep, form: (seen.append((ep, form)) or "ok", ""))
+    def get(ep):
+        if ep.endswith("/assignments/19"):
+            return {"id": 19, "grading_type": "pass_fail"}
+        return {"id": 9, "assignment_id": 19, "title": "Prep check", "published": False}
+    monkeypatch.setattr(sc, "_get", get)
+    back, err = sc.create_shell("1", draft)
+    assert back and err == ""
+    assert seen == [("/courses/1/assignments/19", {"assignment[grading_type]": "pass_fail"})]
 
 
 def test_create_shell_fails_if_title_did_not_read_back(monkeypatch):

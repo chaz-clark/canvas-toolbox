@@ -402,6 +402,8 @@ def build_quiz_payload(draft: dict) -> dict:
     for setting in _QUIZ_VERIFIED_SETTINGS:
         if draft.get(setting) is not None:
             quiz[setting] = draft[setting]
+    # grading_type is stored on the quiz's linked Assignment, applied and verified
+    # by create_shell() after Canvas returns assignment_id.
     if draft.get("assignment_group_id"):
         quiz["assignment_group_id"] = draft["assignment_group_id"]
     for field in _DATE_FIELDS:
@@ -508,6 +510,8 @@ def print_plan(draft: dict) -> None:
             print("                   this won't take effect until questions are added;")
             print("                   verified for real on a sandbox, #349)")
         print(f"  quiz_type:       {draft.get('quiz_type', 'assignment')}")
+        if draft.get("grading_type"):
+            print(f"  grading_type:    {draft['grading_type']} (linked assignment)")
         for setting in _QUIZ_VERIFIED_SETTINGS:
             if draft.get(setting) is not None:
                 print(f"  {setting}: {draft[setting]}")
@@ -572,6 +576,26 @@ def create_shell(course_id: str, draft: dict) -> tuple[dict | None, str]:
     created, err = _post(f"/courses/{course_id}{endpoint}", _KIND_BUILDER[kind](draft))
     if not created:
         return None, err
+    # Classic Quiz's grading_type belongs to its linked Assignment resource, not
+    # the Quizzes API payload. Apply it through the assignment endpoint, then read
+    # it back; otherwise Canvas silently leaves the default points grading scheme.
+    if kind == "quiz" and draft.get("grading_type"):
+        assignment_id = created.get("assignment_id")
+        if not assignment_id:
+            return None, (f"Canvas created the quiz but did not return its linked assignment id; "
+                          f"grading type {draft['grading_type']!r} was not applied. Check quiz "
+                          f"{created.get('id')} in Canvas before re-running.")
+        outcome, detail = _put_form(
+            f"/courses/{course_id}/assignments/{assignment_id}",
+            {"assignment[grading_type]": draft["grading_type"]},
+        )
+        if outcome != "ok":
+            return None, (f"Canvas created the quiz, but its grading type could not be set "
+                          f"({detail}); check quiz {created.get('id')} before re-running.")
+        assignment = _get(f"/courses/{course_id}/assignments/{assignment_id}")
+        if not isinstance(assignment, dict) or assignment.get("grading_type") != draft["grading_type"]:
+            return None, (f"Canvas created the quiz but its grading type did not read back as "
+                          f"{draft['grading_type']!r}; check quiz {created.get('id')} before re-running.")
     back = _get(f"/courses/{course_id}{endpoint}/{created[id_field]}")
     if not isinstance(back, dict) or (back.get(name_field) or "").strip() != draft["title"].strip():
         return None, (f"Canvas reported success but the {kind} did not read back intact "

@@ -261,7 +261,9 @@ The ones that matter here:
   `todo_date`, not `due_at` (L7).
 - **`late_policy` PATCH is admin-only** — 403 for teacher tokens (L4).
 - **Classic quizzes have two IDs** (`quiz_id` + `assignment_id`); `points_possible`
-  reads 0 until questions are sent (L5, L6).
+  reads 0 until questions are sent (L5, L6). A quiz's `grading_type` is stored on
+  its linked Assignment: shell creation sets it there, and quiz updates in the course
+  folder carry it through `assignment_id`.
 - **NewQuiz / ExternalTool items use a separate REST surface** (L8) — the toolkit
   pulls `.newquiz.json` sidecars and `--update` writes their settings and question
   items back (on by default; `CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false` opts out,
@@ -282,6 +284,14 @@ update (#920). It stops if the course folder has changes to the item that Canvas
 have yet: update Canvas with those first, so students see what the instructor checked.
 An item the course folder doesn't have yet (or a New Quiz) is published in Canvas
 directly, and the run says so.
+
+For a published Classic Quiz, `quiz_assign_to.py --title "Exact title" --clear`
+previews and removes its current overrides, then keeps `only_visible_to_overrides`
+on so nobody becomes assigned. Add repeatable `--student-id` or `--section-id` values
+to assign selected students or sections later; existing overrides stay in place.
+It stops if Canvas doesn't report Differentiated Assignments enabled. Every run
+previews the course and quiz, and `--apply` reads the visibility, publication state,
+and targets back from Canvas.
 
 ## Offline mode (v1.7)
 
@@ -338,6 +348,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `peer_review_setup.py` | Creates a peer-reviewed assignment with a rubric for the ratings. | directly in Canvas | yes |
 | `question_bank_find.py` | Finds text (a broken link, say) in the course's question banks and quizzes, shows the quizzes drawing from each bank, and saves the banks to the course folder. | doesn't | no |
 | `question_bank_update.py` | Fixes text in a question bank by importing a corrected copy and moving the quizzes drawing from it to the copy. | directly in Canvas | yes |
+| `quiz_assign_to.py` | Limits a published Classic Quiz to selected students or sections, or removes all Assign To targets so nobody can see it. | directly in Canvas | yes |
 | `rubric_clone_without_criterion.py` | Changes a shared rubric for some assignments only, by giving them a copy without one criterion. | directly in Canvas | yes |
 | `sandbox_new_quiz_fixtures.py` | Adds or removes a sample New Quiz in a sandbox course for testing. | directly in Canvas | yes |
 | `sync_to_new.py` | Builds a new Canvas course from this course folder, for a new term or when the old course is gone. | in another course | yes |

@@ -57,6 +57,48 @@ def test_published_absent_is_not_sent(monkeypatch, tmp_path):
     assert "published" not in fake.calls[0][1]["quiz"]
 
 
+def test_pass_fail_is_sent_to_linked_assignment(monkeypatch, tmp_path):
+    ok, fake = _push(monkeypatch, tmp_path, {
+        "title": "Q", "assignment_id": 17, "grading_type": "pass_fail",
+    })
+    assert ok is True
+    assert len(fake.calls) == 2
+    assert fake.calls[0][0].endswith("/quizzes/7")
+    assert fake.calls[1] == (
+        "https://example.instructure.com/api/v1/courses/1/assignments/17",
+        {"assignment": {"grading_type": "pass_fail"}},
+    )
+
+
+def test_grading_type_without_linked_assignment_stops(monkeypatch, tmp_path, capsys):
+    ok, fake = _push(monkeypatch, tmp_path, {"title": "Q", "grading_type": "pass_fail"})
+    assert ok is False
+    assert len(fake.calls) == 1
+    assert "no linked assignment_id" in capsys.readouterr().out
+
+
+def test_pull_quiz_reads_grading_type_from_linked_assignment(monkeypatch):
+    def get(endpoint, params=None):
+        if endpoint.endswith("/quizzes/7"):
+            return {"id": 7, "assignment_id": 17, "title": "Q", "published": True}
+        if endpoint.endswith("/assignments/17"):
+            return {"id": 17, "grading_type": "pass_fail"}
+        raise AssertionError(endpoint)
+    monkeypatch.setattr(canvas_sync, "_get", get)
+    data = canvas_sync._pull_quiz("1", 7)
+    assert data["assignment_id"] == 17
+    assert data["grading_type"] == "pass_fail"
+
+
+def test_pull_quiz_does_not_replace_local_copy_if_linked_assignment_is_unreadable(monkeypatch):
+    def get(endpoint, params=None):
+        if endpoint.endswith("/quizzes/7"):
+            return {"id": 7, "assignment_id": 17, "title": "Q"}
+        return None
+    monkeypatch.setattr(canvas_sync, "_get", get)
+    assert canvas_sync._pull_quiz("1", 7) is None
+
+
 def test_unpublish_refusal_is_named(monkeypatch, tmp_path, capsys):
     resp = _Resp(400, "Can't unpublish if there are student submissions")
     ok, _ = _push(monkeypatch, tmp_path, {"title": "Q", "published": False}, resp)
