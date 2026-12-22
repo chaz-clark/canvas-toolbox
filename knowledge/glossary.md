@@ -57,6 +57,10 @@ The local course files; Canvas is the target they sync to, never the reverse.
 The local copy of something in Canvas (a course's content, a gradebook, a quiz), kept as files.
 _Avoid_: Snapshot, export, backup
 
+**Named course reference**:
+A course ID stored under a named `*_REFERENCE` setting, refreshed into a separate local mirror for comparison. It is read-only and never changes the session's primary course ID.
+_Avoid_: Secondary course, alternate write target
+
 **Course snapshot**:
 One dated zip of a course at a moment: Canvas's own export of the course plus the mirror, saved in the course folder's `snapshots/` folder, which git ignores. It never holds local-only files. The mirror itself is not a snapshot.
 _Avoid_: Backup, archive, export (for the zip)

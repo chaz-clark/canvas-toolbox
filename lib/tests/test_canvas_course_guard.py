@@ -132,6 +132,23 @@ def test_enforce_safe_write_is_silent(monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
+def test_read_only_reference_folder_refuses_canvas_writes_even_with_override(tmp_path, monkeypatch):
+    reference_dir = tmp_path / "inperson-master"
+    reference_dir.mkdir()
+    monkeypatch.chdir(reference_dir)
+    marker = Path.cwd() / ".canvas" / "reference.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text('{"reference": "INPERSON_MASTER_REFERENCE", "course_id": "406102"}')
+    monkeypatch.setattr("canvas_course_guard.opened_above_courses", lambda: False)
+    monkeypatch.setattr("canvas_course_guard.check_course_safety",
+                        lambda *a: pytest.fail("reference writes must stop before Canvas"))
+
+    with pytest.raises(SystemExit) as exc:
+        enforce(_BASE, _HEADERS, "406102", mode="write", allow_override=True)
+
+    assert exc.value.code == 2
+
+
 def test_enforce_live_enrolled_write_exits_2(monkeypatch):
     _mock(monkeypatch, total_students=25, workflow_state="available")
     with pytest.raises(SystemExit) as exc:

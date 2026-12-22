@@ -85,6 +85,10 @@ updates Canvas itself: a yes runs the update the usual way.
 - A request that names or implies another course, or a working folder or `.env`
   that doesn't match: **stop and ask.** Do not switch, and do not "also" update the
   other course.
+- The instructor may explicitly name a read-only course reference in a `*_REFERENCE`
+  setting. Refresh it only with `canvas_sync.py --pull-reference <NAME> --destination
+  <folder>` into a separate child mirror. This never changes the primary course ID;
+  the course guard refuses Canvas writes from inside the reference mirror.
 - A folder that appears to hold several courses' config: tell the instructor it is
   unsupported and that each course needs its own folder and window.
 - The Canvas token lives in the **token file**, `~/.canvas/config`, in the user
@@ -292,6 +296,7 @@ byte-for-byte) for re-import via the Canvas UI.
 | Ask | Command |
 |---|---|
 | "Refresh the course from Canvas" | `canvas_sync.py --pull` |
+| "Refresh a named reference Master into its own folder" | Set a named `*_REFERENCE` course ID in `.env`, then run `canvas_sync.py --pull-reference <NAME> --destination <folder>`. This reads Canvas into a separate local mirror and never changes the session's primary course ID or writes to Canvas. |
 | "Update Canvas with my changes" | `canvas_sync.py --update --summary "<one line: what changed>"` |
 | "Update the Blueprint from the Master" | `blueprint_sync.py` |
 | "Fix module prerequisites" | `module_settings_sync.py` |

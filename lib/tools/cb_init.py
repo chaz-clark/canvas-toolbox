@@ -210,6 +210,11 @@ CANVAS_BASE_URL=
 
 # OPTIONAL — a sandbox course ID safe for write operations during testing.
 # CANVAS_SANDBOX_ID=
+
+# OPTIONAL — a named, read-only course reference. Refresh it into its own local
+# folder with canvas_sync.py --pull-reference INPERSON_MASTER_REFERENCE
+# --destination inperson-master. Never used as a Canvas write target.
+# INPERSON_MASTER_REFERENCE=
 """
 
 

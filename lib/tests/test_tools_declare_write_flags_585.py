@@ -78,6 +78,7 @@ NOT_A_WRITE_ON_ITS_OWN = {
     ("assign_to_dates.py", "--remove-whole-course-override"): "what to do; done only with --apply",
     ("canvas_sync.py", "--summary"): "the change log's line; Canvas changes only with --update",
     ("canvas_sync.py", "--discard-local"): "with a refresh: Canvas's version replaces local files; nothing is sent to Canvas",
+    ("canvas_sync.py", "--pull-reference"): "reads Canvas into a separate local mirror; never changes Canvas",
     ("canvas_shell_create.py", "--draft"): "the item to create; created only with --apply",
     ("canvas_shell_create.py", "--publish"): "what to publish; published only with --apply",
     ("canvas_sync.py", "--overwrite"): "with --update: which files to send anyway",

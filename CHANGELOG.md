@@ -13,6 +13,9 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ## [Unreleased]
 
+### Added
+- **Named, read-only course references.** `canvas_sync.py --pull-reference <NAME> --destination <folder>` refreshes a named `*_REFERENCE` course ID into a separate child mirror with independent files and sync state. It leaves the primary course ID unchanged and cannot update Canvas.
+
 ### Fixed
 - **Bug reports no longer trigger Canvas approval when their text mentions a writer.** The approval and automatic-mode hooks now classify a plain toolkit command by its executable, so example Canvas commands in a report title or body do not count as a Canvas change.
 - **A Classic Quiz answer's feedback from `canvas_quiz_questions` reaches Canvas (2.42.52, #999).** It was sent as `answer_comments`/`answer_comments_html`, the names in Canvas's API docs, which Canvas ignores (L64). It's now sent as `answer_comment`/`answer_comment_html`, and either spelling is read from the file. Tried on a local Canvas: both spellings read back.
