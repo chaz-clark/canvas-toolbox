@@ -212,7 +212,9 @@ def count_elements(
                 counts.setdefault(uid, 0)
                 all_uids.add(uid)
                 if _is_complete_under_basis(s, pp_cache.get(aid), basis):
-                    counts[uid] += 1
+                    # A unit element can list its initial and reserve versions.
+                    # For pass/fail, any passing version passes the unit once.
+                    counts[uid] = 1 if basis == "pass_fail" else counts[uid] + 1
         per_element[name] = counts
 
     return per_element, all_uids
