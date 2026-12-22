@@ -1096,6 +1096,8 @@ def _quiz_json_to_md(quiz: dict) -> str:
         frontmatter += f"points: {quiz['points_possible']}\n"
     if quiz.get("quiz_type"):
         frontmatter += f"quiz_type: {quiz['quiz_type']}\n"
+    if quiz.get("grading_type"):
+        frontmatter += f"grading_type: {quiz['grading_type']}\n"
     if quiz.get("time_limit") is not None:
         frontmatter += f"time_limit: {quiz['time_limit']}\n"
     if quiz.get("allowed_attempts") is not None:
@@ -1188,9 +1190,15 @@ def _pull_quiz(course_id: str, quiz_id: int) -> Optional[dict]:
     data = _get(f"/courses/{course_id}/quizzes/{quiz_id}")
     if isinstance(data, list):
         return None
-    return {
+    assignment_id = data.get("assignment_id")
+    assignment = (_get(f"/courses/{course_id}/assignments/{assignment_id}")
+                  if assignment_id else None)
+    if assignment_id and not isinstance(assignment, dict):
+        print(f"    Quiz {quiz_id}: linked assignment couldn't be read; keeping its local copy")
+        return None
+    result = {
         "canvas_id": data.get("id"),
-        "assignment_id": data.get("assignment_id"),
+        "assignment_id": assignment_id,
         "title": data.get("title"),
         "description": data.get("description") or "",
         "points_possible": data.get("points_possible"),
@@ -1203,6 +1211,9 @@ def _pull_quiz(course_id: str, quiz_id: int) -> Optional[dict]:
         "unlock_at": data.get("unlock_at"),
         "published": data.get("published", False),
     }
+    if isinstance(assignment, dict) and assignment.get("grading_type"):
+        result["grading_type"] = assignment["grading_type"]
+    return result
 
 
 def _pull_quiz_questions(course_id: str, quiz_id) -> Optional[dict]:
@@ -3842,6 +3853,9 @@ def _push_quiz(filepath: Path, meta: dict) -> bool:
         payload["allowed_attempts"] = data["allowed_attempts"]
     if "published" in data:
         payload["published"] = data["published"]
+    # Canvas stores Classic Quiz grading_type on the linked Assignment, not the
+    # Quiz resource. Keep quiz metadata and grading-type updates on their own API
+    # endpoints so a quiz file can round-trip pass/fail grading correctly.
     result = _put(f"/courses/{CANVAS_COURSE_ID}/quizzes/{canvas_id}", {
         "quiz": payload
     })
@@ -3852,6 +3866,18 @@ def _push_quiz(filepath: Path, meta: dict) -> bool:
         print(f"    ERROR: {result['error']}")
         _hint_rebind(result["error"])
         return False
+    if "grading_type" in data:
+        assignment_id = data.get("assignment_id")
+        if not assignment_id:
+            print(f"    ERROR: no linked assignment_id in index data for {filepath}; "
+                  "grading_type was not updated")
+            return False
+        grade_result = _put(f"/courses/{CANVAS_COURSE_ID}/assignments/{assignment_id}", {
+            "assignment": {"grading_type": data["grading_type"]}
+        })
+        if grade_result.get("error"):
+            print(f"    ERROR (grading type): {grade_result['error']}")
+            return False
     # Dates must go to the linked assignment endpoint — quiz endpoint ignores due_at
     assignment_id = data.get("assignment_id")
     if assignment_id and any(k in data for k in ("due_at", "lock_at", "unlock_at")):

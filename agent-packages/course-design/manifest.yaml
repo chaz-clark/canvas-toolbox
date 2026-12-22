@@ -50,6 +50,15 @@ tools:
   skill: course-build
   canvas_route: direct
   canvas_route_why: "New items are created here, and publishing goes through the course folder (#920) except outside one, for an item not in a module or not yet refreshed, and for a New Quiz."
+- id: quiz-assign-to
+  command: lib/tools/quiz_assign_to.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Limits a published Classic Quiz to selected students or sections, or removes all Assign To targets so nobody can see it."
+  skill: course-build
+  canvas_route: direct
+  canvas_route_why: "Changes to assignment overrides are not represented in the course folder's quiz file."
 - id: course-mirror
   command: lib/tools/course_mirror.py
   effect: canvas_content_write

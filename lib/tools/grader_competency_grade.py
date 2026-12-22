@@ -21,7 +21,8 @@ CONFIG SHAPE (JSON; YAML if pyyaml installed)
       "core":    {"ids": [16847157, ...], "basis": "nonzero"},
       "stretch": {"ids": [17078897, ...], "basis": "nonzero"},
       "ds":      {"ids": [16847081, ...], "basis": "full_credit"},
-      "methods": {"ids": [16846803, ...], "basis": "full_credit"}
+      "methods": {"ids": [16846803, ...], "basis": "full_credit"},
+      "unit_1":  {"ids": [17201, 17202], "basis": "pass_fail"}
     },
     "required_submission_id": 16847221,     // optional — if set, an
                                             //  unsubmitted student gets a
@@ -46,6 +47,8 @@ The same per-element `basis` semantics as grader_reconcile (#59):
   "submitted"   submitted_at is set
   "nonzero"     submitted AND score > 0
   "full_credit" submitted AND score == points_possible
+  "pass_fail"   Canvas grade is "complete" or "pass"; counts a unit if any
+                initial or reserve version in that element passes
 
 FERPA
   Output is keyed (via .keymap.json if --challenge-dir is given) or
@@ -147,7 +150,7 @@ def _load_config(path: Path) -> dict:
 
 
 def fetch_submissions_for(base: str, cid: str, headers: dict, aid: int) -> dict[int, dict]:
-    """user_id → {score, state, submitted, id}. Matches grader_reconcile.submissions
+    """user_id → {score, grade, state, submitted, id}. Matches grader_reconcile.submissions
     shape so _is_complete_under_basis works without adaptation."""
     out: dict[int, dict] = {}
     page = 1
@@ -164,6 +167,7 @@ def fetch_submissions_for(base: str, cid: str, headers: dict, aid: int) -> dict[
         for s in batch:
             out[int(s["user_id"])] = {
                 "score": s.get("score"),
+                "grade": s.get("grade"),
                 "state": s.get("workflow_state"),
                 "submitted": s.get("submitted_at") is not None,
                 "id": s.get("id"),
@@ -208,7 +212,9 @@ def count_elements(
                 counts.setdefault(uid, 0)
                 all_uids.add(uid)
                 if _is_complete_under_basis(s, pp_cache.get(aid), basis):
-                    counts[uid] += 1
+                    # A unit element can list its initial and reserve versions.
+                    # For pass/fail, any passing version passes the unit once.
+                    counts[uid] = 1 if basis == "pass_fail" else counts[uid] + 1
         per_element[name] = counts
 
     return per_element, all_uids

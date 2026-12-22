@@ -1572,6 +1572,7 @@ CANVAS_WRITERS = {
     "apply_sas_accommodations.py": ("--apply",), "blueprint_orphan_pages.py": ("--apply",),
     "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U + ("--clear",),
     "canvas_shell_create.py": ("--apply",), "cb_snapshot.py": (),
+    "quiz_assign_to.py": ("--apply",),
     "assign_to_dates.py": ("--apply",), "question_bank_update.py": ("--apply",),
     "canvas_sync.py": ("--apply",) + _U + ("--upload", "--set-todo-dates"),
     "clo_catalog_import.py": ("--write",), "course_homepage_build.py": ("--apply",),

@@ -18,6 +18,7 @@ from grader_competency_grade import (  # noqa: E402
     evaluate_tier_thresholds,
     assign_band,
 )
+import grader_competency_grade as gcg  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -65,6 +66,25 @@ def test_thresholds_empty_requirements_always_ok():
     ok, missing = evaluate_tier_thresholds(counts={}, thresholds={})
     assert ok is True
     assert missing == []
+
+
+def test_pass_fail_element_counts_a_passing_reserve_version(monkeypatch):
+    def fetch(_base, _cid, _headers, assignment_id):
+        # The score says the opposite for each quiz on purpose: the configured
+        # pass_fail basis must read Canvas's grade status, not numeric points.
+        return {
+            900001: {"grade": "incomplete", "score": 1},
+            900002: {"grade": "complete" if assignment_id == 2 else "incomplete",
+                    "score": 0 if assignment_id == 2 else 1},
+            900003: {"grade": "complete", "score": 0},
+        }
+    monkeypatch.setattr(gcg, "fetch_submissions_for", fetch)
+    elements, users = gcg.count_elements(
+        "https://example.instructure.com", "1", {},
+        {"unit 1": {"ids": [1, 2], "basis": "pass_fail"}},
+    )
+    assert users == {900001, 900002, 900003}
+    assert elements["unit 1"] == {900001: 0, 900002: 1, 900003: 1}
 
 
 # ---------------------------------------------------------------------------

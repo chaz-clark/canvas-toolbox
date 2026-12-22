@@ -69,6 +69,13 @@ def test_full_credit_basis_floating_point_tolerance():
     assert _is_complete_under_basis({"score": 10.0 + 1e-10}, 10.0, "full_credit") is True
 
 
+def test_pass_fail_basis_reads_status_and_ignores_numeric_score():
+    assert _is_complete_under_basis({"grade": "complete", "score": 0}, None, "pass_fail") is True
+    assert _is_complete_under_basis({"grade": "pass", "score": 0}, None, "pass_fail") is True
+    assert _is_complete_under_basis({"grade": "incomplete", "score": 1}, None, "pass_fail") is False
+    assert _is_complete_under_basis({"grade": None, "score": 1}, None, "pass_fail") is False
+
+
 # Unknown basis — always False
 def test_unknown_basis_returns_false():
     assert _is_complete_under_basis({"score": 10.0}, 10.0, "no_such_basis") is False

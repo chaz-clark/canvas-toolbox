@@ -79,6 +79,7 @@ def test_quiz_json_to_md_basic():
         "description": "<p>This quiz covers the reading material for week 3.</p><p><strong>Good luck!</strong></p>",
         "points_possible": 10.0,
         "quiz_type": "assignment",
+        "grading_type": "pass_fail",
         "time_limit": 30,
         "allowed_attempts": 2,
         "due_at": "2026-05-08T23:59:00Z",
@@ -93,6 +94,7 @@ def test_quiz_json_to_md_basic():
     assert "canvas_id: 4567" in md
     assert "points: 10.0" in md
     assert "quiz_type: assignment" in md
+    assert "grading_type: pass_fail" in md
     assert "time_limit: 30" in md
     assert "allowed_attempts: 2" in md
     assert "due_at: 2026-05-08T23:59:00Z" in md
