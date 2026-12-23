@@ -502,7 +502,7 @@ These are the toolkit conventions that bake defenses against the 20 lessons into
 
 ### P-LL1 — Form-encoded for nested writes (defends L1, L2, L16, L46)
 
-Default to `application/x-www-form-urlencoded` for any write that uses the nested `parent[child]` parameter shape. JSON works for flat objects; for anything nested, form-encoded is the safer path. Canvas's docs say either works (U2 in `canvas_api_knowledge.md`); empirically, several endpoints accept-but-no-op on JSON.
+Default to `application/x-www-form-urlencoded` for any write that uses the nested `parent[child]` parameter shape. JSON works for flat objects; for anything nested, form-encoded is the safer path (except L65: `only_visible_to_overrides` must go as a JSON boolean). Canvas's docs say either works (U2 in `canvas_api_knowledge.md`); empirically, several endpoints accept-but-no-op on JSON.
 
 ### P-LL2 — Date writes always send `due_at` + `lock_at` + `unlock_at` (defends L3)
 
@@ -520,7 +520,7 @@ Every write tool wires in `canvas_course_guard.enforce()` before any mutation. R
 
 Operations that modify Canvas emit a plan; require explicit operator confirmation; THEN apply. `--plan` default / `--apply` confirmation-gated. Reference: `module_settings_sync.py`. Pre-empts amplification of any of the 16 by giving the operator a chance to abort.
 
-### P-LL6 — Post-write verification (defends L5, L11, L48, L49, L50)
+### P-LL6 — Post-write verification (defends L5, L11, L48, L49, L50, L65)
 
 After any write, GET the affected resource and verify the change took. L5 (quiz points_possible) and L11 (Blueprint migration silent skips) both require post-write reads to detect. `blueprint_exception_report.py` is the post-write reader for Blueprint sync.
 
@@ -558,7 +558,7 @@ When building a new Canvas-touching tool, run through this checklist:
 
 1. **Read both knowledge files first.** `canvas_api_knowledge.md` for what Canvas's docs say; this file for what Canvas actually does. Identify which lessons apply.
 2. **Token scope.** Decide teacher vs student token. Document. If write tool, teacher token + safety guard. If read tool and student-token-safe paths exist, prefer them (L9 workaround pattern).
-3. **Encoding.** Any nested parameter (`module[...]`, `quiz[...]`, `rubric[criteria][...]`)? Default to form-encoded (P-LL1).
+3. **Encoding.** Any nested parameter (`module[...]`, `quiz[...]`, `rubric[criteria][...]`)? Default to form-encoded (P-LL1) (except L65: `only_visible_to_overrides` must go as a JSON boolean).
 4. **Idempotency.** Will your operation run repeatedly? Title-existence check (P-LL3).
 5. **Safety guard.** Write tool? Wire in `canvas_course_guard.enforce()` (P-LL4).
 6. **Date writes.** Always send the trio (P-LL2).
@@ -950,6 +950,16 @@ A bank can be imported, though. A content export with `select[assessment_questio
 **How the toolkit handles it:** a questions file uses the names Canvas reads (`_quiz_questions.py`), and an update sends those. Its read-back doesn't compare `matches`, or a field Canvas doesn't hold for that question. `canvas_quiz_questions` sends `answer_comment` and `answer_comment_html`, and reads either spelling from a file (#999). Files written by 2.42.51 use the plural and the returned numeric names; they're read as aliases (#996).
 
 **Provenance:** on a local Canvas (fake course 29, 2026-12-18), an answer sent with `answer_comments` read back with empty `comments`; sent with `answer_comment`, it read back. The parsers were read in that Canvas's source: `multiple_choice.rb`, `matching.rb`, `numerical.rb`, `fill_in_multiple_blanks.rb`, `multiple_dropdowns.rb`, `missing_word.rb`, `essay.rb`. Issues #996, #999.
+
+### L65 — An assignment update with a due date assigns the work to everyone, even when the date is unchanged
+
+**What Canvas does:** `PUT /api/v1/courses/:cid/assignments/:aid` with a non-blank `assignment[due_at]`, on an assignment assigned only to the students in its Assign-to cards (`only_visible_to_overrides: true`), turns that setting off unless the same update sends `only_visible_to_overrides: true` too. It does so even when the due date sent is the one Canvas already has. The update answers 200. An update with no due date, or a blank one, leaves the setting alone, and so does the Classic Quiz update (`PUT …/quizzes/:id`).
+
+**Why it matters:** a quiz or assignment assigned to no one, with no Assign-to cards, is assigned to every student after an update that changed only its description, because the update sends the dates the file holds, unchanged.
+
+**How the toolkit handles it:** `canvas_sync`'s `_put_assignment` (used for an assignment, a Classic Quiz's dates and a New Quiz's dates) reads the assignment first whenever it sends dates. When the setting is on, it sends `only_visible_to_overrides: true` with the update, as a JSON boolean, and reads it back; if Canvas then shows it off, the file is reported Not done, and if the read-back fails, Unsure. If Canvas can't be read first, nothing is sent (Not tried). A New Quiz's settings update (`PATCH /api/quiz/v1/…`) also carries its dates, so when it was assigned only to its Assign-to cards it is read back after that update too.
+
+**Provenance:** observed 2026-12-23 on a live Master course with no students. 17 Classic Quiz reserve versions had been set with `quiz_assign_to.py --clear --apply` (read back: `only_visible_to_overrides` true, no overrides). `canvas_sync.py --update` then sent 22 quiz files whose only change was the description. After a refresh, `assign_to_report.py` showed the 15 reserves with dates as assigned to everyone, no overrides; the 2 whose dates were all null stayed hidden. Cause, from Canvas's source (`instructure/canvas-lms`, `lib/api/v1/assignment.rb`, `update_api_assignment` → `handle_only_visible_to_overrides!`, read 2026-12-23 at commit `2c4207c`): it returns early unless `params["due_at"].present?` and the flag is on; then `visibility_unchanged = params["only_visible_to_overrides"] == assignment.only_visible_to_overrides`, and `should_reset = !visibility_unchanged || (!dates_unchanged && !param_only_visible)`. A missing parameter is `nil`, never equal to `true`, so the flag is reset whatever the dates. The form-encoded string `"true"` doesn't equal `true` either, so the setting must go as a JSON boolean. `lib/api/v1/quiz.rb` (`update_api_quiz`) has no such reset. Confirmed live on 2026-12-23, on the same course: one reserve assigned only to its Assign-to cards, with no overrides, was updated with only an invisible description change (a trailing space). The update reported OK, and `assign_to_report.py` afterwards still showed it assigned only to the students in its overrides.
 
 ---
 

@@ -3788,6 +3788,75 @@ def _push_page(filepath: Path, meta: dict) -> bool:
 _VALID_GRADING_TYPES = {"pass_fail", "percent", "letter_grade", "gpa_scale", "points", "not_graded"}
 
 
+# What the last Assign-to check said, when it stopped an item: "not_checked" (Not
+# tried), "unsure" or "failed" (Not done). The update files the item under it (L65).
+_ASSIGN_TO: dict = {"outcome": None}
+
+
+def _assign_to_stop(outcome: str, message: str) -> dict:
+    _ASSIGN_TO["outcome"] = outcome
+    return {"error": message, "outcome": outcome}
+
+
+def _say(result: dict, what: str = "ERROR") -> None:
+    """Print why an item stopped: an outcome's own words, or Canvas's error."""
+    print(f"    {result['error']}" if result.get("outcome") else f"    {what}: {result['error']}")
+
+
+def _assign_to_cards_only(assignment_id) -> Optional[bool]:
+    """Whether Canvas assigns this only to the students in its Assign-to cards; None
+    when Canvas can't be read."""
+    try:
+        got = _get(f"/courses/{CANVAS_COURSE_ID}/assignments/{assignment_id}")
+    except _cr.requests.RequestException:
+        return None
+    if not isinstance(got, dict) or not got:
+        return None
+    return got.get("only_visible_to_overrides") is True
+
+
+def _assign_to_kept(assignment_id) -> dict:
+    """After a send to work assigned only to its Assign-to cards: {} when Canvas still
+    has it that way, else why not."""
+    now = _assign_to_cards_only(assignment_id)
+    if now is None:
+        return _assign_to_stop("unsure", "Unsure: sent, but Canvas couldn't be read back to "
+                               "confirm it's still assigned only to the students in its "
+                               "Assign-to cards. Check its Assign to in Canvas.")
+    if not now:
+        return _assign_to_stop("failed", "Not done: Canvas now assigns this to everyone. "
+                               "Before this update it was assigned only to the students in "
+                               "its Assign-to cards. Set that back under Assign to in Canvas "
+                               "before updating it again.")
+    return {}
+
+
+def _put_assignment(assignment_id, fields: dict) -> dict:
+    """Update an assignment, keeping it assigned only to the students in its Assign-to
+    cards when it is.
+
+    Canvas turns that setting off, assigning the work to everyone, on any update that
+    carries a due date and doesn't send the setting again, even when the date is
+    unchanged (L65). So when dates are sent, Canvas is read first, the setting goes
+    back with the update when it's on, and Canvas is read again to confirm it held."""
+    endpoint = f"/courses/{CANVAS_COURSE_ID}/assignments/{assignment_id}"
+    if not any(k in fields for k in ("due_at", "lock_at", "unlock_at")):
+        return _put(endpoint, {"assignment": fields})
+    global _LAST_GET_ERROR
+    _LAST_GET_ERROR = ""
+    hidden = _assign_to_cards_only(assignment_id)
+    if hidden is None:
+        _hint_rebind(_LAST_GET_ERROR)  # Canvas's words were printed as it answered
+        return _assign_to_stop("not_checked", "Not tried: Canvas couldn't be read to check "
+                               "its Assign to, so nothing was sent to the assignment.")
+    if hidden:
+        fields = {**fields, "only_visible_to_overrides": True}
+    result = _put(endpoint, {"assignment": fields})
+    if result.get("error") or not hidden:
+        return result
+    return _assign_to_kept(assignment_id) or result
+
+
 def _push_assignment(filepath: Path, meta: dict) -> bool:
     canvas_id = meta.get("canvas_id")
     if not canvas_id:
@@ -3826,11 +3895,9 @@ def _push_assignment(filepath: Path, meta: dict) -> bool:
     for date_field in ["due_at", "lock_at", "unlock_at"]:
         if date_field in data:
             payload[date_field] = data[date_field]
-    result = _put(f"/courses/{CANVAS_COURSE_ID}/assignments/{canvas_id}", {
-        "assignment": payload
-    })
+    result = _put_assignment(canvas_id, payload)
     if result.get("error"):
-        print(f"    ERROR: {result['error']}")
+        _say(result)
         _hint_rebind(result["error"])
         return False
     return True
@@ -3865,11 +3932,9 @@ def _push_newquiz_dates(filepath: Path, meta: dict) -> bool:
             payload[date_field] = data[date_field]
     if not payload:
         return True  # nothing date-related to push
-    result = _put(f"/courses/{CANVAS_COURSE_ID}/assignments/{canvas_id}", {
-        "assignment": payload
-    })
+    result = _put_assignment(canvas_id, payload)
     if result.get("error"):
-        print(f"    ERROR: {result['error']}")
+        _say(result)
         _hint_rebind(result["error"])
         return False
     return True
@@ -4002,6 +4067,14 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
         return False
 
     settings_payload = _newquiz_settings_payload(settings)
+    hidden: Optional[bool] = False
+    if any(f"quiz[{k}]" in settings_payload for k in ("due_at", "lock_at", "unlock_at")):
+        # Its dates go to Canvas again here: check its Assign to survives (L65).
+        hidden = _assign_to_cards_only(quiz_id)
+        if hidden is None:
+            _say(_assign_to_stop("not_checked", "Not tried: Canvas couldn't be read to check "
+                                 "its Assign to, so the New Quiz settings weren't sent."))
+            return False
     if settings_payload:
         url = f"{CANVAS_BASE_URL}/api/quiz/v1/courses/{CANVAS_COURSE_ID}/quizzes/{quiz_id}"
         try:
@@ -4020,6 +4093,10 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
             return False
         if resp.status_code >= 400:
             print(f"    ERROR updating New Quiz settings: {resp.text[:300]}")
+            return False
+        kept = _assign_to_kept(quiz_id) if hidden else {}
+        if kept:
+            _say(kept)
             return False
 
     existing = _get_new_quiz(
@@ -4137,15 +4214,13 @@ def _push_quiz(filepath: Path, meta: dict) -> bool:
     # Dates must go to the linked assignment endpoint — quiz endpoint ignores due_at
     assignment_id = data.get("assignment_id")
     if assignment_id and any(k in data for k in ("due_at", "lock_at", "unlock_at")):
-        date_result = _put(f"/courses/{CANVAS_COURSE_ID}/assignments/{assignment_id}", {
-            "assignment": {
-                "due_at": data.get("due_at"),
-                "lock_at": data.get("lock_at"),
-                "unlock_at": data.get("unlock_at"),
-            }
+        date_result = _put_assignment(assignment_id, {
+            "due_at": data.get("due_at"),
+            "lock_at": data.get("lock_at"),
+            "unlock_at": data.get("unlock_at"),
         })
         if date_result.get("error"):
-            print(f"    ERROR (dates): {date_result['error']}")
+            _say(date_result, "ERROR (dates)")
             return False
     return True
 
@@ -4703,6 +4778,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 print("    Kept the page's stylesheet and layout from Canvas (its page frame).")
 
         ok = False
+        _ASSIGN_TO["outcome"] = None
         try:
             if item_type == "Page":
                 ok = _push_page(path, meta)
@@ -4757,7 +4833,10 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 # for a change made in Canvas next time (#646).
                 before = _record_canvas_version(item_type, index["files"][filepath_str])
                 _share_canvas_version(index, item_type, index["files"][filepath_str], before)
-            if len(_UNSURE) > unsure_before:
+            if _ASSIGN_TO["outcome"] and not no_answer:
+                # Not tried / Unsure / Not done, said above; listed at the end (L65).
+                run[_ASSIGN_TO["outcome"]].append(filepath_str)
+            elif len(_UNSURE) > unsure_before:
                 # A create in this file may have landed: never "safe to send again".
                 print(f"    Unsure — a create may have reached Canvas; check before updating again")
                 unsure_files.append(filepath_str)

@@ -44,6 +44,10 @@ class _FakeRequests:
         self.calls.append(("put", url, json))
         return _Resp(self._status_code)
 
+    def get(self, url, headers=None, params=None, timeout=None):
+        # Read first to keep Assign To (L65); this one is assigned to everyone.
+        return _Resp(200, '{"id": 999, "only_visible_to_overrides": false}')
+
 
 def _install(monkeypatch, status_code=200):
     fake = _FakeRequests(status_code)
