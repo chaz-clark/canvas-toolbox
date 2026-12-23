@@ -21,11 +21,11 @@ non-quiz course-content operations.
 - `canvas_change_plan.py` accepts a YAML plan bound to the active course ID. The agent
   previews the whole plan and its SHA-256, then applies only when the instructor has
   approved and the same hash is supplied.
-- The first release renders exact operations for updates to one course-folder file,
-  quiz assignments to Canvas Sections, and date changes to explicitly named assignment
-  IDs. Quiz assignments to individual students, Blueprint-wide updates, grading,
-  student interventions, external writes, and other Course Design writers stay on
-  their existing workflows.
+- The first release renders exact operations for updates to one course-folder file and
+  quiz assignments to Canvas Sections. Course-file hashes bind content changes to the
+  reviewed plan. Quiz assignments to individual students, Blueprint-wide updates,
+  direct assignment-date overrides, grading, student interventions, external writes,
+  and other Course Design writers stay on their existing workflows.
 - The runner invokes each existing writer with its exact argument list, in order, and
   never calls the Canvas API itself. Each writer retains its course guard, validation,
   and read-back behavior. The runner stops at the first failure, reports later steps as

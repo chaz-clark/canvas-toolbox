@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -35,9 +36,9 @@ except ImportError:  # pragma: no cover - installed toolkit always has the loade
 
 TOOL_DIR = Path(__file__).resolve().parent
 PLAN_KEYS = {"version", "title", "course_id", "door", "blast_radius", "operations"}
-OPERATION_KEYS = {"id", "summary", "depends_on", "tool", "args", "before", "expected",
-                  "validate", "verify"}
-PLAN_WRITERS = {"canvas_sync.py", "quiz_assign_to.py", "assign_to_dates.py"}
+OPERATION_KEYS = {"id", "summary", "depends_on", "tool", "args", "source_sha256",
+                  "before", "expected", "validate", "verify"}
+PLAN_WRITERS = {"canvas_sync.py", "quiz_assign_to.py"}
 
 
 def _course_root() -> Path:
@@ -102,6 +103,18 @@ def _read_plan(path: Path, expected_hash: str | None = None) -> tuple[dict[str, 
         command = shlex.join(["python", f"lib/tools/{tool}", *args])
         if not gg.canvas_write_ask(command):
             raise ValueError(f"Operation {operation['id']} does not contain a recognized write action.")
+        if tool == "canvas_sync.py":
+            source_hash = operation["source_sha256"]
+            if not isinstance(source_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", source_hash):
+                raise ValueError(f"Operation {operation['id']} needs the reviewed file's SHA-256.")
+            target = _render_action(tool, args)
+            source = (root / target).resolve()
+            if not source.is_relative_to(root) or not source.is_file():
+                raise ValueError(f"Operation {operation['id']} must name one existing file in this course folder.")
+            if hashlib.sha256(source.read_bytes()).hexdigest() != source_hash:
+                raise ValueError(f"Operation {operation['id']}'s course file changed after review.")
+        elif operation["source_sha256"] != "":
+            raise ValueError(f"Operation {operation['id']} cannot bind a course file to this writer.")
         _render_action(tool, args)
     return data, digest
 
@@ -162,7 +175,7 @@ def _render_action(tool: str, args: list[str]) -> str:
             target = None
         if not target or not Path(target).suffix:
             raise ValueError("A planned course-folder update must name one exact content file.")
-        return f"Update Canvas from the course folder for the exact file {target!r}."
+        return target
 
     if tool == "quiz_assign_to.py":
         if any(arg == "--student-id" or arg.startswith("--student-id=")
@@ -185,29 +198,8 @@ def _render_action(tool: str, args: list[str]) -> str:
         if flags != {"--apply"} or any(not value.isdigit() or int(value) < 1
                                        for value in sections):
             raise ValueError("A planned quiz assignment change may target Canvas Sections only.")
-        return (f"Assign the published Classic Quiz {titles[0]!r} only to Canvas Section IDs "
-                f"{', '.join(sections)}.")
-
-    if tool == "assign_to_dates.py":
-        valued = {"--assignment-id", "--until", "--due"}
-        flags = {"--apply", "--only-later", "--remove-whole-course-override"}
-        values, seen_flags = _parse_options(args, valued, flags)
-        if len(values["--assignment-id"]) != 1:
-            raise ValueError("A date plan must name assignment IDs explicitly.")
-        assignment_ids = values["--assignment-id"][0].split(",")
-        until = values["--until"]
-        due = values["--due"]
-        if (not assignment_ids or any(not item.isdigit() or int(item) < 1
-                                      for item in assignment_ids)
-                or len(until) != 1 or len(due) > 1):
-            raise ValueError("A date plan needs exact assignment IDs, one Until date, and at most one Due date.")
-        if "--apply" not in seen_flags:
-            raise ValueError("A planned date change contains unsupported options.")
-        date_part = f"Until {until[0]}" + (f" and Due {due[0]}" if due else "")
-        later = "; only move dates later" if "--only-later" in seen_flags else ""
-        remove = "; remove whole-course overrides" if "--remove-whole-course-override" in seen_flags else ""
-        return (f"Set {date_part} for Canvas assignment IDs {', '.join(assignment_ids)}"
-                f"{later}{remove}.")
+        return (f"Add Canvas Section IDs {', '.join(sections)} to the published Classic Quiz "
+                f"{titles[0]!r}, preserving all existing assignment overrides.")
 
     raise ValueError(f"{tool} has no exact course-content plan renderer.")
 
@@ -219,7 +211,10 @@ def _show_plan(data: dict[str, Any], digest: str) -> None:
     print(f"SHA-256: {digest}")
     for index, operation in enumerate(data["operations"], start=1):
         print(f"\n{index}. {operation['summary']} [{operation['id']}]")
-        print(f"   Operation: {_render_action(operation['tool'], operation['args'])}")
+        action = _render_action(operation["tool"], operation["args"])
+        if operation["tool"] == "canvas_sync.py":
+            action = f"Update Canvas from the course folder for the exact file {action!r}."
+        print(f"   Operation: {action}")
         depends = ", ".join(operation["depends_on"]) or "none"
         print(f"   Depends on: {depends}")
         print(f"   Before: {operation['before']}")

@@ -116,14 +116,15 @@ operations:
 Preview the plan, show its complete details and the exact operation derived from each
 writer's arguments, then after the instructor's yes run it with the previewed SHA-256.
 Each dependency must refer to an earlier operation. The first release supports updates
-to exact course-folder files, quiz assignments to Canvas Sections (not individual
-students), and date changes to explicitly named assignment IDs. It runs those
-operations in order and stops at the first failure. Each writer keeps its course guard
-and validation; report every attempted result and mark later steps not tried. Never
-retry an uncertain write before reading Canvas back. The runner saves the reviewed
-plan, its hash, and every operation's result in a timestamped JSON file beside the
-plan. Grading, student interventions, and writes outside Canvas stay in their own
-workflows.
+to exact course-folder files and quiz assignments to Canvas Sections (not individual
+students). Each file's hash is part of the plan, so changing a file after review needs
+a new preview and approval. Date changes in assignment files travel with that file.
+The runner executes operations in order and stops at the first failure. Each writer
+keeps its course guard and validation; report every attempted result and mark later
+steps not tried. Never retry an uncertain write before reading Canvas back. The runner
+saves the reviewed plan, its hash, and every operation's result in a timestamped JSON
+file beside the plan. Grading, student interventions, and writes outside Canvas stay in
+their own workflows.
 
 ## One course per session
 

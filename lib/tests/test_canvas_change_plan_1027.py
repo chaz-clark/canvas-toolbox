@@ -20,6 +20,13 @@ def plan_file(tmp_path, monkeypatch):
     root.mkdir()
     monkeypatch.setattr(plan, "_COURSE_ENV", root / ".env")
     monkeypatch.setenv("CANVAS_COURSE_ID", "1234")
+    folder = root / "week-1"
+    folder.mkdir()
+    overview = folder / "overview.html"
+    overview.write_text("<h1>Week 1</h1>\n", encoding="utf-8")
+    assignment = folder / "assignment.json"
+    assignment.write_text('{"name":"Week 1 assignment","due_at":"2027-01-05"}\n',
+                          encoding="utf-8")
     data = {
         "version": 1,
         "title": "Course redesign",
@@ -30,6 +37,7 @@ def plan_file(tmp_path, monkeypatch):
             {"id": "quiz", "summary": "Update quiz assignments", "tool": "quiz_assign_to.py",
              "depends_on": [],
              "args": ["--title", "Week 1 Quiz", "--clear", "--apply"],
+             "source_sha256": "",
              "before": "The quiz is assigned to Everyone.",
              "expected": "Only the intended audience can access it.",
              "validate": "Confirm the account supports differentiated assignments.",
@@ -37,13 +45,15 @@ def plan_file(tmp_path, monkeypatch):
             {"id": "content", "summary": "Update course files", "tool": "canvas_sync.py",
              "depends_on": ["quiz"],
              "args": ["--update", "week-1/overview.html"],
+             "source_sha256": hashlib.sha256(overview.read_bytes()).hexdigest(),
              "before": "The local items differ from Canvas.",
              "expected": "The local changes appear in Canvas.",
              "validate": "Confirm the selected files are safe to update.",
              "verify": "Read each changed item back from Canvas."},
-            {"id": "dates", "summary": "Update assignment dates", "tool": "assign_to_dates.py",
+            {"id": "dates", "summary": "Update assignment dates", "tool": "canvas_sync.py",
              "depends_on": ["content"],
-             "args": ["--assignment-id", "4001,4002", "--until", "2027-01-12", "--apply"],
+             "args": ["--update", "week-1/assignment.json"],
+             "source_sha256": hashlib.sha256(assignment.read_bytes()).hexdigest(),
              "before": "Assignments have the earlier date.",
              "expected": "The intended date is set.",
              "validate": "Confirm every matching assignment target.",
@@ -64,7 +74,7 @@ def test_preview_displays_plan_and_hash_without_running_writes(plan_file, capsys
     assert "Week 1 Quiz" in out and "week-1/overview.html" in out
     assert "Clear all assignment targets from the published Classic Quiz 'Week 1 Quiz'" in out
     assert "exact file 'week-1/overview.html'" in out
-    assert "Canvas assignment IDs 4001, 4002" in out
+    assert "week-1/assignment.json" in out
     assert "Depends on: content" in out
     assert "Preview only" in out
 
@@ -97,6 +107,20 @@ def test_apply_refuses_a_plan_changed_after_review(plan_file, monkeypatch):
     monkeypatch.setattr(plan.subprocess, "run", lambda *a, **k: pytest.fail("writer ran"))
     with pytest.raises(ValueError, match="changed after review"):
         plan.run(plan_file, apply=True, expected_hash="0" * 64)
+
+
+def test_plan_rejects_a_course_file_changed_after_review(plan_file):
+    (plan_file.parent / "week-1" / "overview.html").write_text(
+        "<h1>Changed after review</h1>\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="course file changed after review"):
+        plan._read_plan(plan_file)
+
+
+def test_section_quiz_action_says_existing_overrides_are_preserved():
+    action = plan._render_action("quiz_assign_to.py", [
+        "--title", "Week 1 Quiz", "--section-id", "456", "--apply"])
+    assert "Section IDs 456" in action
+    assert "preserving all existing assignment overrides" in action
 
 
 def test_plan_rejects_a_writer_outside_course_design(plan_file):
