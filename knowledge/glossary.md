@@ -137,6 +137,10 @@ _Avoid_: Auto mode (that's Claude Code's own setting), auto-approve, YOLO mode
 The Codex rules a toolkit update writes into a course folder that uses Codex (`.codex/rules/canvas-toolbox-asks.rules`), one for every tool that changes Canvas or something outside it, so each run of one waits on a permission prompt even after an "always approve". Rewritten whole by each toolkit update and by turning automatic mode on or off; while it's on (and Codex runs its hook), the tools it covers get allow rules instead, which run them outside Codex's sandbox without asking, limited by the hook to one change per message. Otherwise the opposite of allow rules.
 _Avoid_: Prompt rules, Codex guard
 
+**Trusted folder (Codex)**:
+A folder the instructor told Codex to trust, kept in Codex's own settings, not the course folder. Until Codex trusts a course folder it ignores the folder's own Codex settings, ask rules and hooks, so the course's safeguards are off; the session-start check says so in Codex. A trusted parent folder doesn't count; a folder in a git repository follows the repository's main folder unless it has its own answer.
+_Avoid_: Approved folder, allowed folder, safe folder
+
 **Change outside Canvas**:
 A run that changes something that isn't Canvas or this computer, such as copying the course's Canvas connection settings into its GitHub repository settings. Declared `external_write` in an agent package; it always waits on a permission prompt, even with automatic mode on.
 _Avoid_: Outside-service write, external write (in prose)
