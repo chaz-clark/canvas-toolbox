@@ -132,9 +132,9 @@ The constitution's FERPA section holds the rule; this is the detail.
   (`RUBRIC.md` and `assignment_spec.md` are let through by default); it can never
   lift the built-in list. How to propose one: the `grading` skill (#374).
 - **The git push check.** `grade_guardian` stops *you* reading these files; it
-  cannot see `git push`. The `pre-push` hook `cb_update` installs reads the same
-  pattern file and checks the commit RANGE: history is what gets published, and a
-  later commit deleting a file doesn't unpublish it. Path checks run by default;
+  cannot see `git push`. The git push check `cb_update` installs (a `pre-push` hook)
+  reads the same pattern file and checks the commit RANGE: history is what gets
+  published, and a later commit deleting a file doesn't unpublish it. Path checks run by default;
   content scans (uid→name maps, roster surnames) are opt-in via
   `.claude/ferpa_scan_content`, because surname matching false-positives on ordinary
   prose. `cb_update` also reports name-bearing directories git isn't ignoring.

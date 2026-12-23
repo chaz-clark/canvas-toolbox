@@ -75,12 +75,15 @@ surface:
 - `grading/**/submissions_raw/**` — raw submissions (potential name leaks)
 
 **A course adds its own local-only files in `.claude/local_only.txt`** (one regex per
-line; the old `.claude/ferpa_zone2.txt` is still read). A line starting with `!` lets
-an instructor-authored file through; it can never lift the built-in list above.
+line; the old `.claude/ferpa_zone2.txt` is still read). `grade_guardian` enforces only
+what it knows about: a hook covering none of the course's files is worse than no hook.
+A line starting with `!` lets an instructor-authored file through; it can never lift
+the built-in list above.
 
 **The git layer is guarded too.** `grade_guardian` can't see `git push`, and a git push
 can't be undone: `cb_update` installs a git push check (a `pre-push` hook) on the same
-patterns. (Both in detail: the `ferpa-deid` skill.)
+patterns. It checks the whole commit range: deleting a file in a later commit doesn't
+unpublish it. (Both in detail: the `ferpa-deid` skill.)
 
 **Verify with `wc -l`, `ls` or `deid_lookup.py` only.** `deid_lookup.py --code S-68BC40`
 or `--all-ids` (#853) prints codes, user_ids and withdrawn status, never a name.
@@ -121,8 +124,8 @@ thread title and the timestamp) — is not student-facing text and may carry ful
 **The test is necessity for navigation, not convenience:** if removing it wouldn't
 make the artifact harder to find, it isn't a delivery detail. Never a licence for
 name-bearing prose; a *peer's* name only as a last resort. Delivery details live under
-an **already-gitignored path** (a per-directory `.gitignore` containing `*`). Detail:
-the `voicing` skill.
+an **already-gitignored path** (a per-directory `.gitignore` containing `*`, written
+when the directory is created). Detail: the `voicing` skill.
 
 **User-supplied names.** This rule governs what you produce on your own
 initiative. A name the user supplies in the same turn may be used
@@ -153,7 +156,7 @@ rule can catch. Both directions are covered above.*
 **Grades and comments reach Canvas ONLY through a sanctioned `lib/tools/` writer:**
 `grader_push.py` (HG-5-gated), `grader_standing.py`, `grader_push_comments.py`,
 `grader_letter_comments.py` (instructor-authored only), `grader_audit_workflow.py --fix`
-(re-posts, never a new value) and `grader_quiz_clear_pending.py`; the `grading` skill
+(updates again, never a new value) and `grader_quiz_clear_pending.py`; the `grading` skill
 says what each is for. Read a tool's own docstring before use; none of them accept
 unreviewed, AI-drafted content.
 <!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
@@ -222,8 +225,8 @@ student interventions, and external writes stay on their existing workflows.
 ## Working style
 
 Every contributor — human or LLM — operates under the behavioral discipline in
-`Make-AI-Agents/knowledge/behavioral_discipline.md` (when the upstream clone is
-populated) or the equivalent loaded via the host tool's skill system: read before
+`Make-AI-Agents/knowledge/behavioral_discipline.md` (or the equivalent in the host
+tool's skills): read before
 claiming, plan before acting, stop on the first defect, find root causes, generate
 exactly what was asked (no speculative additions), mistake-proof outputs, and respect
 intent without drift. Five **no-override** principles apply unconditionally: **P-001
@@ -314,17 +317,15 @@ the `course-build` skill.
   specific say-so, like `--allow-enrolled`. If the folder seems to hold more than one course, say so; one
   course per folder is the supported setup.
   *Read* another Course Section of this course, or a named reference course, only with
-  IDs the instructor chose, in a read-only tool built for it (#591); results stay local
-  and the session's scope doesn't change. The `voicing` and `course-build` skills name
-  the tools.
-- **The token lives in the token file, `~/.canvas/config`** (since 2.18.0, #462), in
-  the instructor's user profile, holding only `CANVAS_API_TOKEN` and `CANVAS_BASE_URL`
-  (owner-only), so each course's `.env` needs just its own `CANVAS_COURSE_ID`. Never
-  put a course ID in the token file (the loader ignores it by design). Two sanctioned
-  tools touch it, and you never read it yourself: `cb_enter_token.py --popup` asks for
-  the token in a password window on the instructor's screen, checks it with Canvas and
-  saves it (`--open` is the fallback where no popup exists); `cb_secure_token.py` (a
-  preview first, then `--apply`) moves a token already in a `.env` into it.
+  IDs the instructor chose, in a read-only tool that refuses another course code (#591);
+  results stay local and the session's scope doesn't change. For a reference, the
+  instructor must choose both the name and the destination folder. The `voicing` and
+  `course-build` skills name the tools.
+- **The token lives in the token file, `~/.canvas/config`** (#462): only
+  `CANVAS_API_TOKEN` and `CANVAS_BASE_URL`, owner-only, so each course's `.env` needs just
+  its own `CANVAS_COURSE_ID`. Never put a course ID in the token file. Two sanctioned
+  tools touch it, and you never read it yourself: `cb_enter_token.py` (below) saves a new
+  token; `cb_secure_token.py` (a preview first, then `--apply`) moves one from a `.env`.
 - **A Canvas token is never asked for in chat** (#462). First tell the instructor a
   token popup is about to open and to paste their Canvas token (Account → Settings →
   New Access Token) into it. Then run
