@@ -518,7 +518,7 @@ def folder_problem(result, root: Path) -> tuple[str, str] | None:
     None when it can; ("direct", why) when the folder can't hold these settings, so
     the run writes directly as before; ("stop", why) when the folder must be brought
     up to date first."""
-    from _sync_state import module_settings_changed
+    from _sync_state import module_changed
     index = _index(root)
     entries = [e for e in index.get("modules") or [] if isinstance(e, dict)]
     by_id = {e.get("canvas_id"): e for e in entries}
@@ -539,8 +539,9 @@ def folder_problem(result, root: Path) -> tuple[str, str] | None:
             return "stop", (f'The course folder doesn\'t keep the settings of "{m["name"]}" '
                             "yet. Refresh the course from Canvas, then run this again.")
         path = root / e["module_file"]
-        if module_settings_changed(dict(e, module_file=str(path))):
-            return "stop", (f'"{m["name"]}" has changes to its settings in the course folder '
+        if module_changed(dict(e, module_file=str(path))):
+            return "stop", (f'"{m["name"]}" has changes to its settings or title in the '
+                            "course folder "
                             f"not yet in Canvas ({path}). Update Canvas with them, or refresh "
                             "them from Canvas, then run this again.")
         if _canvas_settings(m, names) != e["settings"]:

@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.43.2
+- You can now rename a module from your course folder: change its title in its module file and update Canvas. The update checks no other module has that title, confirms the new title in Canvas, and the next refresh gives the module's folder its new name, files and all, as it now does for a module renamed in Canvas.
+
 ## 2.43.1
 - You can now move a module item to another module, or take it out of its module while its page, assignment, quiz, discussion or file stays in the course. It finds the item by its exact title, previews the change, and confirms the result in Canvas.
 - Plus 1 fix.

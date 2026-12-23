@@ -121,6 +121,36 @@ def module_settings_changed(entry: dict) -> bool:
     return isinstance(d, dict) and settings_differ(module_settings(d), rec)
 
 
+def module_title_changed(entry: dict) -> bool:
+    """Whether a module's "title" in its _module.json differs from the title the last
+    refresh or update recorded from Canvas. Kept apart from its settings, because an
+    update sends a new title after every module's settings: a prerequisite names a
+    module by the title Canvas has until then. Like the settings, it's never counted
+    as changed with no settings record (a folder refreshed by a toolkit too old to keep
+    one, or a module sharing its folder with another), nor when the file has no title.
+    Spaces at the title's start or end aren't a change."""
+    if not isinstance(entry.get("settings"), dict) or "title" not in entry:
+        return False
+    try:
+        d = json.loads(module_file(entry).read_text(encoding="utf-8"))
+    except (OSError, ValueError, KeyError):
+        return False
+    return isinstance(d, dict) and "title" in d and module_title(d) != entry["title"]
+
+
+def module_title(d: dict):
+    """The title in a module's _module.json as an update sends it: without spaces at
+    its start or end. Anything that isn't text is kept, for the update to refuse."""
+    t = d.get("title")
+    return t.strip() if isinstance(t, str) else t
+
+
+def module_changed(entry: dict) -> bool:
+    """Whether a module's _module.json holds anything an update would send: its
+    settings or its title."""
+    return module_settings_changed(entry) or module_title_changed(entry)
+
+
 def load_index() -> dict:
     """The recorded sync state, or {} when the folder was never refreshed from Canvas."""
     try:
@@ -161,7 +191,7 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
     course dates (_course_pushable_hash), and the grading scheme (scheme_changed,
     #949). An edit to anything else (the name) isn't sent and must not show as a
     pending [Course] change (#182). Each module's _module.json is diffed by its
-    settings only (module_settings_changed, #956).
+    settings (module_settings_changed, #956) and its title (module_title_changed).
 
     Returns a list of (label, filepath) for whatever is dirty.
     """
@@ -187,9 +217,11 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
                                  or scheme_changed(course_path, index)):
         changes.append(("Course", str(course_path)))
 
-    for entry in index.get("modules") or []:  # #956: module settings
+    for entry in index.get("modules") or []:  # #956: module settings, and its title
         if isinstance(entry, dict) and module_settings_changed(entry):
             changes.append(("Module settings", str(module_file(entry))))
+        if isinstance(entry, dict) and module_title_changed(entry):
+            changes.append(("Module title", str(module_file(entry))))
     for meta in index.get("files", {}).values():  # #996: a Classic Quiz's questions file
         qp = meta.get("questions_path") if isinstance(meta, dict) else None
         if qp and Path(qp).exists() and _file_hash(Path(qp)) != meta.get("questions_hash"):

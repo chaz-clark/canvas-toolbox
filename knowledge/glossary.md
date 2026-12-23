@@ -232,7 +232,7 @@ Canvas's preview of a course as a student sees it.
 _Avoid_: Preview mode, act as student
 
 **Module**:
-An ordered collection of module items that sets the path through a course.
+An ordered collection of module items that sets the path through a course. In the course folder each module has a folder, named from its title, holding its `_module.json`. Changing the title there renames the module in Canvas at the next update, and the refresh after it moves the module's folders to the name the new title gives.
 _Avoid_: Unit, week (as the Canvas object), folder
 
 **Module item**:
