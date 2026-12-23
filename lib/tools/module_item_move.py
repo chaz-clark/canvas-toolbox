@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Move a module item to another module, or remove it from its module.
+
+Finds the item by its exact title inside one module (``--from-module``, a module
+title or ID). ``--to-module`` moves that same item to another module in the same
+course; ``--position`` places it there. ``--remove`` takes the item out of the
+module; the page, assignment, quiz, discussion or file it points to stays in the
+course. A text header, link or external-tool item has nothing behind it, so removing
+it deletes it; the preview says so.
+
+Preview by default; ``--apply`` makes the change. It stops, changing nothing, unless
+exactly one item has that title in that module. Every change is read back: after a
+move the item is in the target module and not in the source; after a removal it is
+gone from the module and the content it pointed to is still in the course.
+
+After using it in a course folder, refresh from Canvas
+(``canvas_sync.py --pull``) so the course folder shows the new module layout.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+import requests
+
+try:
+    from _env_loader import force_utf8_console, load_env
+    load_env()
+except ImportError:  # pragma: no cover
+    def force_utf8_console() -> None:
+        pass
+
+import _canvas_retry as _cr
+import canvas_course_guard as guard
+from _write_flag import add_write_flag
+
+try:
+    from __toolbox_version__ import __version__
+except ImportError:  # pragma: no cover
+    __version__ = "0.0.0+unknown"
+
+BASE_URL = os.environ.get("CANVAS_BASE_URL", "").strip().rstrip("/")
+if BASE_URL and not BASE_URL.startswith("http"):
+    BASE_URL = "https://" + BASE_URL
+TOKEN = os.environ.get("CANVAS_API_TOKEN", "")
+TIMEOUT = 30
+
+# Module item types whose content lives outside the module, and where to read it.
+CONTENT_PATHS = {
+    "Assignment": "assignments/{content_id}",
+    "Quiz": "quizzes/{content_id}",
+    "Discussion": "discussion_topics/{content_id}",
+    "File": "files/{content_id}",
+    "Page": "pages/{page_url}",
+}
+
+
+def _headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {TOKEN}"}
+
+
+def _request(method: str, url: str, *, params=None, data=None):
+    return _cr.request(method, url, headers=_headers(), params=params, data=data,
+                       timeout=TIMEOUT, client=requests)
+
+
+def _all(url: str, params: dict | None = None) -> list[dict]:
+    found: list[dict] = []
+    next_url = url
+    next_params: dict | None = {**(params or {}), "per_page": 100}
+    seen: set[str] = set()
+    while next_url and next_url not in seen:
+        seen.add(next_url)
+        response = _request("GET", next_url, params=next_params)
+        response.raise_for_status()
+        page = response.json()
+        if not isinstance(page, list):
+            raise ValueError("Canvas returned a list in an unexpected format")
+        found.extend(page)
+        next_url = (response.links or {}).get("next", {}).get("url")
+        next_params = None
+    return found
+
+
+def _find_module(modules: list[dict], ref: str) -> list[dict]:
+    """Modules matching ``ref``: by ID when it is one, otherwise by exact title."""
+    ref = ref.strip()
+    if ref.isdigit():
+        by_id = [m for m in modules if str(m.get("id")) == ref]
+        if by_id:
+            return by_id
+    return [m for m in modules if (m.get("name") or "").strip() == ref]
+
+
+def _content_path(item: dict) -> str | None:
+    """Course-relative API path of the content an item points to, or None when the
+    item has nothing behind it (a text header, a link, an external tool)."""
+    template = CONTENT_PATHS.get(item.get("type") or "")
+    if not template:
+        return None
+    if item.get("type") == "Page":
+        return template.format(page_url=item["page_url"]) if item.get("page_url") else None
+    return template.format(content_id=item["content_id"]) if item.get("content_id") else None
+
+
+def _content_exists(api: str, path: str) -> bool:
+    response = _request("GET", f"{api}/{path}")
+    if response.status_code == 404:
+        return False
+    response.raise_for_status()
+    body = response.json()
+    return not (isinstance(body, dict) and body.get("workflow_state") == "deleted")
+
+
+def _one(found: list[dict], what: str, where: str) -> dict | None:
+    if len(found) == 1:
+        return found[0]
+    print(f"⛔ Expected one {what} in {where}; found {len(found)}. Nothing was changed.")
+    return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    force_utf8_console()
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
+    ap.add_argument("--title", required=True, help="exact title of the module item")
+    ap.add_argument("--from-module", required=True, help="title or ID of the module it is in now")
+    where = ap.add_mutually_exclusive_group(required=True)
+    where.add_argument("--to-module", help="title or ID of the module to move it to")
+    where.add_argument("--remove", action="store_true",
+                       help="take the item out of the module; its content stays in the course")
+    ap.add_argument("--position", type=int, default=None,
+                    help="place in the target module, counting from 1 (with --to-module)")
+    ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
+    add_write_flag(ap, "--apply", action="store_true",
+                   help="make the previewed change in Canvas and read it back")
+    ap.add_argument("--allow-enrolled", action="store_true",
+                    help="change a course with students, on the instructor's explicit say-so")
+    args = ap.parse_args(argv)
+    if not args.title.strip() or not args.from_module.strip() or (
+            args.to_module is not None and not args.to_module.strip()):
+        print("⛔ The item title and module names can't be empty. Nothing was changed.",
+              file=sys.stderr)
+        return 2
+    if args.position is not None and (args.remove or args.position < 1):
+        print("⛔ --position is a place counting from 1, used with --to-module. "
+              "Nothing was changed.", file=sys.stderr)
+        return 2
+    course_id = (args.course_id or os.environ.get("CANVAS_COURSE_ID", "")).strip()
+    if not BASE_URL or not TOKEN or not course_id:
+        print("⛔ Canvas connection or course settings are missing.", file=sys.stderr)
+        return 2
+    api = f"{BASE_URL}/api/v1/courses/{course_id}"
+    guard.enforce(base_url=BASE_URL, headers=_headers(), course_id=course_id,
+                  mode="write" if args.apply else "read",
+                  allow_override=args.allow_enrolled, label="module item move")
+    try:
+        modules = _all(f"{api}/modules")
+        source = _one(_find_module(modules, args.from_module),
+                      f"module matching {args.from_module!r}", f"course {course_id}")
+        if source is None:
+            return 2
+        target = None
+        if args.to_module is not None:
+            target = _one(_find_module(modules, args.to_module),
+                          f"module matching {args.to_module!r}", f"course {course_id}")
+            if target is None:
+                return 2
+            if target["id"] == source["id"]:
+                print("⛔ The item is already in that module. Nothing was changed.")
+                return 2
+        items = _all(f"{api}/modules/{source['id']}/items")
+        item = _one([i for i in items if (i.get("title") or "").strip() == args.title.strip()],
+                    f"item titled {args.title!r}", f"module {source.get('name')!r}")
+        if item is None:
+            return 2
+        content_path = _content_path(item)
+        if args.remove and content_path and not _content_exists(api, content_path):
+            print("⛔ Canvas doesn't show the content this item points to, so removing the "
+                  "item could leave nothing behind. Nothing was changed.")
+            return 2
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        print(f"⛔ Canvas couldn't confirm the modules and the item ({type(exc).__name__}). "
+              "Nothing was changed.", file=sys.stderr)
+        return 2
+
+    print(f"Course: {course_id}\nItem: {item.get('title')} ({item.get('type')}, item {item['id']})")
+    print(f"From module: {source.get('name')} (module {source['id']})")
+    if target is not None:
+        place = f", at position {args.position}" if args.position else ", at the end"
+        print(f"Change: move it to module {target.get('name')} (module {target['id']}){place}")
+    else:
+        print("Change: remove it from this module")
+        if content_path:
+            print(f"The {item.get('type', 'content').lower()} it points to stays in the course.")
+        else:
+            print(f"A {item.get('type')} item has nothing behind it: removing it deletes it.")
+    if not args.apply:
+        print("Preview only. --apply makes this change.")
+        return 0
+
+    item_url = f"{api}/modules/{source['id']}/items/{item['id']}"
+    try:
+        if target is not None:
+            form = {"module_item[module_id]": target["id"]}
+            if args.position:
+                form["module_item[position]"] = args.position
+            response = _request("PUT", item_url, data=form)
+        else:
+            response = _request("DELETE", item_url)
+        # A repeated DELETE that had already landed answers 404; the read-back decides.
+        if response.status_code >= 400 and not (target is None and response.status_code == 404):
+            print(f"⛔ Not done. Canvas refused the change (HTTP {response.status_code}). "
+                  "Nothing was changed.", file=sys.stderr)
+            return 1
+        in_source = [i for i in _all(f"{api}/modules/{source['id']}/items")
+                     if i.get("id") == item["id"]]
+        if target is not None:
+            in_target = [i for i in _all(f"{api}/modules/{target['id']}/items")
+                         if i.get("id") == item["id"]]
+            content_kept = True
+        else:
+            in_target = []
+            content_kept = _content_exists(api, content_path) if content_path else True
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        print(f"⚠️ Unsure. Canvas did not confirm the change ({type(exc).__name__}). Check the "
+              "module in Canvas before trying again.", file=sys.stderr)
+        return 1
+
+    if target is not None:
+        if in_source or len(in_target) != 1:
+            print("⚠️ Unsure. Canvas read-back doesn't show the item in only the target module. "
+                  "Check both modules in Canvas before trying again.", file=sys.stderr)
+            return 1
+        position = in_target[0].get("position")
+        if args.position and position != args.position:
+            print(f"⚠️ Moved, but Canvas shows it at position {position}, not {args.position}. "
+                  "Check its place in the module in Canvas.", file=sys.stderr)
+            return 1
+        print(f"Done. Canvas shows the item in module {target.get('name')} at position "
+              f"{position}, and no longer in module {source.get('name')}.")
+        return 0
+    if in_source:
+        print("⚠️ Unsure. Canvas still shows the item in the module. Check the module in "
+              "Canvas before trying again.", file=sys.stderr)
+        return 1
+    if not content_kept:
+        print("⚠️ The item is out of the module, but Canvas no longer shows the content it "
+              "pointed to. Check the course in Canvas.", file=sys.stderr)
+        return 1
+    kept = " The content it pointed to is still in the course." if content_path else ""
+    print(f"Done. Canvas shows the item gone from module {source.get('name')}.{kept}")
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

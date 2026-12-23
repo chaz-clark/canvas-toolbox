@@ -297,3 +297,11 @@ quiz_assign_to.py --clear
 quiz_assign_to.py --section-id
 quiz_assign_to.py --student-id
 quiz_assign_to.py --title
+module_item_move.py --allow-enrolled
+module_item_move.py --course-id
+module_item_move.py --from-module
+module_item_move.py --position
+module_item_move.py --remove
+module_item_move.py --title
+module_item_move.py --to-module
+module_item_move.py --version
