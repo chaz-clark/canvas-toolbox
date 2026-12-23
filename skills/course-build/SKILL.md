@@ -109,7 +109,7 @@ operations:
     args: [--title, Week 1 Quiz, --section-id, "456", --apply]
     before: The quiz is assigned to Everyone
     expected: Only that section can access the quiz
-    validate: Confirm Canvas has Differentiated Assignments enabled
+    validate: Read back that the quiz is visible only to its Assign To overrides
     verify: Read the quiz assignments back from Canvas
 ```
 
@@ -349,7 +349,7 @@ To move an item to another module, `module_item_move.py --title "Exact item titl
 the course. It stops unless exactly one item has that title in that module, and
 `--apply` reads back where the item is. Updating Canvas from the course folder doesn't
 change which module an item is in, so refresh from Canvas (`canvas_sync.py --pull`)
-afterwards.
+afterwards, then run `course_quality_check.py`.
 
 ## Offline mode (v1.7)
 

@@ -93,6 +93,7 @@ NOT_A_WRITE_ON_ITS_OWN = {
     ("sync_to_new.py", "--resume"): "reuses items in a run that writes only with --apply",
     ("question_bank_update.py", "--find"): "the text to replace; replaced only with --apply",
     ("quiz_assign_to.py", "--clear"): "the requested removal; changes only with --apply",
+    ("module_item_move.py", "--remove"): "removes only with --apply",
 }
 
 

@@ -55,6 +55,7 @@ class FakeCanvas:
         self.calls: list[tuple] = []
         self.refuse: int | None = None   # answer every write with this status
         self.ignore_writes = False       # answer 200 but change nothing
+        self.lose_content = False        # a removal also deletes the content
 
     def __call__(self, method, url, *, params=None, data=None):
         self.calls.append((method, url, data))
@@ -74,6 +75,8 @@ class FakeCanvas:
             if self.ignore_writes:
                 return Resp(body=found[0])
             self.items[mid].remove(found[0])
+            if method == "DELETE" and self.lose_content:
+                self.content.pop(f"quizzes/{found[0].get('content_id')}", None)
             if method == "PUT":
                 to = int(data["module_item[module_id]"])
                 pos = int(data.get("module_item[position]", len(self.items[to]) + 1))
@@ -142,9 +145,27 @@ def test_remove_takes_the_item_out_and_the_content_stays(canvas, capsys):
     assert "still in the course" in capsys.readouterr().out
 
 
-def test_removing_a_text_header_says_it_deletes_it(canvas, capsys):
+def test_removing_a_text_header_says_it_deletes_it_in_glossary_words(canvas, capsys):
     assert run("--title", "Coming up", "--from-module", "Week 1", "--remove") == 0
-    assert "removing it deletes it" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "A text header has nothing behind it: removing it deletes it" in out
+    assert "SubHeader" not in out
+
+
+def test_a_move_without_a_position_reports_where_canvas_put_it(canvas, capsys):
+    assert run("--title", "Read me", "--from-module", "Week 1", "--to-module", "Reserves") == 0
+    out = capsys.readouterr().out
+    assert "(page, item 101)" in out and "at the end" not in out
+    assert run("--title", "Read me", "--from-module", "Week 1", "--to-module", "Reserves",
+               "--apply") == 0
+    assert "at position 2" in capsys.readouterr().out
+
+
+def test_content_gone_after_the_removal_is_unsure(canvas, capsys):
+    canvas.lose_content = True
+    assert run("--title", "Fake Quiz 1", "--from-module", "Week 1", "--remove", "--apply") == 1
+    assert canvas.where(100) == []
+    assert "Unsure" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("args", [
