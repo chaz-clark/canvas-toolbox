@@ -39,7 +39,8 @@ GUARDS, in order
   - Dry-run by DEFAULT: prints a FERPA-safe old -> new preview (user_id only).
   - Overwriting an existing, different grade (up OR down) needs --allow-change.
     Filling an empty grade does not. Unchanged rows are skipped.
-  - canvas_course_guard: refuses a live enrolled-course write unless --allow-enrolled.
+  - canvas_course_guard: a course with students gets a note, not a refusal (#967); a
+    Blueprint child or a course outside this folder is refused.
   - The grade_guardian hook asks the instructor to click before --update runs.
   - Comments are SUPERSEDE-SAFE: the new comment is posted, then this tool's prior
     correction comment for that student (from the ledger) is deleted, so re-runs never
@@ -348,7 +349,7 @@ def main() -> int:
     ap.add_argument("--yes", action="store_true",
                     help="skip the terminal prompt once the instructor approved the preview")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="bypass canvas_course_guard for your own enrolled course")
+                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
     ap.add_argument("--post", action="store_true",
                     help="post grades after updating Canvas if the assignment posts manually")
     ap.add_argument("--log", default=str(DEFAULT_LOG),
@@ -465,7 +466,8 @@ def main() -> int:
         print("Nothing to write (all values already current).")
         return 0
 
-    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
+                  grading=True)
 
     decision = standing_push_decision(args.yes, sys.stdin.isatty())
     if decision == "needs-yes":

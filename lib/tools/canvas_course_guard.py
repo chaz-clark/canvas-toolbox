@@ -65,6 +65,12 @@ _SAFE_ALTERNATIVE = (
     "not CANVAS_COURSE_ID."
 )
 
+# A grading write refused because the course gets content from a Blueprint (#967).
+_GRADING_BLUEPRINT_CHILD = (
+    "This course gets content from a Blueprint. Check that this folder's settings "
+    "name the course you grade in."
+)
+
 # Some courses are for faculty (a training course, a cohort of instructors) but Canvas
 # enrolls the participants under the Student role. COURSE_AUDIENCE=faculty in the
 # course's .env tells the guard so its messages stop calling them students and stop
@@ -248,7 +254,7 @@ def _refused(why: str) -> bool:
 def enforce(
     base_url: str, headers: dict, course_id: str,
     mode: str, allow_override: bool = False, label: str = "course",
-    per_student: bool = False,
+    per_student: bool = False, grading: bool = False,
 ) -> None:
     """Run the guard. On unsafe + mode='write' + not allow_override -> exit 2.
     On unsafe + mode='read' -> advisory warning, continue.
@@ -260,7 +266,13 @@ def enforce(
     accommodation, marking work Excused, a submission on their behalf, #475). A
     course with students enrolled is that write's normal target, so an enrolled
     course or a Blueprint-child Course Section gets an advisory naming the course,
-    not a refusal. The folder and session-scope checks still refuse."""
+    not a refusal. The folder and session-scope checks still refuse.
+
+    grading=True is for the grading writers (grades, comments, posting, #967). Those
+    can only ever go to a course with students, so an enrolled course gets an
+    advisory naming it and its student count, not a refusal. A Blueprint child, a
+    course outside this folder and one the check can't reach still refuse, and a
+    refusal leaves out the Course Section setting advice, which is about content."""
     if mode not in ("read", "write"):
         raise ValueError(f"mode must be 'read' or 'write', got {mode!r}")
 
@@ -320,12 +332,20 @@ def enforce(
               file=sys.stderr)
         return
 
+    if grading and verdict == ENROLLED:
+        print(f"ℹ️  canvas_course_guard: {label} {course_id} ('{name}') — "
+              f"{reason_str}. Grades and comments go to the course students are "
+              "enrolled in; proceeding.", file=sys.stderr)
+        return
+
     header = (f"⚠️  canvas_course_guard: {label} {course_id} ('{name}') "
               f"flagged as {verdict.replace('_', ' ')} — {reason_str}.")
     # Faculty-only is context for a plain ENROLLED verdict. A Blueprint child is a
     # content-propagation risk regardless of who is enrolled, so it keeps the stock text.
     faculty = is_faculty_only() and verdict == ENROLLED
     advice = _FACULTY_AUDIENCE_NOTE if faculty else _SAFE_ALTERNATIVE
+    if grading:
+        advice = _GRADING_BLUEPRINT_CHILD
 
     if mode == "read":
         print(header, file=sys.stderr)

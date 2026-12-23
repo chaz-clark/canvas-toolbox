@@ -277,8 +277,8 @@ Exit 1 on any FAIL — wire this into a CI gate if you grade frequently.
 8. Re-identify + Push   grader_reidentify.py → grader_push.py
                           ├─ Re-identify is LOCAL — bridges keyed sheet back to user_ids
                           ├─ grader_push refuses until --mark-reviewed is set
-                          ├─ canvas_course_guard refuses live-course writes without
-                          │  --allow-enrolled
+                          ├─ canvas_course_guard refuses a Blueprint child or a course
+                          │  outside this folder (a course with students is expected)
                           └─ Idempotent: per-assignment push_log.md prevents double-pushes
 ```
 
@@ -645,9 +645,9 @@ Three gates stand between it and a destructive push:
 1. **`--mark-reviewed` mtime gate.** The tool refuses to push until you
    touch a `.mark_reviewed` file. ANY edit to a per-student `<KEY>.md`
    afterward invalidates the gate (forces re-review).
-2. **`canvas_course_guard`.** Refuses live-course writes unless you pass
-   `--allow-enrolled`. Catches the "I pointed CANVAS_COURSE_ID at a wrong
-   course" mistake.
+2. **`canvas_course_guard`.** A course with students is the normal target for
+   grades (#967), so it only notes the student count. It refuses a Blueprint
+   child, a course outside this folder's `.env`, or a course it can't check.
 3. **Per-assignment idempotency.** `.push_log.md` records every successful
    push by `<key, user_id, assignment_id, score>`. A subsequent re-run
    skips already-pushed entries (one-line log + skip) unless `--force`.

@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.43.4
+- Updating grades, comments or posting in a course with students no longer asks for a separate "allow a course with students" approval. You still review the grades and approve each update; the AI still stops if the folder points at a course that gets content from a Blueprint or at another course.
+
 ## 2.43.3
 - Updating a quiz or assignment from the course folder no longer assigns it to every student when it was assigned only to the students in its Assign-to cards. If Canvas changes that anyway, the update says Not done for that item.
 - If you set a quiz or assignment to only the students in its Assign-to cards and then updated it from the course folder before this version, Canvas may now assign it to everyone. Check its Assign to in Canvas; the AI can list who each one is assigned to.

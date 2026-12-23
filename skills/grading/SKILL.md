@@ -162,7 +162,9 @@ only and writes no grades or comments.
 
 **Opt out with `--publish-now`** (no review hold) or `--post` (update grades, then post
 grades immediately) — only when the instructor asks for that. Never add either on your own.
-`--allow-enrolled` applies as for the other writers.
+Grading always happens in a course with students, so updating grades or posting them needs no
+`--allow-enrolled` is needed (#967); a Blueprint child or a course outside this folder is
+still refused.
 
 ## What the code enforces (so the protocol isn't docs-only)
 
@@ -359,8 +361,8 @@ the values come from the instructor's script/CSV.)
 
 ```
 grader_standing.py --csv standing.csv --assignment-id <id>                    # dry-run diff
-grader_standing.py --csv standing.csv --assignment-id <id> --update --allow-enrolled
-grader_standing.py --csv standing.csv --assignment-id <id> --update --yes --allow-enrolled   # weekly
+grader_standing.py --csv standing.csv --assignment-id <id> --update
+grader_standing.py --csv standing.csv --assignment-id <id> --update --yes   # weekly
 ```
 
 ## FERPA during grading — de-identify before the LLM, re-identify by key

@@ -54,10 +54,10 @@ USAGE
       --task-dir grading/p1t1_combined/ai_log \\
       --assignment-id 16958397
 
-  # Push for real (requires --allow-enrolled on a live course)
+  # Send for real
   uv run python lib/tools/grader_push_comments.py \\
       --task-dir grading/p1t1_combined/ai_log \\
-      --assignment-id 16958397 --update --allow-enrolled
+      --assignment-id 16958397 --update
 
 EXIT CODES
   0  ran (push or dry-run); no fatal errors
@@ -220,7 +220,7 @@ def main() -> int:
     add_update_flag(ap, action="store_true",
                     help="Actually send (default: dry-run preview).")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Bypass canvas_course_guard for enrolled-course writes.")
+                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
     ap.add_argument("--disclosure", default=None, choices=sorted(DISCLOSURE_TAGS),
                     help="disclosure tag appended to each comment (default: "
                          "$CANVAS_DISCLOSURE_DEFAULT, else 'ai'). Use a -ta kind when a TA "
@@ -403,7 +403,8 @@ def main() -> int:
 
     try:
         guard.enforce(base, headers, cid, mode="write",
-                      allow_override=args.allow_enrolled, label="comment target course")
+                      allow_override=args.allow_enrolled, label="comment target course",
+                      grading=True)
     except SystemExit:
         raise
 

@@ -549,7 +549,7 @@ A student who **resubmits after being graded** resets `workflow_state` to `"subm
 - **`grader_push.py`** verifies the just-pushed rows after the push and warns; `--auto-fix-workflow` idempotently re-posts the SAME grade to force the transition.
 - **`grader_audit_workflow.py --check / --fix`** scans an assignment (or `--all-assignments`) for the same stuck state across existing grades and repairs it.
 
-**The guardrail:** the re-post ONLY re-sends the grade Canvas already carries — a state repair, never a new or changed grade. So it stays *outside* the HG-5 review gate (there is nothing new or AI-drafted to review) without being a backdoor around it, and — as a sanctioned `lib/tools/` tool — it is the path the `grade_guardian` hook (#213) expects, instead of the manual API re-post that the incident used. Live-course writes still pass `canvas_course_guard` (`--allow-enrolled`); `pending_review` (moderated) and ungraded submissions are left untouched.
+**The guardrail:** the re-post ONLY re-sends the grade Canvas already carries — a state repair, never a new or changed grade. So it stays *outside* the HG-5 review gate (there is nothing new or AI-drafted to review) without being a backdoor around it, and — as a sanctioned `lib/tools/` tool — it is the path the `grade_guardian` hook (#213) expects, instead of the manual API re-post that the incident used. Writes still pass `canvas_course_guard`; `pending_review` (moderated) and ungraded submissions are left untouched.
 
 ### Standard Work — the task page is the source of truth, NOT the answer key (issue #102, v0.63.0+)
 
@@ -636,7 +636,7 @@ The review gate is the **core human-in-the-middle promise** — non-negotiable i
 
 ### Where the canvas_course_guard fits
 
-The toolkit's [`canvas_course_guard.py`](../../tools/canvas_course_guard.py) blocks writes to enrolled courses. The push pipeline integrates with the guard via `--allow-enrolled` (or whatever the canonical flag is when the push lands in `lib/tools/`). Live-course writes that don't pass the guard refuse the operation; the operator's intent has to be explicit. This is the toolkit's standing safety bar — the grader inherits it for free.
+The toolkit's [`canvas_course_guard.py`](../../tools/canvas_course_guard.py) blocks content writes to enrolled courses. Every grading write goes to a course with students, so the grading writers call it with `grading=True` (#967): an enrolled course gets a note naming it and its student count, while a Blueprint child, a course outside this folder's `.env`, or a course the check can't reach is still refused. The review gate and the instructor's approval of each update are the human checks for grading.
 
 ---
 

@@ -15,8 +15,8 @@ THE PROBLEM
 WHAT IT DOES
   Finds classic-quiz submissions in 'pending_review' and posts a score of 0 to the
   ZERO-POINT manual questions holding them there — which marks them graded and clears
-  the To-Do. Dry-run by default; --apply to write; --allow-enrolled for your own
-  live course.
+  the To-Do. Dry-run by default; --apply to write; a course with students is
+  expected (#967).
 
 SAFETY — Classic Quizzes, the 0-point path: it can NEVER change a grade
   It only ever touches a question whose points_possible == 0. Posting 0 to a 0-point
@@ -353,7 +353,8 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
         print("\nDry run — nothing written. Add --apply to clear the flag.")
         return 0
 
-    guard_enforce(base, headers, cid, mode="write", allow_override=allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write", allow_override=allow_enrolled,
+                  grading=True)
 
     cleared, failed = 0, 0
     for s in ready:
@@ -445,7 +446,8 @@ def clear_blank_answers(base, cid, headers, qid, user_ids, apply, allow_enrolled
         print("\nPreview — nothing changed. Add --apply to score the blank answers 0.")
         return 0
 
-    guard_enforce(base, headers, cid, mode="write", allow_override=allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write", allow_override=allow_enrolled,
+                  grading=True)
 
     cleared, failed = 0, 0
     for uid, qs, blank, before, version in ready:
@@ -496,7 +498,7 @@ def main() -> int:
     ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
     add_write_flag(ap, "--apply", action="store_true", help="actually post the 0s (else dry-run)")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="bypass canvas_course_guard for your own enrolled course")
+                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
     ap.add_argument("--blank-answers-zero", action="store_true",
                     help="Classic Quizzes: score 0 the hand-graded questions a named student "
                          "left blank, only when every waiting answer is blank (#930)")
@@ -551,7 +553,8 @@ def main() -> int:
         print("\nDry run — nothing written. Add --apply to clear the flag.")
         return 0
 
-    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
+                  grading=True)
 
     quiz = requests.get(f"{base}/api/v1/courses/{cid}/quizzes/{qid}", headers=headers,
                         timeout=_TIMEOUT)

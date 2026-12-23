@@ -33,7 +33,8 @@ grade. Guards, in order:
     bug, always — it aborts --update.
   - Big-drop guard: a fall larger than --swing-threshold (the classic symptom of
     a shifted/misaligned CSV) is flagged; --update aborts unless --allow-swings.
-  - canvas_course_guard: refuses a live enrolled-course write unless --allow-enrolled.
+  - canvas_course_guard: a course with students gets a note, not a refusal (#967); a
+    Blueprint child or a course outside this folder is refused.
   - --yes is ALLOWED here (deterministic, instructor-computed, value-only) so the
     weekly run can be automated — this is on the safe side of the HG-5 line, unlike
     grader_push's commented pushes. Without --yes, confirmation demands a TTY
@@ -253,7 +254,7 @@ def main() -> int:
                          "automated runs OR once the instructor has reviewed the "
                          "preview and consents. NO terminal needed.")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="bypass canvas_course_guard for your own enrolled course")
+                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
     ap.add_argument("--post", action="store_true",
                     help="post grades after updating Canvas if the assignment posts manually")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
@@ -323,8 +324,10 @@ def main() -> int:
         print("Nothing to write (all values already current).")
         return 0
 
-    # canvas_course_guard: refuse a live enrolled-course write unless --allow-enrolled.
-    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+    # canvas_course_guard: a course with students is the normal target for grades
+    # (#967); a Blueprint child or a course outside this folder still refuses.
+    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
+                  grading=True)
 
     decision = standing_push_decision(args.yes, sys.stdin.isatty())
     if decision == "needs-yes":

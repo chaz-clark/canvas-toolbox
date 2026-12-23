@@ -48,8 +48,9 @@ GUARDRAILS (no override on the first three)
      hook, which forces an 'ask' permission prompt on the --update write: the
      instructor's in-chat click is the attestation. A deprecated disclosure tag in
      any comment file refuses the push (override: --allow-bad-disclosure-tags).
-  2. canvas_course_guard refuses live-course writes unless --allow-enrolled
-     is passed. The toolkit's standing safety bar.
+  2. canvas_course_guard checks the course before any write. A course with
+     students is the normal target for grades (#967); a Blueprint child or a
+     course outside this folder is refused.
   3. Per-assignment idempotency. Keys already in the .push_log.md scoped to
      THIS assignment ID are skipped; --force overrides. Multi-output flows
      (one submission → N grades → N Canvas items) don't shadow each other.
@@ -90,7 +91,7 @@ RETRACT MODE (issue #63)
   retract is a corrective action, not a fresh review surface):
     uv run python lib/tools/grader_push.py --challenge-dir grading/kc1 \\
       --assignment-id 12345 --retract --retract-keys KC1-A1B2C3 \\
-      --update --allow-enrolled
+      --update
 
 MULTI-OUTPUT SUPPORT
   --grade-only suppresses the comment (e.g. the consequential grade in a two-
@@ -120,9 +121,9 @@ USAGE
   uv run python lib/tools/grader_push.py --challenge-dir grading/kc1 \\
     --assignment-id 12345
 
-  # 4. Push for real (on an enrolled course requires --allow-enrolled)
+  # 4. Push for real
   uv run python lib/tools/grader_push.py --challenge-dir grading/kc1 \\
-    --assignment-id 12345 --update --allow-enrolled
+    --assignment-id 12345 --update
 
 GENERALIZED FROM: ds460-master/grading/push_grades.py
 (commits 754c966..91a5113 + 8f7814b — round-1 and round-2 additions).
@@ -1618,7 +1619,8 @@ def _retract_main(base: str, cid: str, headers: dict, args,
 
     # canvas_course_guard: retract IS a write — gate it.
     if args.update:
-        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
+                      grading=True)
 
     print(f"Retract plan for assignment {args.assignment_id} "
           f"({len(ledger)} comment(s) recorded):")
@@ -2035,7 +2037,7 @@ def _main() -> int:
                          "agent shows the review surface in-chat and the instructor "
                          "approves in a reply, then clicks the prompt.")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Bypass canvas_course_guard for enrolled-course writes (instructor's own course).")
+                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
     ap.add_argument("--test-user", type=int,
                     help="Validate the API path: send ONE sample grade+comment to this user_id "
                          "(e.g. Canvas's Test Student).")
@@ -2277,9 +2279,10 @@ def _main() -> int:
         print("--assignment-id is required to update Canvas, dry-run or test.", file=sys.stderr)
         return 1
 
-    # canvas_course_guard: refuse enrolled-course writes unless --allow-enrolled
+    # canvas_course_guard: a course with students is expected for grades (#967)
     if args.update or args.test_user is not None:
-        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
+                      grading=True)
 
     # Review-first draft is the default: hold the assignment on MANUAL posting so what
     # we write is visible in SpeedGrader but hidden from students until released
@@ -2673,7 +2676,7 @@ def _main() -> int:
               "grades on a No-Submission / 'Your Grade' column belong in grader_standing "
               "(roster-keyed, no regrade gate).", file=sys.stderr)
         print("   Use:  grader_standing.py --csv <user_id,grade> --assignment-id "
-              f"{args.assignment_id} --update --allow-enrolled", file=sys.stderr)
+              f"{args.assignment_id} --update", file=sys.stderr)
         print("   (To send COMMENTS to this column instead, re-run with --comments-only.)",
               file=sys.stderr)
         return 1
