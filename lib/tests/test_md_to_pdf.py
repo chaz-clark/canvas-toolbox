@@ -90,7 +90,7 @@ def test_render_pair_success_cleans_up_html(tmp_path, monkeypatch):
     def fake_run(cmd, **kw):
         seen["cmd"] = cmd
         assert md.with_suffix(".html").exists()  # intermediate exists during render
-        md.with_suffix(".pdf").write_bytes(b"%PDF")
+        md.with_suffix(".pdf").write_bytes(b"%PDF-1.4 fake pdf")
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(mp.subprocess, "run", fake_run)
@@ -109,6 +109,21 @@ def test_render_pair_failure_when_no_pdf(tmp_path, monkeypatch, capsys):
     assert mp.render_pair(md) is None
     assert "PDF render failed" in capsys.readouterr().err
     assert not md.with_suffix(".html").exists()
+
+
+def test_render_pair_rejects_partial_pdf_even_if_chrome_leaves_a_file(tmp_path, monkeypatch, capsys):
+    md = tmp_path / "r.md"
+    md.write_text("# x")
+    monkeypatch.setattr(mp, "find_chrome", lambda: "/fake/chrome")
+
+    def fake_run(cmd, **k):
+        md.with_suffix(".pdf").write_bytes(b"not a pdf")
+        return subprocess.CompletedProcess(cmd, 1, "", "failed")
+
+    monkeypatch.setattr(mp.subprocess, "run", fake_run)
+    assert mp.render_pair(md) is None
+    assert not md.with_suffix(".pdf").exists()
+    assert "PDF render failed" in capsys.readouterr().err
 
 
 def test_render_pair_timeout(tmp_path, monkeypatch, capsys):

@@ -3,9 +3,9 @@
     "cfr-668-22": {
       "url": "https://www.law.cornell.edu/cfr/text/34/668.22",
       "label": "34 CFR 668.22 — Treatment of Title IV funds when a student withdraws",
-      "sha256": "4b6a536eef1725c1e1030a9cd91025b3660c0e7e22985d37951699c6e50c2ff4",
-      "char_count": 42671,
-      "fetched_at": "2026-06-26T18:54:32Z",
+      "sha256": "2e2aacba3d7ab288cca574f09238d6a88d38ac2da6422252d54bbd37ee44ad08",
+      "char_count": 43348,
+      "fetched_at": "2026-12-22T23:35:45Z",
       "last_attempt_status": "OK"
     },
     "fsa-2025-2026-vol5-ch1": {
@@ -42,13 +42,45 @@
     },
     "federal-register-2025-01-03-final-rules": {
       "url": "https://www.federalregister.gov/documents/2025/01/03/2024-31031/program-integrity-and-institutional-quality-distance-education-and-return-of-title-iv-hea-funds",
-      "label": "Federal Register 89 FR 31031 (2025-01-03) — Distance Ed + R2T4 final rules (effective 2026-07-01)",
-      "sha256": "653d3f87abe79d51cabc4cbe0aa4932add867f72415f25b6a3b3a09ad04419e9",
-      "char_count": 258335,
-      "fetched_at": "2026-06-26T18:54:32Z",
+      "label": "Federal Register 90 FR 470 (2025-01-03) — Distance Ed + R2T4 final rules (effective 2026-07-01)",
+      "sha256": "6353ebe5191bba5a63cb24d71efd7993a8399232e1af6f56e50e7a632a6d953b",
+      "char_count": 258009,
+      "fetched_at": "2026-12-22T23:35:45Z",
+      "last_attempt_status": "OK"
+    },
+    "fsa-2026-2027-vol5-ch1": {
+      "url": "https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol5/ch1-general-requirements-withdrawals-and-return-title-iv-funds",
+      "label": "2026-2027 FSA Handbook, Vol 5 Ch 1 — General Requirements for Withdrawals and R2T4",
+      "sha256": "9046d4443a77aff93c754cbc491088cc72a069fbbfaf37ac4fb25936b895ba8c",
+      "char_count": 131353,
+      "fetched_at": "2026-12-22T23:35:45Z",
+      "last_attempt_status": "OK"
+    },
+    "fsa-2026-2027-vol5-ch2": {
+      "url": "https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol5/ch2-steps-return-title-iv-aid-calculation-part-1",
+      "label": "2026-2027 FSA Handbook, Vol 5 Ch 2 — Steps in R2T4 Calculation Part 1",
+      "sha256": "05eaf6a1c6acdd7cc4ded26a115f9f384ecd1c35b0694e7ccd43f25bb2d80260",
+      "char_count": 131833,
+      "fetched_at": "2026-12-22T23:35:45Z",
+      "last_attempt_status": "OK"
+    },
+    "fsa-2026-2027-vol5-ch3": {
+      "url": "https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol5/ch3-return-title-iv-r2t4-funds-case-studies-part-1",
+      "label": "2026-2027 FSA Handbook, Vol 5 Ch 3 — R2T4 Case Studies Part 1",
+      "sha256": "627fb23a45365e1781ba7cf352c7647151646380128ce4ab05174002678e3857",
+      "char_count": 52573,
+      "fetched_at": "2026-12-22T23:35:45Z",
+      "last_attempt_status": "OK"
+    },
+    "fsa-2026-2027-vol2-ch2": {
+      "url": "https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol2/ch2-program-eligibility-written-arrangements-and-distance-education",
+      "label": "2026-2027 FSA Handbook, Vol 2 Ch 2 — Program Eligibility, Written Arrangements, and Distance Education",
+      "sha256": "ecf6b471c2d9137bada5986d14a15ce03e911039e764b11393083ad78f59d34e",
+      "char_count": 92486,
+      "fetched_at": "2026-12-22T23:35:45Z",
       "last_attempt_status": "OK"
     }
   },
-  "last_updated": "2026-06-26T18:54:32Z",
-  "script_version": "0.68.2"
+  "last_updated": "2026-12-22T23:35:45Z",
+  "script_version": "2.42.62"
 }

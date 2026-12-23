@@ -15,7 +15,7 @@ for i, row in enumerate(keyed_rows, 1):  # SEQUENTIAL
     subs = fetch_student_submissions(base, cid, headers, uid)  # HTTP wait
     disc_timestamps = fetch_discussion_entries(base, cid, headers, uid)  # HTTP wait
     last = compute_last_engagement(...)
-    row["classification"] = classify_student(...)
+    row["activity_group"] = activity_screening_group(...)
 ```
 
 **Problem:** For 100 students:
@@ -61,15 +61,15 @@ struct StudentEngagementData {
 
 **Keeps:**
 - Enrollment fetching (small, one-time operation)
-- Date classification logic (`compute_last_engagement`, `classify_student`)
+- Activity screening logic (`compute_last_engagement`, `activity_screening_group`)
 - Re-identification (FERPA boundary - keymap[user_id] → name)
-- Report generation (Markdown + PDF - Python libraries)
+- Activity-only PDF report generation (Python libraries; no named scores or grade groups)
 - ~/Downloads writing (outside repo)
 
 **Changes:**
 - Lines 587-610: Replace with Rust binary call OR Python fallback
 - Dispatcher: detect Rust binary, fall back to Python if missing
-- Same output format, same FERPA guarantees
+- Same activity-only output format and FERPA guarantees
 
 ---
 
