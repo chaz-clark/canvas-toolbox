@@ -75,22 +75,12 @@ surface:
 - `grading/**/submissions_raw/**` — raw submissions (potential name leaks)
 
 **A course adds its own local-only files in `.claude/local_only.txt`** (one regex per
-line; formerly `.claude/ferpa_zone2.txt`, still read; `cb_update` copies it and keeps
-the old file for older toolkits). The list above is Canvas filenames; a course on
-another LMS has different name-bearing files, and `grade_guardian` enforces only what
-it knows about — an installed hook covering none of your files is worse than no hook.
-`cb_update` prints the active pattern count so "present" can't be read as "covered". A
-line starting with `!` lets instructor-authored FILES through a directory pattern
-(`RUBRIC.md` and `assignment_spec.md` are let through by default); it can never
-lift the built-in list above.
+line; the old `.claude/ferpa_zone2.txt` is still read). A line starting with `!` lets
+an instructor-authored file through; it can never lift the built-in list above.
 
-**The git layer is guarded too.** `grade_guardian` stops *you* reading these; it
-cannot see `git push`, and a git push can't be undone. `cb_update` installs the
-git push check (a `pre-push` hook) reading that same pattern file, which checks the commit RANGE —
-history is what gets published, and a later commit deleting a file doesn't unpublish
-it. Path checks run by default; content scans (uid→name maps, roster surnames) are
-opt-in via `.claude/ferpa_scan_content`, because surname matching false-positives on
-ordinary prose. `cb_update` also reports name-bearing directories git isn't ignoring.
+**The git layer is guarded too.** `grade_guardian` can't see `git push`, and a git push
+can't be undone: `cb_update` installs a git push check (a `pre-push` hook) on the same
+patterns. (Both in detail: the `ferpa-deid` skill.)
 
 **Verify with `wc -l`, `ls` or `deid_lookup.py` only.** `deid_lookup.py --code S-68BC40`
 or `--all-ids` (#853) prints codes, user_ids and withdrawn status, never a name.
@@ -126,26 +116,13 @@ to one person, and the student's full name is already visible on the thread the 
 is destined for. What it limits is what accumulates in the repo and in transcripts.
 
 **Delivery details** — the material required to LOCATE and CONFIRM the
-right artifact before delivering into it — is not student-facing text and may carry
-full names. Typically the platform's printed name, the thread title and the
-timestamp; where those don't uniquely identify a thread it may include a short
-excerpt of the post, or another participant's name where that is what disambiguates.
+right artifact before delivering into it (typically the platform's printed name, the
+thread title and the timestamp) — is not student-facing text and may carry full names.
 **The test is necessity for navigation, not convenience:** if removing it wouldn't
 make the artifact harder to find, it isn't a delivery detail. Never a licence for
-name-bearing prose.
-
-A *peer's* name is the sharpest case — the naming convention above bans peer mentions
-in student-facing text, so admitting one here needs the strictest reading of that
-test: last resort, when name-plus-timestamp-plus-excerpt still doesn't disambiguate.
-
-Delivery details must live under an **already-gitignored path** — a per-directory
-`.gitignore` containing `*`, written when the directory is created, as
-`build_deid_master.py` already does for `grading/`. Protection that ships with the
-directory survives edits to the root ignore file; a root rule is only as durable as
-the next person restructuring it. (A consumer restructuring theirs found a blanket
-grading-directory deny had been the only thing covering three other name-bearing
-paths, and a replacement line matched nothing because a trailing comment became part
-of the pattern. Both caught by checking, not by design.)
+name-bearing prose; a *peer's* name only as a last resort. Delivery details live under
+an **already-gitignored path** (a per-directory `.gitignore` containing `*`). Detail:
+the `voicing` skill.
 
 **User-supplied names.** This rule governs what you produce on your own
 initiative. A name the user supplies in the same turn may be used
@@ -174,14 +151,16 @@ rule can catch. Both directions are covered above.*
 ## ⚠️ Canvas writes go through the toolkit (constitutional — never overridden)
 
 **Grades and comments reach Canvas ONLY through a sanctioned `lib/tools/` writer:**
-`grader_push.py` (submission feedback, HG-5-gated), `grader_standing.py` (the standing
-column), `grader_push_comments.py` (transports grader-staged, reviewed comments),
-`grader_letter_comments.py` (instructor-authored comment-only, never AI-drafted),
-`grader_audit_workflow.py --fix` (idempotent grade re-post, never a new value), and
-`grader_quiz_clear_pending.py` (clears a quiz stuck on a 0-point or blank question). Every one of these is
-declared `canvas_grade_comment_write` in `agent-packages/grading/manifest.yaml` and
-approval-gated by `package_validate.py`'s `CONSTITUTIONAL_WRITERS` list — read a tool's
-own docstring before use; none of them accept unreviewed, AI-drafted content.
+`grader_push.py` (HG-5-gated), `grader_standing.py`, `grader_push_comments.py`,
+`grader_letter_comments.py` (instructor-authored only), `grader_audit_workflow.py --fix`
+(re-posts, never a new value) and `grader_quiz_clear_pending.py`; the `grading` skill
+says what each is for. Read a tool's own docstring before use; none of them accept
+unreviewed, AI-drafted content.
+<!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
+Every one of these is declared `canvas_grade_comment_write` in
+`agent-packages/grading/manifest.yaml` and approval-gated by `package_validate.py`'s
+`CONSTITUTIONAL_WRITERS` list.
+<!-- /canvas-toolbox:toolkit-only -->
 **Never** hand-write a Canvas grade/comment write — no custom `requests`/`curl`, no
 inline `python -c`, no `/tmp/*.py`. A direct write skips *every* safeguard at once
 (review gate, duplicate-comment Andon, Test-Student exclusion, grade validation,
@@ -253,10 +232,10 @@ Intent, P-011 Toyota Quality Loop** (below).
 
 **Ground claims in the source — letters are read, not parsed.** Any statement you repeat
 to a student (their requested grade, their evidence, what their letter "says") must come
-from **reading that student's prose in full** — never a regex/NLP extraction. A parser on
-prose fabricates (a field script emitted *"you requested an A"* to students who asked for
-a C). Structured data (code, notebooks, CSVs, the gradebook) may be parsed; a letter,
-self-assessment, or reflection is comprehension data — read it, or abstain from the claim.
+from **reading that student's prose in full** — never a regex/NLP extraction, which
+fabricates (the `grading` skill has the case). Structured data (code, notebooks, CSVs,
+the gradebook) may be parsed; a letter, self-assessment, or reflection is comprehension
+data — read it, or abstain from the claim.
 
 **Always run via `uv run`** (`uv run python lib/tools/…`). Dependencies
 (`markdownify`, etc.) live in the uv venv; system `python3` reports false failures
@@ -334,11 +313,10 @@ the `course-build` skill.
   on one command overrides it for that id; set it only on the instructor's explicit,
   specific say-so, like `--allow-enrolled`. If the folder seems to hold more than one course, say so; one
   course per folder is the supported setup.
-  *Read* another Course Section of this course only with instructor-selected IDs in a
-  read-only tool that refuses another course code, such as `grader_voice_samples.py`
-  (#591); results stay local. Named-reference exception: `canvas_sync.py --pull-reference
-  <NAME> --destination <folder>` reads a `*_REFERENCE` into a child mirror; it never
-  changes session scope or writes Canvas. The instructor must choose both.
+  *Read* another Course Section of this course, or a named reference course, only with
+  IDs the instructor chose, in a read-only tool built for it (#591); results stay local
+  and the session's scope doesn't change. The `voicing` and `course-build` skills name
+  the tools.
 - **The token lives in the token file, `~/.canvas/config`** (since 2.18.0, #462), in
   the instructor's user profile, holding only `CANVAS_API_TOKEN` and `CANVAS_BASE_URL`
   (owner-only), so each course's `.env` needs just its own `CANVAS_COURSE_ID`. Never
@@ -523,15 +501,10 @@ this course should remember it. Ask in plain words about what it does for their 
 run the `--remember` or `--decline` command you're given with their answer. No answer
 means no. Don't offer the whole set (`--allow-rules`) unless they ask for it, and never
 add or widen a rule on your own judgment.
-If it says the **grading area** keeps out only the files it lists, ask the same way; on a
-yes, run it again with `--tighten-grading` (#659).
-If it says **the course folder's Python packages** are older than the toolkit's, ask the
-same way; on a yes, run it again with `--catch-up-packages --apply` (#858). If it says
-**de-identified copies** still hold something the current toolkit removes, ask the same
-way; on a yes, run `deid_recheck.py --redo --apply` (#858).
-If it says **update pings: not asked yet**, ask once per session in the words it gives; on a yes
-or a no run `cb_update_pings.py` with their answer. No answer means no, and never
-answer for them.
+When an update asks about the **grading area** (#659), **the course folder's Python
+packages** or **de-identified copies** (#858), or says **update pings: not asked yet**
+(once per session), ask the same way, in the words it gives, and run only what its note
+names for their answer. No answer means no, and never answer for them.
 
 Two capture channels. **`cb_report_bug.py`** files a scrubbed, maintainer-routed
 issue (no GitHub account needed) — title prefix `bug:` or `enhancement:`. **`lib/agents/knowledge/learned/`**

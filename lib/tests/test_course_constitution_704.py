@@ -11,6 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib" / "tools"))
+import course_agents_md as cam  # noqa: E402
 import merge_cleanup as m  # noqa: E402
 
 S, E = m.TOOLKIT_ONLY_START + " (note) -->", m.TOOLKIT_ONLY_END
@@ -54,8 +55,51 @@ def test_the_course_copy_leaves_out_the_toolkit_only_sections():
     assert "toolkit-only" not in COPY
 
 
+CAP = m.CODEX_BUDGET_BYTES - 4 * 1024  # 28,672: 4 KiB of Codex's 32 KiB stays for the course
+
+
 def test_the_course_copy_leaves_room_under_codexs_32_kib():
     """At least 4 KiB of Codex's budget stays free for the course's own section.
     If this fails, mark a new toolkit-only section or shorten the constitution;
     don't raise the limit without deciding what courses lose."""
-    assert len(COPY.encode("utf-8")) <= m.CODEX_BUDGET_BYTES - 4 * 1024
+    assert len(COPY.encode("utf-8")) <= CAP
+
+
+def test_the_course_copy_keeps_a_margin_under_the_cap():
+    """#878: warn a rule early, while 1 KiB is still left under the cap. The nested
+    copy (toolkit paths prefixed) is what a course folder actually holds, and is
+    longer, so both are checked. If this fails, move detail needed for one kind of
+    work into the skill that covers it; never drop a rule."""
+    nested = cam.nested_copy((ROOT / "AGENTS.md").read_text(encoding="utf-8"), "9.9.9")
+    for text in (COPY, nested):
+        assert len(text.encode("utf-8")) <= CAP - 1024
+
+
+@pytest.mark.parametrize("rule", [
+    "**These files are local only (FERPA; the tools call them Zone 2). NEVER READ OR DISPLAY THEM**",
+    "**A course adds its own local-only files in `.claude/local_only.txt`**",
+    "**The git layer is guarded too.**",
+    "**being allowed to read a name never\nmakes you allowed to print one**",
+    "**Unchanged and unconditional: a name never appears beside a score",
+    "**Grades and comments reach Canvas ONLY through a sanctioned `lib/tools/` writer:**",
+    "**Never** hand-write a Canvas grade/comment write",
+    "**Every run that changes Canvas asks the instructor**",
+    "**One course = one folder = one `.env` = one IDE window.**",
+    "**A Canvas token is never asked for in chat**",
+    "**After a connection drop, never blindly re-run a write.**",
+])
+def test_every_constitutional_rule_is_in_the_course_copy(rule):
+    """#878: the copy gets shorter by moving detail into skills, never by dropping a rule."""
+    assert rule in COPY, rule
+
+
+@pytest.mark.parametrize("skill,detail", [
+    ("ferpa-deid", "`.claude/ferpa_scan_content`"),
+    ("ferpa-deid", "pattern count"),
+    ("voicing", "A peer's name is the sharpest case"),
+    ("voicing", "per-directory `.gitignore`"),
+    ("grading", "you requested an A"),
+])
+def test_detail_moved_out_of_the_course_copy_is_in_its_skill(skill, detail):
+    text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert detail in text, (skill, detail)

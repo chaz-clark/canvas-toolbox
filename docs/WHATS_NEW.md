@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.43.4
+- The toolkit's rules in your course folder's AGENTS.md are shorter, leaving about 2 KB more room for your course's own section before Codex stops reading (in a folder Codex doesn't trust yet, it reads only the first 32 KB). No rule was dropped: detail for one kind of work, like grading or drafting a message to a student, now loads with the matching skill.
+
 ## 2.43.3
 - Updating a quiz or assignment from the course folder no longer assigns it to every student when it was assigned only to the students in its Assign-to cards. If Canvas changes that anyway, the update says Not done for that item.
 - If you set a quiz or assignment to only the students in its Assign-to cards and then updated it from the course folder before this version, Canvas may now assign it to everyone. Check its Assign to in Canvas; the AI can list who each one is assigned to.
