@@ -28,26 +28,23 @@ def plan_file(tmp_path, monkeypatch):
         "blast_radius": "Course content in the Master course.",
         "operations": [
             {"id": "quiz", "summary": "Update quiz assignments", "tool": "quiz_assign_to.py",
-             "action": "Clear all current quiz assignments so nobody is assigned.",
              "depends_on": [],
              "args": ["--title", "Week 1 Quiz", "--clear", "--apply"],
-             "target": "Week 1 Quiz", "before": "The quiz is assigned to Everyone.",
+             "before": "The quiz is assigned to Everyone.",
              "expected": "Only the intended audience can access it.",
              "validate": "Confirm the account supports differentiated assignments.",
              "verify": "Read the quiz assignments back."},
             {"id": "content", "summary": "Update course files", "tool": "canvas_sync.py",
-             "action": "Update Canvas with all reviewed Week 1 file changes.",
              "depends_on": ["quiz"],
-             "args": ["--update", "week-1"], "target": "Week 1 items",
+             "args": ["--update", "week-1/overview.html"],
              "before": "The local items differ from Canvas.",
              "expected": "The local changes appear in Canvas.",
              "validate": "Confirm the selected files are safe to update.",
              "verify": "Read each changed item back from Canvas."},
             {"id": "dates", "summary": "Update assignment dates", "tool": "assign_to_dates.py",
-             "action": "Set the Until date to January 12, 2027 for every matching assignment.",
              "depends_on": ["content"],
-             "args": ["--title-prefix", "Week 1", "--until", "2027-01-12", "--apply"],
-             "target": "Week 1 assignments", "before": "Assignments have the earlier date.",
+             "args": ["--assignment-id", "4001,4002", "--until", "2027-01-12", "--apply"],
+             "before": "Assignments have the earlier date.",
              "expected": "The intended date is set.",
              "validate": "Confirm every matching assignment target.",
              "verify": "Read the assignment dates back from Canvas."},
@@ -64,8 +61,10 @@ def test_preview_displays_plan_and_hash_without_running_writes(plan_file, capsys
     out = capsys.readouterr().out
     digest = hashlib.sha256(plan_file.read_bytes()).hexdigest()
     assert digest in out
-    assert "Week 1 Quiz" in out and "Week 1 items" in out
-    assert "Clear all current quiz assignments" in out
+    assert "Week 1 Quiz" in out and "week-1/overview.html" in out
+    assert "Clear all assignment targets from the published Classic Quiz 'Week 1 Quiz'" in out
+    assert "exact file 'week-1/overview.html'" in out
+    assert "Canvas assignment IDs 4001, 4002" in out
     assert "Depends on: content" in out
     assert "Preview only" in out
 
@@ -83,7 +82,7 @@ def test_apply_checks_reviewed_hash_and_stops_at_first_failed_operation(
     assert plan.run(plan_file, apply=True, expected_hash=digest) == 2
     assert len(calls) == 2
     assert calls[0][0][-1] == "--apply"
-    assert calls[1][0][-2:] == ["--update", "week-1"]
+    assert calls[1][0][-2:] == ["--update", "week-1/overview.html"]
     captured = capsys.readouterr()
     assert "later operations did not run" in captured.err
     logs = list(plan_file.parent.glob("change-plan.run-*.json"))
@@ -105,6 +104,15 @@ def test_plan_rejects_a_writer_outside_course_design(plan_file):
     data["operations"][0]["tool"] = "student_late_accommodation.py"
     plan_file.write_text(yaml.safe_dump(data), encoding="utf-8")
     with pytest.raises(ValueError, match="supported course-design writer"):
+        plan._read_plan(plan_file)
+
+
+def test_plan_rejects_student_specific_quiz_targets(plan_file):
+    data = yaml.safe_load(plan_file.read_text(encoding="utf-8"))
+    operation = data["operations"][0]
+    operation["args"] = ["--title", "Week 1 Quiz", "--student-id", "987", "--apply"]
+    plan_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot target individual students"):
         plan._read_plan(plan_file)
 
 

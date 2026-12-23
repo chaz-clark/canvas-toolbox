@@ -35,8 +35,9 @@ except ImportError:  # pragma: no cover - installed toolkit always has the loade
 
 TOOL_DIR = Path(__file__).resolve().parent
 PLAN_KEYS = {"version", "title", "course_id", "door", "blast_radius", "operations"}
-OPERATION_KEYS = {"id", "summary", "action", "depends_on", "tool", "args", "target",
-                  "before", "expected", "validate", "verify"}
+OPERATION_KEYS = {"id", "summary", "depends_on", "tool", "args", "before", "expected",
+                  "validate", "verify"}
+PLAN_WRITERS = {"canvas_sync.py", "quiz_assign_to.py", "assign_to_dates.py"}
 
 
 def _course_root() -> Path:
@@ -78,9 +79,8 @@ def _read_plan(path: Path, expected_hash: str | None = None) -> tuple[dict[str, 
             raise ValueError(f"Operation {index} must contain exactly: "
                              f"{', '.join(sorted(OPERATION_KEYS))}.")
         if not all(isinstance(operation[key], str) and operation[key].strip()
-                   for key in ("id", "summary", "action", "target", "before", "expected",
-                               "validate", "verify")):
-            raise ValueError(f"Operation {index} needs non-empty id, summary, action, target, "
+                   for key in ("id", "summary", "before", "expected", "validate", "verify")):
+            raise ValueError(f"Operation {index} needs non-empty id, summary, "
                              "before, expected, validate, and verify text.")
         dependencies = operation["depends_on"]
         if not isinstance(dependencies, list) or not all(isinstance(item, str)
@@ -102,6 +102,7 @@ def _read_plan(path: Path, expected_hash: str | None = None) -> tuple[dict[str, 
         command = shlex.join(["python", f"lib/tools/{tool}", *args])
         if not gg.canvas_write_ask(command):
             raise ValueError(f"Operation {operation['id']} does not contain a recognized write action.")
+        _render_action(tool, args)
     return data, digest
 
 
@@ -115,10 +116,100 @@ def _course_design_writers() -> set[str]:
         Path(tool["command"]).name for tool in data.get("tools", [])
         if tool.get("effect") == "canvas_content_write"
     }
-    # Snapshot/export tools create local artifacts. The runner is excluded to keep
-    # plans flat rather than allowing nested plan execution.
-    unsupported = {"canvas_change_plan.py", "cb_snapshot.py", "export_imscc.py"}
-    return manifested & set(gg.CANVAS_WRITERS) - unsupported
+    return manifested & set(gg.CANVAS_WRITERS) & PLAN_WRITERS
+
+
+def _parse_options(args: list[str], valued: set[str], flags: set[str]) -> tuple[dict, set[str]]:
+    values = {option: [] for option in valued}
+    seen_flags: set[str] = set()
+    index = 0
+    while index < len(args):
+        item = args[index]
+        if item in flags:
+            seen_flags.add(item)
+            index += 1
+        elif item in valued:
+            if index + 1 >= len(args) or args[index + 1].startswith("--"):
+                raise ValueError(f"{item} needs a value.")
+            values[item].append(args[index + 1])
+            index += 2
+        elif any(item.startswith(option + "=") for option in valued):
+            option, value = item.split("=", 1)
+            values[option].append(value)
+            index += 1
+        else:
+            raise ValueError(f"Unsupported operation argument: {item!r}.")
+    return values, seen_flags
+
+
+def _render_action(tool: str, args: list[str]) -> str:
+    """Describe only operations whose exact targets can be derived from their args."""
+    if tool == "canvas_sync.py":
+        given = [arg for arg in args if arg != "--quiet"]
+        if args.count("--quiet") > 1:
+            raise ValueError("A planned course-folder update may use --quiet only once.")
+        target = None
+        if given and given[0] == "--update":
+            if len(given) > 1:
+                target = given[1]
+            if len(given) > (2 if target is not None else 1):
+                raise ValueError("A planned course-folder update may name one file or module only.")
+        elif len(given) == 1 and given[0].startswith("--update="):
+            target = given[0].split("=", 1)[1]
+        else:
+            raise ValueError("A plan can use course-folder updates only through canvas_sync.")
+        if target and target.startswith("--"):
+            target = None
+        if not target or not Path(target).suffix:
+            raise ValueError("A planned course-folder update must name one exact content file.")
+        return f"Update Canvas from the course folder for the exact file {target!r}."
+
+    if tool == "quiz_assign_to.py":
+        if any(arg == "--student-id" or arg.startswith("--student-id=")
+               for arg in args):
+            raise ValueError("A course-content plan cannot target individual students.")
+        values, flags = _parse_options(args, {"--title", "--section-id"},
+                                       {"--clear", "--apply"})
+        titles = values["--title"]
+        sections = values["--section-id"]
+        if len(titles) != 1:
+            raise ValueError("A planned quiz assignment change needs one exact quiz title.")
+        if "--apply" not in flags:
+            raise ValueError("A planned quiz assignment change needs its write option.")
+        if "--clear" in flags:
+            if sections or flags != {"--clear", "--apply"}:
+                raise ValueError("Clearing quiz assignments cannot include other targets.")
+            return f"Clear all assignment targets from the published Classic Quiz {titles[0]!r}, leaving nobody assigned."
+        if not sections:
+            raise ValueError("A planned quiz assignment change needs at least one Canvas Section ID.")
+        if flags != {"--apply"} or any(not value.isdigit() or int(value) < 1
+                                       for value in sections):
+            raise ValueError("A planned quiz assignment change may target Canvas Sections only.")
+        return (f"Assign the published Classic Quiz {titles[0]!r} only to Canvas Section IDs "
+                f"{', '.join(sections)}.")
+
+    if tool == "assign_to_dates.py":
+        valued = {"--assignment-id", "--until", "--due"}
+        flags = {"--apply", "--only-later", "--remove-whole-course-override"}
+        values, seen_flags = _parse_options(args, valued, flags)
+        if len(values["--assignment-id"]) != 1:
+            raise ValueError("A date plan must name assignment IDs explicitly.")
+        assignment_ids = values["--assignment-id"][0].split(",")
+        until = values["--until"]
+        due = values["--due"]
+        if (not assignment_ids or any(not item.isdigit() or int(item) < 1
+                                      for item in assignment_ids)
+                or len(until) != 1 or len(due) > 1):
+            raise ValueError("A date plan needs exact assignment IDs, one Until date, and at most one Due date.")
+        if "--apply" not in seen_flags:
+            raise ValueError("A planned date change contains unsupported options.")
+        date_part = f"Until {until[0]}" + (f" and Due {due[0]}" if due else "")
+        later = "; only move dates later" if "--only-later" in seen_flags else ""
+        remove = "; remove whole-course overrides" if "--remove-whole-course-override" in seen_flags else ""
+        return (f"Set {date_part} for Canvas assignment IDs {', '.join(assignment_ids)}"
+                f"{later}{remove}.")
+
+    raise ValueError(f"{tool} has no exact course-content plan renderer.")
 
 
 def _show_plan(data: dict[str, Any], digest: str) -> None:
@@ -128,8 +219,7 @@ def _show_plan(data: dict[str, Any], digest: str) -> None:
     print(f"SHA-256: {digest}")
     for index, operation in enumerate(data["operations"], start=1):
         print(f"\n{index}. {operation['summary']} [{operation['id']}]")
-        print(f"   Action: {operation['action']}")
-        print(f"   Target: {operation['target']}")
+        print(f"   Operation: {_render_action(operation['tool'], operation['args'])}")
         depends = ", ".join(operation["depends_on"]) or "none"
         print(f"   Depends on: {depends}")
         print(f"   Before: {operation['before']}")
@@ -172,7 +262,6 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None) -> int:
                 error = str(exc)
             results.append({"id": operation["id"], "summary": operation["summary"],
                             "tool": operation["tool"], "args": operation["args"],
-                            "target": operation["target"],
                             "status": "completed" if code == 0 else "failed",
                             "exit_code": code, "error": error})
             if code:
@@ -189,7 +278,6 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None) -> int:
     attempted = {result["id"] for result in results}
     report = [{"id": operation["id"], "summary": operation["summary"],
                "tool": operation["tool"], "args": operation["args"],
-               "target": operation["target"],
                "status": "not_tried" if operation["id"] not in attempted else next(
                    result["status"] for result in results if result["id"] == operation["id"]),
                "exit_code": next((result["exit_code"] for result in results
