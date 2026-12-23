@@ -26,6 +26,7 @@ blueprint_sync.py --allow-enrolled
 blueprint_sync.py --pull
 blueprint_sync.py --status
 blueprint_sync.py --version
+canvas_change_plan.py --sha256
 canvas_quiz_questions.py --allow-enrolled
 canvas_quiz_questions.py --json
 canvas_quiz_questions.py --list

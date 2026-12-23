@@ -11,7 +11,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - **Entry prompt:** `agent-packages/course-design/AGENT.md`
 - **Data classes:** course_configuration, course_content, course_metadata
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID, MASTER_COURSE_ID, BLUEPRINT_COURSE_ID, S1_COURSE_ID, S2_COURSE_ID, S3_COURSE_ID, CANVAS_SANDBOX_ID
-- **Tools (54):** 20 read, 6 local write, 27 Canvas content write, 1 change outside Canvas
+- **Tools (55):** 20 read, 6 local write, 28 Canvas content write, 1 change outside Canvas
 
 - `accessibility_audit.py` (audit): Checks the course's content for accessibility problems against WCAG 2.1 AA.
 - `blueprint_exception_report.py` (audit): Lists each Course Section's Blueprint exceptions.
@@ -36,6 +36,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `blueprint_orphan_pages.py` (course-build): Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them.
 - `blueprint_presync_check.py` (course-build): Checks that the Blueprint's items are locked as expected before Course Sections are updated from it.
 - `blueprint_sync.py` (course-build): Updates the Blueprint so it matches the Master's course folder.
+- `canvas_change_plan.py` (course-build): Applies one reviewed plan of supported course-content changes in order, stopping at the first failure.
 - `canvas_pages.py` (course-build): Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page.
 - `canvas_quiz_questions.py` (course-build): Replaces or lists a Classic Quiz's questions from a questions file in the course folder.
 - `canvas_shell_create.py` (course-build): Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it (through the course folder when it has the item).

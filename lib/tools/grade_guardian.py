@@ -1571,6 +1571,7 @@ _U = ("--update", "--push")
 CANVAS_WRITERS = {
     "apply_sas_accommodations.py": ("--apply",), "blueprint_orphan_pages.py": ("--apply",),
     "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U + ("--clear",),
+    "canvas_change_plan.py": ("--apply",),
     "canvas_shell_create.py": ("--apply",), "cb_snapshot.py": (),
     "quiz_assign_to.py": ("--apply",),
     "assign_to_dates.py": ("--apply",), "question_bank_update.py": ("--apply",),
@@ -1857,6 +1858,9 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
 
 def _write_part(name: str, seg: str) -> tuple[str, str]:
     """(sentence, when) for one Canvas-writing part of a command (#610)."""
+    if name == "canvas_change_plan.py":
+        return ("Apply the reviewed plan of course-content changes in order, stopping at the first failure.",
+                "The plan lists each target and its expected result.")
     if name == "module_settings_sync.py":  # writes to the Master course unless --target
         target = _flag(seg, "--target")[1]
         a, c = None, (f"course {target}" if target else "the Master course")

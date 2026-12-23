@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import shlex
 import sys
 import time
@@ -40,7 +41,9 @@ import grade_guardian as gg  # noqa: E402
 
 STATE_FILE = "canvas-toolbox-automatic-codex.json"
 _KEEP_SESSIONS = 50
+_BATCH_PASS_SECONDS = 30 * 60
 _WRITERS = set(gg.CANVAS_WRITERS) | set(gg.OUTSIDE_WRITERS) | {"grader_push.py"}
+_BATCH_RUNNER = "canvas_change_plan.py"
 
 
 def _path(root: Path) -> Path:
@@ -233,8 +236,78 @@ def _pre_tool(event: dict, root: Path) -> str:
                         "course_switch": scoped_environment.get(
                             "CB_COURSE_SWITCH", os.environ.get("CB_COURSE_SWITCH")),
                         "at": time.time()}
+        if tool == _BATCH_RUNNER:
+            nonce = secrets.token_urlsafe(24)
+            data["pass"]["batch_nonce"] = nonce
+            data["batch_bootstrap"] = {"nonce": nonce,
+                                       "args": words[tool_index + 1:],
+                                       "at": time.time()}
         _save(root, data)
     return ""
+
+
+def begin_approved_batch(root: Path, nonce: str, digest: str,
+                         operations: list[dict], argv: list[str] | None = None) -> None:
+    """Arm the exact child runs of a plan whose runner consumed its one-use hook pass."""
+    given = list(sys.argv if argv is None else argv)
+    args = given[1:] if given and Path(given[0]).name == _BATCH_RUNNER else given
+    if "--apply" not in args or "--sha256" not in args:
+        raise ValueError("The approved batch runner arguments could not be checked.")
+    hash_index = args.index("--sha256")
+    if hash_index + 1 >= len(args) or args[hash_index + 1] != digest:
+        raise ValueError("The approved plan hash does not match the runner command.")
+    with _locked(root):
+        data = _load(root)
+        bootstrap = data.get("batch_bootstrap") or {}
+        if (bootstrap.get("nonce") != nonce or bootstrap.get("args") != args
+                or time.time() - float(bootstrap.get("at") or 0) > _BATCH_PASS_SECONDS
+                or not automatic_mode.is_on(root)
+                or not os.environ.get("CODEX_THREAD_ID")):
+            raise ValueError("The batch approval pass is missing or expired.")
+        data.pop("batch_bootstrap", None)
+        data["batch"] = {"nonce": nonce, "digest": digest, "operations": operations,
+                         "index": 0, "at": time.time()}
+        _save(root, data)
+
+
+def consume_approved_batch(root: Path, nonce: str, tool: str, path: str, args: list[str],
+                           course_switch: str | None) -> bool:
+    """Consume the next exact writer invocation in an approved batch, once."""
+    with _locked(root):
+        data = _load(root)
+        batch = data.get("batch") or {}
+        operations = batch.get("operations") or []
+        index = batch.get("index", -1)
+        if (batch.get("nonce") != nonce or time.time() - float(batch.get("at") or 0)
+                > _BATCH_PASS_SECONDS or not isinstance(index, int)
+                or index < 0 or index >= len(operations)):
+            return False
+        operation = operations[index]
+        if (operation.get("tool") != tool or operation.get("path") != path
+                or operation.get("args") != args
+                or operation.get("course_switch") != course_switch):
+            return False
+        index += 1
+        if index == len(operations):
+            data.pop("batch", None)
+        else:
+            batch["index"] = index
+            data["batch"] = batch
+        _save(root, data)
+        return True
+
+
+def end_approved_batch(root: Path, nonce: str) -> None:
+    """Discard unused child passes after a plan completes or stops on an error."""
+    with _locked(root):
+        data = _load(root)
+        batch = data.get("batch") or {}
+        bootstrap = data.get("batch_bootstrap") or {}
+        if batch.get("nonce") == nonce:
+            data.pop("batch", None)
+        if bootstrap.get("nonce") == nonce:
+            data.pop("batch_bootstrap", None)
+        _save(root, data)
 
 
 def handle(event: dict, root: Path) -> str:

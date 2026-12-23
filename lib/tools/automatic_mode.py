@@ -156,6 +156,12 @@ def refuse_without_codex_pass(root: Path | None, argv: list[str], environ=None) 
               and all(env.get(key) == value for key, value in ticket.get("env", {}).items())
               and env.get("CB_COURSE_SWITCH") == ticket.get("course_switch")
               and time.time() - float(ticket.get("at") or 0) <= PASS_SECONDS)
+        if ok and ticket.get("batch_nonce"):
+            env["CANVAS_APPROVED_BATCH_NONCE"] = ticket["batch_nonce"]
+        elif not ok and env.get("CANVAS_APPROVED_BATCH_NONCE"):
+            ok = ac.consume_approved_batch(
+                root, env["CANVAS_APPROVED_BATCH_NONCE"], tool, argv[0], argv[1:],
+                env.get("CB_COURSE_SWITCH"))
     except Exception:  # noqa: BLE001 - when it can't be checked, nothing changes
         ok = False
     if not ok:

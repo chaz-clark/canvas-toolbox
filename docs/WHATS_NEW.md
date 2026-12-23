@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.43.0
+- You can now review one course-content plan covering quiz and non-quiz changes, then approve the exact plan once. The toolkit runs its listed writers in order, checks the plan has not changed, and stops at the first failure.
+
 ## 2.42.62
 - The Title IV course-activity report now renders a PDF in Downloads and opens it in the default viewer. It lists Canvas activity without showing scores beside student names, explains what Canvas can miss, and leaves withdrawal and R2T4 decisions to institutional review. Its cached references now use the 2026-2027 FSA Handbook.
 
