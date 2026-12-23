@@ -113,6 +113,10 @@ _Avoid_: Sync reminder, push reminder, nag
 What a tool that changes Canvas does unless told to make the change: it shows what would change, and changes nothing.
 _Avoid_: Dry run
 
+**Approved course-content plan**:
+One complete list of related course-content changes the instructor has reviewed and approved together. It names affected objects, exact actions and targets, dependencies, expected before/after state, validation, and read-back checks. Approval applies only to that unchanged plan; changing an action or target requires a new review and approval.
+_Avoid_: Bulk approval, blanket approval
+
 **Course check**:
 The check, before any change to Canvas, that the course belongs to this course folder and whether students are enrolled in it. A change it can't check is refused.
 _Avoid_: Course guard (in prose), safety check

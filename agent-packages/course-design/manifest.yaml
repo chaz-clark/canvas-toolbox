@@ -34,6 +34,15 @@ tools:
   summary: "Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh."
   skill: course-build
   canvas_route: folder
+- id: canvas-change-plan
+  command: lib/tools/canvas_change_plan.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Applies one reviewed plan of supported course-content changes in order, stopping at the first failure."
+  skill: course-build
+  canvas_route: direct
+  canvas_route_why: "It coordinates supported operations that may use direct Canvas tools with course-folder updates; each operation is still delegated to its existing writer."
 - id: update-reminder
   command: lib/tools/update_reminder.py
   effect: local_write

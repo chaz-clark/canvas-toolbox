@@ -77,6 +77,55 @@ course's home page, syllabus, dates and late policy, not a new page with no item
 Canvas yet or a deleted file (`--status` lists those; mention them yourself). It never
 updates Canvas itself: a yes runs the update the usual way.
 
+## One approval for a reviewed course redesign plan
+
+When an instructor asks for several related course-content changes, first look for a
+plan or spec they already have. If they only have an idea, guide a short planning
+interview: ask what course and objects are in scope, what should change, what must stay
+the same, which changes depend on others, and how each result will be checked. Offer a
+recommendation with each question where one is useful. Do not start Canvas changes while
+these decisions are still open.
+
+Before execution, show one complete plan in plain language. It names the course,
+affected objects, exact operation and target for each step, expected result, order,
+validation and read-back check, plus the door and blast radius. Ask the instructor to
+approve that plan once. If they change its scope, target, or operation, show the revised
+plan and get approval again.
+
+For supported course-design operations, save the reviewed plan as YAML in the course
+folder. The format is:
+
+```yaml
+version: 1
+title: Week 1 redesign
+course_id: "1234"
+door: two-way
+blast_radius: Course content in the Master course.
+operations:
+  - id: week-1-quiz
+    summary: Limit the Week 1 quiz to the intended audience
+    depends_on: []
+    tool: quiz_assign_to.py
+    args: [--title, Week 1 Quiz, --section-id, "456", --apply]
+    before: The quiz is assigned to Everyone
+    expected: Only that section can access the quiz
+    validate: Confirm Canvas has Differentiated Assignments enabled
+    verify: Read the quiz assignments back from Canvas
+```
+
+Preview the plan, show its complete details and the exact operation derived from each
+writer's arguments, then after the instructor's yes run it with the previewed SHA-256.
+Each dependency must refer to an earlier operation. The initial version supports updates
+to exact course-folder files and quiz assignments to Canvas Sections (not individual
+students). Each file's hash is part of the plan, so changing a file after review needs
+a new preview and approval. Date changes in assignment files travel with that file.
+The runner executes operations in order and stops at the first failure. Each writer
+keeps its course guard and validation; report every attempted result and mark later
+steps not tried. Never retry an uncertain write before reading Canvas back. The runner
+saves the reviewed plan, its hash, and every operation's result in a timestamped JSON
+file beside the plan. Grading, student interventions, and writes outside Canvas stay in
+their own workflows.
+
 ## One course per session
 
 **One course = one folder = one `.env` = one IDE window.** At session start, read
@@ -326,6 +375,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | directly in Canvas | yes |
 | `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | doesn't | no |
 | `blueprint_sync.py` | Updates the Blueprint so it matches the Master's course folder. | in another course | yes |
+| `canvas_change_plan.py` | Applies one reviewed plan of supported course-content changes in order, stopping at the first failure. | directly in Canvas | yes |
 | `canvas_pages.py` | Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page. | in another course | yes |
 | `canvas_quiz_questions.py` | Replaces or lists a Classic Quiz's questions from a questions file in the course folder. | directly in Canvas | yes |
 | `canvas_shell_create.py` | Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it (through the course folder when it has the item). | directly in Canvas | yes |

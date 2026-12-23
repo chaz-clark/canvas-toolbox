@@ -224,6 +224,20 @@ its own judgment, or treating a vague "sounds good" as authorization.
 Confirm scope before every write — master vs blueprint vs section. `request_confirmation()`
 is required before Canvas writes.
 
+<!-- canvas-toolbox:toolkit-only -->
+**One reviewed plan may authorize a batch of course-content operations (#1027).** If
+the instructor has only an idea, guide them through a focused planning interview and
+offer recommendations until targets, outcomes, constraints, order, and verification are
+clear. Show the complete plan—including affected objects, exact operations and
+dependencies, expected before/after state, read-back checks, door, and blast radius—before
+asking for one yes.
+Use `canvas_change_plan.py` only for supported Course Design content writers. Its
+course-scoped plan hash binds approval to the exact reviewed file; every operation still
+uses its existing sanctioned writer and guards. A changed or broadened plan needs a new
+review and yes. The runner keeps a timestamped result log beside the plan. Grading,
+student interventions, and external writes stay on their existing workflows.
+<!-- /canvas-toolbox:toolkit-only -->
+
 ---
 
 ## Working style
