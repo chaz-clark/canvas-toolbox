@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.43.3
+- Updating a quiz or assignment from the course folder no longer assigns it to every student when it was assigned only to the students in its Assign To cards. If Canvas changes that anyway, the update says Not done for that item.
+
 ## 2.43.2
 - You can now rename a module from your course folder: change its title in its module file and update Canvas. The update checks no other module has that title, confirms the new title in Canvas, and the next refresh gives the module's folder its new name, files and all, as it now does for a module renamed in Canvas.
 

@@ -951,6 +951,16 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 **Provenance:** on a local Canvas (fake course 29, 2026-12-18), an answer sent with `answer_comments` read back with empty `comments`; sent with `answer_comment`, it read back. The parsers were read in that Canvas's source: `multiple_choice.rb`, `matching.rb`, `numerical.rb`, `fill_in_multiple_blanks.rb`, `multiple_dropdowns.rb`, `missing_word.rb`, `essay.rb`. Issues #996, #999.
 
+### L65 — An assignment update with a due date assigns the work to everyone, even when the date is unchanged
+
+**What Canvas does:** `PUT /api/v1/courses/:cid/assignments/:aid` with a non-blank `assignment[due_at]`, on an assignment set to "only students in Assign To cards" (`only_visible_to_overrides: true`), turns that setting off unless the same update sends `only_visible_to_overrides: true` too. It does so even when the due date sent is the one Canvas already has. The update answers 200. An update with no due date, or a blank one, leaves the setting alone, and so does the Classic Quiz update (`PUT …/quizzes/:id`).
+
+**Why it matters:** a quiz or assignment hidden from everyone, with no Assign To cards, is assigned to every student after an update that changed only its description, because the update sends the dates the file holds, unchanged.
+
+**How the toolkit handles it:** `canvas_sync`'s `_put_assignment` (used for an assignment, a Classic Quiz's dates and a New Quiz's dates) reads the assignment first whenever it sends dates. When the setting is on, it sends `only_visible_to_overrides: true` with the update, as a JSON boolean, and reads it back; if Canvas then shows it off, the file is reported Not done. If Canvas can't be read first, nothing is sent (Not tried).
+
+**Provenance:** observed 2026-12-23 on a live Master course with no students. 17 Classic Quiz reserve versions had been set with `quiz_assign_to.py --clear --apply` (read back: `only_visible_to_overrides` true, no overrides). `canvas_sync.py --update` then sent 22 quiz files whose only change was the description. After a refresh, `assign_to_report.py` showed the 15 reserves with dates as assigned to everyone, no overrides; the 2 whose dates were all null stayed hidden. Cause, from Canvas's source (`instructure/canvas-lms`, `lib/api/v1/assignment.rb`, `update_api_assignment` → `handle_only_visible_to_overrides!`, read 2026-12-23 at commit `2c4207c`): it returns early unless `params["due_at"].present?` and the flag is on; then `visibility_unchanged = params["only_visible_to_overrides"] == assignment.only_visible_to_overrides`, and `should_reset = !visibility_unchanged || (!dates_unchanged && !param_only_visible)`. A missing parameter is `nil`, never equal to `true`, so the flag is reset whatever the dates. The form-encoded string `"true"` doesn't equal `true` either, so the setting must go as a JSON boolean. `lib/api/v1/quiz.rb` (`update_api_quiz`) has no such reset. The fix is not yet confirmed against a live Canvas.
+
 ---
 
 ## References

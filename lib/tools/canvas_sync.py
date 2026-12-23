@@ -3788,6 +3788,40 @@ def _push_page(filepath: Path, meta: dict) -> bool:
 _VALID_GRADING_TYPES = {"pass_fail", "percent", "letter_grade", "gpa_scale", "points", "not_graded"}
 
 
+def _put_assignment(assignment_id, fields: dict) -> dict:
+    """Update an assignment, keeping it only for the students in its Assign To cards.
+
+    Canvas turns that setting off, assigning the work to everyone, on any update that
+    carries a due date and doesn't send the setting again, even when the date is
+    unchanged (L65). So when dates are sent, Canvas is read first, the setting goes
+    back with the update when it's on, and Canvas is read again to confirm it held."""
+    endpoint = f"/courses/{CANVAS_COURSE_ID}/assignments/{assignment_id}"
+    if not any(k in fields for k in ("due_at", "lock_at", "unlock_at")):
+        return _put(endpoint, {"assignment": fields})
+    global _LAST_GET_ERROR
+    _LAST_GET_ERROR = ""
+    before = _get(endpoint)
+    if not isinstance(before, dict) or not before:
+        return {"error": "Not tried: Canvas couldn't be read to check who this is assigned "
+                         f"to, so nothing was sent to the assignment. {_LAST_GET_ERROR}".strip()}
+    hidden = before.get("only_visible_to_overrides") is True
+    if hidden:
+        fields = {**fields, "only_visible_to_overrides": True}
+    result = _put(endpoint, {"assignment": fields})
+    if result.get("error") or not hidden:
+        return result
+    after = _get(endpoint)
+    if not isinstance(after, dict) or not after:
+        return {"error": "Unsure: sent, but Canvas couldn't be read back to confirm it is "
+                         "still only for the students in its Assign To cards. Check its "
+                         "Assign To in Canvas."}
+    if after.get("only_visible_to_overrides") is not True:
+        return {"error": "Not done: Canvas now assigns this to everyone. Before this update "
+                         "it was only for the students in its Assign To cards. Set that "
+                         "back under Assign To in Canvas before updating it again."}
+    return result
+
+
 def _push_assignment(filepath: Path, meta: dict) -> bool:
     canvas_id = meta.get("canvas_id")
     if not canvas_id:
@@ -3826,9 +3860,7 @@ def _push_assignment(filepath: Path, meta: dict) -> bool:
     for date_field in ["due_at", "lock_at", "unlock_at"]:
         if date_field in data:
             payload[date_field] = data[date_field]
-    result = _put(f"/courses/{CANVAS_COURSE_ID}/assignments/{canvas_id}", {
-        "assignment": payload
-    })
+    result = _put_assignment(canvas_id, payload)
     if result.get("error"):
         print(f"    ERROR: {result['error']}")
         _hint_rebind(result["error"])
@@ -3865,9 +3897,7 @@ def _push_newquiz_dates(filepath: Path, meta: dict) -> bool:
             payload[date_field] = data[date_field]
     if not payload:
         return True  # nothing date-related to push
-    result = _put(f"/courses/{CANVAS_COURSE_ID}/assignments/{canvas_id}", {
-        "assignment": payload
-    })
+    result = _put_assignment(canvas_id, payload)
     if result.get("error"):
         print(f"    ERROR: {result['error']}")
         _hint_rebind(result["error"])
@@ -4137,12 +4167,10 @@ def _push_quiz(filepath: Path, meta: dict) -> bool:
     # Dates must go to the linked assignment endpoint — quiz endpoint ignores due_at
     assignment_id = data.get("assignment_id")
     if assignment_id and any(k in data for k in ("due_at", "lock_at", "unlock_at")):
-        date_result = _put(f"/courses/{CANVAS_COURSE_ID}/assignments/{assignment_id}", {
-            "assignment": {
-                "due_at": data.get("due_at"),
-                "lock_at": data.get("lock_at"),
-                "unlock_at": data.get("unlock_at"),
-            }
+        date_result = _put_assignment(assignment_id, {
+            "due_at": data.get("due_at"),
+            "lock_at": data.get("lock_at"),
+            "unlock_at": data.get("unlock_at"),
         })
         if date_result.get("error"):
             print(f"    ERROR (dates): {date_result['error']}")
