@@ -83,6 +83,21 @@ def _positive_ids(values: list[str], label: str) -> list[int]:
     return parsed
 
 
+DA_FEATURE = "differentiated_assignments"
+
+
+def _differentiated_assignments_off(features: list[dict], enabled: list[str]) -> bool:
+    """True only when Canvas lists Differentiated Assignments as a course feature and
+    it is not enabled.
+
+    Canvas removed this feature flag in 2016 (canvas-lms 0777cba, f701525; CNVS-27549):
+    Assign To visibility is always on, so the flag is absent from both feature lists.
+    An absent flag is not an off switch, and is treated as on."""
+    listed = any((f.get("feature") if isinstance(f, dict) else None) == DA_FEATURE
+                 for f in features)
+    return listed and DA_FEATURE not in set(enabled)
+
+
 def _target_form(assignment_id: int, student_ids: list[int], section_ids: list[int]):
     """Form keys for Canvas's transactional multi-assignment override endpoint."""
     fields: list[tuple[str, object]] = []
@@ -136,7 +151,8 @@ def main(argv: list[str] | None = None) -> int:
                       allow_override=args.allow_enrolled, label="quiz Assign To target")
         feature_response = _request("GET", f"{api}/features/enabled")
         feature_response.raise_for_status()
-        feature_enabled = "differentiated_assignments" in set(feature_response.json())
+        da_off = _differentiated_assignments_off(_all(f"{api}/features"),
+                                                 feature_response.json())
         matches = [q for q in _all(f"{api}/quizzes")
                    if (q.get("title") or "").strip() == args.title.strip()]
         if len(matches) != 1:
@@ -163,8 +179,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Assign To: add student IDs {student_ids or 'none'}; "
               f"add section IDs {section_ids or 'none'}; preserve {len(overrides)} existing override(s)")
     print(f"Visibility: only students in Assign To overrides; published={bool(quiz.get('published'))}")
-    if not feature_enabled:
-        print("Canvas does not report Differentiated Assignments as enabled for this course. "
+    if da_off:
+        print("Canvas lists Differentiated Assignments as turned off for this course. "
               "Canvas may ignore the no-Everyone visibility setting.")
         if args.apply:
             print("Nothing was changed; ask the Canvas administrator to enable it first.")
