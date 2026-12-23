@@ -109,7 +109,7 @@ operations:
     args: [--title, Week 1 Quiz, --section-id, "456", --apply]
     before: The quiz is assigned to Everyone
     expected: Only that section can access the quiz
-    validate: Confirm Canvas has Differentiated Assignments enabled
+    validate: Read back that the quiz is visible only to its Assign To overrides
     verify: Read the quiz assignments back from Canvas
 ```
 
@@ -338,9 +338,18 @@ For a published Classic Quiz, `quiz_assign_to.py --title "Exact title" --clear`
 previews and removes its current overrides, then keeps `only_visible_to_overrides`
 on so nobody becomes assigned. Add repeatable `--student-id` or `--section-id` values
 to assign selected students or sections later; existing overrides stay in place.
-It stops if Canvas doesn't report Differentiated Assignments enabled. Every run
-previews the course and quiz, and `--apply` reads the visibility, publication state,
-and targets back from Canvas.
+It stops only if Canvas lists Differentiated Assignments as a course feature that is
+turned off; Canvas retired that switch in 2016, so it is normally not listed and Assign
+To is always on. Every run previews the course and quiz, and `--apply` reads the
+visibility, publication state, and targets back from Canvas.
+
+To move an item to another module, `module_item_move.py --title "Exact item title"
+--from-module "Module title or ID" --to-module "Module title or ID"` (optionally
+`--position N`); `--remove` instead takes it out of the module and leaves its content in
+the course. It stops unless exactly one item has that title in that module, and
+`--apply` reads back where the item is. Updating Canvas from the course folder doesn't
+change which module an item is in, so refresh from Canvas (`canvas_sync.py --pull`)
+afterwards, then run `course_quality_check.py`.
 
 ## Offline mode (v1.7)
 
@@ -390,6 +399,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `grading_scheme_setup.py` | Creates a grading scheme in Canvas and reads it back; makes it the course's scheme through the course folder. | directly in Canvas | yes |
 | `imscc_adjust_dates.py` | Moves every date in a Common Cartridge file by a number of days, for a new term. | doesn't | no |
 | `imscc_record.py` | Writes the course folder's edits back into its Common Cartridge file. | doesn't | no |
+| `module_item_move.py` | Moves a module item to another module, or takes it out of its module while its content stays in the course. | directly in Canvas | yes |
 | `module_settings_sync.py` | Sets module prerequisites and requirements through the course folder; for another course, directly. | directly in Canvas | yes |
 | `module_structure_diff.py` | Shows where the Blueprint's and the Master's module prerequisites and requirements differ. | doesn't | no |
 | `new_quiz_crud_probe.py` | Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed. | directly in Canvas | yes |

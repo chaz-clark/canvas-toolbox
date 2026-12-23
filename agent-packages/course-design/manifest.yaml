@@ -68,6 +68,15 @@ tools:
   skill: course-build
   canvas_route: direct
   canvas_route_why: "Changes to assignment overrides are not represented in the course folder's quiz file."
+- id: module-item-move
+  command: lib/tools/module_item_move.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Moves a module item to another module, or takes it out of its module while its content stays in the course."
+  skill: course-build
+  canvas_route: direct
+  canvas_route_why: "Updating Canvas from the course folder changes module settings, not which module an item is in; refresh the course folder afterwards."
 - id: course-mirror
   command: lib/tools/course_mirror.py
   effect: canvas_content_write
