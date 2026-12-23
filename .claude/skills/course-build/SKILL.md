@@ -115,7 +115,7 @@ operations:
 
 Preview the plan, show its complete details and the exact operation derived from each
 writer's arguments, then after the instructor's yes run it with the previewed SHA-256.
-Each dependency must refer to an earlier operation. The first release supports updates
+Each dependency must refer to an earlier operation. The initial version supports updates
 to exact course-folder files and quiz assignments to Canvas Sections (not individual
 students). Each file's hash is part of the plan, so changing a file after review needs
 a new preview and approval. Date changes in assignment files travel with that file.
