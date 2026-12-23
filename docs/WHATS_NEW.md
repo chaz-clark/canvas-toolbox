@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.42.62
+- The Title IV course-activity report now renders a PDF in Downloads and opens it in the default viewer. It lists Canvas activity without showing scores beside student names, explains what Canvas can miss, and leaves withdrawal and R2T4 decisions to institutional review. Its cached references now use the 2026-2027 FSA Handbook.
+
 ## 2.42.61
 - An update that leaves a file failed, skipped, uncertain or needing a manual Save now returns a failure status, so a script can tell the instructor the full update did not finish.
 

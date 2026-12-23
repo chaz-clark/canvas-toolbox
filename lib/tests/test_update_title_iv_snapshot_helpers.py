@@ -118,6 +118,11 @@ def test_extract_text_collapses_excessive_whitespace():
     assert "\n\n\n" not in text
 
 
+def test_extract_text_removes_trailing_whitespace():
+    """Cached snapshots stay clean for diffs and git whitespace checks."""
+    assert extract_text("<p>Line with space </p>") == "Line with space"
+
+
 def test_extract_text_handles_empty_input():
     """None / empty string → empty output (no crash)."""
     assert extract_text("") == ""

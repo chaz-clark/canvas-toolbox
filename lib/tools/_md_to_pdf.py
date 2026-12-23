@@ -6,9 +6,8 @@ require cairo / pango / pycairo, which aren't pre-installed on most operator
 Macs; Chrome ships with macOS development environments and most operators
 have it installed already).
 
-The function gracefully degrades: if Chrome isn't found, it warns and returns
-None, leaving the MD as the only artifact (operators can render manually via
-any markdown-to-PDF tool).
+If Chrome isn't found or rendering fails, the function warns and returns None.
+The caller decides what to do with its Markdown source.
 
 Usage:
     from _md_to_pdf import render_pair
@@ -73,6 +72,7 @@ h1 { font-size: 22pt; color: #1a3556; border-bottom: 2px solid #1a3556;
      padding-bottom: 4px; margin-top: 4px; }
 h2 { font-size: 14.5pt; color: #1a3556; border-bottom: 1px solid #ccc;
      padding-bottom: 3px; margin-top: 22px; page-break-after: avoid; }
+h2 + p { page-break-after: avoid; break-after: avoid; }
 h3 { font-size: 11.5pt; color: #2a4a6e; margin-top: 16px; page-break-after: avoid;
      background: #f0f4f8; padding: 5px 9px; border-left: 3px solid #2a4a6e;
      border-radius: 2px; }
@@ -137,7 +137,7 @@ def render_pair(md_path: Path, title: str | None = None,
     chrome = find_chrome()
     if not chrome:
         print(f"  (skip PDF: no Chromium-family browser found — install Chrome / "
-              f"Brave / Edge, or render the .md manually)", file=sys.stderr)
+              f"Brave / Edge to render this report)", file=sys.stderr)
         return None
 
     pdf_path = md_path.with_suffix(".pdf")
@@ -155,15 +155,17 @@ def render_pair(md_path: Path, title: str | None = None,
              f"--print-to-pdf={pdf_path}", f"file://{html_path.resolve()}"],
             capture_output=True, text=True, timeout=60,
         )
-        if not pdf_path.is_file():
+        valid_pdf = (pdf_path.is_file() and pdf_path.stat().st_size >= 5
+                     and pdf_path.read_bytes()[:5] == b"%PDF-")
+        if result.returncode != 0 or not valid_pdf:
+            pdf_path.unlink(missing_ok=True)
             print(f"  (PDF render failed; Chrome stderr:\n{result.stderr[:500]})",
                   file=sys.stderr)
             return None
         print(f"  PDF → {pdf_path}", file=sys.stderr)
         return pdf_path
     except subprocess.TimeoutExpired:
-        print(f"  (PDF render timed out after 60s — leaving the .md as the only artifact)",
-              file=sys.stderr)
+        print("  (PDF render timed out after 60s)", file=sys.stderr)
         return None
     except Exception as e:
         print(f"  (PDF render failed: {e})", file=sys.stderr)

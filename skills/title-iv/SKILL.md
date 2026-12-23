@@ -1,15 +1,17 @@
 ---
 name: title-iv
-description: Use for federal Title IV compliance — the last-date-of-academic-engagement / unofficial-withdrawal audit (course_engagement_audit), the cached Title IV snapshot (update_title_iv_snapshot), and AI-engagement classification. Load this when the task mentions Title IV, R2T4, unofficial withdrawal (UW/UF), last date of attendance/engagement, or "who stopped participating." This is a compliance domain, distinct from general course auditing — the classifications carry federal-aid consequences.
+description: Use for federal Title IV source review and the Canvas course-activity screening report (course_engagement_audit), cached snapshots (update_title_iv_snapshot), and AI-engagement classification. Load this when the task mentions Title IV, R2T4, unofficial withdrawal, last date of attendance/engagement, or "who stopped participating." Institutional withdrawal and aid decisions require the full record and responsible office review.
 ---
 
 # Title IV engagement & unofficial-withdrawal compliance
 
-Federal financial-aid compliance (34 CFR 668.22 / R2T4): determine each student's
-**last date of academically related activity** and flag unofficial withdrawals. This
-is a **compliance** domain, not a general course audit — a wrong classification has
-federal-aid consequences, so the tool surfaces candidates and the registrar/financial-
-aid office makes the determination.
+Federal financial-aid compliance (34 CFR 668.22 / R2T4): inspect available course
+activity as one input to institutional withdrawal review. This is a **compliance**
+domain, not a general course audit. Canvas records can miss in-person attendance,
+synchronous participation, and instructor contact; the tool reports screening groups
+and never determines withdrawal status, an exemption, or whether R2T4 is required.
+The registrar/financial-aid office reviews the full institutional record and makes
+those determinations.
 
 > The **constitution** (AGENTS.md) binds you: named reports are written OUTSIDE the
 > repo (never a cloud-synced or git-tracked path), and console output is
@@ -17,33 +19,39 @@ aid office makes the determination.
 
 ## The classifier — `course_engagement_audit.py`
 
-Classifies enrolled students:
+Groups enrolled students for review:
 
-- **NEVER_PARTICIPATED** — no engagement on record (logging in ≠ engagement; there
-  must be a submission, quiz attempt, or discussion entry).
-- **UW** (Unofficial Withdrawal) — last engagement before the UF cutoff, passing-or-
-  unknown grade.
-- **UF** (Unofficial Fail) — UW *and* a failing grade → R2T4 candidate.
-- **INACTIVE_ENROLLMENT** — dropped/concluded in Canvas; surfaced for review, **not**
-  auto-classified (may be an already-processed *official* withdrawal — the registrar/
-  FA office decides).
+- **No qualifying Canvas activity found** — no assignment submission, quiz attempt,
+  or discussion activity was returned by checked endpoints, regardless of score. This
+  does not establish that the student never attended.
+- **Canvas activity before cutoff** — a screening prompt for review against
+  institutional attendance records and policy.
+- **Canvas activity on/after cutoff** — does not establish course completion or that
+  an exemption applies.
+- **Inactive/completed enrollment** — excluded by default. When `--include-inactive`
+  is used, these rows receive the same Canvas activity screening groups and retain
+  their enrollment state. Canvas status alone does not establish whether withdrawal
+  processing is complete.
 
 ## Key behaviors
 
-- **UF cutoff auto-derives from Canvas.** No `--uf-date`? It uses the course's Canvas
+- **Screening cutoff auto-derives from Canvas.** No `--uf-date`? It uses the course's Canvas
   end date, falling back to the term end date (`--uf-date end` / `term-end` / an
   explicit `YYYY-MM-DD`). The resolved date + its source print in the header, so the
-  classification date is auditable.
-- **Inactive students are included by default** — the exact population an engagement
-  audit exists to review. `--active-only` excludes them.
-- **FERPA output discipline:** the named report is written to `~/Downloads/`, never
-  inside the repo. Re-identification happens only at the final write step, keyed, to a
-  file outside any cloud-synced / git-tracked location.
+  screening date and its source are shown in the report.
+- **Inactive students are excluded by default.** `--include-inactive` adds inactive
+  and completed enrollments for review; their Canvas state does not establish whether
+  an institutional withdrawal process is complete.
+- **FERPA output discipline:** re-identification happens only when generating the
+  report. A temporary Markdown source is rendered to a PDF in `~/Downloads/`, then
+  removed; the PDF is opened in the default viewer. Never copy it into the repo or a
+  cloud-synced folder. The named report lists Canvas activity and enrollment state;
+  it contains no scores or grade-based categories.
 
 ```
 course_engagement_audit.py                       # cutoff = Canvas course end date
 course_engagement_audit.py --uf-date 2026-07-25  # explicit cutoff
-course_engagement_audit.py --active-only         # skip the inactive-review section
+course_engagement_audit.py --include-inactive    # include inactive/completed enrollments for review
 ```
 
 ## Supporting tools
@@ -56,10 +64,11 @@ course_engagement_audit.py --active-only         # skip the inactive-review sect
 
 ## Regulatory note
 
-The distance-education R2T4 final rules took effect **2026-07-01**. Re-verify the
-tool's classification rules against the then-current FSA Handbook (Vol. 5, Ch. 1) if
-you're reading this well after that date — federal definitions of "academic
-engagement" evolve.
+The 2026-2027 FSA Handbook is the current source set reviewed on 2026-12-22. It
+includes the rules effective 2026-07-01, including a new Full Refund Withdrawal
+Exemption and updated attendance-related determination requirements. Refresh the
+source snapshots and check the then-current handbook before relying on rule details;
+do not use the Canvas classifier as a compliance decision.
 
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
 ## Tools for this kind of work

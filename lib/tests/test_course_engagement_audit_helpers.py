@@ -4,11 +4,11 @@ Source: lib/tools/course_engagement_audit.py
   - parse_uf_date (operator-provided UF cutoff string)
   - parse_iso_utc (Canvas ISO timestamp parsing)
   - compute_last_engagement (max across submissions + discussions + quizzes)
-  - classify_student (the Title IV bucket assignment)
+  - activity_screening_group (activity date grouping)
   - downloads_dir (cross-platform Downloads detection)
   - render_report_md (the named report content)
 
-These tests cover the Title IV classification logic + the FERPA tier 3
+These tests cover activity screening + the FERPA tier 3
 discipline (Downloads-folder write refusal inside repo).
 """
 import sys
@@ -24,11 +24,13 @@ from course_engagement_audit import (  # noqa: E402
     resolve_uf_cutoff,
     parse_iso_utc,
     compute_last_engagement,
-    classify_student,
-    title_iv_class,
+    activity_screening_group,
+    keyed_enrollment_row,
     slugify_course,
     downloads_dir,
     render_report_md,
+    render_named_report_pdf,
+    open_report_pdf,
 )
 
 
@@ -55,7 +57,7 @@ from datetime import datetime as _dt, timezone as _tz  # noqa: E402
 
 
 def _eng(day):
-    """A UTC engagement datetime on 2026-04-<day> (for title_iv_class tests)."""
+    """A UTC activity datetime on 2026-04-<day>."""
     return _dt(2026, 4, day, tzinfo=_tz.utc)
 
 
@@ -63,30 +65,32 @@ _CUTOFF = _dt(2026, 4, 15, tzinfo=_tz.utc)
 
 
 # ---------------------------------------------------------------------------
-# title_iv_class — the focused report classifier (failing/never; passing excluded)
+# activity_screening_group — date-only, no grade classification
 # ---------------------------------------------------------------------------
 
-def test_title_iv_never_participated():
-    assert title_iv_class(None, _CUTOFF, None, 60.0) == "UW-never"
-    assert title_iv_class(None, _CUTOFF, 95.0, 60.0) == "UW-never"  # never engaged wins
+def test_activity_screening_group_no_activity():
+    assert activity_screening_group(None, _CUTOFF) == "no-activity"
 
 
-def test_title_iv_passing_engaged_is_excluded():
-    assert title_iv_class(_eng(20), _CUTOFF, 85.0, 60.0) is None
+def test_activity_screening_group_before_cutoff():
+    assert activity_screening_group(_eng(10), _CUTOFF) == "before-cutoff"
 
 
-def test_title_iv_uw_before_when_failing_and_stopped_early():
-    assert title_iv_class(_eng(10), _CUTOFF, 40.0, 60.0) == "UW-before"
+def test_activity_screening_group_on_cutoff_is_on_or_after():
+    assert activity_screening_group(_CUTOFF, _CUTOFF) == "on-after-cutoff"
 
 
-def test_title_iv_f_after_when_failing_and_engaged_after_cutoff():
-    assert title_iv_class(_eng(20), _CUTOFF, 40.0, 60.0) == "F-After"
+def test_activity_screening_group_after_cutoff():
+    assert activity_screening_group(_eng(20), _CUTOFF) == "on-after-cutoff"
 
 
-def test_title_iv_no_grade_counts_as_failing():
-    # engaged, no recorded score → not passing → flagged by timing
-    assert title_iv_class(_eng(10), _CUTOFF, None, 60.0) == "UW-before"
-    assert title_iv_class(_eng(20), _CUTOFF, None, 60.0) == "F-After"
+def test_keyed_enrollment_row_discards_grade_fields():
+    row = keyed_enrollment_row({
+        "user_id": "123", "enrollment_state": "active",
+        "grades": {"current_score": 59.99, "final_score": 59.99},
+    })
+    assert row == {"user_id": 123, "enrollment_state": "active"}
+    assert keyed_enrollment_row({"user_id": None}) is None
 
 
 # ---------------------------------------------------------------------------
@@ -237,107 +241,63 @@ def test_compute_last_engagement_skips_unparseable():
 
 
 # ---------------------------------------------------------------------------
-# classify_student — the Title IV bucket assignment
-# ---------------------------------------------------------------------------
-
-UF_DATE = parse_uf_date("2026-04-15")
-
-
-def test_classify_never_participated():
-    """No engagement on record → NEVER_PARTICIPATED, regardless of grade.
-    Per Title IV no-show rule, institution returns 100% Title IV aid."""
-    assert classify_student(None, UF_DATE, 80.0) == "NEVER_PARTICIPATED"
-    assert classify_student(None, UF_DATE, None) == "NEVER_PARTICIPATED"
-    assert classify_student(None, UF_DATE, 0.0) == "NEVER_PARTICIPATED"
-
-
-def test_classify_active_when_engaged_on_or_after_uf_date():
-    """Engagement >= UF date → ACTIVE (no Title IV concern)."""
-    last_eng = parse_iso_utc("2026-04-15T08:00:00Z")  # ON the UF date
-    assert classify_student(last_eng, UF_DATE, 80.0) == "ACTIVE"
-
-    last_eng = parse_iso_utc("2026-05-01T08:00:00Z")  # well after
-    assert classify_student(last_eng, UF_DATE, 50.0) == "ACTIVE"
-
-
-def test_classify_uw_when_stopped_engaging_but_passing():
-    """Last engagement < UF date AND passing grade → UW (unofficial
-    withdrawal). Per 34 CFR 668.22, if they don't earn a passing grade
-    by term end, re-classify as UF and R2T4."""
-    last_eng = parse_iso_utc("2026-03-20T10:00:00Z")
-    assert classify_student(last_eng, UF_DATE, 75.0) == "UW"
-    assert classify_student(last_eng, UF_DATE, 60.0) == "UW"  # at threshold
-
-
-def test_classify_uf_when_stopped_engaging_and_failing():
-    """Last engagement < UF date AND current_score < passing → UF
-    (R2T4 candidate; Title IV stakes)."""
-    last_eng = parse_iso_utc("2026-03-20T10:00:00Z")
-    assert classify_student(last_eng, UF_DATE, 50.0) == "UF"
-    assert classify_student(last_eng, UF_DATE, 0.0) == "UF"
-    # Just below passing
-    assert classify_student(last_eng, UF_DATE, 59.99) == "UF"
-
-
-def test_classify_uw_when_score_missing():
-    """Missing current_score on a non-engaging student → UW (we can't
-    confirm failing, so don't escalate to UF). The financial aid office
-    determines R2T4 status from authoritative records."""
-    last_eng = parse_iso_utc("2026-03-20T10:00:00Z")
-    assert classify_student(last_eng, UF_DATE, None) == "UW"
-
-
-def test_classify_active_when_no_uf_date():
-    """If operator didn't provide UF date, can't bucket as UW/UF →
-    default ACTIVE. (Caller validates UF date is present.)"""
-    last_eng = parse_iso_utc("2026-03-20T10:00:00Z")
-    assert classify_student(last_eng, None, 50.0) == "ACTIVE"
-
-
-def test_classify_passing_threshold_is_configurable():
-    """Default passing is 60.0; operator can pass institution-specific."""
-    last_eng = parse_iso_utc("2026-03-20T10:00:00Z")
-    # At 70 threshold, 65 is failing
-    assert classify_student(last_eng, UF_DATE, 65.0, passing_score=70.0) == "UF"
-    # At 50 threshold, 65 is passing
-    assert classify_student(last_eng, UF_DATE, 65.0, passing_score=50.0) == "UW"
-
-
-def test_classify_boundary_uf_date_inclusive():
-    """Last engagement EXACTLY equal to UF date → ACTIVE (the day OF
-    the UF date counts as still active per Title IV convention; UW
-    starts the day AFTER last engagement)."""
-    last_eng = UF_DATE  # exact same datetime
-    assert classify_student(last_eng, UF_DATE, 50.0) == "ACTIVE"
-
-
-# ---------------------------------------------------------------------------
 # downloads_dir — cross-platform Downloads
 # ---------------------------------------------------------------------------
 
-def test_downloads_dir_returns_path():
-    """Returns a Path object. Should be the user's Downloads folder
-    on Mac / Linux / Windows defaults."""
+def test_downloads_dir_returns_downloads_path(monkeypatch, tmp_path):
+    """Missing Downloads never causes a fallback to the home directory."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_DOWNLOAD_DIR", raising=False)
     p = downloads_dir()
     assert isinstance(p, Path)
-    # On most dev machines, ~/Downloads exists
-    if p.name == "Downloads":
-        assert p.parent == Path.home()
-    # Otherwise we fell back to $HOME — also valid (no Downloads dir)
-    else:
-        assert p == Path.home()
+    assert p == tmp_path / "Downloads"
 
 
 def test_downloads_dir_xdg_override(tmp_path, monkeypatch):
-    """XDG_DOWNLOAD_DIR (Linux convention) overrides ~/Downloads when
-    set AND the path actually exists."""
+    """XDG_DOWNLOAD_DIR overrides ~/Downloads even before folder creation."""
     custom = tmp_path / "MyDownloads"
-    custom.mkdir()
     monkeypatch.setenv("XDG_DOWNLOAD_DIR", str(custom))
     p = downloads_dir()
-    # Either XDG won OR ~/Downloads exists on the test runner and won;
-    # accept both outcomes — the point is no crash + a directory.
-    assert p.is_dir()
+    assert p == custom
+
+
+def test_named_report_is_rendered_to_pdf_without_markdown_left_behind(tmp_path, monkeypatch):
+    import _md_to_pdf
+    output = tmp_path / "Downloads" / "engagement-fake-course-123.pdf"
+    seen = {}
+
+    def render(source, title):
+        seen["source"] = source
+        seen["content"] = source.read_text(encoding="utf-8")
+        seen["title"] = title
+        pdf = source.with_suffix(".pdf")
+        pdf.write_bytes(b"%PDF-1.4 fake rendered report")
+        return pdf
+
+    monkeypatch.setattr(_md_to_pdf, "render_pair", render)
+    assert render_named_report_pdf("# Fake Course\n", output, "Title IV Engagement Report")
+    assert seen["content"] == "# Fake Course\n"
+    assert seen["title"] == "Title IV Engagement Report"
+    assert not seen["source"].exists()
+    assert output.read_bytes().startswith(b"%PDF-")
+
+
+def test_named_report_pdf_render_failure_leaves_no_output(tmp_path, monkeypatch):
+    import _md_to_pdf
+    output = tmp_path / "Downloads" / "report.pdf"
+    monkeypatch.setattr(_md_to_pdf, "render_pair", lambda *a, **k: None)
+    assert not render_named_report_pdf("# Fake\n", output, "Title IV Engagement Report")
+    assert not output.exists()
+
+
+def test_report_pdf_opens_in_platform_viewer(tmp_path, monkeypatch):
+    import course_engagement_audit as audit
+    opened = []
+    monkeypatch.setattr(audit.sys, "platform", "darwin")
+    monkeypatch.setattr(audit.subprocess, "Popen", lambda cmd, **k: opened.append(cmd))
+    path = tmp_path / "report.pdf"
+    assert open_report_pdf(path)
+    assert opened == [["open", str(path)]]
 
 
 # ---------------------------------------------------------------------------
@@ -345,15 +305,14 @@ def test_downloads_dir_xdg_override(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _named_rows():
-    """Named, FLAGGED rows post-reidentification (only what the focused report shows —
-    passing-and-engaged students are excluded upstream)."""
+    """Named rows use visibly fake labels and activity data only."""
     return [
-        {"user_id": 1, "name": "Smith, A", "last_engagement_str": "2026-03-15",
-         "current_score": 50.0, "title_iv_class": "UW-before", "enrollment_state": "active"},
-        {"user_id": 3, "name": "Lee, C", "last_engagement_str": "(never)",
-         "current_score": None, "title_iv_class": "UW-never", "enrollment_state": "active"},
-        {"user_id": 5, "name": "Kim, E", "last_engagement_str": "2026-05-01",
-         "current_score": 40.0, "title_iv_class": "F-After", "enrollment_state": "inactive"},
+        {"user_id": 1, "name": "Fake Student A (fake name)", "last_engagement_str": "2026-03-15",
+         "activity_group": "before-cutoff", "enrollment_state": "active"},
+        {"user_id": 3, "name": "Fake Student B (fake name)", "last_engagement_str": "(never)",
+         "activity_group": "no-activity", "enrollment_state": "active"},
+        {"user_id": 5, "name": "Fake Student C (fake name)", "last_engagement_str": "2026-05-01",
+         "activity_group": "on-after-cutoff", "enrollment_state": "inactive"},
     ]
 
 
@@ -361,36 +320,40 @@ def test_render_report_md_includes_title_iv_verification_date():
     """The report MUST include the Title IV verification date stamp
     so the recipient knows when the rules were last sanity-checked."""
     md = render_report_md(_named_rows(), "Test Course", "12345",
-                          "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
-    assert "2026-06-26" in md  # the verification date stamp
+                          "2026-04-15", "2026-12-22 12:00 UTC")
+    assert "2026-12-22" in md  # the source review date stamp
 
 
-def test_render_report_md_has_the_three_class_sections():
-    """The focused report has a section per flag class (UW-never/UW-before/F-After)."""
+def test_render_report_md_has_the_three_activity_sections():
+    """The named report groups Canvas activity without grade categories."""
     md = render_report_md(_named_rows(), "Test Course", "12345",
-                          "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
-    assert "## UW-never" in md
-    assert "## UW-before" in md
-    assert "## F-After" in md
+                          "2026-04-15", "2026-06-26 12:00 UTC")
+    assert "## No qualifying Canvas activity found" in md
+    assert "## Canvas activity before cutoff" in md
+    assert "## Canvas activity on/after cutoff" in md
+    assert "Canvas inactivity does not prove a student never attended" in md
+    assert "does not decide withdrawal status, an exemption" in md
+    assert "Current score" not in md
+    assert "Failing/ungraded" not in md
 
 
 def test_render_report_md_counts_match_input():
-    """The summary counts must match the flagged rows (1 each, 3 total)."""
+    """The activity summary counts must include all rows (1 each, 3 total)."""
     md = render_report_md(_named_rows(), "Test Course", "12345",
-                          "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
-    assert "**1** UW-never" in md
-    assert "**1** UW-before" in md
-    assert "**1** F-After" in md
-    assert "**3** flagged total" in md
+                          "2026-04-15", "2026-06-26 12:00 UTC")
+    assert "**1** no Canvas activity" in md
+    assert "**1** activity before cutoff" in md
+    assert "**1** activity on/after cutoff" in md
+    assert "**3** enrollments listed" in md
 
 
-def test_render_report_md_excludes_passing_students():
-    """A passing-engaged row would never be in `rows` (filtered upstream) — the
-    report shows only flagged students. Sanity: 'passing' never appears as a class."""
+def test_render_report_md_lists_all_rows_without_scores():
+    """Passing activity rows remain listed, with no associated evaluation."""
     md = render_report_md(_named_rows(), "Test Course", "12345",
-                          "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
-    assert "Park, D" not in md  # the old passing student isn't in the fixture anymore
-    assert "enrollment" in md.lower()  # the Enrollment column is present
+                          "2026-04-15", "2026-06-26 12:00 UTC")
+    assert "Fake Student B (fake name)" in md
+    assert "enrollment" in md.lower()
+    assert "95.0" not in md
 
 
 def test_render_report_md_warning_about_PII():
@@ -398,7 +361,7 @@ def test_render_report_md_warning_about_PII():
     need to know it contains student names + shouldn't be re-imported
     into the repo."""
     md = render_report_md(_named_rows(), "Test Course", "12345",
-                          "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
+                          "2026-04-15", "2026-06-26 12:00 UTC")
     assert "FERPA" in md
     assert "student names" in md.lower() or "FERPA" in md
 
@@ -407,31 +370,30 @@ def test_render_report_md_cites_title_iv_regulation():
     """The report names the specific federal regulation (34 CFR 668.22)
     so recipients have the citation for follow-up."""
     md = render_report_md(_named_rows(), "Test Course", "12345",
-                          "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
+                          "2026-04-15", "2026-06-26 12:00 UTC")
     assert "34 CFR 668.22" in md
 
 
 def test_render_report_md_empty_rows_renders_cleanly():
-    """No flagged students → still a valid report: each class section shows _(none)_,
-    0 flagged total. (Every student passing-and-engaged is the good case.)"""
+    """No enrollments → a valid empty report, with each activity section empty."""
     md = render_report_md([], "Empty Course", "99999",
-                          "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
-    assert "## UW-never" in md
+                          "2026-04-15", "2026-06-26 12:00 UTC")
+    assert "## No qualifying Canvas activity found" in md
     assert "_(none)_" in md
-    assert "**0** flagged total" in md
+    assert "**0** enrollments listed" in md
 
 
 def test_render_report_md_sorts_within_section():
     """Within a class section, students are sorted by name (deterministic report)."""
     rows = [
-        {"user_id": 1, "name": "Zoo, Z", "last_engagement_str": "2026-03-15",
-         "current_score": 50.0, "title_iv_class": "UW-before", "enrollment_state": "active"},
-        {"user_id": 2, "name": "Aaa, A", "last_engagement_str": "2026-03-16",
-         "current_score": 40.0, "title_iv_class": "UW-before", "enrollment_state": "active"},
+        {"user_id": 1, "name": "Fake Student Z (fake name)", "last_engagement_str": "2026-03-15",
+         "activity_group": "before-cutoff", "enrollment_state": "active"},
+        {"user_id": 2, "name": "Fake Student A (fake name)", "last_engagement_str": "2026-03-16",
+         "activity_group": "before-cutoff", "enrollment_state": "active"},
     ]
     md = render_report_md(rows, "Test", "1", "2026-04-15",
-                          "2026-06-26 12:00 UTC", 60.0)
-    assert 0 < md.find("Aaa, A") < md.find("Zoo, Z")
+                          "2026-06-26 12:00 UTC")
+    assert 0 < md.find("Fake Student A (fake name)") < md.find("Fake Student Z (fake name)")
 
 
 # ---------------------------------------------------------------------------
@@ -498,14 +460,12 @@ def test_fetch_enrollments_include_inactive_requests_inactive_states(monkeypatch
 
 
 def test_render_report_shows_inactive_students_with_their_enrollment_state():
-    """Inactive/completed enrollments ARE included (potential unofficial withdrawals),
-    classified like anyone else, with their enrollment state shown in the Enrollment
-    column so the reviewer knows they're not currently active."""
+    """Opt-in inactive rows are shown with state, without deciding withdrawal status."""
     rows = [
-        {"user_id": 9, "name": "Gone, G", "last_engagement_str": "2026-02-01",
-         "current_score": 30.0, "title_iv_class": "UW-before", "enrollment_state": "inactive"},
+        {"user_id": 9, "name": "Fake Student G (fake name)", "last_engagement_str": "2026-02-01",
+         "activity_group": "before-cutoff", "enrollment_state": "inactive"},
     ]
-    md = render_report_md(rows, "Test", "1", "2026-04-15", "2026-06-26 12:00 UTC", 60.0)
-    assert "Gone, G" in md
+    md = render_report_md(rows, "Test", "1", "2026-04-15", "2026-06-26 12:00 UTC")
+    assert "Fake Student G (fake name)" in md
     assert "inactive" in md          # enrollment state surfaced in the row
-    assert "## UW-before" in md      # classified, not shunted to a separate bucket
+    assert "## Canvas activity before cutoff" in md

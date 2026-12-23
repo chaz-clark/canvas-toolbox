@@ -101,29 +101,29 @@ _SOURCES: tuple[TitleIVSource, ...] = (
         body_regex=r'<div[^>]*id="?content"?[^>]*>(.*?)</div>\s*</div>\s*</main>',
     ),
     TitleIVSource(
-        id="fsa-2025-2026-vol5-ch1",
-        url="https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2025-2026/vol5/ch1-general-requirements-withdrawals-and-return-title-iv-funds",
-        label="2025-2026 FSA Handbook, Vol 5 Ch 1 — General Requirements for Withdrawals and R2T4",
+        id="fsa-2026-2027-vol5-ch1",
+        url="https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol5/ch1-general-requirements-withdrawals-and-return-title-iv-funds",
+        label="2026-2027 FSA Handbook, Vol 5 Ch 1 — General Requirements for Withdrawals and R2T4",
     ),
     TitleIVSource(
-        id="fsa-2025-2026-vol5-ch2",
-        url="https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2025-2026/vol5/ch2-steps-return-title-iv-aid-calculation-part-1",
-        label="2025-2026 FSA Handbook, Vol 5 Ch 2 — Steps in R2T4 Calculation Part 1",
+        id="fsa-2026-2027-vol5-ch2",
+        url="https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol5/ch2-steps-return-title-iv-aid-calculation-part-1",
+        label="2026-2027 FSA Handbook, Vol 5 Ch 2 — Steps in R2T4 Calculation Part 1",
     ),
     TitleIVSource(
-        id="fsa-2025-2026-vol5-ch3",
-        url="https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2025-2026/vol5/ch3-return-title-iv-r2t4-funds-case-studies-part-1",
-        label="2025-2026 FSA Handbook, Vol 5 Ch 3 — R2T4 Case Studies Part 1",
+        id="fsa-2026-2027-vol5-ch3",
+        url="https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol5/ch3-return-title-iv-r2t4-funds-case-studies-part-1",
+        label="2026-2027 FSA Handbook, Vol 5 Ch 3 — R2T4 Case Studies Part 1",
     ),
     TitleIVSource(
-        id="fsa-2025-2026-vol2-ch1",
-        url="https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2025-2026/vol2/ch1-institutional-eligibility",
-        label="2025-2026 FSA Handbook, Vol 2 Ch 1 — Institutional Eligibility (academic engagement definition)",
+        id="fsa-2026-2027-vol2-ch2",
+        url="https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol2/ch2-program-eligibility-written-arrangements-and-distance-education",
+        label="2026-2027 FSA Handbook, Vol 2 Ch 2 — Program Eligibility, Written Arrangements, and Distance Education",
     ),
     TitleIVSource(
         id="federal-register-2025-01-03-final-rules",
         url="https://www.federalregister.gov/documents/2025/01/03/2024-31031/program-integrity-and-institutional-quality-distance-education-and-return-of-title-iv-hea-funds",
-        label="Federal Register 89 FR 31031 (2025-01-03) — Distance Ed + R2T4 final rules (effective 2026-07-01)",
+        label="Federal Register 90 FR 470 (2025-01-03) — Distance Ed + R2T4 final rules (effective 2026-07-01)",
     ),
 )
 
@@ -178,7 +178,7 @@ def extract_text(html: str, body_regex: str | None = None) -> str:
       6. Decode common HTML entities (&amp; &nbsp; &lt; &gt; &quot;
          &apos; + numeric entities).
       7. Collapse runs of horizontal whitespace; collapse 3+ blank
-         lines to 2.
+         lines to 2; remove trailing whitespace from extracted lines.
 
     Pure function — testable without network. Deterministic — same
     HTML in produces same text out.
@@ -208,7 +208,7 @@ def extract_text(html: str, body_regex: str | None = None) -> str:
     # Step 7: collapse whitespace
     html = _WHITESPACE_RUN.sub(" ", html)
     html = _NEWLINE_RUN.sub("\n\n", html)
-    return html.strip()
+    return "\n".join(line.rstrip() for line in html.splitlines()).strip()
 
 
 def render_snapshot_md(source: TitleIVSource, text: str, fetched_at: str) -> str:
