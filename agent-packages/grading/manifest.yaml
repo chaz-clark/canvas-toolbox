@@ -241,7 +241,7 @@ tools:
   effect: read
   data_class: student_roster
   approval: none
-  summary: "Checks a de-id code, or lists the course's Canvas user IDs, from the de-id master, and never shows a name."
+  summary: "Checks a de-id code or Canvas user ID, lists the course's Canvas user IDs, or finds one student's de-identified copies for an assignment, and never shows a name."
   skill: ferpa-deid
 - id: deid-master-view
   command: lib/tools/deid_master_view.py

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-deid_lookup.py — Check a de-id code, or list the course's Canvas user IDs, without a name (#853).
+deid_lookup.py — Check a de-id code, or list the course's Canvas user IDs, without a name (#853),
+and find one student's de-identified copies for an assignment (#1017).
 
 The de-id master (grading/.deid_master.csv) is local only: it pairs each student's
 de-id code with their name. An agent often needs to know only whether a code
@@ -10,9 +11,24 @@ file. This tool makes the safe output the only output.
 
 WHAT IT PRINTS (nothing else, whatever the file holds)
   --code S-68BC40   deid_code,user_id,withdrawn for that one student.
+  --user-id 900003  the same, found by Canvas user ID.
   --all-ids         user_id,withdrawn for every student, plus a count.
 `withdrawn` is the master's column: 1 when the enrollment is inactive, concluded or
 deleted, 0 when active.
+
+ONE STUDENT'S DE-IDENTIFIED COPIES (#1017)
+  --code or --user-id with --challenge-dir grading/<name> prints key,deid_copy for
+  that one student in that assignment's grading folder: each de-id key, and the path
+  of its de-identified copy (submissions_deid/<key>.md). A copy waiting in the
+  set-aside folder for the instructor's check shows "set aside" and no path, and a key
+  whose copy isn't there shows "not found". The tool reads the folder's keymap for
+  this; the keymap stays local only, and the output never holds a raw filename or
+  another student's key. Before this, an agent grading one student the instructor
+  named had to ask the instructor for keys they never see.
+  The student is matched by the user ID in grader_fetch's file names (the same rule
+  grader_reidentify uses). On a group assignment the group's work is under the
+  member who submitted it. The master is needed for --code; with --user-id it's read
+  only to say whether the enrollment is inactive, and skipped if it isn't there.
 
 It never prints a name, and never prints a value it cannot vouch for:
   - A code is looked up only when it is shaped like a de-id code (S-68BC40, DS-1A2B3C),
@@ -27,23 +43,26 @@ It never prints a name, and never prints a value it cannot vouch for:
     rather than guessed at.
 Errors name the file and the column names it expects, never a row.
 
-It reads only the local file: no Canvas, no network.
+It reads only local files: no Canvas, no network.
 
 USAGE
   uv run python lib/tools/deid_lookup.py --code S-68BC40
+  uv run python lib/tools/deid_lookup.py --user-id 900003
+  uv run python lib/tools/deid_lookup.py --user-id 900003 --challenge-dir grading/kc1
   uv run python lib/tools/deid_lookup.py --all-ids
   uv run python lib/tools/deid_lookup.py --all-ids --master path/to/.deid_master.csv
 
 EXIT CODES
   0  found (or every ID was listed)
-  1  no student has that code
-  2  the master is missing or can't be read safely, or the code isn't shaped like
-     one (argparse also exits 2 on a usage error)
+  1  no student has that code or user ID, or the folder has no copy for them
+  2  the master or the folder's keymap is missing or can't be read safely, or the
+     code or user ID isn't shaped like one (argparse also exits 2 on a usage error)
 """
 from __future__ import annotations
 
 import argparse
 import csv
+import json
 import re
 import sys
 from pathlib import Path
@@ -55,10 +74,12 @@ _DIGITS = re.compile(r"^\d+$")
 # build_deid_master: {prefix}{first N hex chars of sha256(user_id), uppercased}.
 _CODE = re.compile(r"^[A-Z0-9]{1,10}-?[0-9A-F]{4,16}$")
 _NEEDED = ("deid_code", "user_id")
+# A de-id key as the de-id adapters write it: key_for() → {PREFIX}-{6 hex, uppercased}.
+_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}-[0-9A-F]{6}$")
 
 
 class MasterError(Exception):
-    """The master can't be read safely. The message never holds a row."""
+    """The master or a key map can't be read safely. The message never holds a row."""
 
 
 def _rows(master: Path):
@@ -124,6 +145,119 @@ def lookup(master: Path, code: str):
     return (found[0] if found else None), bad
 
 
+def lookup_user(master: Path, user_id: str):
+    """(code, user_id, withdrawn) for `user_id` (all digits), or None; and the count
+    of rows out of place."""
+    found, bad = [], 0
+    for r in _rows(master):
+        if r is None:
+            bad += 1
+        elif r[1] == user_id:
+            found.append(r)
+    if len(found) > 1:
+        raise MasterError(
+            f"User ID {user_id} has {len(found)} rows in the de-id master, so none is "
+            "shown. Rebuild it with build_deid_master.py --force.")
+    return (found[0] if found else None), bad
+
+
+def copies_for_user(challenge_dir: Path, user_id: str):
+    """[(key, deid_copy)] for one student in one grading folder, and the count of that
+    student's entries whose key isn't shaped like one (never shown).
+
+    Reads the folder's keymap (local only). Only keys are returned, and only the ones
+    whose raw filename carries this user ID; a raw filename never leaves this function.
+    """
+    if not challenge_dir.is_dir():
+        raise MasterError(f"The grading folder {challenge_dir} isn't there.")
+    mapfile = challenge_dir / ".keymap.json"
+    if not mapfile.is_file():
+        raise MasterError(
+            f"{challenge_dir} has no de-identified copies yet (no key map). Bring the "
+            "submissions in with grader_fetch.py first.")
+    try:
+        data = json.loads(mapfile.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        data = None
+    keymap = data.get("map") if isinstance(data, dict) else None
+    if not isinstance(keymap, dict):
+        raise MasterError(
+            f"The key map in {challenge_dir} isn't readable, so nothing was looked up. "
+            "Bring the submissions in again with grader_fetch.py.")
+    # The same user ID rule re-identification uses, so the two never disagree.
+    from grader_reidentify import build_user_to_keys
+    keymap = {k: v for k, v in keymap.items() if isinstance(k, str) and isinstance(v, str)}
+    deid = challenge_dir / "submissions_deid"
+    out, bad = [], 0
+    for key in build_user_to_keys(keymap).get(int(user_id), []):
+        if not _KEY.match(key):
+            bad += 1
+        elif (deid / f"{key}.md").is_file():
+            out.append((key, str(deid / f"{key}.md")))
+        elif (deid / "_REVIEW" / f"{key}.md").is_file():
+            out.append((key, "set aside"))
+        else:
+            out.append((key, "not found"))
+    return out, bad
+
+
+def _copies(args, code: str | None, uid: str | None) -> int:
+    """--challenge-dir with --code or --user-id: one student's keys and copies."""
+    cd = args.challenge_dir
+    status = None  # (code, user_id, withdrawn) from the master, when it was read
+    if code is not None:
+        status, bad = lookup(args.master, code)
+        _warn_bad(bad)
+        if status is None:
+            print(f"No student has the code {code} in the course's de-id master, so no "
+                  "copy was looked up. If the course's students changed, rebuild it "
+                  "with build_deid_master.py --force.", file=sys.stderr)
+            return 1
+        uid = status[1]
+    elif args.master.exists():
+        status, bad = lookup_user(args.master, uid)
+        _warn_bad(bad)
+    else:
+        print("The course's de-id master isn't there, so whether this student's "
+              "enrollment is inactive wasn't checked.", file=sys.stderr)
+
+    copies, bad_keys = copies_for_user(cd, uid)
+    inactive = status is not None and status[2] == "1"
+    note = (" Canvas shows their enrollment is inactive: check with the instructor "
+            "before grading.") if inactive else ""
+    if bad_keys:
+        print(f"{bad_keys} entry(ies) of the key map for this student don't look like "
+              "de-id keys and weren't shown. Bring the submissions in again with "
+              "grader_fetch.py.", file=sys.stderr)
+    if not copies:
+        if status is None and args.master.exists():
+            print(f"No student has the user ID {uid} in the course's de-id master, and "
+                  f"{cd} has no copy for them.", file=sys.stderr)
+        else:
+            print(f"No de-identified copy for user ID {uid} in {cd}. They may not have "
+                  "submitted, or submitted after the last fetch (bring the submissions "
+                  "in again); on a group assignment, the group's work is under the "
+                  f"member who submitted it.{note}", file=sys.stderr)
+        return 1
+    print("key,deid_copy")
+    for key, where in copies:
+        print(f"{key},{where}")
+    n = len(copies)
+    print(f"{n} de-identified cop{'y' if n == 1 else 'ies'} for user ID {uid} in {cd}."
+          + note, file=sys.stderr)
+    if any(where == "set aside" for _, where in copies):
+        print("A copy marked \"set aside\" may still hold the student's name: the "
+              "instructor checks it before it's graded. Don't open it.", file=sys.stderr)
+    if any(where == "not found" for _, where in copies):
+        print("A copy marked \"not found\" isn't in the folder: bring the submissions "
+              "in again with grader_fetch.py.", file=sys.stderr)
+    if status is None and args.master.exists():
+        print("That user ID isn't in the course's de-id master. If the course's "
+              "students changed, rebuild it with build_deid_master.py --force.",
+              file=sys.stderr)
+    return 0
+
+
 def all_ids(master: Path):
     """[(user_id, withdrawn)] for every student, and the count of rows out of place."""
     out, bad = [], 0
@@ -143,28 +277,47 @@ def _warn_bad(bad: int) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
-        description="Check a de-id code, or list every Canvas user ID, from the de-id "
-                    "master. Never prints a name.")
+        description="Check a de-id code or Canvas user ID, list every Canvas user ID, "
+                    "or find one student's de-identified copies for an assignment. "
+                    "Never prints a name.")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--code", help="the de-id code to check, e.g. S-68BC40")
+    mode.add_argument("--user-id", help="the Canvas user ID to check, e.g. 900003")
     mode.add_argument("--all-ids", action="store_true",
                       help="list every student's Canvas user ID and withdrawn status")
+    ap.add_argument("--challenge-dir", type=Path,
+                    help="an assignment's grading folder (e.g. grading/kc1): with --code "
+                         "or --user-id, print that student's de-id keys and "
+                         "de-identified copies there")
     ap.add_argument("--master", type=Path, default=_DEFAULT_MASTER,
                     help=f"the de-id master (default {_DEFAULT_MASTER})")
     args = ap.parse_args(argv)
+    if args.challenge_dir is not None and args.all_ids:
+        ap.error("--challenge-dir goes with --code or --user-id, not --all-ids")
 
     try:
+        code = uid = None
         if args.code is not None:
             code = args.code.strip().upper()
             if not _CODE.match(code):
                 print("That isn't shaped like a de-id code (like S-68BC40), so nothing "
                       "was looked up.", file=sys.stderr)
                 return 2
-            found, bad = lookup(args.master, code)
+        if args.user_id is not None:
+            uid = args.user_id.strip()
+            if not _DIGITS.match(uid):
+                print("That isn't a Canvas user ID (digits only, like 900003), so "
+                      "nothing was looked up.", file=sys.stderr)
+                return 2
+        if args.challenge_dir is not None:
+            return _copies(args, code, uid)
+        if uid is not None or code is not None:
+            found, bad = lookup_user(args.master, uid) if uid else lookup(args.master, code)
             _warn_bad(bad)
             if found is None:
-                print(f"No student has the code {code} in the course's de-id master. "
+                what = f"the user ID {uid}" if uid else f"the code {code}"
+                print(f"No student has {what} in the course's de-id master. "
                       "If the course's students changed, rebuild it with "
                       "build_deid_master.py --force.", file=sys.stderr)
                 return 1
