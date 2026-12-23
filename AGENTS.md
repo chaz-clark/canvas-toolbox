@@ -405,10 +405,13 @@ by oversight; 1.8.0 is its milestone.) On merge,
 `.github/workflows/version-bump.yml` auto-tags `vX.Y.Z`. Consumers track `main` via
 `git pull`, so the version is a milestone + drift marker, not a per-merge gate.
 
-**The toolkit stays on 2.x.** 3.0 is reserved for the new desktop version (decided
-2026-11-24). A change that would break courses is reshaped to stay compatible instead:
-keep the old flag or name working as an alias, as `--push` is for `--update`. Never
-bump the major version here.
+**3.0 is the skills-first release** (decided 2026-12-23, replacing the 2026-11-24
+rule that reserved 3.0 for the desktop app, which is its own repo with its own
+versions). It changes how the agent works: skills from Make-AI-Agents, a light grill,
+a plan and a spec, then one yes runs the batch. Until it ships, the toolkit stays on
+2.x, and after it, on 3.x: a change that would break courses is reshaped to stay
+compatible instead, keeping the old flag or name working as an alias, as `--push` is
+for `--update`. Bump the major version only for that release, on the maintainer's go.
 
 ---
 
@@ -565,8 +568,8 @@ _Last updated: 2026-12-11._ Latest few releases only; full history in
   and keeps working with a one-line note. `grade_guardian`'s review and correction
   gates match both spellings, and `grader_push`, `grader_correct` and
   `grader_post_policy` refuse shortened flags (`--upd`, `--mark` had slipped past the
-  guardian). The toolkit stays on 2.x (see Git & versioning), so #494 (remove
-  `--push`, rename `grader_push`) is not planned. The stale `.claude-plugin/`
+  guardian). The toolkit stays on 2.x until 3.0 (see Git & versioning), so #494
+  (remove `--push`, rename `grader_push`) is not planned before then. The stale `.claude-plugin/`
   listing is gone; root `plugin.json` is the one manifest.
 - **v2.12.x — tools speak the glossary (2026-11-23, #479–#483):** messages say
   "local only" (not Zone 2), "course folder" (not course repo), "update Canvas" /
