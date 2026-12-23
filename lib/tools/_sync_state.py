@@ -127,14 +127,22 @@ def module_title_changed(entry: dict) -> bool:
     update sends a new title after every module's settings: a prerequisite names a
     module by the title Canvas has until then. Like the settings, it's never counted
     as changed with no settings record (a folder refreshed by a toolkit too old to keep
-    one, or a module sharing its folder with another), nor when the file has no title."""
+    one, or a module sharing its folder with another), nor when the file has no title.
+    Spaces at the title's start or end aren't a change."""
     if not isinstance(entry.get("settings"), dict) or "title" not in entry:
         return False
     try:
         d = json.loads(module_file(entry).read_text(encoding="utf-8"))
     except (OSError, ValueError, KeyError):
         return False
-    return isinstance(d, dict) and "title" in d and d["title"] != entry["title"]
+    return isinstance(d, dict) and "title" in d and module_title(d) != entry["title"]
+
+
+def module_title(d: dict):
+    """The title in a module's _module.json as an update sends it: without spaces at
+    its start or end. Anything that isn't text is kept, for the update to refuse."""
+    t = d.get("title")
+    return t.strip() if isinstance(t, str) else t
 
 
 def module_changed(entry: dict) -> bool:

@@ -82,7 +82,7 @@ from _sync_state import (_COURSE_DATE_FIELDS, _course_pushable_hash, _file_hash,
                          scheme_changed, scheme_value,
                          _special_file_changes, pending_changes,
                          module_changed, module_file, module_settings,
-                         module_settings_changed, module_title_changed,
+                         module_settings_changed, module_title, module_title_changed,
                          requirement_value, settings_differ)
 
 # Load .env via the shared helper — finds .env regardless of where the tool
@@ -2208,8 +2208,11 @@ def cmd_init(discard_local: bool = False) -> None:
     if moved:
         prior_hashes = {_moved_path(fp, moved): h for fp, h in prior_hashes.items()}
         prior_md = {_moved_path(fp, moved) for fp in prior_md}
+        renamed_slugs = {Path(a).name: Path(b).name for a, b in moved.items()}
         prior_files = {_moved_path(fp, moved): {
-            k: (_moved_path(v, moved) if k in _PATH_FIELDS and isinstance(v, str) else v)
+            k: (v if not isinstance(v, str) else _moved_path(v, moved)
+                if k in _PATH_FIELDS else renamed_slugs.get(v, v)
+                if k == "module_slug" else v)
             for k, v in meta.items()} if isinstance(meta, dict) else meta
             for fp, meta in prior_files.items()}
 
@@ -2790,31 +2793,52 @@ def _follow_renamed_modules(modules: list, prior_slugs: dict) -> dict:
     by an update) to the name its new title gives, in the Canvas copy and the course
     text, before a refresh writes them. Otherwise its files were written to a new
     folder and the old one kept its _module.json, so the module showed twice to
-    every tool that reads the folders. A folder is left where it is when the new name
-    is taken, or when the old name is now another module's. Returns {old: new} for
-    each folder moved."""
+    every tool that reads the folders. A module's folders move together or not at
+    all. One whose old name another module now wants moves first, so a chain of
+    renames (Week 2 to Week 3, Week 1 to Week 2) moves every folder. A module whose
+    new name stays taken (a folder already there, or two modules swapping names) is
+    left where it is. Returns {old: new} for each folder moved."""
     slugs = [_slug(m.get("name", f"module-{m['id']}")) for m in modules]
+    waiting = [(m, prior_slugs.get(m.get("id")), new) for m, new in zip(modules, slugs)
+               if prior_slugs.get(m.get("id")) not in (None, new) and new
+               and slugs.count(new) == 1]
     moved: dict = {}
-    for mod, new in zip(modules, slugs):
-        was = prior_slugs.get(mod.get("id"))
-        if not was or was == new or not new or slugs.count(new) > 1 or was in slugs:
-            continue
-        for root in (COURSE_DIR, COURSE_SRC_DIR):
-            src, dst = root / was, root / new
-            if not src.is_dir():
-                continue
-            if dst.exists():
-                print(f'  The module "{mod.get("name")}" was renamed, but {dst}/ already '
-                      f"exists, so {src}/ was left where it is.")
-                continue
+    progress = True
+    while waiting and progress:
+        progress = False
+        for item in list(waiting):
+            mod, was, new = item
+            pairs = [(root / was, root / new) for root in (COURSE_DIR, COURSE_SRC_DIR)
+                     if (root / was).is_dir()]
+            if any(dst.exists() for _src, dst in pairs):
+                continue  # maybe free once another module moves out
+            waiting.remove(item)
+            progress = True
+            done: list = []
             try:
-                src.rename(dst)
+                for src, dst in pairs:
+                    src.rename(dst)
+                    done.append((src, dst))
             except OSError as exc:  # a file in it held open, as Windows can
-                print(f'  The module "{mod.get("name")}" was renamed, but {src}/ couldn\'t '
-                      f"be moved ({type(exc).__name__}), so it was left where it is.")
+                for src, dst in reversed(done):
+                    try:
+                        dst.rename(src)
+                    except OSError:
+                        moved[str(src)] = str(dst)  # stayed moved: its records follow
+                print(f'  The module "{mod.get("name")}" was renamed, but its folders '
+                      f"couldn't be moved ({type(exc).__name__}), so they were left where "
+                      f"they are. The refresh writes the module into {new}/ and removes "
+                      f"its old _module.json.")
                 continue
-            moved[str(src)] = str(dst)
-            print(f'  The module "{mod.get("name")}" was renamed: {src}/ is now {dst}/.')
+            for src, dst in done:
+                moved[str(src)] = str(dst)
+                print(f'  The module "{mod.get("name")}" was renamed: {src}/ is now {dst}/.')
+    for mod, was, new in waiting:
+        print(f'  The module "{mod.get("name")}" was renamed, but a folder named {new}/ is '
+              f"still there (made by hand, or another module's), so {was}/ was left where "
+              f"it is. The refresh writes the module into {new}/, and the module's old "
+              f"_module.json in {was}/ is removed, or replaced if another module now has "
+              "that folder.")
     return moved
 
 
@@ -3363,6 +3387,11 @@ def _push_module_settings(entry: dict, overwrite: list, used: set, run: dict,
         return False
     local_titles = {str(i.get("module_item_id")): i.get("title", "")
                     for i in raw.get("items") or [] if isinstance(i, dict)}
+    # A prerequisite may name a module by the new title this update gives it after
+    # the settings; until then Canvas knows that module by its title now.
+    aliases = ctx.get("renames") or {}
+    if aliases and isinstance(local["prerequisites"], list):
+        local["prerequisites"] = sorted(aliases.get(t, t) for t in local["prerequisites"])
     titles = _module_titles(ctx)
     mod, status = _canvas_module(entry.get("canvas_id"))
     if titles is None or mod is None:
@@ -3496,7 +3525,7 @@ def _push_module_title(entry: dict, overwrite: list, used: set, run: dict,
     label = str(path)
     was = entry.get("title")
     try:
-        want = json.loads(path.read_text(encoding="utf-8")).get("title")
+        want = module_title(json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError, AttributeError):
         print(f"  [Module title] {label}")
         print("    Not tried: the file can't be read as JSON.")
@@ -3539,7 +3568,7 @@ def _push_module_title(entry: dict, overwrite: list, used: set, run: dict,
         run.setdefault("invalid", []).append(label)
         return False
     url = f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}/modules/{entry.get('canvas_id')}"
-    try:  # form-encoded, as Canvas keeps a module's other fields (L1, L2)
+    try:  # form-encoded: Canvas silently ignores JSON for nested module[...] fields (L1, L2)
         resp = _http("PUT", url, headers={"Authorization": f"Bearer {CANVAS_API_TOKEN}"},
                      data=[("module[name]", want)], timeout=20)
         if resp.status_code >= 400:
@@ -3560,8 +3589,43 @@ def _push_module_title(entry: dict, overwrite: list, used: set, run: dict,
     for m in ctx["modules"]:
         if m.get("id") == entry.get("canvas_id"):
             m["name"] = want
+    _follow_prerequisite_rename(ctx.get("entries") or [], was, want)
     print(f'    Done: Canvas shows the module as "{want}".')
     return True
+
+
+def _rename_order(entries: list, wants: dict) -> list:
+    """The order to send new titles in: a module whose title now is another's new
+    one goes first, so a chain (Week 2 to Week 3, Week 1 to Week 2) never meets a
+    title still in use. Modules swapping titles keep their order; the second is then
+    refused as another module's title."""
+    order, left = [], list(entries)
+    while left:
+        free = [e for e in left if not any(
+            o is not e and wants[id(e)] == o.get("title") for o in left)]
+        if not free:
+            return order + left
+        order += free
+        left = [e for e in left if e not in free]
+    return order
+
+
+def _follow_prerequisite_rename(entries: list, old: str, new: str) -> None:
+    """After a module is renamed, the record of each module whose prerequisites in
+    Canvas name it by its old title, and whose _module.json already names it by the
+    new one, takes the new title, as Canvas shows it now. A file still naming the old
+    title is left as it is, and the next refresh brings both up to date."""
+    for e in entries:
+        rec = e.get("settings") if isinstance(e, dict) else None
+        if not isinstance(rec, dict) or old not in (rec.get("prerequisites") or []):
+            continue
+        try:
+            d = json.loads(module_file(e).read_text(encoding="utf-8"))
+        except (OSError, ValueError, KeyError):
+            continue
+        listed = d.get("prerequisites") if isinstance(d, dict) else None
+        if isinstance(listed, list) and new in listed and old not in listed:
+            rec["prerequisites"] = sorted(new if t == old else t for t in rec["prerequisites"])
 
 
 def _pull_module_settings(entry: dict) -> bool:
@@ -4474,8 +4538,15 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     run["failed"].append(str(syllabus_path))
                 _save_index(index)
 
-    # Module settings: prerequisites, requirements, sequential order (#956)
-    module_ctx: dict = {}
+    # Module settings: prerequisites, requirements, sequential order (#956); then titles
+    retitled = [e for e in index.get("modules") or [] if isinstance(e, dict)
+                and module_title_changed(e)
+                and not (target and not _names(str(module_file(e)), target))]
+    wants = {id(e): module_title(json.loads(module_file(e).read_text(encoding="utf-8")))
+             for e in retitled}
+    module_ctx: dict = {"entries": index.get("modules") or [],
+                        "renames": {wants[id(e)]: e.get("title") for e in retitled
+                                    if isinstance(wants[id(e)], str)}}
     for entry in index.get("modules") or []:
         if not (isinstance(entry, dict) and module_settings_changed(entry)):
             continue
@@ -4485,11 +4556,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             pushed_course_level.append(f"Module settings ({entry.get('title')})")
         _save_index(index)
     renamed = 0  # a module's new title, sent after every module's settings
-    for entry in index.get("modules") or []:
-        if not (isinstance(entry, dict) and module_title_changed(entry)):
-            continue
-        if target and not _names(str(module_file(entry)), target):
-            continue
+    for entry in _rename_order(retitled, wants):
         if _push_module_title(entry, overwrite, used, run, module_ctx):
             pushed_course_level.append(f"Module title ({entry.get('title')})")
             renamed += 1

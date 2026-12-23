@@ -124,7 +124,7 @@ def test_a_folder_already_holding_the_new_name_is_left_and_the_old_module_file_g
     capsys.readouterr()
     canvas_sync.cmd_init()
     out = capsys.readouterr().out
-    assert "already exists" in out
+    assert "week-1-renamed-fake/ is still there" in out and "old _module.json" in out
     assert not (Path("canvas-copy") / "week-1-fake" / "_module.json").exists()
     ids = [json.loads(f.read_text())["canvas_id"] for f in Path("canvas-copy").glob("*/_module.json")]
     assert sorted(ids) == [26, 27]
@@ -294,3 +294,92 @@ def test_title_change_is_read_without_canvas(canvas):
     del d["title"]
     p.write_text(json.dumps(d))
     assert not _sync_state.module_title_changed(entry)  # no title in the file isn't a change
+
+
+def _module_ids_by_folder():
+    return {f.parent.name: json.loads(f.read_text())["canvas_id"]
+            for f in Path("canvas-copy").glob("*/_module.json")}
+
+
+def test_a_chain_of_renames_in_canvas_moves_every_folder(canvas, capsys):
+    canvas.mods[27]["name"] = "Week 3 (fake)"
+    canvas.mods[26]["name"] = "Week 2 (fake)"  # Week 1 takes Week 2's old name
+    capsys.readouterr()
+    canvas_sync.cmd_init()
+    out = capsys.readouterr().out
+    assert _module_ids_by_folder() == {"week-2-fake": 26, "week-3-fake": 27}
+    assert sorted(p.name for p in (Path("course-text") / "week-2-fake").iterdir()) == [
+        "chat-fake.md", "lab-1-fake.md"]
+    assert "moved aside" not in out and "[deleted]" not in out
+    assert "Nothing to update" in _status(capsys)
+
+
+def test_a_chain_of_renames_goes_through_one_update(canvas, capsys):
+    _retitle("Week 2 (fake)", "week-1-fake")
+    _retitle("Week 3 (fake)")
+    code, _out = _push(capsys)
+    assert [form for _p, form in canvas.sent] == [[("module[name]", "Week 3 (fake)")],
+                                                [("module[name]", "Week 2 (fake)")]]
+    assert canvas.mods[26]["name"] == "Week 2 (fake)" and code == 0
+    canvas_sync.cmd_init()
+    assert _module_ids_by_folder() == {"week-2-fake": 26, "week-3-fake": 27}
+
+
+def test_two_modules_swapping_titles_leave_their_folders(canvas, capsys):
+    canvas.mods[26]["name"], canvas.mods[27]["name"] = "Week 2 (fake)", "Week 1 (fake)"
+    capsys.readouterr()
+    canvas_sync.cmd_init()
+    out = capsys.readouterr().out
+    assert out.count("is still there") == 2
+    assert _module_ids_by_folder() == {"week-1-fake": 27, "week-2-fake": 26}
+
+
+def test_prerequisites_renamed_with_their_module_in_one_update(canvas, capsys):
+    # Find-and-replace: Week 1's new title in its file and in Week 2's prerequisites.
+    new = "Week 1: Start Here (fake)"
+    _retitle(new, "week-1-fake")
+    p = _mod_file()
+    d = json.loads(p.read_text())
+    d["prerequisites"] = [new]
+    p.write_text(json.dumps(d, indent=2))
+    code, out = _push(capsys)
+    assert "Not tried" not in out and code == 0
+    assert canvas.mods[27]["prerequisite_module_ids"] == [26]
+    assert canvas.mods[26]["name"] == new
+    assert "Nothing to update" in _status(capsys)
+    canvas_sync.cmd_init()
+    assert json.loads(_mod_file().read_text())["prerequisites"] == [new]
+    assert "Nothing to update" in _status(capsys)
+
+
+def test_an_existing_prerequisite_renamed_with_its_module(canvas, capsys):
+    canvas.mods[27]["prerequisite_module_ids"] = [26]
+    canvas_sync.cmd_init()
+    new = "Week 1: Start Here (fake)"
+    _retitle(new, "week-1-fake")
+    p = _mod_file()
+    d = json.loads(p.read_text())
+    d["prerequisites"] = [new]
+    p.write_text(json.dumps(d, indent=2))
+    code, out = _push(capsys)
+    assert canvas.sent == [("/courses/29/modules/26", [("module[name]", new)])] and code == 0
+    assert "Nothing to update" in _status(capsys)
+
+
+def test_a_title_is_sent_without_spaces_at_its_ends(canvas, capsys):
+    _retitle("  Week 2: Wrap-Up (fake) ")
+    code, _out = _push(capsys)
+    assert canvas.sent == [("/courses/29/modules/27", [("module[name]", "Week 2: Wrap-Up (fake)")])]
+    assert code == 0 and "Nothing to update" in _status(capsys)
+    _retitle("Week 2: Wrap-Up (fake)   ")
+    assert "Nothing to update" in _status(capsys)
+
+
+def test_a_kept_item_follows_its_module_to_the_new_folder(canvas, capsys):
+    canvas.refuse.add("/courses/29/assignments/7")  # Canvas doesn't give Lab 1 (#964)
+    canvas.mods[26]["name"] = "Week 1 renamed (fake)"
+    canvas_sync.cmd_init()
+    index = json.loads(Path(".canvas/index.json").read_text())
+    kept = index["files"]["canvas-copy/week-1-renamed-fake/lab-1-fake.json"]
+    assert kept["module_slug"] == "week-1-renamed-fake"
+    assert kept["markdown_path"] == "course-text/week-1-renamed-fake/lab-1-fake.md"

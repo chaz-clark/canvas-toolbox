@@ -315,9 +315,15 @@ The ones that matter here:
   instructor's say-so). Afterwards refresh the course (`canvas_sync.py --pull`): the
   refresh moves the module's folders in the Canvas copy and the course text to the
   name the new title gives, files and all, as it does for a module renamed in Canvas.
-  Then run `course_quality_check.py`. A rename in the Master doesn't reach the
-  Blueprint: rename the Blueprint's module too, since updating the Blueprint from the
-  Master finds each module by title and skips one it can't find.
+  Then run `course_quality_check.py`. A prerequisite in another module's file may
+  name the module by its new title in the same update, and a chain of renames (Week 2
+  to Week 3, Week 1 to Week 2) goes through one update and one refresh.
+  A rename in the Master doesn't reach the Blueprint: updating the Blueprint from the
+  Master finds each module by title and skips one it can't find. No tool renames the
+  Blueprint's module yet (the Blueprint copy is `blueprint_sync`'s, which doesn't send
+  titles), so rename it in Canvas, or offer to request that as an enhancement. Then
+  refresh the Blueprint copy (`blueprint_sync.py --pull`) before updating the
+  Blueprint from the Master (`blueprint_sync.py --update`).
 - **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); discussions use
   `todo_date`, not `due_at` (L7).
 - **`late_policy` PATCH is admin-only** — 403 for teacher tokens (L4).
