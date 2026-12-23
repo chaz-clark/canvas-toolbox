@@ -163,7 +163,8 @@ def _repo_main_folder(folder: Path) -> Path | None:
 
 
 def _codex_trusts(folder: Path, env) -> bool | None:
-    """Whether Codex trusts `folder`; None when its settings can't be read."""
+    """Whether Codex trusts `folder`. No settings file: Codex trusts no folder (False).
+    A settings file that exists but can't be read or understood: None (can't tell)."""
     try:
         import tomllib
     except ImportError:
@@ -172,6 +173,8 @@ def _codex_trusts(folder: Path, env) -> bool | None:
     try:
         projects = tomllib.loads((home / "config.toml").read_text(encoding="utf-8")).get(
             "projects", {})
+    except FileNotFoundError:
+        projects = {}
     except (OSError, ValueError):
         return None
     if not isinstance(projects, dict):
@@ -188,7 +191,8 @@ def _codex_trusts(folder: Path, env) -> bool | None:
 
 def codex_trust_note(root: Path, env=os.environ) -> str | None:
     """What to tell the instructor when Codex runs in a course folder with toolkit Codex
-    files but hasn't trusted it; None otherwise, and whenever it can't tell."""
+    files but hasn't trusted it (no Codex settings file at all counts as not trusted);
+    None otherwise, and whenever it can't tell (settings it can't read or understand)."""
     if not env.get("CODEX_THREAD_ID") or not Path(root, ".codex").is_dir():
         return None
     return _CODEX_UNTRUSTED if _codex_trusts(Path(root), env) is False else None

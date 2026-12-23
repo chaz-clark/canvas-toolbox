@@ -127,12 +127,22 @@ def test_silent_without_codex_files_in_the_course_folder(home, course):
     assert ur.codex_trust_note(course, IN_CODEX) is None
 
 
-@pytest.mark.parametrize("text", [None, "[projects\nnot toml = = =", "projects = 3\n",
+def test_no_codex_settings_file_means_no_folder_is_trusted(home, course):
+    # Codex writes a folder's trust into this file; without it, nothing is trusted.
+    assert not (home / ".codex" / "config.toml").exists()
+    assert ur.codex_trust_note(course, IN_CODEX)
+
+
+def test_settings_that_exist_but_cannot_be_read_are_silent(home, course):
+    (home / ".codex" / "config.toml").mkdir()  # there, but reading it fails (not missing)
+    assert ur.codex_trust_note(course, IN_CODEX) is None
+
+
+@pytest.mark.parametrize("text", ["[projects\nnot toml = = =", "projects = 3\n",
                                   '[projects."/x"]\ntrust_level = 5\n', "\xff"])
-def test_missing_or_unreadable_codex_settings_are_silent(home, course, text):
+def test_unparseable_codex_settings_are_silent(home, course, text):
     cfg = home / ".codex" / "config.toml"
-    if text is not None:
-        cfg.write_bytes(text.encode("latin-1") if text == "\xff" else text.encode("utf-8"))
+    cfg.write_bytes(text.encode("latin-1") if text == "\xff" else text.encode("utf-8"))
     note = ur.codex_trust_note(course, IN_CODEX)
     if text == '[projects."/x"]\ntrust_level = 5\n':
         assert note  # readable settings that don't trust the course folder
