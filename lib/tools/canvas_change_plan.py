@@ -133,7 +133,7 @@ def _course_design_writers() -> set[str]:
 
 
 def _parse_options(args: list[str], valued: set[str], flags: set[str]) -> tuple[dict, set[str]]:
-    values = {option: [] for option in valued}
+    values: dict[str, list[str]] = {option: [] for option in valued}
     seen_flags: set[str] = set()
     index = 0
     while index < len(args):
@@ -249,8 +249,8 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None) -> int:
         for operation in data["operations"]:
             command = [sys.executable, str(TOOL_DIR / operation["tool"]), *operation["args"]]
             try:
-                result = subprocess.run(command, cwd=root, check=False)
-                code = result.returncode
+                completed = subprocess.run(command, cwd=root, check=False)
+                code = completed.returncode
                 error = None
             except OSError as exc:
                 code = 127
@@ -266,9 +266,9 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None) -> int:
                 break
     finally:
         if nonce:
-            ac = sys.modules.get("automatic_codex")
-            if ac:
-                ac.end_approved_batch(root, nonce)
+            active_codex = sys.modules.get("automatic_codex")
+            if active_codex:
+                active_codex.end_approved_batch(root, nonce)
 
     attempted = {result["id"] for result in results}
     report = [{"id": operation["id"], "summary": operation["summary"],
