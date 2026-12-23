@@ -27,7 +27,9 @@ Folder structure:
         _module.json          # module metadata: position, published, canvas_id, item order;
                               # and the settings an update sends (#956): prerequisites (titles),
                               # require_sequential_progress, requirement_mode, and each item's
-                              # completion_requirement
+                              # completion_requirement; and its title (a new one is sent after
+                              # every module's settings; the next refresh moves the module's
+                              # folders to the name the new title gives)
         sprint-1-overview.html
         w01-reading-quiz-ch1.json
         w01-standup-report.json
@@ -79,7 +81,8 @@ from canvas_course_guard import enforce as _course_guard
 from _sync_state import (_COURSE_DATE_FIELDS, _course_pushable_hash, _file_hash,  # noqa: F401
                          scheme_changed, scheme_value,
                          _special_file_changes, pending_changes,
-                         module_file, module_settings, module_settings_changed,
+                         module_changed, module_file, module_settings,
+                         module_settings_changed, module_title_changed,
                          requirement_value, settings_differ)
 
 # Load .env via the shared helper — finds .env regardless of where the tool
@@ -2010,8 +2013,8 @@ def cmd_init(discard_local: bool = False) -> None:
     except (OSError, ValueError):
         pass
     _unsaved += _questions_changed(index_check)  # a quiz's questions file (#996)
-    for _m in index_check.get("modules") or []:  # module settings not yet sent (#956)
-        if isinstance(_m, dict) and module_settings_changed(_m):
+    for _m in index_check.get("modules") or []:  # module settings or title not yet sent (#956)
+        if isinstance(_m, dict) and module_changed(_m):
             _unsaved.append(str(module_file(_m)))
     if _unsaved:
         print(f"WARNING: {len(_unsaved)} local file(s) have unpushed changes that will be overwritten:")
@@ -2053,6 +2056,9 @@ def cmd_init(discard_local: bool = False) -> None:
     prior_files = dict(index.get("files", {}))  # #964: kept for an item Canvas won't give
     prior_items = {it.get("module_item_id"): it for m in index.get("modules", [])
                    for it in m.get("items", []) if it.get("module_item_id")}
+    # Each module's folder name, to move a renamed module's folders to its new one
+    prior_slugs = {m.get("canvas_id"): m.get("slug") for m in index.get("modules", [])
+                   if isinstance(m, dict) and m.get("slug")}
     index["files"] = {}  # rebuild from scratch — removes stale entries from renames/deletes
     index["modules"] = []  # rebuilt fresh each init
     # METADATA_ONLY_TYPES sidecars written this run. Canvas-backed but not
@@ -2196,6 +2202,16 @@ def cmd_init(discard_local: bool = False) -> None:
     print(f"Pulling {len(modules)} modules...")
     # #956: a module's prerequisites are kept by title; Canvas gives their ids.
     module_titles = {m.get("id"): m.get("name", f"module-{m['id']}") for m in modules}
+    # A renamed module's folders take its new name before anything is written, so its
+    # files carry over instead of being left in the old folder.
+    moved = _follow_renamed_modules(modules, prior_slugs)
+    if moved:
+        prior_hashes = {_moved_path(fp, moved): h for fp, h in prior_hashes.items()}
+        prior_md = {_moved_path(fp, moved) for fp in prior_md}
+        prior_files = {_moved_path(fp, moved): {
+            k: (_moved_path(v, moved) if k in _PATH_FIELDS and isinstance(v, str) else v)
+            for k, v in meta.items()} if isinstance(meta, dict) else meta
+            for fp, meta in prior_files.items()}
 
     for mod in modules:
         mod_title = mod.get("name", f"module-{mod['id']}")
@@ -2719,6 +2735,7 @@ def cmd_init(discard_local: bool = False) -> None:
         tracked_paths.add(index["syllabus"]["filepath"])
     tracked_paths.add(str(COURSE_DIR / "_course.json"))
     deleted = _cleanup_stale_files(COURSE_DIR, tracked_paths, meta_paths)
+    _drop_old_module_files(modules, prior_slugs)  # a renamed module's, left behind
     _print_stray_questions(index)  # a quiz renamed or moved leaves its old one (#996)
     moved_md = _move_aside_stale_markdown(prior_md, _markdown_paths(index["files"]))
     unindexed_md = _unindexed_markdown(index)
@@ -2763,6 +2780,72 @@ def cmd_init(discard_local: bool = False) -> None:
 # ---------------------------------------------------------------------------
 # Status: diff local vs index
 # ---------------------------------------------------------------------------
+
+# An item's record fields that hold a path in the course folder
+_PATH_FIELDS = ("markdown_path", "questions_path", "settings_path", "filepath")
+
+
+def _follow_renamed_modules(modules: list, prior_slugs: dict) -> dict:
+    """Move the folders of each module renamed since the last refresh (in Canvas, or
+    by an update) to the name its new title gives, in the Canvas copy and the course
+    text, before a refresh writes them. Otherwise its files were written to a new
+    folder and the old one kept its _module.json, so the module showed twice to
+    every tool that reads the folders. A folder is left where it is when the new name
+    is taken, or when the old name is now another module's. Returns {old: new} for
+    each folder moved."""
+    slugs = [_slug(m.get("name", f"module-{m['id']}")) for m in modules]
+    moved: dict = {}
+    for mod, new in zip(modules, slugs):
+        was = prior_slugs.get(mod.get("id"))
+        if not was or was == new or not new or slugs.count(new) > 1 or was in slugs:
+            continue
+        for root in (COURSE_DIR, COURSE_SRC_DIR):
+            src, dst = root / was, root / new
+            if not src.is_dir():
+                continue
+            if dst.exists():
+                print(f'  The module "{mod.get("name")}" was renamed, but {dst}/ already '
+                      f"exists, so {src}/ was left where it is.")
+                continue
+            try:
+                src.rename(dst)
+            except OSError as exc:  # a file in it held open, as Windows can
+                print(f'  The module "{mod.get("name")}" was renamed, but {src}/ couldn\'t '
+                      f"be moved ({type(exc).__name__}), so it was left where it is.")
+                continue
+            moved[str(src)] = str(dst)
+            print(f'  The module "{mod.get("name")}" was renamed: {src}/ is now {dst}/.')
+    return moved
+
+
+def _moved_path(fp: str, moved: dict) -> str:
+    """A path in the course folder after _follow_renamed_modules moved its folder."""
+    for src, dst in moved.items():
+        try:
+            return str(Path(dst) / Path(fp).relative_to(src))
+        except ValueError:
+            continue
+    return fp
+
+
+def _drop_old_module_files(modules: list, prior_slugs: dict) -> None:
+    """After a refresh, remove a renamed module's _module.json from the folder it
+    was in, when that folder couldn't be moved: the refresh wrote the module's own in
+    its new folder. An old folder left empty is removed too."""
+    now = {m.get("id"): _slug(m.get("name", f"module-{m['id']}")) for m in modules}
+    for mid, was in prior_slugs.items():
+        if mid not in now or now[mid] == was or was in now.values():
+            continue
+        old = COURSE_DIR / was / "_module.json"
+        try:
+            if json.loads(old.read_text(encoding="utf-8")).get("canvas_id") != mid:
+                continue
+        except (OSError, ValueError, AttributeError):
+            continue
+        old.unlink()
+        if not any(old.parent.iterdir()):
+            old.parent.rmdir()
+
 
 def _markdown_paths(files: dict) -> set:
     """The course_src/ Markdown pages recorded for the index's items."""
@@ -3382,6 +3465,105 @@ def _push_module_settings(entry: dict, overwrite: list, used: set, run: dict,
     return False
 
 
+def _module_title_problems(title, mod: dict, modules: list) -> list:
+    """Why a module's new title can't be sent, checked before anything is sent. The
+    course folder tells modules apart by title (a prerequisite names one) and names
+    each module's folder from it."""
+    if not isinstance(title, str) or not title.strip():
+        return ['"title" must be the module\'s new name, in quotes, not blank.']
+    if not _slug(title):
+        return [f'"{title}" needs a letter or a number, for its folder\'s name.']
+    for m in modules:
+        if m.get("id") == mod.get("id"):
+            continue
+        if m.get("name") == title:
+            return [f'another module is already called "{title}". The course folder tells '
+                    "modules apart by title, so give this one a title no other module has."]
+        if _slug(m.get("name") or "") == _slug(title):
+            return [f'"{title}" would get the same folder name as "{m.get("name")}" '
+                    "(titles that differ only in punctuation or capitals share a folder). "
+                    "Give it a title that differs by more."]
+    return []
+
+
+def _push_module_title(entry: dict, overwrite: list, used: set, run: dict,
+                       ctx: dict) -> bool:
+    """Send a module's new title from its _module.json, then read it back. True when
+    Canvas shows it. A module renamed in Canvas since the last refresh is left alone
+    unless --overwrite names its file. Sent after every module's settings, since a
+    prerequisite names a module by the title Canvas has until then."""
+    path = module_file(entry)
+    label = str(path)
+    was = entry.get("title")
+    try:
+        want = json.loads(path.read_text(encoding="utf-8")).get("title")
+    except (OSError, ValueError, AttributeError):
+        print(f"  [Module title] {label}")
+        print("    Not tried: the file can't be read as JSON.")
+        run.setdefault("invalid", []).append(label)
+        return False
+    print(f'  [Module title] {label}: "{was}" to "{want}"')
+    titles = _module_titles(ctx)
+    mod, status = _canvas_module(entry.get("canvas_id"))
+    if titles is None or mod is None:
+        if status == 404:
+            print("    Not tried: Canvas says this module doesn't exist in this course any "
+                  "more. Refresh from Canvas.")
+        else:
+            print("    Not tried: Canvas couldn't be checked. Safe to run again.")
+        run["not_checked"].append(label)
+        return False
+    now = mod.get("name")
+    if now == want:  # made in Canvas too, or an earlier send
+        entry["title"] = now
+        print("    Canvas already has this title.")
+        return True
+    forced = False
+    for o in overwrite:
+        if Path(o).as_posix() == path.as_posix():
+            used.add(o)
+            forced = True
+    if now != was:
+        if not forced:
+            print(f'    Not tried: this module was renamed in Canvas since your last refresh '
+                  f'(to "{now}"). Refresh it from Canvas (--pull {label}) and make your '
+                  f"change again, or run the update again with --overwrite {label} to "
+                  "replace Canvas's title.")
+            run["changed"].append(label)
+            return False
+        print("    Sending anyway, replacing Canvas's title, as asked (--overwrite).")
+    problems = _module_title_problems(want, mod, ctx["modules"])
+    if problems:
+        for why in problems:
+            print(f"    Not tried: {why}")
+        run.setdefault("invalid", []).append(label)
+        return False
+    url = f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}/modules/{entry.get('canvas_id')}"
+    try:  # form-encoded, as Canvas keeps a module's other fields (L1, L2)
+        resp = _http("PUT", url, headers={"Authorization": f"Bearer {CANVAS_API_TOKEN}"},
+                     data=[("module[name]", want)], timeout=20)
+        if resp.status_code >= 400:
+            print(f"    Canvas refused it: {resp.text[:200]}")
+    except _cr.requests.RequestException as exc:
+        print(f"    Canvas didn't answer ({type(exc).__name__}).")
+    after, _ = _canvas_module(entry.get("canvas_id"))
+    if after is None:
+        print("    Unsure: sent, but Canvas couldn't be read back to confirm it. Check the "
+              "module in Canvas before sending it again.")
+        run["unsure"].append(label)
+        return False
+    entry["title"] = after.get("name")  # what Canvas has now
+    if after.get("name") != want:
+        print(f'    Not done: Canvas still shows the module as "{after.get("name")}".')
+        run["failed"].append(label)
+        return False
+    for m in ctx["modules"]:
+        if m.get("id") == entry.get("canvas_id"):
+            m["name"] = want
+    print(f'    Done: Canvas shows the module as "{want}".')
+    return True
+
+
 def _pull_module_settings(entry: dict) -> bool:
     """--pull <module>/_module.json: put Canvas's settings for this module in its file
     (#956), keeping the rest of the file, so "refresh it from Canvas" works for module
@@ -3397,6 +3579,7 @@ def _pull_module_settings(entry: dict) -> bool:
         d = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
+    d["title"] = entry["title"] = mod.get("name")
     d["prerequisites"] = [titles.get(i, f"module-{i}") for i in mod.get("prerequisite_module_ids") or []]
     d["requirement_mode"] = now["requirement_mode"]
     d["require_sequential_progress"] = now["require_sequential_progress"]
@@ -4301,6 +4484,20 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         if _push_module_settings(entry, overwrite, used, run, module_ctx):
             pushed_course_level.append(f"Module settings ({entry.get('title')})")
         _save_index(index)
+    renamed = 0  # a module's new title, sent after every module's settings
+    for entry in index.get("modules") or []:
+        if not (isinstance(entry, dict) and module_title_changed(entry)):
+            continue
+        if target and not _names(str(module_file(entry)), target):
+            continue
+        if _push_module_title(entry, overwrite, used, run, module_ctx):
+            pushed_course_level.append(f"Module title ({entry.get('title')})")
+            renamed += 1
+        _save_index(index)
+    if renamed:
+        print(f"  {renamed} module(s) now have their new title in Canvas. Next, refresh the "
+              "course from Canvas (canvas_sync.py --pull), which moves each renamed "
+              "module's folders to its new name, then run course_quality_check.py.")
 
     # A Classic Quiz's questions file (#996): edited, or sent while the quiz was
     # published and students don't have it yet (7c)
