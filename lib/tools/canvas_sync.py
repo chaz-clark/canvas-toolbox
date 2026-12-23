@@ -2808,6 +2808,7 @@ def _follow_renamed_modules(modules: list, prior_slugs: dict) -> dict:
         progress = False
         for item in list(waiting):
             mod, was, new = item
+            assert was is not None  # filtered above: prior slug is known
             pairs = [(root / was, root / new) for root in (COURSE_DIR, COURSE_SRC_DIR)
                      if (root / was).is_dir()]
             if any(dst.exists() for _src, dst in pairs):
@@ -3589,7 +3590,7 @@ def _push_module_title(entry: dict, overwrite: list, used: set, run: dict,
     for m in ctx["modules"]:
         if m.get("id") == entry.get("canvas_id"):
             m["name"] = want
-    _follow_prerequisite_rename(ctx.get("entries") or [], was, want)
+    _follow_prerequisite_rename(ctx.get("entries") or [], was or "", want)
     print(f'    Done: Canvas shows the module as "{want}".')
     return True
 
@@ -3599,7 +3600,8 @@ def _rename_order(entries: list, wants: dict) -> list:
     one goes first, so a chain (Week 2 to Week 3, Week 1 to Week 2) never meets a
     title still in use. Modules swapping titles keep their order; the second is then
     refused as another module's title."""
-    order, left = [], list(entries)
+    order: list = []
+    left = list(entries)
     while left:
         free = [e for e in left if not any(
             o is not e and wants[id(e)] == o.get("title") for o in left)]
