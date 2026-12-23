@@ -279,8 +279,11 @@ def activity_screening_group(last_activity, screening_cutoff) -> str:
 
 def keyed_enrollment_row(enrollment: dict) -> dict | None:
     """Keep only identifier and enrollment state; drop all grade fields."""
+    raw_user_id = enrollment.get("user_id")
+    if raw_user_id is None:
+        return None
     try:
-        user_id = int(enrollment.get("user_id"))
+        user_id = int(raw_user_id)
     except (TypeError, ValueError):
         return None
     return {
