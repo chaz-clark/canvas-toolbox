@@ -1,4 +1,4 @@
-# ADR-003: One approval for an exact course-content plan
+# ADR-004: One approval for an exact course-content plan
 
 **Status:** accepted
 **Date:** 2026-12-23
@@ -15,9 +15,9 @@ non-quiz course-content operations.
 ## Decision
 
 - If the instructor has no plan, the agent asks focused planning questions and offers
-  recommendations. It presents the course, targets, changes, expected outcomes, order,
-  validation, read-back checks, door, and blast radius together before asking for one
-  approval.
+  recommendations. It presents the course, exact actions and targets, dependencies,
+  expected before/after state, validation, read-back checks, door, and blast radius
+  together before asking for one approval.
 - `canvas_change_plan.py` accepts a YAML plan bound to the active course ID. The agent
   previews the whole plan and its SHA-256, then applies only when the instructor has
   approved and the same hash is supplied.

@@ -104,6 +104,8 @@ blast_radius: Course content in the Master course.
 operations:
   - id: week-1-quiz
     summary: Limit the Week 1 quiz to the intended audience
+    action: Remove Everyone and assign only Section 456 to Week 1 Quiz
+    depends_on: []
     tool: quiz_assign_to.py
     args: [--title, Week 1 Quiz, --section-id, "456", --apply]
     target: Week 1 Quiz, Section 456
@@ -113,8 +115,9 @@ operations:
     verify: Read the quiz assignments back from Canvas
 ```
 
-Preview the plan, show its complete details, then after the instructor's yes run the
-plan with the previewed SHA-256. The runner accepts only Canvas content writers listed
+Preview the plan, show its complete details and plain-language actions, then after the
+instructor's yes run the plan with the previewed SHA-256. Each dependency must refer to
+an earlier operation. The runner accepts only Canvas content writers listed
 in the Course Design package, runs them in order, and stops at the first failure. Each
 writer keeps its course guard and validation; report the outcome of every attempted
 step and mark later steps not tried. Never retry an uncertain write before reading

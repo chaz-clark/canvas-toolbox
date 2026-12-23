@@ -28,18 +28,24 @@ def plan_file(tmp_path, monkeypatch):
         "blast_radius": "Course content in the Master course.",
         "operations": [
             {"id": "quiz", "summary": "Update quiz assignments", "tool": "quiz_assign_to.py",
+             "action": "Clear all current quiz assignments so nobody is assigned.",
+             "depends_on": [],
              "args": ["--title", "Week 1 Quiz", "--clear", "--apply"],
              "target": "Week 1 Quiz", "before": "The quiz is assigned to Everyone.",
              "expected": "Only the intended audience can access it.",
              "validate": "Confirm the account supports differentiated assignments.",
              "verify": "Read the quiz assignments back."},
             {"id": "content", "summary": "Update course files", "tool": "canvas_sync.py",
+             "action": "Update Canvas with all reviewed Week 1 file changes.",
+             "depends_on": ["quiz"],
              "args": ["--update", "week-1"], "target": "Week 1 items",
              "before": "The local items differ from Canvas.",
              "expected": "The local changes appear in Canvas.",
              "validate": "Confirm the selected files are safe to update.",
              "verify": "Read each changed item back from Canvas."},
             {"id": "dates", "summary": "Update assignment dates", "tool": "assign_to_dates.py",
+             "action": "Set the Until date to January 12, 2027 for every matching assignment.",
+             "depends_on": ["content"],
              "args": ["--title-prefix", "Week 1", "--until", "2027-01-12", "--apply"],
              "target": "Week 1 assignments", "before": "Assignments have the earlier date.",
              "expected": "The intended date is set.",
@@ -59,6 +65,8 @@ def test_preview_displays_plan_and_hash_without_running_writes(plan_file, capsys
     digest = hashlib.sha256(plan_file.read_bytes()).hexdigest()
     assert digest in out
     assert "Week 1 Quiz" in out and "Week 1 items" in out
+    assert "Clear all current quiz assignments" in out
+    assert "Depends on: content" in out
     assert "Preview only" in out
 
 
@@ -103,6 +111,14 @@ def test_plan_rejects_a_writer_outside_course_design(plan_file):
 def test_plan_is_bound_to_the_course_folder(plan_file, monkeypatch):
     monkeypatch.setenv("CANVAS_COURSE_ID", "5678")
     with pytest.raises(ValueError, match="must match this course folder"):
+        plan._read_plan(plan_file)
+
+
+def test_plan_rejects_a_dependency_that_is_not_an_earlier_operation(plan_file):
+    data = yaml.safe_load(plan_file.read_text(encoding="utf-8"))
+    data["operations"][0]["depends_on"] = ["content"]
+    plan_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="earlier operation"):
         plan._read_plan(plan_file)
 
 

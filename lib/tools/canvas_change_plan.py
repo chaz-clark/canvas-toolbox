@@ -35,8 +35,8 @@ except ImportError:  # pragma: no cover - installed toolkit always has the loade
 
 TOOL_DIR = Path(__file__).resolve().parent
 PLAN_KEYS = {"version", "title", "course_id", "door", "blast_radius", "operations"}
-OPERATION_KEYS = {"id", "summary", "tool", "args", "target", "before", "expected",
-                  "validate", "verify"}
+OPERATION_KEYS = {"id", "summary", "action", "depends_on", "tool", "args", "target",
+                  "before", "expected", "validate", "verify"}
 
 
 def _course_root() -> Path:
@@ -78,11 +78,20 @@ def _read_plan(path: Path, expected_hash: str | None = None) -> tuple[dict[str, 
             raise ValueError(f"Operation {index} must contain exactly: "
                              f"{', '.join(sorted(OPERATION_KEYS))}.")
         if not all(isinstance(operation[key], str) and operation[key].strip()
-                   for key in ("id", "summary", "target", "before", "expected", "validate", "verify")):
-            raise ValueError(f"Operation {index} needs non-empty id, summary, target, before, "
-                             "expected, validate, and verify text.")
+                   for key in ("id", "summary", "action", "target", "before", "expected",
+                               "validate", "verify")):
+            raise ValueError(f"Operation {index} needs non-empty id, summary, action, target, "
+                             "before, expected, validate, and verify text.")
+        dependencies = operation["depends_on"]
+        if not isinstance(dependencies, list) or not all(isinstance(item, str)
+                                                         for item in dependencies):
+            raise ValueError(f"Operation {operation['id']} needs a list of dependency IDs.")
         if operation["id"] in ids:
             raise ValueError(f"Operation id is repeated: {operation['id']}.")
+        if operation["id"] in dependencies:
+            raise ValueError(f"Operation {operation['id']} cannot depend on itself.")
+        if any(dependency not in ids for dependency in dependencies):
+            raise ValueError(f"Operation {operation['id']} may depend only on an earlier operation.")
         ids.add(operation["id"])
         tool = operation["tool"]
         args = operation["args"]
@@ -119,7 +128,10 @@ def _show_plan(data: dict[str, Any], digest: str) -> None:
     print(f"SHA-256: {digest}")
     for index, operation in enumerate(data["operations"], start=1):
         print(f"\n{index}. {operation['summary']} [{operation['id']}]")
+        print(f"   Action: {operation['action']}")
         print(f"   Target: {operation['target']}")
+        depends = ", ".join(operation["depends_on"]) or "none"
+        print(f"   Depends on: {depends}")
         print(f"   Before: {operation['before']}")
         print(f"   Expected: {operation['expected']}")
         print(f"   Validate: {operation['validate']}")
