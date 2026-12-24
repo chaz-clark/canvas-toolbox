@@ -69,11 +69,14 @@ student's card says Jan 10, is the mistake this rule exists for.
 finished, a step of the plan done), run `update_reminder.py --check`; at the start of a
 session, `update_reminder.py --session-start`, which asks again about changes an earlier
 "not yet" left waiting. If course changes are waiting that the instructor hasn't been
-asked about, it prints the question to ask, naming the items and the course; ask it,
-and follow its note for the answer ("not yet" quiets it until more changes arrive;
-"stop reminding me" turns it off for this course, and "remind me again" is
-`update_reminder.py --on`). It covers what an update would send: changed items and the
-course's home page, syllabus, dates and late policy, not a new page with no item in
+asked about, it prints the question to ask, naming the items and the course; ask it
+in one plain sentence that a plain yes answers (never a menu of answers to type back),
+and follow its note for the answer (not yet quiets it until more changes arrive;
+no more reminders turns it off for this course, and "remind me again" is
+`update_reminder.py --on`). When you ask the instructor in your own words whether to
+update Canvas with waiting changes, run `update_reminder.py --asked` too, so the
+end-of-turn reminder doesn't ask them a second time. It covers what an update would
+send: changed items and the course's home page, syllabus, dates and late policy, not a new page with no item in
 Canvas yet or a deleted file (`--status` lists those; mention them yourself). It never
 updates Canvas itself: a yes runs the update the usual way.
 

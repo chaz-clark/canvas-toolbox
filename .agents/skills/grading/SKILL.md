@@ -22,6 +22,10 @@ installed by the toolkit update, an invalid local-only pattern). A course instal
 has already done this once; re-running is safe. Only when it prints "Ready to grade"
 ask which assignment and continue below.
 
+If the instructor names one student (a Canvas user ID or de-id code), fetch as usual,
+then run `deid_lookup.py --user-id <id> --challenge-dir grading/<name>` to get that
+student's de-identified copies (#1017). Never ask the instructor for de-id keys.
+
 ## How grading runs — you are the grader, on the instructor's subscription
 
 Toolkit grading is done by **the agent in this session** (desktop app or an IDE
@@ -377,6 +381,14 @@ grader_standing.py --csv standing.csv --assignment-id <id> --update --yes   # we
   copy lists, under each question, the de-id key of each file to read with it; a file
   type no format adapter reads, or one Canvas wouldn't give, is named there for the
   instructor to open in SpeedGrader. A New Quiz's files can't be downloaded.
+- **Grading one student the instructor names (#1017).** They give a Canvas user ID or
+  de-id code; run `deid_lookup.py --user-id <id> --challenge-dir grading/<name>` (or
+  `--code <code>`). It reads the keymap for you and prints only that student's de-id
+  keys and the path of each de-identified copy, so grade those files. **Never ask the
+  instructor for de-id keys**: they never see them. A copy marked `set aside` waits for
+  the instructor's check; don't open it. No copy means they didn't submit, or submitted
+  after the last fetch (fetch again); on a group assignment, the group's work is under
+  the member who submitted it.
 - **Re-identify by KEY, never by sort order.** `grader_reidentify.py` maps
   `key → user_id` via `.keymap.json`, and is duplicate-aware (`user_id → [keys]`) —
   one student legitimately has many keys across submission batches. Positional /
@@ -511,6 +523,7 @@ grade displays as a letter is refused with the reason, and nothing changes.
 | Correct already-graded grades to exact values (up or down) | `grader_correct.py --csv <f> --assignment-id <id>` (preview) → `--update --allow-change` |
 | Stop an assignment grading from its out-of-date rubric (board card added) | `rubric_grading_off.py --assignment-id <id>` (preview) → `--apply` |
 | Bring an assignment's Canvas rubric into `RUBRIC.md` | `grader_rubric_fetch.py --assignment-id <id> --challenge-dir grading/<name>` (preview) → `--apply` |
+| Find one student's de-identified copies (the instructor gives a user ID or code) | `deid_lookup.py --user-id <id> --challenge-dir grading/<name>` (or `--code <code>`) |
 | Rebuild the de-id master | `build_deid_master.py --force` |
 | Mirror the live gradebook locally (feeds standing/reconcile) | `grader_fetch_gradebook.py` |
 | Clear an auto-scored quiz (Classic or New) stuck on a 0-point manual question | `grader_quiz_clear_pending.py --assignment-id <id>` (preview) → `--apply` |

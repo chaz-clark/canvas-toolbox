@@ -12,8 +12,14 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
-## 2.44.1
+## 2.44.3
 - Grading in a course with students (updating grades and comments in Canvas, posting grades) no longer asks for a separate "allow a course with students" approval, including in a Course Section that gets updates from the Blueprint. You still review the grades and approve each update; the AI still stops if the folder points at another course.
+
+## 2.44.2
+- When course changes are waiting for Canvas, the AI now asks you once, in one plain sentence that a plain yes answers, instead of giving you a list of answers to type back. If it already asked you in its own words, the end-of-turn reminder no longer asks a second time.
+
+## 2.44.1
+- When you ask the AI to grade one student's work and give their Canvas user ID, it now finds that student's de-identified copy itself. It no longer asks you for grading keys, which you never see.
 
 ## 2.44.0
 - The toolkit's rules in your course folder's AGENTS.md are shorter, leaving about 2 KB more room for your course's own section before Codex stops reading (in a folder Codex doesn't trust yet, it reads only the first 32 KB). No rule was dropped: detail for one kind of work, like grading or drafting a message to a student, now loads with the matching skill.

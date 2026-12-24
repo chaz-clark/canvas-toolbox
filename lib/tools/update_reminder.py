@@ -16,6 +16,8 @@ the instructor's own hand edits count too.
                     from an earlier one are asked about again, even after "not yet".
                     In Codex, it also says when Codex hasn't trusted the course folder,
                     so the folder's Codex settings, ask rules and hooks are off.
+  --asked           the AI asked the instructor in its own words about updating Canvas:
+                    the end-of-turn hook won't ask again about the changes waiting now
   --not-yet         the instructor said not yet: stay quiet until more changes arrive
   --off/--on  "stop reminding me" for this course, and turning it back on
   --hook      the end-of-turn hook in Claude Code and Codex (#806): if changes are
@@ -119,10 +121,14 @@ def question(session_start: bool = False, now: bool = False,
            f"{'it' if len(items) == 1 else 'them'}?")
     when = ("Ask the instructor now, before ending your turn" if now
             else "At a natural break in the work, ask the instructor")
+    twice = (" If you already asked them about updating Canvas with these this turn, "
+             "don't ask again: end your turn." if now else "")
     return (f"Course changes are waiting for Canvas. {when}:\n  {ask}\n"
-            'On a yes, update Canvas the usual way. On "not yet", run update_reminder.py '
-            '--not-yet (it stays quiet until more changes arrive). On "stop reminding me", '
-            "run update_reminder.py --off (this course only).")
+            "Ask it in one plain sentence that a plain yes answers: no list of answers "
+            f"to choose from or type back.{twice} On a yes, update Canvas the usual way. "
+            "If they'd rather wait, run update_reminder.py --not-yet (it stays quiet until "
+            "more changes arrive); if they want no more reminders, run update_reminder.py "
+            "--off (this course only).")
 
 
 # Codex ignores a course folder's own .codex/ settings, ask rules and hooks until it
@@ -241,7 +247,8 @@ def hook(payload: dict) -> str | None:
 
 
 def _note_asked() -> None:
-    """The AI asked at a natural break: the hook needn't ask about these files again."""
+    """The AI asked, at a natural break (--check) or in its own words (--asked): the hook
+    needn't ask about these files again."""
     state = _state()
     state["asked_files"] = sorted(fp for fp, _, _ in waiting())
     _save(state)
@@ -281,6 +288,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--check", action="store_true", help="print the question to ask, or nothing")
     mode.add_argument("--session-start", action="store_true",
                       help="the same at the start of a session, even after an earlier not yet")
+    mode.add_argument("--asked", action="store_true",
+                      help="you asked the instructor yourself: the hook won't ask again")
     mode.add_argument("--not-yet", action="store_true", help="quiet until more changes arrive")
     mode.add_argument("--off", action="store_true", help="stop reminding for this course")
     mode.add_argument("--on", action="store_true", help="remind again for this course")
@@ -295,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
         if q := question(session_start=args.session_start):
             _note_asked()
             print(q)
+    elif args.asked:
+        _note_asked()
     elif args.not_yet:
         not_yet()
         print("Noted: I won't ask again until more course changes are waiting.")

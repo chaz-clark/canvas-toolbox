@@ -1243,7 +1243,9 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
                 "discipline). It maps de-id codes ↔ names/user_ids; reading it into context "
                 "IS the re-identification the two-zone model prevents. Verify with `wc -l` / "
                 "`ls` only; to check a de-id code or list Canvas user IDs, run "
-                "deid_lookup.py (it never prints a name); for the instructor to see a name, "
+                "deid_lookup.py (it never prints a name); to find one student's de-identified "
+                "copies by user ID, deid_lookup.py --user-id <id> --challenge-dir "
+                "grading/<name>; for the instructor to see a name, "
                 "deid_master_view.py shows the master in a window on their screen. To re-identify, run grader_reidentify.py (it reads the keymap "
                 "internally, never surfacing it) — do NOT reconstruct the map by hand. "
                 f"[matched read `{read_m.group(0).strip()}` + local-only path "
@@ -1313,7 +1315,9 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
             return (
                 "⛔ FERPA local-only file — do not Read it (AGENTS.md → FERPA discipline). "
                 "Trust the tool's summary output; for verification use `wc -l` or `ls`, "
-                "never Read/cat/grep on the name-bearing files."
+                "never Read/cat/grep on the name-bearing files. To find one student's "
+                "de-identified copies by user ID, run deid_lookup.py --user-id <id> "
+                "--challenge-dir grading/<name>."
             )
         return None
 
