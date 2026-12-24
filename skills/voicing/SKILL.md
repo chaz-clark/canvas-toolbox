@@ -28,8 +28,24 @@ place beside a score, a rubric criterion, or a standing. That line is unconditio
 Delivery details in a working file (what you need to locate and confirm
 the right thread before delivering into it) are not student-facing text and may carry
 full names. The test is necessity for navigation, not convenience: if removing it
-wouldn't make the artifact harder to find, it isn't a delivery detail. They live under an
-already-gitignored path. See the constitution's FERPA section for the full rule.
+wouldn't make the artifact harder to find, it isn't a delivery detail. The rule is in
+the constitution's FERPA section; the detail:
+
+- **What they may hold.** Typically the platform's printed name, the thread title and
+  the timestamp. Where those don't uniquely identify a thread, a short excerpt of the
+  post, or another participant's name where that is what disambiguates.
+- **A peer's name is the sharpest case.** The naming convention above bans peer
+  mentions in student-facing text, so admitting one here needs the strictest reading
+  of the test: last resort, when name-plus-timestamp-plus-excerpt still doesn't
+  disambiguate.
+- **Where they live.** Under an already-gitignored path: a per-directory `.gitignore`
+  containing `*`, written when the directory is created, as `build_deid_master.py`
+  already does for `grading/`. Protection that ships with the directory survives edits
+  to the root ignore file; a root rule is only as durable as the next person
+  restructuring it. (A course folder restructuring its ignore file found a blanket
+  grading-directory deny had been the only thing covering three other name-bearing
+  paths, and a replacement line matched nothing because a trailing comment became part
+  of the pattern. Both caught by checking, not by design.)
 
 ## Find the profile — two layers
 

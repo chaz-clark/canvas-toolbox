@@ -125,6 +125,28 @@ check finds that de-identifying again can't remove (a greeting-position name, or
 word split out of an old Canvas download's filename) isn't offered for a redo; the
 name check at download still shows it, for a look locally.
 
+## The course's own local-only files, and the git push check
+
+The constitution's FERPA section holds the rule; this is the detail.
+
+- **`.claude/local_only.txt`** (one regex per line) adds the course's own
+  local-only files. It used to be `.claude/ferpa_zone2.txt`, which is still read;
+  `cb_update` copies it and keeps the old file for older toolkits. The built-in
+  list is Canvas filenames; a course on another LMS has different name-bearing
+  files, and `grade_guardian` enforces only what it knows about. An installed hook
+  covering none of your files is worse than no hook. `cb_update` prints the active
+  pattern count so "present" can't be read as "covered".
+- **A `!` line** lets instructor-authored FILES through a directory pattern
+  (`RUBRIC.md` and `assignment_spec.md` are let through by default); it can never
+  lift the built-in list. How to propose one: the `grading` skill (#374).
+- **The git push check.** `grade_guardian` stops *you* reading these files; it
+  cannot see `git push`. The git push check `cb_update` installs (a `pre-push` hook)
+  reads the same pattern file and checks the commit RANGE: history is what gets
+  published, and a later commit deleting a file doesn't unpublish it. Path checks run by default;
+  content scans (uid→name maps, roster surnames) are opt-in via
+  `.claude/ferpa_scan_content`, because surname matching false-positives on ordinary
+  prose. `cb_update` also reports name-bearing directories git isn't ignoring.
+
 ## Quick command map
 
 | Ask | Command |
