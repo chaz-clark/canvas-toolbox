@@ -220,7 +220,7 @@ def main() -> int:
     add_update_flag(ap, action="store_true",
                     help="Actually send (default: dry-run preview).")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
+                    help="Not needed to grade a course with students (#967); overrides a can't-check refusal only on the instructor's explicit say-so.")
     ap.add_argument("--disclosure", default=None, choices=sorted(DISCLOSURE_TAGS),
                     help="disclosure tag appended to each comment (default: "
                          "$CANVAS_DISCLOSURE_DEFAULT, else 'ai'). Use a -ta kind when a TA "

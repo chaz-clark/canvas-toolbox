@@ -12,8 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.43.6
+- Grading in a course with students (updating grades and comments in Canvas, posting grades) no longer asks for a separate "allow a course with students" approval, including in a Course Section that gets updates from the Blueprint. You still review the grades and approve each update; the AI still stops if the folder points at another course.
+
 ## 2.43.4
-- Updating grades, comments or posting in a course with students no longer asks for a separate "allow a course with students" approval. You still review the grades and approve each update; the AI still stops if the folder points at a course that gets content from a Blueprint or at another course.
+- In Codex, if Codex hasn't trusted your course folder, the AI now tells you at the start of a session. Until you trust the folder in Codex and restart it, Codex ignores the course folder's safeguards: a change to Canvas may run without stopping to ask you, and part of the course's rules is cut off.
 
 ## 2.43.3
 - Updating a quiz or assignment from the course folder no longer assigns it to every student when it was assigned only to the students in its Assign-to cards. If Canvas changes that anyway, the update says Not done for that item.

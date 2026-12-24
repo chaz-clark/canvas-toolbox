@@ -498,7 +498,7 @@ def main() -> int:
     ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
     add_write_flag(ap, "--apply", action="store_true", help="actually post the 0s (else dry-run)")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
+                    help="Not needed to grade a course with students (#967); overrides a can't-check refusal only on the instructor's explicit say-so.")
     ap.add_argument("--blank-answers-zero", action="store_true",
                     help="Classic Quizzes: score 0 the hand-graded questions a named student "
                          "left blank, only when every waiting answer is blank (#930)")

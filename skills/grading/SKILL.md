@@ -162,9 +162,12 @@ only and writes no grades or comments.
 
 **Opt out with `--publish-now`** (no review hold) or `--post` (update grades, then post
 grades immediately) — only when the instructor asks for that. Never add either on your own.
-Grading always happens in a course with students, so updating grades or posting them needs no
-`--allow-enrolled` is needed (#967); a Blueprint child or a course outside this folder is
-still refused.
+Grading always happens in a course with students, so updating grades or posting them never
+needs `--allow-enrolled` (#967), in a Course Section that gets updates from the Blueprint too:
+the course check prints a note naming the course and its student count and goes ahead. It
+still refuses a course outside this folder's settings, a folder holding several courses, a
+read-only reference folder, and a course it can't check with Canvas. Only the last is
+overridden by `--allow-enrolled`, and only on the instructor's explicit say-so.
 
 ## What the code enforces (so the protocol isn't docs-only)
 

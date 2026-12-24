@@ -33,8 +33,8 @@ grade. Guards, in order:
     bug, always — it aborts --update.
   - Big-drop guard: a fall larger than --swing-threshold (the classic symptom of
     a shifted/misaligned CSV) is flagged; --update aborts unless --allow-swings.
-  - canvas_course_guard: a course with students gets a note, not a refusal (#967); a
-    Blueprint child or a course outside this folder is refused.
+  - canvas_course_guard: a course with students (Blueprint-child Course Sections too)
+    gets a note, not a refusal (#967); a course outside this folder is refused.
   - --yes is ALLOWED here (deterministic, instructor-computed, value-only) so the
     weekly run can be automated — this is on the safe side of the HG-5 line, unlike
     grader_push's commented pushes. Without --yes, confirmation demands a TTY
@@ -254,7 +254,7 @@ def main() -> int:
                          "automated runs OR once the instructor has reviewed the "
                          "preview and consents. NO terminal needed.")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
+                    help="Not needed to grade a course with students (#967); overrides a can't-check refusal only on the instructor's explicit say-so.")
     ap.add_argument("--post", action="store_true",
                     help="post grades after updating Canvas if the assignment posts manually")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
@@ -325,7 +325,7 @@ def main() -> int:
         return 0
 
     # canvas_course_guard: a course with students is the normal target for grades
-    # (#967); a Blueprint child or a course outside this folder still refuses.
+    # (#967), Blueprint-child Course Sections too; a course outside this folder refuses.
     guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
                   grading=True)
 

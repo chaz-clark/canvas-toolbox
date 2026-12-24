@@ -1,11 +1,12 @@
 """Grading writers get an advisory, not a refusal, for a course with students (#967).
 
-Grades, comments and posting can only ever go to a course with students, so for
-the grading writers an enrolled course is the expected target. `enforce(...,
-grading=True)` names the course and its student count and goes ahead. A Blueprint
-child, a course outside this folder's .env, and a course the check can't reach
-still refuse. Content writers (canvas_sync, blueprint_sync) keep refusing an
-enrolled course without --allow-enrolled.
+Every grading write goes to a course with students, so for the grading writers
+an enrolled course is the expected target. `enforce(..., grading=True)` names the
+course and its student count and goes ahead. By the instructor's decision that
+includes a Course Section that gets updates from the Blueprint: grades and comments
+stay in that course. A course outside this folder's .env and a course the check
+can't reach still refuse. Content writers (canvas_sync, blueprint_sync) keep
+refusing an enrolled course or a Blueprint child without --allow-enrolled.
 
 No network: requests.get is monkeypatched.
 """
@@ -86,21 +87,67 @@ def test_allow_enrolled_still_accepted_on_a_grading_write(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("students", [0, 7])
-def test_grading_write_to_a_blueprint_child_still_refuses(monkeypatch, capsys, students):
+def test_grading_write_to_a_blueprint_child_goes_ahead_with_an_advisory(
+        monkeypatch, capsys, students):
+    _mock(monkeypatch, total_students=students, subs=[{"id": 1}])
+    enforce(_BASE, _HEADERS, _CID, mode="write", grading=True)  # no exit
+    err = capsys.readouterr().err
+    assert _CID in err and "Fake Section 01" in err
+    assert "Course Section that gets updates from the Blueprint" in err
+    assert "don't spread to other courses" in err
+    if students:
+        assert "7 enrolled students" in err
+    assert "REFUSING" not in err and "S#_COURSE_ID" not in err
+
+
+@pytest.mark.parametrize("students", [0, 7])
+def test_content_write_to_a_blueprint_child_still_refuses(monkeypatch, students):
     _mock(monkeypatch, total_students=students, subs=[{"id": 1}])
     with pytest.raises(SystemExit) as exc:
-        enforce(_BASE, _HEADERS, _CID, mode="write", grading=True)
+        enforce(_BASE, _HEADERS, _CID, mode="write")
     assert exc.value.code == 2
-    err = capsys.readouterr().err
-    assert "REFUSING WRITE" in err
-    assert "S#_COURSE_ID" not in err   # dropped from grading refusals
 
 
-def test_grading_write_the_guard_cannot_check_still_refuses(monkeypatch):
+def test_grading_write_the_guard_cannot_check_still_refuses(monkeypatch, capsys):
     _mock(monkeypatch, course_status=500)
     with pytest.raises(SystemExit) as exc:
         enforce(_BASE, _HEADERS, _CID, mode="write", grading=True)
     assert exc.value.code == 2
+    assert "nothing was changed" in capsys.readouterr().err
+
+
+def test_allow_enrolled_overrides_only_the_cant_check_refusal(monkeypatch, capsys):
+    _mock(monkeypatch, course_status=500)
+    enforce(_BASE, _HEADERS, _CID, mode="write", allow_override=True, grading=True)
+    assert "--allow-enrolled passed" in capsys.readouterr().err
+    with pytest.raises(SystemExit):   # never the folder's course scope
+        enforce(_BASE, _HEADERS, "999999", mode="write", allow_override=True, grading=True)
+
+
+def test_grading_write_from_a_parent_folder_still_refuses(monkeypatch):
+    _mock(monkeypatch, total_students=7)
+    monkeypatch.setattr(guard, "opened_above_courses", lambda: True)
+    with pytest.raises(SystemExit) as exc:
+        enforce(_BASE, _HEADERS, _CID, mode="write", allow_override=True, grading=True)
+    assert exc.value.code == 2
+
+
+def test_grading_write_from_a_reference_folder_still_refuses(monkeypatch, tmp_path):
+    _mock(monkeypatch, total_students=7)
+    monkeypatch.setattr(guard, "_read_only_reference_marker", lambda: tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        enforce(_BASE, _HEADERS, _CID, mode="write", allow_override=True, grading=True)
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("subs", [None, [{"id": 1}]])
+def test_faculty_only_grading_advisory_does_not_call_them_students(monkeypatch, capsys, subs):
+    monkeypatch.setenv("COURSE_AUDIENCE", "faculty")
+    _mock(monkeypatch, total_students=7, subs=subs)
+    enforce(_BASE, _HEADERS, _CID, mode="write", grading=True)
+    err = capsys.readouterr().err
+    assert "7 faculty" in err
+    assert "student" not in err.lower()
 
 
 def test_grading_write_to_a_course_outside_this_folder_still_refuses(monkeypatch):
@@ -156,10 +203,18 @@ def test_every_grading_writer_still_takes_allow_enrolled(tool):
 
 
 @pytest.mark.parametrize("tool", CONTENT_WRITERS)
-def test_content_writers_do_not_use_grading_mode(tool):
-    calls = _write_guard_calls(_TOOLS_DIR / tool)
-    assert calls, f"{tool} has no write-mode course check"
-    assert not any(_passes_grading(c) for c in calls), tool
+def test_content_writers_still_check_the_course(tool):
+    assert _write_guard_calls(_TOOLS_DIR / tool), f"{tool} has no write-mode course check"
+
+
+def test_only_the_grading_writers_use_grading_mode():
+    users = set()
+    for path in sorted(_TOOLS_DIR.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if any(isinstance(n, ast.keyword) and n.arg == "grading"
+               for n in ast.walk(tree)):
+            users.add(path.name)
+    assert users == set(GRADING_WRITERS)
 
 
 def test_grading_preview_of_an_enrolled_course_is_a_plain_advisory(monkeypatch, capsys):

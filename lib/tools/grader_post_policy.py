@@ -37,7 +37,7 @@ SAFETY
   * Dry-run by default; --apply writes. Reads and verifies after every write
     (a 200 from the GraphQL mutation is not proof it landed).
   * canvas_course_guard runs before any write; a course with students is expected
-    (#967), a Blueprint child or a course outside this folder is refused.
+    (#967), Blueprint-child Course Sections too; a course outside this folder is refused.
   * --release is the only student-visible action. If posting fails, nothing else
     changes: the work stays hidden and the hold stays recorded.
   * Prints counts only. No student names, ids or grades ever reach the console,
@@ -493,7 +493,7 @@ def main(argv: list[str] | None = None) -> int:
     add_write_flag(ap, "--apply", action="store_true",
                     help="Write to Canvas. Without this the run is a dry run.")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
+                    help="Not needed to grade a course with students (#967); overrides a can't-check refusal only on the instructor's explicit say-so.")
     ap.add_argument("--state-dir", default=".canvas",
                     help="Where the hold record is kept (default .canvas)")
     args = ap.parse_args(argv)

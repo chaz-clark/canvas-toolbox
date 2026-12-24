@@ -49,8 +49,8 @@ GUARDRAILS (no override on the first three)
      instructor's in-chat click is the attestation. A deprecated disclosure tag in
      any comment file refuses the push (override: --allow-bad-disclosure-tags).
   2. canvas_course_guard checks the course before any write. A course with
-     students is the normal target for grades (#967); a Blueprint child or a
-     course outside this folder is refused.
+     students, Blueprint-child Course Sections included, is the normal target
+     for grades (#967); a course outside this folder is refused.
   3. Per-assignment idempotency. Keys already in the .push_log.md scoped to
      THIS assignment ID are skipped; --force overrides. Multi-output flows
      (one submission → N grades → N Canvas items) don't shadow each other.
@@ -121,7 +121,7 @@ USAGE
   uv run python lib/tools/grader_push.py --challenge-dir grading/kc1 \\
     --assignment-id 12345
 
-  # 4. Push for real
+  # 4. Update grades in Canvas
   uv run python lib/tools/grader_push.py --challenge-dir grading/kc1 \\
     --assignment-id 12345 --update
 
@@ -2037,7 +2037,7 @@ def _main() -> int:
                          "agent shows the review surface in-chat and the instructor "
                          "approves in a reply, then clicks the prompt.")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
+                    help="Not needed to grade a course with students (#967); overrides a can't-check refusal only on the instructor's explicit say-so.")
     ap.add_argument("--test-user", type=int,
                     help="Validate the API path: send ONE sample grade+comment to this user_id "
                          "(e.g. Canvas's Test Student).")

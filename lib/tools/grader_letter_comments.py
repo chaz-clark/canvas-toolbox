@@ -134,7 +134,7 @@ def main() -> int:
                          "are instructor-authored, not AI-drafted): use once the "
                          "instructor has reviewed the previews and consents. NO terminal.")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Not needed to grade a course with students (#967); kept so older commands still work.")
+                    help="Not needed to grade a course with students (#967); overrides a can't-check refusal only on the instructor's explicit say-so.")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     args = ap.parse_args()
     note_old_flag()
