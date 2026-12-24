@@ -212,6 +212,6 @@ def test_size_warning_only_past_codexs_limit(course):
     root, kit = course
     c.ensure_nested_agents_md(root, kit, "9.9.9", apply=True)
     assert c.size_warning(root) is None
-    with open(root / "AGENTS.md", "a") as f:
-        f.write("x" * 5000)
+    with open(root / "AGENTS.md", "a") as f:  # just past the limit, however long the rules are
+        f.write("x" * (c.CODEX_BUDGET_BYTES + 1 - (root / "AGENTS.md").stat().st_size))
     assert "Codex reads only the first 32,768" in c.size_warning(root)

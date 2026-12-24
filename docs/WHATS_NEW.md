@@ -12,8 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
-## 2.43.6
+## 2.44.1
 - Grading in a course with students (updating grades and comments in Canvas, posting grades) no longer asks for a separate "allow a course with students" approval, including in a Course Section that gets updates from the Blueprint. You still review the grades and approve each update; the AI still stops if the folder points at another course.
+
+## 2.44.0
+- The toolkit's rules in your course folder's AGENTS.md are shorter, leaving about 2 KB more room for your course's own section before Codex stops reading (in a folder Codex doesn't trust yet, it reads only the first 32 KB). No rule was dropped: detail for one kind of work, like grading or drafting a message to a student, now loads with the matching skill.
 
 ## 2.43.4
 - In Codex, if Codex hasn't trusted your course folder, the AI now tells you at the start of a session. Until you trust the folder in Codex and restart it, Codex ignores the course folder's safeguards: a change to Canvas may run without stopping to ask you, and part of the course's rules is cut off.
