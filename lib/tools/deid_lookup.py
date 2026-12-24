@@ -207,7 +207,7 @@ def copies_for_user(challenge_dir: Path, user_id: str):
     return out, bad
 
 
-def _copies(args, code: str | None, uid: str | None) -> int:
+def _copies(args, code: str | None, uid: str) -> int:
     """--challenge-dir with --code or --user-id: one student's keys and copies."""
     cd = resolve_challenge_dir(str(args.challenge_dir), verb="looking up copies in")
     status = None  # (code, user_id, withdrawn) from the master, when it was read
@@ -317,9 +317,10 @@ def main(argv=None) -> int:
                       "nothing was looked up.", file=sys.stderr)
                 return 2
         if args.challenge_dir is not None:
-            return _copies(args, code, uid)
+            return _copies(args, code, uid or "")
         if uid is not None or code is not None:
-            found, bad = lookup_user(args.master, uid) if uid else lookup(args.master, code)
+            found, bad = lookup_user(args.master, uid) if uid else lookup(
+                args.master, code or "")
             _warn_bad(bad)
             if found is None:
                 what = f"the user ID {uid}" if uid else f"the code {code}"
