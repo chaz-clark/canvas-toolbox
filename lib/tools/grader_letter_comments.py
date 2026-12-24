@@ -21,8 +21,8 @@ SCOPE — INSTRUCTOR-AUTHORED comments only (the HG-5 line)
 GUARDS
   - Comment-ONLY write (never sends posted_grade) → a grade is never changed.
   - Test Student excluded (#61); unmatched/ambiguous key hard-fails (never comment on
-    the wrong student); dry-run by default; --update to write; --allow-enrolled for your
-    own course (canvas_course_guard).
+    the wrong student); dry-run by default; --update to write; canvas_course_guard checks the
+    course (a course with students is expected, #967).
   - Prints each comment preview so the instructor reviews the actual TEXT before --yes.
 """
 from __future__ import annotations
@@ -134,7 +134,7 @@ def main() -> int:
                          "are instructor-authored, not AI-drafted): use once the "
                          "instructor has reviewed the previews and consents. NO terminal.")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="bypass canvas_course_guard for your own enrolled course")
+                    help="Not needed to grade a course with students (#967); overrides a can't-check refusal only on the instructor's explicit say-so.")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     args = ap.parse_args()
     note_old_flag()
@@ -189,7 +189,8 @@ def main() -> int:
         print("Aborted — re-run with --yes once the instructor confirms the comments.")
         return 1
 
-    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
+                  grading=True)
 
     if decision == "prompt":
         print(f"\nThis posts {len(plan)} instructor comment(s) to the LIVE course {cid}.")

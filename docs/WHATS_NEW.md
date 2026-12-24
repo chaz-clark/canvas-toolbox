@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.44.3
+- Grading in a course with students (updating grades and comments in Canvas, posting grades) no longer asks for a separate "allow a course with students" approval, including in a Course Section that gets updates from the Blueprint. You still review the grades and approve each update; the AI still stops if the folder points at another course.
+
 ## 2.44.2
 - When course changes are waiting for Canvas, the AI now asks you once, in one plain sentence that a plain yes answers, instead of giving you a list of answers to type back. If it already asked you in its own words, the end-of-turn reminder no longer asks a second time.
 

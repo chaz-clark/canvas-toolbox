@@ -245,10 +245,30 @@ def _refused(why: str) -> bool:
     return status == 403 and "rate limit" not in why.lower()
 
 
+def _grading_advisory(verdict: str, reasons: list[str], name: str,
+                      label: str, course_id: str) -> None:
+    """The note a grading write gets instead of a refusal (#967)."""
+    counts = [r for r in reasons if not r.startswith("Blueprint child")]
+    who = "; ".join(counts)
+    if is_faculty_only():
+        who = re.sub(r"enrolled students?\b", "faculty enrolled", who)
+        audience = "the faculty"
+    else:
+        audience = "students"
+    who = who or "no one enrolled yet"
+    if verdict in (BLUEPRINT_CHILD, ENROLLED_AND_BLUEPRINT_CHILD):
+        why = ("It's a Course Section that gets updates from the Blueprint; grades and "
+               "comments stay in this course and don't spread to other courses")
+    else:
+        why = f"Grades and comments go to the course {audience} are enrolled in"
+    print(f"ℹ️  canvas_course_guard: {label} {course_id} ('{name}') — {who}. {why}; "
+          "proceeding.", file=sys.stderr)
+
+
 def enforce(
     base_url: str, headers: dict, course_id: str,
     mode: str, allow_override: bool = False, label: str = "course",
-    per_student: bool = False,
+    per_student: bool = False, grading: bool = False,
 ) -> None:
     """Run the guard. On unsafe + mode='write' + not allow_override -> exit 2.
     On unsafe + mode='read' -> advisory warning, continue.
@@ -260,7 +280,14 @@ def enforce(
     accommodation, marking work Excused, a submission on their behalf, #475). A
     course with students enrolled is that write's normal target, so an enrolled
     course or a Blueprint-child Course Section gets an advisory naming the course,
-    not a refusal. The folder and session-scope checks still refuse."""
+    not a refusal. The folder and session-scope checks still refuse.
+
+    grading=True is for the grading writers (grades, comments, posting, #967). Every
+    grading write goes to a course with students, so an enrolled course, and (by the
+    instructor's decision) a Blueprint-child Course Section, gets an advisory naming
+    it and its student count, not a refusal: grades and comments stay in that course.
+    The folder, reference and session-scope checks still refuse, and so does a check
+    that can't reach Canvas, which --allow-enrolled alone overrides."""
     if mode not in ("read", "write"):
         raise ValueError(f"mode must be 'read' or 'write', got {mode!r}")
 
@@ -318,6 +345,10 @@ def enforce(
         print(f"ℹ️  canvas_course_guard: {label} {course_id} ('{name}') — "
               f"{reason_str}. Students cannot see this course yet; proceeding.",
               file=sys.stderr)
+        return
+
+    if grading:
+        _grading_advisory(verdict, reasons, name, label, course_id)
         return
 
     header = (f"⚠️  canvas_course_guard: {label} {course_id} ('{name}') "

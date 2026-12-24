@@ -636,7 +636,7 @@ The review gate is the **core human-in-the-middle promise** — non-negotiable i
 
 ### Where the canvas_course_guard fits
 
-The toolkit's [`canvas_course_guard.py`](../../tools/canvas_course_guard.py) blocks writes to enrolled courses. The push pipeline integrates with the guard via `--allow-enrolled` (or whatever the canonical flag is when the push lands in `lib/tools/`). Live-course writes that don't pass the guard refuse the operation; the operator's intent has to be explicit. This is the toolkit's standing safety bar — the grader inherits it for free.
+The toolkit's [`canvas_course_guard.py`](../../tools/canvas_course_guard.py) blocks content writes to enrolled courses. Every grading write goes to a course with students, so the grading writers call it with `grading=True` (#967): an enrolled course, or a Course Section that gets updates from the Blueprint, gets a note naming it and its student count, while a course outside this folder's `.env`, a folder holding several courses, a read-only reference folder, or a course the check can't reach is still refused. The review gate and the instructor's approval of each update are the human checks for grading.
 
 ---
 
