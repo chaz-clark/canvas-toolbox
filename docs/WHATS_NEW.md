@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.44.4
+- Plus 1 behind-the-scenes change.
+
 ## 2.44.3
 - Grading in a course with students (updating grades and comments in Canvas, posting grades) no longer asks for a separate "allow a course with students" approval, including in a Course Section that gets updates from the Blueprint. You still review the grades and approve each update; the AI still stops if the folder points at another course.
 
