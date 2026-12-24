@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.44.1
+- When you ask the AI to grade one student's work and give their Canvas user ID, it now finds that student's de-identified copy itself. It no longer asks you for grading keys, which you never see.
+
 ## 2.44.0
 - The toolkit's rules in your course folder's AGENTS.md are shorter, leaving about 2 KB more room for your course's own section before Codex stops reading (in a folder Codex doesn't trust yet, it reads only the first 32 KB). No rule was dropped: detail for one kind of work, like grading or drafting a message to a student, now loads with the matching skill.
 

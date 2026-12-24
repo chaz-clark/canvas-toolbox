@@ -47,9 +47,17 @@ name is listed, and removes that name everywhere else in the file.
 ## Checking a code or the Canvas user IDs
 
 `deid_lookup.py --code S-68BC40` says whether a code is in the master, and prints its
-`user_id` and `withdrawn` status. `deid_lookup.py --all-ids` prints every student's
-`user_id` and `withdrawn` status. Neither ever prints a name, whatever the file holds,
-so use it instead of any shell command on the master.
+`user_id` and `withdrawn` status; `--user-id 900003` does the same from a Canvas user
+ID. `deid_lookup.py --all-ids` prints every student's `user_id` and `withdrawn` status.
+None ever prints a name, whatever the file holds, so use it instead of any shell
+command on the master.
+
+**One student's de-identified copies (#1017).** Add `--challenge-dir grading/<name>`
+to `--user-id` or `--code`: it reads that assignment's keymap and prints only that
+student's de-id keys, each with the path of its de-identified copy (`set aside` for one
+waiting in the set-aside folder, which you don't open). Never a name, a raw filename or
+another student's key. Use it whenever the instructor names one student to grade;
+never ask them for keys.
 
 ## Showing the instructor who a code belongs to
 
@@ -146,6 +154,7 @@ The constitution's FERPA section holds the rule; this is the detail.
 | "Rebuild the de-id master / student list" | `build_deid_master.py --force` |
 | "Does this code exist? Whose user id is it? Did they withdraw?" | `deid_lookup.py --code S-XXXXXX` |
 | "List the Canvas user IDs (and whose enrollment is inactive)" | `deid_lookup.py --all-ids` |
+| "Grade this one student" (the instructor gives a user ID or code) | `deid_lookup.py --user-id <id> --challenge-dir grading/<name>` → their de-id keys and copies |
 | "Who is this code? / What's this student's code?" (the instructor looks) | `deid_master_view.py [--code S-XXXXXX]`, in the background |
 | "De-identify these submissions" | (usually automatic via `grader_fetch.py`) |
 | "Turn the keyed results back into names" | `grader_reidentify.py --challenge-dir grading/<name>` |
@@ -160,7 +169,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | Tool | What it does | How it changes Canvas | Asks first, every time |
 |---|---|---|---|
 | `build_deid_master.py` | Builds the course's de-id master, the local-only file that pairs each student with a de-id code. | doesn't | no |
-| `deid_lookup.py` | Checks a de-id code, or lists the course's Canvas user IDs, from the de-id master, and never shows a name. | doesn't | no |
+| `deid_lookup.py` | Checks a de-id code or Canvas user ID, lists the course's Canvas user IDs, or finds one student's de-identified copies for an assignment, and never shows a name. | doesn't | no |
 | `deid_master_view.py` | Shows the de-id master in a read-only window on the instructor's screen, so they can see who a code belongs to, and prints nothing from it. | doesn't | no |
 | `deid_recheck.py` | Checks every grading folder's de-identified copies after the way names are removed changes, and de-identifies the flagged ones again on the instructor's yes. | doesn't | no |
 | `grader_deidentify_comments.py` | De-identifies the comment threads on submissions before the AI reads them. | doesn't | no |
