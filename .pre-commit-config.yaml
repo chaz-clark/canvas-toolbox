@@ -1,7 +1,7 @@
 # canvas-toolbox pre-commit configuration
 #
 # Runs on every `git commit`. Adopters opt in once with:
-#   uv run pre-commit install
+#   uv run python scripts/install_hooks.py
 # After that, every commit is gated by the hooks below.
 #
 # What runs:
@@ -14,6 +14,7 @@
 #                       stale relative to the manifests (v2, #317 Phase 3).
 #   5. generate-adapters — fails if .agents/skills/ or .claude/skills/ are stale
 #                       relative to canonical root skills/ (v2, #317 Phase 5).
+#   6. mypy-ratchet  — no new type errors in lib/tools/, the same check CI runs (#1036).
 #
 # What does NOT run here (deliberate):
 #   - ruff format     — would reformat ~84 existing files on first run. Deferred
@@ -82,3 +83,10 @@ repos:
         language: system
         pass_filenames: false
         files: '^skills/|^\.agents/skills/|^\.claude/skills/'
+
+      - id: mypy-ratchet
+        name: mypy-ratchet (no new type errors)
+        entry: uv run --group dev python scripts/mypy_ratchet.py
+        language: system
+        pass_filenames: false
+        files: '^(lib/tools/.*\.py|lib/mypy-baseline\.txt|scripts/mypy_ratchet\.py)$'

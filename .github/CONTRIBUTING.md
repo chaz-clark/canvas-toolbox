@@ -72,7 +72,7 @@ cd canvas-toolbox
 git checkout -b feat/<short-description>
 
 # 3. Make changes; commit; push
-# (the pre-commit hooks run ruff + actionlint + shellcheck on your changes)
+# (the pre-commit hooks check your changes; see below)
 git add ... && git commit -m "..."
 git push origin feat/<short-description>
 
@@ -82,14 +82,17 @@ gh pr create --base main --title "..." --body "..."
 
 ### Pre-commit hooks (required)
 
-After cloning (and in each new worktree), install the developer tools and the
-pre-commit hooks once. Instructors' setup leaves the developer tools out
+After cloning, install the developer tools and the pre-commit hooks once. Instructors' setup leaves the developer tools out
 (`default-groups = []` in `pyproject.toml`), so they need asking for:
 
 ```bash
 uv sync --group dev
-uv run pre-commit install
+uv run python scripts/install_hooks.py
 ```
+
+Every worktree shares that one hook, so a new worktree needs only
+`uv sync --group dev`. Don't run pre-commit's own `install` command: it ties the
+shared hook to one checkout's `.venv`, and commits everywhere fail once that's gone.
 
 They run automatically on every `git commit`:
 
@@ -97,6 +100,8 @@ They run automatically on every `git commit`:
   `pyproject.toml` for the rule set)
 - **actionlint** — `.github/workflows/*.yml` syntax + action issues
 - **shellcheck** — `scripts/` and `bin/` shell scripts
+- **mypy-ratchet** — no new type errors in `lib/tools/`, the same check CI runs
+  (`uv run python scripts/mypy_ratchet.py`)
 
 To run them manually against the whole tree:
 
