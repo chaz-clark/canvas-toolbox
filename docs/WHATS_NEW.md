@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.44.2
+- When course changes are waiting for Canvas, the AI now asks you once, in one plain sentence that a plain yes answers, instead of giving you a list of answers to type back. If it already asked you in its own words, the end-of-turn reminder no longer asks a second time.
+
 ## 2.44.1
 - When you ask the AI to grade one student's work and give their Canvas user ID, it now finds that student's de-identified copy itself. It no longer asks you for grading keys, which you never see.
 
