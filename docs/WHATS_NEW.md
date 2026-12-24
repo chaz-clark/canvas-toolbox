@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.44.1
+- When course changes are waiting for Canvas, the AI now asks you once, in one plain sentence that a plain yes answers, instead of giving you a list of answers to type back. If it already asked you in its own words, the end-of-turn reminder no longer asks a second time.
+
 ## 2.44.0
 - The toolkit's rules in your course folder's AGENTS.md are shorter, leaving about 2 KB more room for your course's own section before Codex stops reading (in a folder Codex doesn't trust yet, it reads only the first 32 KB). No rule was dropped: detail for one kind of work, like grading or drafting a message to a student, now loads with the matching skill.
 
