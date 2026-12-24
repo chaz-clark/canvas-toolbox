@@ -34,7 +34,7 @@ WHAT IT DOES — 14 idempotent steps
   6. `uv run playwright install chromium` (~92 MB; used by
      grader_follow_share_url for ChatGPT/Gemini share URLs). Maintainer only:
      for an instructor it downloads the first time a task needs it (#692)
-  7. `uv run pre-commit install` (ruff + actionlint on every commit).
+  7. `scripts/install_hooks.py` (the checks before every commit to the toolkit).
      Maintainer only (#692)
   8. Canvas API smoke test — `GET /api/v1/users/self` (read-only; confirms
      token works + reports authenticated user's name)
@@ -810,7 +810,7 @@ def step_7_pre_commit(*, auto_yes: bool, check_only: bool, mode: str = "maintain
         print("Step 7/14: ✓ pre-commit hook already installed — skipping.")
         return True
     if check_only:
-        print("Step 7/14: would run `uv run pre-commit install` from the repo root.")
+        print("Step 7/14: would run `uv run python scripts/install_hooks.py` from the repo root.")
         return True
     if not prompt_y_n(
         "Step 7/14: pre-commit hook not installed. Install it (ruff + actionlint "
@@ -819,7 +819,7 @@ def step_7_pre_commit(*, auto_yes: bool, check_only: bool, mode: str = "maintain
     ):
         print("  ⚠ Skipped.")
         return True  # non-fatal
-    if not run_subprocess(["uv", "run", "pre-commit", "install"],
+    if not run_subprocess(["uv", "run", "python", "scripts/install_hooks.py"],
                           cwd=REPO_ROOT, timeout=60):
         return False
     print("  ✓ pre-commit hook installed.")
