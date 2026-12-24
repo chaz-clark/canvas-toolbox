@@ -66,7 +66,8 @@ def _run(capsys, *argv):
 
 
 def _copy(cd: Path, key: str) -> str:
-    return str(cd / "submissions_deid" / f"{key}.md")
+    # --challenge-dir goes through resolve_challenge_dir (#44), so paths are absolute.
+    return str(cd.resolve() / "submissions_deid" / f"{key}.md")
 
 
 def test_user_id_gives_that_students_keys_and_copies(tmp_path, capsys):
@@ -176,7 +177,7 @@ def test_unreadable_keymap_is_refused_without_its_content(tmp_path, capsys, text
     code, out, err = _run(capsys, "--user-id", "900003", "--challenge-dir", cd,
                           "--master", m)
     assert code == 2 and out == ""
-    assert "key map" in err
+    assert "keymap" in err
 
 
 def test_a_key_not_shaped_like_one_is_never_printed(tmp_path, capsys):
@@ -227,3 +228,42 @@ def test_challenge_dir_does_not_go_with_all_ids(tmp_path, capsys):
 def test_grade_guardian_lets_the_lookup_run(cmd):
     from grade_guardian import evaluate
     assert evaluate("Bash", {"command": cmd}) is None
+
+
+@pytest.mark.parametrize("uid", ["９００００３", "9" * 5000])
+def test_user_id_must_be_ascii_digits_of_sane_length(tmp_path, capsys, uid):
+    """Full-width digits pass \\d, and int() of a 5000-digit string raises."""
+    m, cd = _course(tmp_path)
+    code, out, err = _run(capsys, "--user-id", uid, "--challenge-dir", cd, "--master", m)
+    assert code == 2 and out == "" and "isn't a Canvas user ID" in err
+
+
+@pytest.mark.parametrize("bad_key", [
+    "ZzfakeAnn-ABC123",                  # name-shaped, hex suffix, not key_for's hash
+    KEY["own"] + "\n",                   # a real key with a trailing newline
+    "KC1-" + "0" * 6,                    # the right prefix, the wrong hash
+])
+def test_only_keys_the_adapters_made_are_printed(tmp_path, capsys, bad_key):
+    m, cd = _course(tmp_path, keymap={bad_key: RAW["own"],
+                                      KEY["comment"]: RAW["comment"]})
+    (cd / "submissions_deid" / "ZzfakeAnn-ABC123.md").write_text("x", encoding="utf-8")
+    code, out, err = _run(capsys, "--user-id", "900003", "--challenge-dir", cd,
+                          "--master", m)
+    assert code == 0
+    assert out == f"key,deid_copy\n{KEY['comment']},{_copy(cd, KEY['comment'])}\n"
+    assert "ZzfakeAnn" not in out + err and "1 entry" in err
+
+
+def test_a_challenge_dir_inside_the_toolkit_is_refused(tmp_path, capsys):
+    m, _ = _course(tmp_path)
+    inside = Path(deid_lookup.__file__).resolve().parents[2] / "grading" / "kc1"
+    with pytest.raises(SystemExit) as e:
+        deid_lookup.main(["--user-id", "900003", "--challenge-dir", str(inside),
+                          "--master", str(m)])
+    assert e.value.code == 7
+
+
+def test_grade_guardian_read_denial_points_to_the_lookup():
+    from grade_guardian import evaluate
+    msg = evaluate("Read", {"file_path": "grading/kc1/.keymap.json"})
+    assert msg and "deid_lookup.py --user-id" in msg and "--challenge-dir" in msg

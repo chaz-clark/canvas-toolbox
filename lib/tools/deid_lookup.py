@@ -68,18 +68,19 @@ import sys
 from pathlib import Path
 
 from __toolbox_version__ import __version__
+from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
 
 _DEFAULT_MASTER = Path("grading/.deid_master.csv")
-_DIGITS = re.compile(r"^\d+$")
+_DIGITS = re.compile(r"[0-9]{1,20}")  # ASCII digits only; int() stays small
 # build_deid_master: {prefix}{first N hex chars of sha256(user_id), uppercased}.
 _CODE = re.compile(r"^[A-Z0-9]{1,10}-?[0-9A-F]{4,16}$")
 _NEEDED = ("deid_code", "user_id")
 # A de-id key as the de-id adapters write it: key_for() → {PREFIX}-{6 hex, uppercased}.
-_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}-[0-9A-F]{6}$")
+_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}-[0-9A-F]{6}")  # used with fullmatch
 
 
 class MasterError(Exception):
-    """The master or a key map can't be read safely. The message never holds a row."""
+    """The master or a keymap can't be read safely. The message never holds a row."""
 
 
 def _rows(master: Path):
@@ -116,7 +117,7 @@ def _rows(master: Path):
                     continue
                 code = row["deid_code"].strip().upper()
                 uid = row["user_id"].strip()
-                if not _CODE.match(code) or not _DIGITS.match(uid):
+                if not _CODE.match(code) or not _DIGITS.fullmatch(uid):
                     yield None
                     continue
                 w = row["withdrawn"].strip() if has_withdrawn else ""
@@ -163,7 +164,11 @@ def lookup_user(master: Path, user_id: str):
 
 def copies_for_user(challenge_dir: Path, user_id: str):
     """[(key, deid_copy)] for one student in one grading folder, and the count of that
-    student's entries whose key isn't shaped like one (never shown).
+    student's entries whose key isn't one the de-id adapters made (never shown).
+
+    A key is shown only when it is shaped like one AND its hash is the hash of its own
+    raw filename (key_for, the adapters' one source of keys). The shape alone can't
+    tell a real key from a name-shaped one like `ZzfakeAnn-ABC123`; the hash can.
 
     Reads the folder's keymap (local only). Only keys are returned, and only the ones
     whose raw filename carries this user ID; a raw filename never leaves this function.
@@ -173,7 +178,7 @@ def copies_for_user(challenge_dir: Path, user_id: str):
     mapfile = challenge_dir / ".keymap.json"
     if not mapfile.is_file():
         raise MasterError(
-            f"{challenge_dir} has no de-identified copies yet (no key map). Bring the "
+            f"{challenge_dir} has no de-identified copies yet (no keymap). Bring the "
             "submissions in with grader_fetch.py first.")
     try:
         data = json.loads(mapfile.read_text(encoding="utf-8"))
@@ -182,15 +187,16 @@ def copies_for_user(challenge_dir: Path, user_id: str):
     keymap = data.get("map") if isinstance(data, dict) else None
     if not isinstance(keymap, dict):
         raise MasterError(
-            f"The key map in {challenge_dir} isn't readable, so nothing was looked up. "
+            f"The keymap in {challenge_dir} isn't readable, so nothing was looked up. "
             "Bring the submissions in again with grader_fetch.py.")
     # The same user ID rule re-identification uses, so the two never disagree.
     from grader_reidentify import build_user_to_keys
+    from grader_deidentify_databricks import key_for
     keymap = {k: v for k, v in keymap.items() if isinstance(k, str) and isinstance(v, str)}
     deid = challenge_dir / "submissions_deid"
     out, bad = [], 0
     for key in build_user_to_keys(keymap).get(int(user_id), []):
-        if not _KEY.match(key):
+        if not _KEY.fullmatch(key) or key != key_for(keymap[key], key[:-7]):
             bad += 1
         elif (deid / f"{key}.md").is_file():
             out.append((key, str(deid / f"{key}.md")))
@@ -203,7 +209,7 @@ def copies_for_user(challenge_dir: Path, user_id: str):
 
 def _copies(args, code: str | None, uid: str | None) -> int:
     """--challenge-dir with --code or --user-id: one student's keys and copies."""
-    cd = args.challenge_dir
+    cd = resolve_challenge_dir(str(args.challenge_dir), verb="looking up copies in")
     status = None  # (code, user_id, withdrawn) from the master, when it was read
     if code is not None:
         status, bad = lookup(args.master, code)
@@ -226,8 +232,8 @@ def _copies(args, code: str | None, uid: str | None) -> int:
     note = (" Canvas shows their enrollment is inactive: check with the instructor "
             "before grading.") if inactive else ""
     if bad_keys:
-        print(f"{bad_keys} entry(ies) of the key map for this student don't look like "
-              "de-id keys and weren't shown. Bring the submissions in again with "
+        print(f"{bad_keys} entry(ies) of the keymap for this student aren't de-id keys "
+              "the toolkit made, and weren't shown. Bring the submissions in again with "
               "grader_fetch.py.", file=sys.stderr)
     if not copies:
         if status is None and args.master.exists():
@@ -306,7 +312,7 @@ def main(argv=None) -> int:
                 return 2
         if args.user_id is not None:
             uid = args.user_id.strip()
-            if not _DIGITS.match(uid):
+            if not _DIGITS.fullmatch(uid):
                 print("That isn't a Canvas user ID (digits only, like 900003), so "
                       "nothing was looked up.", file=sys.stderr)
                 return 2

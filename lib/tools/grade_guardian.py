@@ -1315,7 +1315,9 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
             return (
                 "⛔ FERPA local-only file — do not Read it (AGENTS.md → FERPA discipline). "
                 "Trust the tool's summary output; for verification use `wc -l` or `ls`, "
-                "never Read/cat/grep on the name-bearing files."
+                "never Read/cat/grep on the name-bearing files. To find one student's "
+                "de-identified copies by user ID, run deid_lookup.py --user-id <id> "
+                "--challenge-dir grading/<name>."
             )
         return None
 

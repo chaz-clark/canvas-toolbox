@@ -22,6 +22,10 @@ installed by the toolkit update, an invalid local-only pattern). A course instal
 has already done this once; re-running is safe. Only when it prints "Ready to grade"
 ask which assignment and continue below.
 
+If the instructor names one student (a Canvas user ID or de-id code), fetch as usual,
+then run `deid_lookup.py --user-id <id> --challenge-dir grading/<name>` to get that
+student's de-identified copies (#1017). Never ask the instructor for de-id keys.
+
 ## How grading runs — you are the grader, on the instructor's subscription
 
 Toolkit grading is done by **the agent in this session** (desktop app or an IDE

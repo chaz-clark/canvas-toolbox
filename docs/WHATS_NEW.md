@@ -12,8 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
-## 2.43.4
+## 2.43.5
 - When you ask the AI to grade one student's work and give their Canvas user ID, it now finds that student's de-identified copy itself. It no longer asks you for grading keys, which you never see.
+
+## 2.43.4
+- In Codex, if Codex hasn't trusted your course folder, the AI now tells you at the start of a session. Until you trust the folder in Codex and restart it, Codex ignores the course folder's safeguards: a change to Canvas may run without stopping to ask you, and part of the course's rules is cut off.
 
 ## 2.43.3
 - Updating a quiz or assignment from the course folder no longer assigns it to every student when it was assigned only to the students in its Assign-to cards. If Canvas changes that anyway, the update says Not done for that item.

@@ -13,7 +13,9 @@ the instructor's own hand edits count too.
 
   --check           print the question to ask, or nothing
   --session-start   the same at the start of a session, when changes still waiting
-                    from an earlier one are asked about again, even after "not yet"
+                    from an earlier one are asked about again, even after "not yet".
+                    In Codex, it also says when Codex hasn't trusted the course folder,
+                    so the folder's Codex settings, ask rules and hooks are off.
   --not-yet         the instructor said not yet: stay quiet until more changes arrive
   --off/--on  "stop reminding me" for this course, and turning it back on
   --hook      the end-of-turn hook in Claude Code and Codex (#806): if changes are
@@ -123,6 +125,79 @@ def question(session_start: bool = False, now: bool = False,
             "run update_reminder.py --off (this course only).")
 
 
+# Codex ignores a course folder's own .codex/ settings, ask rules and hooks until it
+# trusts the folder, and tells only its own screen. How it decides, from real runs of
+# codex-cli 0.179 with a throwaway CODEX_HOME: the folder's own entry in Codex's
+# settings wins, trusted or untrusted; without one, the entry for its git repository's
+# main folder decides; a trusted parent outside the repository never counts.
+_CODEX_UNTRUSTED = (
+    "Codex hasn't turned on this course folder's safeguards. Tell the instructor, in "
+    "these plain words, before anything else:\n"
+    "  Codex isn't using this course folder's safeguards yet, so a change to Canvas may run "
+    "without stopping to ask you, and part of the course's rules is cut off. To turn them "
+    "on, trust this folder in Codex, then restart Codex.\n"
+    "Detail, only if they ask: Codex ignores a folder's own settings, ask rules and hooks "
+    "until it trusts the folder. Codex asks whether to trust a folder when it's first "
+    "opened there; if they said no then, Codex keeps that answer in its own settings "
+    "(~/.codex/config.toml, this folder's trust_level) until it's changed to trusted. "
+    "Until it's trusted, describe every change to Canvas in chat and wait for their plain "
+    "yes before running it.")
+
+
+def _repo_main_folder(folder: Path) -> Path | None:
+    """The main folder of the git repository `folder` is in (a worktree's main checkout)."""
+    for d in (folder, *folder.parents):
+        git = d / ".git"
+        if git.is_dir():
+            return d
+        if git.is_file():
+            text = git.read_text(encoding="utf-8").strip()
+            if not text.startswith("gitdir:"):
+                return d
+            gitdir = (d / text[len("gitdir:"):].strip()).resolve()
+            common = gitdir / "commondir"
+            if common.is_file():
+                gitdir = (gitdir / common.read_text(encoding="utf-8").strip()).resolve()
+            return gitdir.parent if gitdir.name == ".git" else d
+    return None
+
+
+def _codex_trusts(folder: Path, env) -> bool | None:
+    """Whether Codex trusts `folder`. No settings file: Codex trusts no folder (False).
+    A settings file that exists but can't be read or understood: None (can't tell)."""
+    try:
+        import tomllib
+    except ImportError:
+        return None
+    home = Path(env["CODEX_HOME"]) if env.get("CODEX_HOME") else Path.home() / ".codex"
+    try:
+        projects = tomllib.loads((home / "config.toml").read_text(encoding="utf-8")).get(
+            "projects", {})
+    except FileNotFoundError:
+        projects = {}
+    except (OSError, ValueError):
+        return None
+    if not isinstance(projects, dict):
+        return None
+    levels = {os.path.normcase(k): v.get("trust_level") for k, v in projects.items()
+              if isinstance(v, dict)}
+    folder = folder.resolve()
+    own = levels.get(os.path.normcase(str(folder)))
+    if own is not None:
+        return own == "trusted"
+    repo = _repo_main_folder(folder)
+    return repo is not None and levels.get(os.path.normcase(str(repo))) == "trusted"
+
+
+def codex_trust_note(root: Path, env=os.environ) -> str | None:
+    """What to tell the instructor when Codex runs in a course folder with toolkit Codex
+    files but hasn't trusted it (no Codex settings file at all counts as not trusted);
+    None otherwise, and whenever it can't tell (settings it can't read or understand)."""
+    if not env.get("CODEX_THREAD_ID") or not Path(root, ".codex").is_dir():
+        return None
+    return _CODEX_UNTRUSTED if _codex_trusts(Path(root), env) is False else None
+
+
 def _course_root(start: str) -> Path | None:
     """The nearest folder at or above `start` holding the course's sync state."""
     here = Path(start).resolve()
@@ -210,6 +285,12 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--off", action="store_true", help="stop reminding for this course")
     mode.add_argument("--on", action="store_true", help="remind again for this course")
     args = ap.parse_args(argv)
+    if args.session_start:
+        try:
+            if note := codex_trust_note(Path.cwd()):
+                print(note)
+        except Exception:  # noqa: BLE001 - a warning never stops the session-start check
+            pass
     if args.check or args.session_start:
         if q := question(session_start=args.session_start):
             _note_asked()
