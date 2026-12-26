@@ -1,10 +1,10 @@
-# (NOT_A_WRITE_ON_ITS_OWN in the test); the rest were here before and are not
-# (and listed in grade_guardian.CANVAS_WRITERS) or added here: a deliberate choice
 # Flags in Canvas-writing tools that are NOT declared write flags, frozen when #585
-# either way.
-# individually re-checked. A NEW flag in one of these tools fails
 # shipped. The ones whose help sounds like writing were checked in each tool's code
+# (NOT_A_WRITE_ON_ITS_OWN in the test); the rest were here before and are not
+# individually re-checked. A NEW flag in one of these tools fails
 # test_tools_declare_write_flags_585 until it is either declared with add_write_flag
+# (and listed in grade_guardian.CANVAS_WRITERS) or added here: a deliberate choice
+# either way.
 apply_sas_accommodations.py --audit-log
 apply_sas_accommodations.py --file
 assign_to_dates.py --allow-enrolled
@@ -26,7 +26,6 @@ blueprint_sync.py --allow-enrolled
 blueprint_sync.py --pull
 blueprint_sync.py --status
 blueprint_sync.py --version
-canvas_change_plan.py --json
 canvas_change_plan.py --sha256
 canvas_quiz_questions.py --allow-enrolled
 canvas_quiz_questions.py --json
@@ -43,8 +42,8 @@ canvas_shell_create.py --title
 canvas_shell_create.py --version
 canvas_sync.py --allow-enrolled
 canvas_sync.py --build
-canvas_sync.py --destination
 canvas_sync.py --discard-local
+canvas_sync.py --destination
 canvas_sync.py --find-file
 canvas_sync.py --folder
 canvas_sync.py --init
@@ -55,8 +54,8 @@ canvas_sync.py --overwrite
 canvas_sync.py --pull
 canvas_sync.py --pull-banks
 canvas_sync.py --pull-file
-canvas_sync.py --pull-files
 canvas_sync.py --pull-reference
+canvas_sync.py --pull-files
 canvas_sync.py --quiet
 canvas_sync.py --rebind
 canvas_sync.py --status
@@ -191,14 +190,6 @@ grading_scheme_setup.py --target
 grading_scheme_setup.py --tiers
 grading_scheme_setup.py --title
 grading_scheme_setup.py --version
-module_item_move.py --allow-enrolled
-module_item_move.py --course-id
-module_item_move.py --from-module
-module_item_move.py --position
-module_item_move.py --remove
-module_item_move.py --title
-module_item_move.py --to-module
-module_item_move.py --version
 module_settings_sync.py --allow-enrolled
 module_settings_sync.py --module-prefix
 module_settings_sync.py --policy
@@ -241,11 +232,6 @@ question_bank_update.py --course-id
 question_bank_update.py --find
 question_bank_update.py --replace-with
 question_bank_update.py --version
-quiz_assign_to.py --allow-enrolled
-quiz_assign_to.py --clear
-quiz_assign_to.py --section-id
-quiz_assign_to.py --student-id
-quiz_assign_to.py --title
 rubric_clone_without_criterion.py --allow-enrolled
 rubric_clone_without_criterion.py --course-id
 rubric_clone_without_criterion.py --drop
@@ -306,3 +292,17 @@ submit_on_behalf.py --file
 submit_on_behalf.py --master
 submit_on_behalf.py --user-id
 sync_to_new.py --resume
+quiz_assign_to.py --allow-enrolled
+quiz_assign_to.py --clear
+quiz_assign_to.py --section-id
+quiz_assign_to.py --student-id
+quiz_assign_to.py --title
+module_item_move.py --allow-enrolled
+module_item_move.py --course-id
+module_item_move.py --from-module
+module_item_move.py --position
+module_item_move.py --remove
+module_item_move.py --title
+module_item_move.py --to-module
+module_item_move.py --version
+canvas_change_plan.py --json
