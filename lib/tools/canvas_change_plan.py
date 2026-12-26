@@ -223,20 +223,25 @@ def _render_action(tool: str, args: list[str]) -> str:
 def _describe(operation: dict[str, Any]) -> str:
     action = _render_action(operation["tool"], operation["args"])
     if operation["tool"] == "canvas_sync.py":
-        return f"Update Canvas from the course folder for the exact file {action!r}."
+        args = operation["args"]
+        note = f" Note for the course folder's log: {args[args.index('--summary') + 1]!r}." \
+            if "--summary" in args else ""
+        return f"Update Canvas from the course folder for the exact file {action!r}.{note}"
     return action
 
 
 def _without_names(value: Any, root: Path) -> Any:
-    """The same data with any full student name on the course's local list replaced."""
+    """The same data with any student name on the course's local lists replaced: the full
+    name, or first and last, in either order."""
     patterns = []
-    for path in (root / "grading" / ".known_names.txt", root / ".known_names.txt"):
+    for path in (root / ".known_names.txt", *(root / "grading").rglob(".known_names.txt")):
         with contextlib.suppress(OSError):
-            for line in path.read_text(encoding="utf-8").splitlines():
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
                 words = re.findall(r"[^\W\d_][\w'’-]*", line) if not line.startswith("#") else []
                 if len(words) > 1:
                     patterns += [r"[\s,._-]+".join(map(re.escape, order))
-                                 for order in (words, [words[-1], *words[:-1]])]
+                                 for order in (words, [words[-1], *words[:-1]],
+                                               [words[0], words[-1]], [words[-1], words[0]])]
     if not patterns:
         return value
     names = re.compile(rf"(?<!\w)(?:{'|'.join(patterns)})(?!\w)", re.IGNORECASE)
@@ -329,7 +334,9 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
         with tempfile.TemporaryDirectory() as folder:
             for operation in data["operations"]:
                 one = ended[operation["id"]] = _run_one(operation, root, Path(folder), as_json)
-                if one["exit_code"] or one["result"] != _result.DONE:
+                # A file with nothing new to send isn't a failure; the plan goes on
+                fine = one["result"] == _result.DONE or (one["reason"] or {}).get("code") == "nothing_to_send"
+                if one["exit_code"] or not fine:
                     exit_code = one["exit_code"] or 1
                     print(f"Stopped at {operation['id']} (exit {one['exit_code']}); "
                           "later operations did not run.", file=sys.stderr)

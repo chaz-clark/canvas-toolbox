@@ -207,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
                                  {"include[]": "overrides", "override_assignment_dates": "false"})
     except (requests.RequestException, _cr.UnsureWrite) as exc:
         if not (_cr.WRITES["landed"] or _cr.WRITES["unsure"]):
-            _result.say(_result.NOT_DONE, "canvas_refused")
+            _result.say(_result.NOT_DONE, "canvas_busy" if _cr.WRITES["busy"] else "canvas_refused")
         print(f"⛔ Canvas did not confirm the change ({type(exc).__name__}). Read the quiz in Canvas "
               "before trying again.", file=sys.stderr)
         return 1
@@ -223,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
         {o.get("id") for o in after_overrides}))
     if (not restricted or not cleared or not added_students or not added_sections
             or not preserved or not publication_preserved):
+        _result.say(_result.UNSURE, "not_confirmed")
         print("⛔ Canvas read-back did not match the requested Assign To state. Check this quiz in "
               "Canvas before trying again.", file=sys.stderr)
         return 1

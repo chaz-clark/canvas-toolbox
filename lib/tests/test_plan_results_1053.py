@@ -31,7 +31,7 @@ class Canvas:
                                 "published": True} for n in (1, 2)}
         self.quiz = {"id": 7, "title": "Quiz A", "assignment_id": 70, "published": True,
                      "only_visible_to_overrides": False}
-        self.overrides = []
+        self.overrides, self.syllabus = [], "<p>old</p>"
 
     def answer(self, method, path, body):
         if method != "GET":
@@ -43,6 +43,8 @@ class Canvas:
             if method == "PUT":
                 self.pages[page[1]].update(json.loads(body)["wiki_page"])
             return self.pages[page[1]]
+        if path == C and method == "PUT":
+            self.syllabus = json.loads(body)["course"].get("syllabus_body", self.syllabus)
         if path == f"{C}/quizzes/7":
             if method == "PUT":
                 self.quiz["only_visible_to_overrides"] = True
@@ -50,7 +52,7 @@ class Canvas:
         if path == f"{C}/assignments/overrides":
             self.overrides.append({"id": 1, "course_section_id": 456})
             return {}
-        return {C: {"id": 1234, "name": "Fake", "total_students": 0, "workflow_state": "unpublished"},
+        return {C: {"id": 1234, "name": "Fake", "total_students": 0, "syllabus_body": self.syllabus, "workflow_state": "unpublished"},
                 f"{C}/quizzes": [self.quiz],
                 f"{C}/assignments/70": {"id": 70, "overrides": self.overrides}}.get(path, [])
 
@@ -63,6 +65,8 @@ def canvas():
         def _go(self):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             got = state.answer(self.command, self.path.split("?")[0], body)
+            if isinstance(got, list) and got and got[0] == "then":  # one answer after another
+                got = got.pop(1) if len(got) > 2 else got[1]
             if got == "drop":  # Canvas has the request; the answer never comes
                 self.close_connection = True
                 return
@@ -105,9 +109,14 @@ def course(tmp_path, canvas):
                        "canvas_hash": cs._text_hash("<p>old</p>"), "published": True}
         ops.append(_op(f"page-{n}", "canvas_sync.py", ["--update", name],
                        hashlib.sha256(path.read_bytes()).hexdigest()))
-    (root / ".canvas" / "index.json").write_text(json.dumps({"files": files, "modules": []}))
+    (root / "syllabus.html").write_text("<p>new</p>")
+    syllabus = {"filepath": "syllabus.html", "hash": "refreshed", "canvas_hash": cs._text_hash("<p>old</p>")}
+    (root / ".canvas" / "index.json").write_text(
+        json.dumps({"files": files, "modules": [], "syllabus": syllabus}))
     quiz = _op("quiz", "quiz_assign_to.py", ["--title", "Quiz A", "--section-id", "456", "--apply"])
-    return root, {"page-1": ops[0], "page-2": ops[1], "quiz": quiz}
+    words = _op("syllabus", "canvas_sync.py", ["--update", "syllabus.html"],
+                hashlib.sha256(b"<p>new</p>").hexdigest())
+    return root, {"page-1": ops[0], "page-2": ops[1], "quiz": quiz, "syllabus": words}
 
 
 def _plan(root, ops, **more):
@@ -137,12 +146,12 @@ def _apply(root, canvas, ops):
 def test_every_change_lands_and_is_done(course, canvas):
     root, ops = course
     r, got, ended = _apply(root, canvas, list(ops.values()))
-    assert ended == {"page-1": ("done", None), "page-2": ("done", None), "quiz": ("done", None)}, r.stderr
+    assert ended == dict.fromkeys(ops, ("done", None)), r.stderr
     assert r.returncode == 0
     assert canvas.pages["p1"]["body"] == "<p>new 1</p>"
     log = json.loads((root / got["log"]).read_text())
-    assert [o["result"] for o in log["operations"]] == ["done"] * 3
-    assert [o["status"] for o in log["operations"]] == ["completed"] * 3  # the older field stays
+    assert [o["result"] for o in log["operations"]] == ["done"] * 4
+    assert [o["status"] for o in log["operations"]] == ["completed"] * 4  # the older field stays
 
 
 def test_a_dropped_connection_is_unsure_and_nothing_after_it_runs(course, canvas):
@@ -191,9 +200,37 @@ def test_running_a_finished_plan_again_sends_nothing(course, canvas):
     assert canvas.sent == []
 
 
-def test_a_note_for_the_log_is_allowed_in_a_plan(course, canvas):
+def test_a_finished_plan_run_again_reads_canvas_before_saying_its_there(course, canvas):
+    root, ops = course
+    both = [ops["syllabus"], ops["page-1"]]
+    _apply(root, canvas, both)
+    canvas.sent.clear()
+    assert _apply(root, canvas, both)[2] == dict.fromkeys(("syllabus", "page-1"), ("done", "already_in_canvas"))
+    canvas.pages["p1"]["body"] = "<p>someone's fix</p>"
+    assert _apply(root, canvas, both)[2]["page-1"] == ("not_done", "changed_in_canvas")
+    canvas.on[f"GET {C}/pages/p1"] = (500, {})
+    assert _apply(root, canvas, both)[2]["page-1"] == ("not_done", "canvas_unreachable")
+    assert canvas.sent == []
+
+
+def test_a_change_that_partly_landed_is_unsure(course, canvas):
+    """The quiz was limited to its Assign to; then adding the section was refused."""
+    root, ops = course
+    canvas.on[f"POST {C}/assignments/overrides"] = (403, {"errors": "no"})
+    assert _apply(root, canvas, [ops["quiz"]])[2] == {"quiz": ("unsure", "partly_landed")}
+
+
+def test_a_refusal_after_an_unanswered_try_is_unsure(course, canvas):
+    root, ops = course
+    canvas.on[f"PUT {C}/pages/p1"] = ["then", "drop", (403, {"errors": "no"})]
+    assert _apply(root, canvas, [ops["page-1"]])[2] == {"page-1": ("unsure", "connection_dropped")}
+
+
+def test_a_note_for_the_log_is_allowed_in_a_plan_and_shown(course, canvas):
     root, ops = course
     ops["page-1"]["args"] += ["--summary", "Clearer directions"]
+    _plan(root, [ops["page-1"]])
+    assert "Clearer directions" in _run(root, canvas)[1]["changes"][0]["action"]
     assert _apply(root, canvas, [ops["page-1"]])[2] == {"page-1": ("done", None)}
 
 
@@ -205,7 +242,7 @@ def test_the_preview_is_json_and_changes_nothing(course, canvas):
     r, got = _run(root, canvas)
     assert r.returncode == 0 and got["kind"] == "plan_preview" and canvas.sent == []
     assert got["plan_sha256"] == hashlib.sha256((root / "plan.yaml").read_bytes()).hexdigest()
-    assert [c["id"] for c in got["changes"]] == ["page-1", "page-2", "quiz"]
+    assert [c["id"] for c in got["changes"]] == list(ops)
     assert "canvas-copy/p1.html" in got["changes"][0]["action"]
 
 
@@ -237,14 +274,17 @@ def test_a_plan_changed_after_the_yes_and_another_course_are_refused(course, can
 
 def test_no_student_name_in_the_preview_or_the_result(course, canvas):
     root, ops = course
-    (root / "grading").mkdir()
-    (root / "grading" / ".known_names.txt").write_text("# names\nFake Learnerson\nSolo\n")
-    ops["page-1"].update(summary="Fix the page Fake Learnerson reported", before="Learnerson, Fake saw a typo. Solo.")
+    (root / "grading" / "lab").mkdir(parents=True)
+    (root / "grading" / ".known_names.txt").write_text("# names\nFake Middle Learnerson\nSolo\n")
+    (root / "grading" / "lab" / ".known_names.txt").write_bytes("Zoë Pretendly\n".encode("latin-1"))
+    (root / "grading" / "lab2").mkdir()
+    (root / "grading" / "lab2" / ".known_names.txt").write_text("Madeup Persona\n")
+    ops["page-1"].update(summary="Fix the page Fake Learnerson reported", before="Learnerson, Fake saw a typo, and Madeup Persona. Solo.")
     _plan(root, [ops["page-1"]])
     preview = _run(root, canvas)[0].stdout
     result = _apply(root, canvas, [ops["page-1"]])[0].stdout
     for text in (preview, result):
-        assert "Learnerson" not in text and "[student]" in text
+        assert "Learnerson" not in text and "Persona" not in text and "[student]" in text
     assert "Solo" in preview  # one word alone could be anything
 
 
@@ -266,6 +306,23 @@ def test_an_answer_that_cant_be_used_is_unsure_never_done(tmp_path, text):
     assert res.read(tmp_path / "missing") == ("unsure", "no_report")
 
 
+@pytest.mark.parametrize("landed, busy, flags, run, want", [
+    (1, 0, {}, {"not_checked": ["f"]}, ("unsure", "partly_landed")),
+    (1, 0, {}, {"failed": ["f"]}, ("unsure", "partly_landed")),
+    (0, 1, {}, {"failed": ["f"]}, ("not_done", "canvas_busy")),
+    (1, 0, {"partly": True}, {}, ("not_done", "partly_sent")),
+    (0, 0, {"already": True}, {}, ("done", "already_in_canvas")),
+])
+def test_what_reached_canvas_decides_the_result(tmp_path, monkeypatch, landed, busy, flags, run, want):
+    monkeypatch.setenv(res.ENV, str(tmp_path / "r"))
+    monkeypatch.setattr(res, "_said", False)
+    monkeypatch.setattr(cr, "WRITES", {"landed": landed, "unsure": 0, "busy": busy})
+    monkeypatch.setattr(cs, "_FOR_PLAN", {"already": False, "partly": False, **flags})
+    cs._tell_plan({"changed": [], "not_checked": [], "failed": [], "unsure": [], "frame_only": [], **run},
+                  "partly" in flags, [], [])
+    assert res.read(tmp_path / "r") == want
+
+
 @pytest.mark.parametrize("run, sent, not_done, want", [
     ({}, True, [], ("done", None)),
     ({"unsure": ["f"]}, True, [], ("unsure", "not_confirmed")),
@@ -279,7 +336,8 @@ def test_an_answer_that_cant_be_used_is_unsure_never_done(tmp_path, text):
 def test_how_an_update_reports_itself(tmp_path, monkeypatch, run, sent, not_done, want):
     monkeypatch.setenv(res.ENV, str(tmp_path / "r"))
     monkeypatch.setattr(res, "_said", False)
-    monkeypatch.setattr(cr, "WRITES", {"landed": 0, "unsure": 0})
+    monkeypatch.setattr(cr, "WRITES", {"landed": 0, "unsure": 0, "busy": 0})
+    monkeypatch.setattr(cs, "_FOR_PLAN", {"already": False, "partly": False})
     cs._tell_plan({"changed": [], "not_checked": [], "failed": [], "unsure": [], "frame_only": [], **run},
                   sent, not_done, [])
     assert res.read(tmp_path / "r") == want
@@ -287,7 +345,7 @@ def test_how_an_update_reports_itself(tmp_path, monkeypatch, run, sent, not_done
 
 @pytest.mark.parametrize("error, unsure", [("timed out reading", 1), ("Connection refused", 0)])
 def test_an_update_canvas_never_answered_is_counted_only_if_it_may_have_landed(monkeypatch, error, unsure):
-    monkeypatch.setattr(cr, "WRITES", {"landed": 0, "unsure": 0})
+    monkeypatch.setattr(cr, "WRITES", {"landed": 0, "unsure": 0, "busy": 0})
 
     class Client:
         @staticmethod
@@ -295,4 +353,4 @@ def test_an_update_canvas_never_answered_is_counted_only_if_it_may_have_landed(m
             raise cr.requests.exceptions.ConnectionError(error)
     with pytest.raises(cr.requests.exceptions.ConnectionError):
         cr.request("PUT", "http://x", client=Client, sleep=lambda s: None)
-    assert cr.WRITES == {"landed": 0, "unsure": unsure}
+    assert cr.WRITES == {"landed": 0, "unsure": unsure, "busy": 1 - unsure}

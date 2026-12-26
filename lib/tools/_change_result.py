@@ -24,17 +24,24 @@ REASONS = {
     "changed_in_canvas": "This item was changed in Canvas since your last refresh, so it was left alone.",
     "canvas_unreachable": "Canvas couldn't be read to check this item first, so nothing was sent.",
     "invalid_value": "A value in the file can't be sent to Canvas.",
-    "nothing_to_send": "The toolkit found no change it can send in that file, so nothing was sent.",
-    "canvas_refused": "Canvas didn't accept or keep all of the change.",
+    "nothing_to_send": "The toolkit found nothing new to send in that file, so nothing was sent.",
+    "partly_sent": "Only part of the change could be sent. Make the rest in Canvas.",
+    "canvas_refused": "Canvas refused the change.",
+    "canvas_busy": "Canvas was busy or couldn't be reached, so nothing was sent. Try again later.",
     "stopped_before_sending": "The toolkit stopped before sending anything to Canvas.",
     "could_not_start": "The change couldn't be started, so nothing was sent.",
     "not_tried": "An earlier change didn't finish, so this one wasn't tried.",
     "connection_dropped": "The connection to Canvas dropped, so the change may or may not be there. Check Canvas first.",
+    "partly_landed": "Part of the change reached Canvas, but not all of it. Check Canvas first.",
     "not_confirmed": "Something was sent, but Canvas didn't confirm all of it. Check Canvas first.",
     "no_report": "The toolkit stopped without saying whether Canvas has the change. Check Canvas first.",
 }
 
 _said = False
+
+
+def asked() -> bool:
+    return bool(os.environ.get(ENV))
 
 
 def say(result: str, reason: str | None = None) -> None:
@@ -65,10 +72,10 @@ def _at_exit() -> None:
     if _cr.WRITES["unsure"]:
         say(UNSURE, "connection_dropped")
     elif _cr.WRITES["landed"]:
-        say(UNSURE, "not_confirmed")
+        say(UNSURE, "partly_landed")
     else:
         say(NOT_DONE, "stopped_before_sending")
 
 
-if os.environ.get(ENV):
+if asked():
     atexit.register(_at_exit)
