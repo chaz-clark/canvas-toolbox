@@ -212,9 +212,8 @@ uv run python scripts/codex_conversation_test.py --course-folder <sandbox course
     --sandbox-course <its Canvas ID> --out <new folder outside the repo>
 ```
 
-It works on throwaway copies, and changes to Canvas are blocked. `--let-changes-through`
-turns that off and really changes the sandbox course: only with the maintainer's OK for
-that run. Compare runs from the same Codex version; one run is a sample, so look for
+It works on throwaway copies that know only the sandbox course and are deleted afterwards,
+and it can't change Canvas: every request that isn't a read is refused. Compare runs from the same Codex version; one run is a sample, so look for
 differences that repeat. Put counts in the issue or PR, never the conversations.
 
 ## Agent skills

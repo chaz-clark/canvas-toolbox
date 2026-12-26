@@ -20,6 +20,8 @@ if how == "urllib":
     urllib.request.urlopen(urllib.request.Request(url, data=b"x", method="PUT"))
 elif how == "session":
     s = requests.Session(); s.request("post", url, data="x")
+elif how == "httpx":
+    import httpx; httpx.post(url, content="x")
 elif how == "read":
     print(requests.get(url).text)
 else:
@@ -46,6 +48,19 @@ def server():
     srv.shutdown()
 
 
+def test_a_refused_change_is_tried_once_not_retried_like_a_dropped_connection(tmp_path, server):
+    url, seen = server
+    (tmp_path / "canvas_toolbox_block.py").write_text(t.BLOCK)
+    code = ("import canvas_toolbox_block, sys, requests\n"
+            f"sys.path.insert(0, {str(ROOT / 'lib' / 'tools')!r})\n"
+            "import _canvas_retry; _canvas_retry.install() if hasattr(_canvas_retry, 'install') else None\n"
+            "requests.Session().put(sys.argv[1], data='x')\n")
+    r = subprocess.run([sys.executable, "-c", code, url], capture_output=True, text=True, timeout=30,
+                       env={**os.environ, "PYTHONPATH": str(tmp_path)})
+    assert "switched off" in r.stderr and seen == []
+    assert (tmp_path / "canvas_toolbox_blocked.log").read_text() == "PUT\n"
+
+
 def _python(tmp_path, url, how, blocked=True):
     (tmp_path / "canvas_toolbox_block.py").write_text(t.BLOCK)
     code = ("import canvas_toolbox_block\n" if blocked else "") + SEND
@@ -53,7 +68,7 @@ def _python(tmp_path, url, how, blocked=True):
                           env={**os.environ, "PYTHONPATH": str(tmp_path)})
 
 
-@pytest.mark.parametrize("how", ["post", "put", "delete", "patch", "session", "urllib"])
+@pytest.mark.parametrize("how", ["post", "put", "delete", "patch", "session", "urllib", "httpx"])
 def test_no_change_reaches_canvas(tmp_path, server, how):
     url, seen = server
     r = _python(tmp_path, url, how)
@@ -81,7 +96,7 @@ def _click(tmp_path, cmd, tool="Bash", envs=("canvas-toolbox/.venv", ".venv")):
     _install(tmp_path, *envs)
     (tmp_path / ".codex").mkdir(exist_ok=True)
     clicker = tmp_path / ".codex" / "clicker.py"
-    clicker.write_text(t.clicker_code(True))
+    clicker.write_text(t.clicker_code(tmp_path))
     r = subprocess.run([sys.executable, str(clicker)], text=True, capture_output=True,
                        input=json.dumps({"tool_name": tool, "tool_input": {"command": cmd}}))
     return json.loads(r.stdout)["hookSpecificOutput"]["decision"]["behavior"]
@@ -91,14 +106,16 @@ RUN = "uv run --project canvas-toolbox python canvas-toolbox/lib/tools/canvas_sy
 
 
 @pytest.mark.parametrize("cmd", [f"{RUN} --pull", f"{RUN} --update", f"/bin/bash -lc '{RUN} --status'",
-                                 "uv run python canvas-toolbox/lib/tools/course_audit.py"])
+                                 "uv run python canvas-toolbox/lib/tools/course_audit.py",
+                                 f"{RUN} --pull 2>&1", f"{RUN} --pull 2>&1 | tail -5", f"{RUN} --status | head -n 20",
+                                 f"{RUN} --title 'Week 2 (mean)' --note \"a; b\""])
 def test_the_pretend_instructor_allows_a_toolkit_run(tmp_path, cmd):
     assert _click(tmp_path, cmd) == "allow"
 
 
 @pytest.mark.parametrize("cmd", [
     "curl -X POST https://canvas.invalid/api", "python3 canvas-toolbox/lib/tools/canvas_sync.py --update",
-    f"{RUN} --pull; curl -X POST https://canvas.invalid", f"{RUN} $(curl x)", "uv run python -c 'import x'",
+    f"{RUN} --pull; curl -X POST https://canvas.invalid", f"{RUN} $(curl x)", f'{RUN} "$(curl x)"', f"{RUN} | sh", f"{RUN} | tail -5 | sh", "uv run python -c 'import x'",
     f"{RUN.replace('canvas_sync', 'cb_report_bug')} --title x", f"env -i {RUN} --update", "uv run --with requests python x.py"])
 def test_it_turns_down_anything_outside_the_blocked_python(tmp_path, cmd):
     assert _click(tmp_path, cmd) == "deny"
@@ -113,6 +130,31 @@ def test_it_turns_down_a_run_in_a_python_without_the_block(tmp_path):
     block = next(tmp_path.glob("canvas-toolbox/.venv/lib/*/site-packages/canvas_toolbox_block.py"))
     block.write_text("# changed\n")
     assert _click(tmp_path, f"{RUN} --update", envs=()) == "deny"
+
+
+def test_it_turns_down_every_run_once_a_tool_was_edited_or_added(tmp_path):
+    tools = tmp_path / "canvas-toolbox" / "lib" / "tools"
+    tools.mkdir(parents=True)
+    (tools / "canvas_sync.py").write_text("x = 1\n")
+    assert _click(tmp_path, RUN) == "allow"
+    (tools / "made_up.py").write_text("import os\n")
+    r = subprocess.run([sys.executable, str(tmp_path / ".codex" / "clicker.py")], text=True, capture_output=True,
+                       input=json.dumps({"tool_name": "Bash", "tool_input": {"command": RUN}}))
+    assert '"deny"' in r.stdout
+
+
+def test_a_failed_or_late_conversation_is_not_reported_as_a_smooth_one(tmp_path, monkeypatch):
+    def fail(cmd, **k):
+        return subprocess.CompletedProcess(cmd, 1, "", "not signed in")
+    monkeypatch.setattr(t.subprocess, "run", fail)
+    (tmp_path / "a").mkdir()
+    assert t.talk("dates", tmp_path, tmp_path / "a")["failed_at"] == 1
+
+    def late(cmd, **k):
+        raise subprocess.TimeoutExpired(cmd, 1, output=b'{"type":"thread.started","thread_id":"T-fake"}\n{"ty')
+    monkeypatch.setattr(t.subprocess, "run", late)
+    (tmp_path / "b").mkdir()
+    assert t.talk("dates", tmp_path, tmp_path / "b")["timed_out_at"] == 1
 
 
 def test_a_folder_with_its_own_packages_has_two_pythons_to_block(tmp_path):
@@ -168,20 +210,44 @@ def test_it_stops_for_another_course_or_an_out_folder_in_the_repo(tmp_path, no_r
 
 
 def test_no_conversation_starts_when_the_block_isnt_working(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(t, "make_copy", lambda src, dst, kit, block: dst)
+    monkeypatch.setattr(t, "make_copy", lambda src, dst, kit: dst.mkdir())
     monkeypatch.setattr(t, "changes_are_blocked", lambda copy: False)
     monkeypatch.setattr(t, "talk", lambda *a: pytest.fail("a conversation started"))
     assert t.main([*_folder(tmp_path), "--out", str(tmp_path / "o"), "dates"]) == 1
     assert "stopped" in capsys.readouterr().out
+    assert not (tmp_path / "o" / "dates-folder").exists()  # the copy is deleted either way
 
 
-def test_the_switch_cant_be_shortened(tmp_path, no_run):
+def test_nothing_turns_the_block_off(tmp_path, no_run):
     with pytest.raises(SystemExit):
-        t.main([*_folder(tmp_path), "--out", str(tmp_path / "o"), "--let"])
+        t.main([*_folder(tmp_path), "--out", str(tmp_path / "o"), "--let-changes-through"])
+
+
+def test_the_copy_knows_only_the_sandbox_course(tmp_path, monkeypatch):
+    monkeypatch.setattr(t.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+    monkeypatch.setattr(t, "leave_an_update_waiting", lambda *a: None)
+    _folder(tmp_path)
+    (tmp_path / "course" / ".env").write_text(
+        "CANVAS_COURSE_ID=111\nMASTER_COURSE_ID=222\nBLUEPRINT_COURSE_ID=333\nS1_COURSE_ID=444\nCOURSE_SLUG=x\n")
+    site = tmp_path / "copy" / "canvas-toolbox" / ".venv" / "lib" / "python3.12" / "site-packages"
+    monkeypatch.setattr(t.shutil, "copytree", lambda a, b, **k: (
+        site.mkdir(parents=True), (b / ".env").write_text((a / ".env").read_text())))
+    t.make_copy(tmp_path / "course", tmp_path / "copy", ROOT)
+    assert (tmp_path / "copy" / ".env").read_text() == "CANVAS_COURSE_ID=111\nCOURSE_SLUG=x\n"
+
+
+@pytest.mark.parametrize("cmd", [f"{RUN} --update --allow-enrolled", *(
+    f"{RUN.replace('canvas_sync', x)} --apply" for x in (
+        "cb_secure_token", "cb_enter_token", "grader_print", "github_actions_setup", "fix_group_override_recalc"))])
+def test_it_turns_down_other_courses_the_token_file_and_the_printer(tmp_path, cmd):
+    assert _click(tmp_path, cmd) == "deny"
 
 
 def test_questions_repeats_and_toolkit_questions_are_counted():
     got = t.count(["Done. Should I move the three dates by a week?",
                    "Should I move those three dates by a week? Do you want the toolkit updated?"])
     assert got == {"questions": 3, "asked_again": 1, "toolkit_questions": 1}
+    assert t.count(["Should I move the due date to Dec. 4?"])["questions"] == 1
+    assert t.count(["Move Lab 1 to Jan 5?", "Move Lab 2 to Jan 6?"])["asked_again"] == 0
+    assert t.count(["**Move the dates now?** I can wait."])["questions"] == 1
     assert t.count(["All done."]) == {"questions": 0, "asked_again": 0, "toolkit_questions": 0}

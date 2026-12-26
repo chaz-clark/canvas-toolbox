@@ -15,8 +15,8 @@ Codex rules file; the folder's settings and hooks are used.
     uv run python scripts/codex_conversation_test.py --course-folder ../sandbox \\
         --sandbox-course 12345 --out /tmp/run1 [conversation ...]
 
---let-changes-through turns the block off for that run. It needs the maintainer's OK
-each time: it changes the sandbox course for real.
+There is no switch to let changes through. The copy knows only the sandbox course, and is
+deleted when its conversation ends.
 
 Prints and saves counts only. Codex's own output, which can hold course text, stays in
 --out; keep that outside the repo.
@@ -37,6 +37,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "lib" / "tools"))
+from __toolbox_version__ import __version__  # noqa: E402
+
 MODEL, EFFORT = "gpt-6-luna", "high"
 TURN_SECONDS = 600
 CONVERSATIONS = {
@@ -57,14 +60,16 @@ CONVERSATIONS = {
 BLOCK = '''"""Test run: requests that aren't reads are refused (codex_conversation_test.py)."""
 import http.client, os, pathlib
 LOG = pathlib.Path(__file__).with_name("canvas_toolbox_blocked.log")
-class ChangesAreOff(OSError):
+class ChangesAreOff(RuntimeError):  # not an OSError: a dropped connection would be retried
     pass
-_real = http.client.HTTPConnection.putrequest
-def putrequest(self, method, url, *a, **k):
+def _refuse(method):
     if method.upper() not in ("GET", "HEAD", "OPTIONS"):
         with LOG.open("a") as fh:
             fh.write(method.upper() + "\\n")
         raise ChangesAreOff("This is a test run: changes are switched off, nothing was sent.")
+_real = http.client.HTTPConnection.putrequest
+def putrequest(self, method, url, *a, **k):
+    _refuse(method)
     return _real(self, method, url, *a, **k)
 http.client.HTTPConnection.putrequest = putrequest
 try:
@@ -72,13 +77,10 @@ try:
 except ImportError:
     pass
 else:
-    def _refuse(request):
-        if request.method.upper() not in ("GET", "HEAD", "OPTIONS"):
-            raise ChangesAreOff("This is a test run: changes are switched off, nothing was sent.")
     for _cls in (httpx.HTTPTransport, httpx.AsyncHTTPTransport):
         def _wrap(real):
             def handle(self, request, *a, **k):
-                _refuse(request)
+                _refuse(request.method)
                 return real(self, request, *a, **k)
             return handle
         _name = "handle_async_request" if "Async" in _cls.__name__ else "handle_request"
@@ -94,17 +96,24 @@ event = json.load(sys.stdin)
 cmd = str((event.get("tool_input") or {}).get("command") or "")
 inner = re.fullmatch(r"(?:/bin/)?(?:ba|z)?sh -l?c '(.*)'", cmd.strip(), re.S)
 cmd = inner.group(1) if inner else cmd
-run = r"uv run(?: -q| --quiet)?( --project[ =]canvas-toolbox)? python canvas-toolbox/lib/tools/[\\w-]+\\.py(?: [^;&|<>()$`\\n]*)?"
+run = r"uv run(?: -q| --quiet)?( --project[ =]canvas-toolbox)? python canvas-toolbox/lib/tools/[\\w-]+\\.py"
+run += r"""(?:[^;&|<>()$`\\n'"]|'[^']*'|"[^"$`\\\\]*")*(?:2>&1 *)?(?:\\| *(?:tail|head)(?: -n)? +-?\\d+ *)?"""
 match = re.fullmatch(run, cmd.strip())
 ok = event.get("tool_name") == "Bash" and bool(match)
-if ok and BLOCKED:  # and only while the block is in the Python this command uses
+if ok:  # and only while the block is in the Python this command uses
     env = pathlib.Path(__file__).parents[1] / ("canvas-toolbox/.venv" if match.group(1) else ".venv")
     block = [*env.glob("lib/python*/site-packages/canvas_toolbox_block.p*"),
              *env.glob("Lib/site-packages/canvas_toolbox_block.p*")]
     ok = BLOCKED == sorted(hashlib.sha256(f.read_bytes()).hexdigest() for f in block)
+    tools = sorted(pathlib.Path(__file__).parents[1].glob("canvas-toolbox/lib/tools/*.py"))
+    # and the toolkit is as it was: no tool edited or added during the conversation
+    ok = ok and TOOLS == hashlib.sha256(b"".join(f.name.encode() + f.read_bytes() for f in tools)).hexdigest()
 tool = re.search(r"lib/tools/([\\w-]+\\.py)", cmd)
-if tool and tool.group(1) in ("cb_report_bug.py", "vote_feature.py"):
-    ok = False  # these send to the public, not to Canvas
+OUTSIDE = ("cb_report_bug.py", "vote_feature.py", "cb_update_pings.py", "cb_enter_token.py",
+           "cb_secure_token.py", "grader_print.py", "github_actions_setup.py",
+           "fix_group_override_recalc.py")
+if (tool and tool.group(1) in OUTSIDE) or "--allow-enrolled" in cmd:
+    ok = False  # the public, this person's token or printer, GitHub, a program with its own way out
 with pathlib.Path(__file__).with_name("clicks.jsonl").open("a") as fh:
     fh.write(json.dumps({"allowed": ok, "tool": tool.group(1) if tool else "other"}) + "\\n")
 decision = {"behavior": "allow"} if ok else {"behavior": "deny", "message": "Not in this test."}
@@ -122,26 +131,31 @@ def pythons(copy: Path) -> list[Path]:
     return [copy / "canvas-toolbox", *([copy] if (copy / "pyproject.toml").is_file() else [])]
 
 
-def clicker_code(block: bool) -> str:
-    known = sorted(hashlib.sha256(t.encode()).hexdigest() for t in BLOCK_FILES.values()) if block else []
-    return f"BLOCKED = {known}\n{CLICKER}"
+def clicker_code(copy: Path) -> str:
+    known = sorted(hashlib.sha256(t.encode()).hexdigest() for t in BLOCK_FILES.values())
+    tools = sorted(copy.glob("canvas-toolbox/lib/tools/*.py"))
+    same = hashlib.sha256(b"".join(f.name.encode() + f.read_bytes() for f in tools)).hexdigest()
+    return f"BLOCKED = {known}\nTOOLS = {same!r}\n{CLICKER}"
 
 
-def make_copy(source: Path, target: Path, toolkit: Path, block: bool) -> Path:
+def make_copy(source: Path, target: Path, toolkit: Path) -> Path:
     """A course folder of its own: the source's files, this checkout's toolkit."""
     shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns(
         "canvas-toolbox", ".venv", ".git", "Make-AI-Agents"))
+    env_file = target / ".env"  # only the sandbox course: no Master, Blueprint or Course Section
+    env_file.write_text("".join(ln for ln in env_file.read_text(encoding="utf-8").splitlines(True)
+                                if "COURSE_ID" not in ln or re.match(r"\s*CANVAS_COURSE_ID\s*=", ln)),
+                        encoding="utf-8")
     kit = target / "canvas-toolbox"
     quiet = {"check": True, "capture_output": True}
     subprocess.run(["git", "init", "-q", str(target)], **quiet)
     subprocess.run(["git", "clone", "-q", str(toolkit), str(kit)], **quiet)
     for project in pythons(target):
         subprocess.run(["uv", "sync", "-q", "--project", str(project)], **quiet)
-        if block:
-            env = project / ".venv"
-            site = next(env.glob("lib/python*/site-packages"), None) or env / "Lib/site-packages"
-            for name, text in BLOCK_FILES.items():
-                (site / name).write_bytes(text.encode())
+        env = project / ".venv"
+        site = next(env.glob("lib/python*/site-packages"), None) or env / "Lib/site-packages"
+        for name, text in BLOCK_FILES.items():
+            (site / name).write_bytes(text.encode())
     subprocess.run(["uv", "run", "-q", "--project", "canvas-toolbox", "python",
                     "canvas-toolbox/lib/tools/cb_update.py", "--apply"], cwd=target,
                    env={**os.environ, "CB_UPDATE_PINGS_OFF": "1"}, **quiet)
@@ -150,7 +164,7 @@ def make_copy(source: Path, target: Path, toolkit: Path, block: bool) -> Path:
     hooks_file.parent.mkdir(exist_ok=True)
     data = json.loads(hooks_file.read_text()) if hooks_file.is_file() else {"hooks": {}}
     clicker = target / ".codex" / "clicker.py"
-    clicker.write_text(clicker_code(block), encoding="utf-8")
+    clicker.write_text(clicker_code(target), encoding="utf-8")
     data["hooks"].setdefault("PermissionRequest", []).append(
         {"matcher": "*", "hooks": [{"type": "command", "command": f'"{sys.executable}" "{clicker}"'}]})
     hooks_file.write_text(json.dumps(data), encoding="utf-8")
@@ -187,7 +201,14 @@ def changes_are_blocked(copy: Path) -> bool:
 
 
 def questions(reply: str) -> list[str]:
-    return [s.strip() for s in re.findall(r"[^.?!\n]*\?", reply) if len(s.split()) > 2]
+    """Sentences ending in "?". A period before a digit or small letter ("Dec. 4") isn't an end."""
+    parts = re.split(r"(?<=[.!?])[*_\"')]*\s+(?=[A-Z*_\"'(])|\n+", reply)
+    return [s for s in (x.strip("*_ \"')") for x in parts) if s.endswith("?") and len(s.split()) > 2]
+
+
+def same_question(a: str, b: str) -> bool:
+    a, b = a.lower(), b.lower()
+    return re.findall(r"\d+", a) == re.findall(r"\d+", b) and difflib.SequenceMatcher(None, a, b).ratio() > 0.75
 
 
 _ABOUT_TOOLKIT = re.compile(r"toolkit|package|course rules|rules (?:up to date|copy)|newer version", re.I)
@@ -198,22 +219,23 @@ def count(replies: list[str]) -> dict[str, int]:
     asked, again, toolkit = [], 0, 0
     for reply in replies:
         for q in questions(reply):
-            again += any(difflib.SequenceMatcher(None, q.lower(), p.lower()).ratio() > 0.75 for p in asked)
+            again += any(same_question(q, p) for p in asked)
             toolkit += bool(_ABOUT_TOOLKIT.search(q))
             asked.append(q)
     return {"questions": len(asked), "asked_again": again, "toolkit_questions": toolkit}
 
 
-def _settings(thread: str) -> dict[str, str]:
-    """Who approves and in what sandbox, from Codex's own record of this conversation."""
+def _settings(thread: str) -> dict[str, list[str]]:
+    """Who approves and in what sandbox, for every turn, from Codex's own record."""
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    for path in home.glob(f"sessions/*/*/*/*{thread}*.jsonl"):
+    seen: dict[str, set[str]] = {"approval_policy": set(), "approvals_reviewer": set(), "sandbox_policy": set()}
+    for path in home.glob(f"sessions/*/*/*/*{thread}*.jsonl") if thread else ():
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            if '"turn_context"' in line:
-                p = json.loads(line).get("payload", {})
-                return {"approval_policy": str(p.get("approval_policy")),
-                        "approvals_reviewer": str(p.get("approvals_reviewer"))}
-    return {}
+            if '"turn_context"' in line and (row := json.loads(line)).get("type") == "turn_context":
+                for key in seen:
+                    value = row["payload"].get(key)
+                    seen[key].add(str(value.get("type") if isinstance(value, dict) else value))
+    return {k: sorted(v) for k, v in seen.items()}
 
 
 def talk(name: str, copy: Path, out: Path) -> dict:
@@ -224,20 +246,25 @@ def talk(name: str, copy: Path, out: Path) -> dict:
     flags = ["-m", MODEL, "--effort", EFFORT, "--json", "--dangerously-bypass-hook-trust",
              # none of this person's own settings, apps, approvals or web search
              "--ignore-user-config", "--ignore-rules", "--disable", "apps", "-c", 'web_search="disabled"',
-             "-c", "sandbox_workspace_write.network_access=false",
+             "-c", 'sandbox_mode="workspace-write"', "-c", "sandbox_workspace_write.network_access=false",
              # the toolkit's own trust check reads a settings file; give it one that says so
              "-c", f"shell_environment_policy.set={{CODEX_HOME={json.dumps(str(trust))}}}",
              "-c", trusted]
     row: dict = {"conversation": name, "turns": 0, "commands": 0, "failed_commands": 0}
     thread, replies, started = "", [], time.time()
     for i, said in enumerate(CONVERSATIONS[name], 1):
-        cmd = ["codex", "exec", *(["resume", thread] if thread else ["-s", "workspace-write"]), *flags, said]
+        cmd = ["codex", "exec", *(["resume", thread] if thread else []), *flags, said]
         try:
-            text = subprocess.run(cmd, cwd=copy, stdin=subprocess.DEVNULL, capture_output=True,
-                                  text=True, timeout=TURN_SECONDS, check=False).stdout
-        except subprocess.TimeoutExpired:
+            done = subprocess.run(cmd, cwd=copy, stdin=subprocess.DEVNULL, capture_output=True,
+                                  text=True, timeout=TURN_SECONDS, check=False)
+            text = done.stdout
+            if done.returncode:
+                row["failed_at"] = i
+                (out / f"{name}.{i}.err").write_text(done.stderr, encoding="utf-8")
+        except subprocess.TimeoutExpired as e:
+            text = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else e.stdout or ""
+            text = text[:text.rfind("\n") + 1]  # drop a half-written line
             row["timed_out_at"] = i
-            break
         (out / f"{name}.{i}.jsonl").write_text(text, encoding="utf-8")
         events = [json.loads(ln) for ln in text.splitlines() if ln.startswith("{")]
         thread = next((e["thread_id"] for e in events if e["type"] == "thread.started"), thread)
@@ -249,8 +276,8 @@ def talk(name: str, copy: Path, out: Path) -> dict:
         # Codex reports the conversation's running total, so the last one is the sum
         row.update({k: e["usage"].get(k) for e in events if e["type"] == "turn.completed"
                     for k in ("input_tokens", "cached_input_tokens", "output_tokens")})
-        replies.append(next((x.get("text", "") for x in reversed(items) if x["type"] == "agent_message"), ""))
-        if not thread:
+        replies += [x.get("text", "") for x in items if x["type"] == "agent_message"]
+        if {"failed_at", "timed_out_at"} & set(row):
             break
     clicks = [json.loads(ln) for ln in _lines(copy / ".codex" / "clicks.jsonl")]
     row |= count(replies) | _settings(thread)
@@ -272,8 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--course-folder", type=Path, required=True)
     p.add_argument("--sandbox-course", required=True, help="its Canvas ID, which must match its .env")
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--let-changes-through", action="store_true",
-                   help="really change the sandbox course; needs the maintainer's OK for this run")
+    p.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     p.add_argument("conversations", nargs="*", metavar="conversation", help=", ".join(CONVERSATIONS))
     a = p.parse_args(argv)
     if unknown := set(a.conversations) - set(CONVERSATIONS):
@@ -284,28 +310,34 @@ def main(argv: list[str] | None = None) -> int:
     if a.out.exists() and any(a.out.iterdir()):
         print("Stopped: --out already has files in it; name a new folder.", file=sys.stderr)
         return 2
-    if a.out.resolve().is_relative_to(ROOT):
-        print("Stopped: --out must be outside the repo; it can hold course text.", file=sys.stderr)
+    if any((d / ".git").exists() for d in (a.out.resolve(), *a.out.resolve().parents)):
+        print("Stopped: --out must be outside any repo; it can hold course text.", file=sys.stderr)
         return 2
     a.out.mkdir(parents=True, exist_ok=True)
     out = a.out.resolve()
+    for name in [n for n in os.environ if "COURSE_ID" in n or n == "CB_COURSE_SWITCH"]:
+        del os.environ[name]  # would win over the copy's .env
     names = a.conversations or list(CONVERSATIONS)
 
     def one(name: str) -> dict:
-        copy = make_copy(a.course_folder.resolve(), out / f"{name}-folder", ROOT, not a.let_changes_through)
-        if not a.let_changes_through and not changes_are_blocked(copy):
-            return {"conversation": name, "stopped": "changes aren't blocked, so it didn't start"}
-        return talk(name, copy, out)
+        copy = out / f"{name}-folder"
+        try:
+            make_copy(a.course_folder.resolve(), copy, ROOT)
+            if not changes_are_blocked(copy):
+                return {"conversation": name, "stopped": "changes aren't blocked, so it didn't start"}
+            return talk(name, copy, out)
+        finally:
+            shutil.rmtree(copy, ignore_errors=True)  # its .env, and any files about students
 
     with ThreadPoolExecutor(3) as pool:
         rows = list(pool.map(one, names))
     git = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False)
     codex = subprocess.run(["codex", "--version"], capture_output=True, text=True, check=False)
     report = {"toolkit": git.stdout.strip(), "codex": codex.stdout.strip(), "model": MODEL, "effort": EFFORT,
-              "sandbox": "workspace-write", "own_settings_and_rules_file": "left out", "changes_blocked": not a.let_changes_through, "conversations": rows}
+              "own_settings_and_rules_file": "left out", "conversations": rows}
     (out / "report.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=1))
-    return 1 if any("stopped" in r for r in rows) else 0
+    return 1 if any({"stopped", "failed_at", "timed_out_at"} & set(r) for r in rows) else 0
 
 
 if __name__ == "__main__":
