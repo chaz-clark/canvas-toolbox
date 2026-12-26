@@ -1039,7 +1039,12 @@ def step_12_generate_agents_md(*, course_root: Path, is_subdir: bool, mode: str,
                                   ensure_venv_link, size_warning)
     status = ensure_nested_agents_md(course_root, REPO_ROOT, __version__, apply=not check_only)
     print(f"Step 12/14: the course folder's AGENTS.md: {describe(status)}")
-    from course_agents_md import CODEX_DOC_LIMIT, describe_codex_doc_limit, ensure_codex_doc_limit
+    from course_agents_md import (CODEX_DOC_LIMIT, describe_codex_doc_limit,
+                                  describe_codex_reviewer, ensure_codex_doc_limit,
+                                  ensure_codex_reviewer)
+    if line := describe_codex_reviewer(  # #1049
+            ensure_codex_reviewer(course_root, apply=not check_only)):
+        print(f"  {line}")
     codex_limit = ensure_codex_doc_limit(course_root, apply=not check_only)  # #847
     if line := describe_codex_doc_limit(codex_limit):
         print(f"  {line}")

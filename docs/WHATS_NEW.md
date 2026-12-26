@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.44.5
+- In Codex, changes to your course now always need your own yes. Newer versions of Codex can approve things with their own AI reviewer instead of asking you; the toolkit now sets your course folder so those requests come to you, and stops a change if they wouldn't. Restart Codex after this update.
+
 ## 2.44.4
 - Plus 1 behind-the-scenes change.
 

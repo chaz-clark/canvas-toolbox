@@ -22,6 +22,7 @@ is no project there, so the link points at the toolkit's own environment.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -260,14 +261,13 @@ def codex_doc_limit(course_root: Path) -> int:
     return value if isinstance(value, int) and value > 0 else CODEX_BUDGET_BYTES
 
 
-def ensure_codex_doc_limit(course_root: Path, apply: bool) -> str:
-    """Let Codex read the whole AGENTS.md when the course uses Codex: add
-    `project_doc_max_bytes` at the top of the folder's .codex/config.toml. The rest
-    of the file is kept byte for byte (its BOM and line endings too), and a value
-    already there is the instructor's and is kept. A file that can't be read for
-    sure is left alone, and the result is checked before it's written, so Codex
-    never gets a file it can't read. Returns not used / present / added /
-    would be added / unreadable."""
+def _ensure_codex_setting(course_root: Path, apply: bool, key: str, value: int | str,
+                          why: str) -> str:
+    """Add `key = value` at the top of the folder's .codex/config.toml when the course
+    uses Codex. The rest of the file is kept byte for byte (its BOM and line endings
+    too), and a value already there is kept. A file that can't be read for sure is left
+    alone, and the result is checked before it's written, so Codex never gets a file it
+    can't read. Returns not used / present / added / would be added / unreadable."""
     from allow_learning import uses_codex
     if not uses_codex(course_root):
         return "not used"
@@ -278,22 +278,60 @@ def ensure_codex_doc_limit(course_root: Path, apply: bool) -> str:
         data = _parse_toml(read[1]) if read else None
         if read is None or data is None:
             return "unreadable"
-        if _DOC_KEY_NAME in data:
+        if key in data:
             return "present"
         bom, text = read
     nl = "\r\n" if "\r\n" in text else "\n"
-    head = (f"# canvas-toolbox: Codex reads the whole AGENTS.md, the course's own section "
-            f"included (#847).{nl}{_DOC_KEY_NAME} = {CODEX_DOC_LIMIT}{nl}")
+    head = f"# canvas-toolbox: {why}{nl}{key} = {json.dumps(value)}{nl}"
     new = head + (nl + text if text else "")
     # Never write what Codex might not read. (Without tomllib only a missing file gets
     # here, and the new one is just the header.)
-    if text and _parse_toml(new) != {**(_parse_toml(text) or {}), _DOC_KEY_NAME: CODEX_DOC_LIMIT}:
+    if text and _parse_toml(new) != {**(_parse_toml(text) or {}), key: value}:
         return "unreadable"
     if not apply:
         return "would be added"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(bom + new.encode("utf-8"))
     return "added"
+
+
+def ensure_codex_doc_limit(course_root: Path, apply: bool) -> str:
+    """Let Codex read the whole AGENTS.md when the course uses Codex (#847)."""
+    return _ensure_codex_setting(
+        course_root, apply, _DOC_KEY_NAME, CODEX_DOC_LIMIT,
+        "Codex reads the whole AGENTS.md, the course's own section included (#847).")
+
+
+_REVIEWER_KEY = "approvals_reviewer"
+
+
+def ensure_codex_reviewer(course_root: Path, apply: bool) -> str:
+    """Send this folder's approval requests to the person, not Codex's AI reviewer
+    (#1049). A different value already there is kept and returned as "someone else":
+    automatic_codex.py then refuses changes to Canvas."""
+    status = _ensure_codex_setting(
+        course_root, apply, _REVIEWER_KEY, "user",
+        "approval requests go to the instructor, not to Codex's AI reviewer (#1049).")
+    if status == "present":
+        read = _codex_config(course_root)
+        if (_parse_toml(read[1]) or {} if read else {}).get(_REVIEWER_KEY) != "user":
+            return "someone else"
+    return status
+
+
+def describe_codex_reviewer(status: str) -> str:
+    if status == "not used":
+        return ""
+    if status == "someone else":
+        return ("Codex: this course folder's settings send approval requests to someone other "
+                "than the instructor, so the toolkit will refuse changes to Canvas in Codex "
+                f"(.codex/config.toml, {_REVIEWER_KEY})")
+    if status == "unreadable":
+        return ("Codex: couldn't make sure approval requests go to the instructor; its settings "
+                "file couldn't be read for sure, so it was left alone (.codex/config.toml)")
+    state = "set" if status == "present" else status
+    return (f"Codex: approval requests go to the instructor ({state}) once Codex trusts this "
+            "course folder, after Codex restarts.")
 
 
 def describe_codex_doc_limit(status: str) -> str:

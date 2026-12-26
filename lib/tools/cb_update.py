@@ -839,6 +839,10 @@ def main() -> int:
         print("  ↳ replaced a blanket `.claude/skills/` ignore, which also hid the "
               "course's OWN skills from git (#271). Course-owned skills are now visible.")
 
+    from course_agents_md import describe_codex_reviewer, ensure_codex_reviewer
+    if line := describe_codex_reviewer(ensure_codex_reviewer(course_root, args.apply)):  # #1049
+        print(line)
+
     if (course_root / "CLAUDE.md").is_file() and not (course_root / "AGENTS.md").is_file():
         # A course that keeps its context in CLAUDE.md only: unchanged behaviour.
         fname, status = refresh_pointer(course_root, args.apply)

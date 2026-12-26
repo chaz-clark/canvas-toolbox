@@ -31,6 +31,8 @@ def course(tmp_path):
     root = tmp_path / "course"
     (root / ".git").mkdir(parents=True)
     (root / ".codex").mkdir()
+    # Approval requests go to the instructor, as the update sets it (#1049)
+    (root / ".codex" / "config.toml").write_text('approvals_reviewer = "user"\n')
     return root
 
 
