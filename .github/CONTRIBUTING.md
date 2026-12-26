@@ -216,6 +216,20 @@ It works on throwaway copies that know only the sandbox course and are deleted a
 and it can't change Canvas: every request that isn't a read is refused. Compare runs from the same Codex version; one run is a sample, so look for
 differences that repeat. Put counts in the issue or PR, never the conversations.
 
+## What programs outside the toolkit rely on
+
+Other programs start toolkit tools, so tool files, flags, exit codes, agent package entries
+and the knowledge files' headings stay put. `lib/tests/data/outside_surface.json` lists them,
+and a test fails when one is gone. Added a tool or a flag? Put it in the list:
+
+```
+uv run python scripts/outside_surface.py --write
+```
+
+If something is gone, keep the old name working; a removal needs its own spec. Each GitHub
+release carries `surface-changes.json`: what was added, removed or reworded, messages
+included, since the release before.
+
 ## Agent skills
 
 Maintainers change the toolkit with the AI coding loop
