@@ -177,6 +177,10 @@ _Avoid_: Incomplete (for a change), not completed, failed
 A change that may have landed and couldn't be confirmed by reading it back; check Canvas before sending it again.
 _Avoid_: Unknown, UNSURE, maybe
 
+**Change plan**:
+A file listing several course changes the instructor reviews together and approves with one yes; each ends as done, not done (one that was not tried counts here, with the reason) or unsure.
+_Avoid_: Batch, script, job
+
 **Not tried**:
 A change the run never sent: it stopped first, or a check before sending found the item changed in Canvas or couldn't read it.
 _Avoid_: Skipped (for this), pending, held back

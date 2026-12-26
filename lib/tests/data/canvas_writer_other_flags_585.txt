@@ -305,3 +305,4 @@ module_item_move.py --remove
 module_item_move.py --title
 module_item_move.py --to-module
 module_item_move.py --version
+canvas_change_plan.py --json

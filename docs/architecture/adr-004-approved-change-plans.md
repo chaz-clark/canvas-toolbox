@@ -35,6 +35,11 @@ non-quiz course-content operations.
   an absent hook, mismatched argument, changed course switch, or expired plan stops the
   write.
 
+- Each writer tells the runner how its change ended: done, not done or unsure
+  (`_change_result.py`, #1053). Only the writer can say done. A writer that stops without
+  saying is not done if it sent Canvas nothing, and unsure otherwise. The runner stops at
+  the first change that isn't done.
+
 ## Consequences
 
 - One instructor approval covers a reviewed plan of course-content operations.

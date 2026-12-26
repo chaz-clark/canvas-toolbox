@@ -86,6 +86,8 @@ def test_apply_checks_reviewed_hash_and_stops_at_first_failed_operation(
 
     def fake_run(command, **kwargs):
         calls.append((command, kwargs))
+        if len(calls) != 2:  # the writer says so itself (#1053)
+            Path(kwargs["env"]["CB_CHANGE_RESULT"]).write_text('{"result": "done", "reason": null}')
         return type("Result", (), {"returncode": 2 if len(calls) == 2 else 0})()
 
     monkeypatch.setattr(plan.subprocess, "run", fake_run)

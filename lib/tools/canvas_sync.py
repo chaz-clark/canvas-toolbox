@@ -65,6 +65,7 @@ from typing import Any, NoReturn, Optional
 import requests
 
 import _assign_to_cards  # #894: each item's Assign-to cards, students counted
+import _change_result as _result  # #1053: tells a plan how this change ended
 import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
@@ -544,6 +545,68 @@ def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
         if o not in used:
             print(f"--overwrite {o} matched no item changed in the course folder, so "
                   f"nothing was replaced for it.")
+
+
+# #1053, set while updating the one file a plan names: Canvas was read and already has
+# it; or the tool left part of the file out.
+_FOR_PLAN = {"already": False, "partly": False}
+
+
+def _tell_plan(run: dict, sent: bool, not_done: list, unsure_files: list) -> None:
+    """#1053: how this update ended, for the plan that started it. Once anything reached
+    Canvas, a problem is unsure, never plainly not done."""
+    say, stopped = _result.say, None
+    if run["changed"]:
+        stopped = "changed_in_canvas"
+    elif run["not_checked"]:
+        stopped = "canvas_unreachable"
+    elif run.get("invalid"):
+        stopped = "invalid_value"
+    elif run["failed"] or not_done:
+        stopped = "canvas_busy" if _cr.WRITES["busy"] else "canvas_refused"
+    if unsure_files or run["unsure"]:
+        say(_result.UNSURE, "not_confirmed")
+    elif _cr.WRITES["unsure"]:
+        say(_result.UNSURE, "connection_dropped")
+    elif stopped and _cr.WRITES["landed"]:
+        say(_result.UNSURE, "partly_landed")
+    elif stopped:
+        say(_result.NOT_DONE, stopped)
+    elif _FOR_PLAN["partly"]:
+        say(_result.NOT_DONE, "partly_sent")
+    elif run.get("needs_save"):
+        say(_result.DONE, "needs_save")
+    elif sent and run.get("left_unpublished"):
+        say(_result.DONE, "left_unpublished")
+    elif sent:
+        say(_result.DONE)
+    elif _FOR_PLAN["already"] or run["frame_only"]:
+        say(_result.DONE, "already_in_canvas")
+    else:
+        say(_result.NOT_DONE, "nothing_to_send")
+
+
+def _look_for_plan(target: Optional[str], index: dict, run: dict) -> None:
+    """#1053: the file a plan names has nothing new to send. Before saying Canvas already
+    has it, read Canvas: someone may have changed the item there since."""
+    if not (target and _result.asked()):
+        return
+    items = [(fp, m.get("type"), m) for fp, m in index.get("files", {}).items() if isinstance(m, dict)]
+    items += [(m["filepath"], kind, m) for kind in ("homepage", "syllabus")
+              for m in [index.get(kind)] if isinstance(m, dict) and m.get("filepath")]
+    for fp, kind, meta in items:
+        if kind not in (*_VERSION_CHECKED, "homepage", "syllabus"):
+            continue
+        if not _names(fp, target) or not Path(fp).is_file() or _file_hash(Path(fp)) != meta.get("hash"):
+            continue
+        try:
+            status = _ok_to_send(fp, kind, meta, [], set())
+        except _cr.requests.RequestException:
+            status = "no_answer"
+        if status == "same":
+            _FOR_PLAN["already"] = True
+        elif status != "unchecked":
+            run["changed" if status == "changed" else "not_checked"].append(fp)
 
 
 def _push_exit_code(run: dict) -> int:
@@ -1373,6 +1436,7 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
             qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
             entry["questions_hash"] = _file_hash(qp)
         print("    Canvas already has these questions.")
+        _FOR_PLAN["already"] = True
         if entry.get(_REBUILD_MARK):  # sent by an earlier update, not yet to students
             return _for_students(quiz, label, run, entry)
         return True
@@ -1476,6 +1540,7 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
               f"{'found them in Canvas' if not missed else 'shows what Canvas has'}.")
     for why in p["not_sent"]:
         print(f"    Not sent: {why}.")
+        _FOR_PLAN["partly"] = True
     if missed or refused or p["not_sent"]:
         # The file keeps what wasn't sent, with the new questions' ids, so the next
         # update tries only what's still different.
@@ -1721,6 +1786,7 @@ def _send_bank(index: dict, fp: str, overwrite: list, used: set, run: dict) -> b
         if _qb.same_bank(mine, now):
             rec.update(hash=_file_hash(Path(fp)), canvas_hash=_text_hash(now))
             print("    Canvas already has this bank.")
+            _FOR_PLAN["already"] = True
             return False  # nothing sent
         if _text_hash(now) != rec.get("canvas_hash"):
             forced = False
@@ -3407,6 +3473,7 @@ def _push_module_settings(entry: dict, overwrite: list, used: set, run: dict,
     if not settings_differ(local, now):  # Canvas already has them (made there, or an earlier send)
         entry["settings"] = now
         print("    Canvas already has these settings.")
+        _FOR_PLAN["already"] = True
         return True
     forced = False
     for o in overwrite:
@@ -3547,6 +3614,7 @@ def _push_module_title(entry: dict, overwrite: list, used: set, run: dict,
     if now == want:  # made in Canvas too, or an earlier send
         entry["title"] = now
         print("    Canvas already has this title.")
+        _FOR_PLAN["already"] = True
         return True
     forced = False
     for o in overwrite:
@@ -4052,6 +4120,9 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
     Deletion stays separately opt-in (`CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE=true`).
     """
     if not newquiz_write_enabled():
+        content = Path(meta.get("settings_path") or "")
+        if content.is_file() and _file_hash(content) != meta.get("sidecar_hash"):
+            _FOR_PLAN["partly"] = True
         print("    SKIP: New Quiz content updates disabled by "
               "CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false. Dates were still updated above.")
         return True
@@ -4117,6 +4188,8 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
         entry_type = source.get("entry_type", "Item")
         if entry_type != "Item":
             print(f"    SKIP read-only New Quiz item type: {entry_type}")
+            if (by_id.get(str(source.get("id"))) or {}).get("entry") != source.get("entry"):
+                _FOR_PLAN["partly"] = True  # edited in the file, and it can't be sent
             continue
         source_id = str(source.get("id")) if source.get("id") is not None else None
         title = str((source.get("entry") or {}).get("title", ""))
@@ -4146,7 +4219,10 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
             seen_ids.add(str(target["id"]))
         print(f"    New Quiz item {action}: {title or '<untitled>'}")
 
-    if os.getenv("CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE", "").lower() == "true":
+    if os.getenv("CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE", "").lower() != "true":
+        if set(by_id) - seen_ids - {str(item.get("id")) for item in source_items}:
+            _FOR_PLAN["partly"] = True  # taken out of the file, still in Canvas
+    else:
         source_ids = {str(item.get("id")) for item in source_items if item.get("id") is not None}
         for target in existing:
             if target.get("entry_type") != "Item":
@@ -4509,6 +4585,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             index["course_hash"] = course_hash
             index["course"] = {**rec, **{k: now[k] for k in keys}}
             print("    Canvas already has these settings.")
+            _FOR_PLAN["already"] = True
             _save_index(index)
         elif changed and not forced:
             # #952: changed in Canvas since the last refresh; left alone (#646). The late
@@ -4707,7 +4784,11 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                                        or run.get("invalid")):
             print(_push_summary(pushed_course_level))
         _report_not_tried(run, overwrite, used)
-        return _push_exit_code(run)
+        code = _push_exit_code(run)
+        if not (code or pushed_course_level or _FOR_PLAN["already"]):
+            _look_for_plan(target, index, run)
+        _tell_plan(run, bool(pushed_course_level), [], [])
+        return code
 
     # Commit-style log prompt
     print(f"\n{len(push_candidates)} file(s) ready to update in Canvas.")
@@ -4864,6 +4945,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     _report_not_tried(run, overwrite, used)
     _report_unsure()
     print(f"Logged to {PUSH_LOG}")
+    _tell_plan(run, bool(pushed or pushed_course_level), not_done, unsure_files)
     return int(bool(not_done or unsure_files or _push_exit_code(run)))
 
 

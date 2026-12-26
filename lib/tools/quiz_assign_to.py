@@ -22,6 +22,7 @@ except ImportError:  # pragma: no cover
         pass
 
 import _canvas_retry as _cr
+import _change_result as _result  # #1053: tells a plan how this change ended
 import canvas_course_guard as guard
 from _write_flag import add_write_flag
 
@@ -204,7 +205,9 @@ def main(argv: list[str] | None = None) -> int:
         after_quiz = _read(f"{api}/quizzes/{quiz['id']}")
         after_assignment = _read(f"{api}/assignments/{assignment_id}",
                                  {"include[]": "overrides", "override_assignment_dates": "false"})
-    except requests.RequestException as exc:
+    except (requests.RequestException, _cr.UnsureWrite) as exc:
+        if not (_cr.WRITES["landed"] or _cr.WRITES["unsure"]):
+            _result.say(_result.NOT_DONE, "canvas_busy" if _cr.WRITES["busy"] else "canvas_refused")
         print(f"⛔ Canvas did not confirm the change ({type(exc).__name__}). Read the quiz in Canvas "
               "before trying again.", file=sys.stderr)
         return 1
@@ -220,9 +223,11 @@ def main(argv: list[str] | None = None) -> int:
         {o.get("id") for o in after_overrides}))
     if (not restricted or not cleared or not added_students or not added_sections
             or not preserved or not publication_preserved):
+        _result.say(_result.UNSURE, "not_confirmed")
         print("⛔ Canvas read-back did not match the requested Assign To state. Check this quiz in "
               "Canvas before trying again.", file=sys.stderr)
         return 1
+    _result.say(_result.DONE)
     print("Done. Canvas confirms the quiz is visible only to its Assign To overrides, and the "
           "requested students/sections are present.")
     return 0

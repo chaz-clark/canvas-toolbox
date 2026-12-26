@@ -107,6 +107,12 @@ def json_of(resp):
         raise requests.exceptions.InvalidJSONError(str(e), response=resp) from e
 
 
+# How this process's requests that can change Canvas ended, for `_change_result` (#1053):
+# answered with success; may have landed (a try went unanswered and no success followed);
+# never taken (Canvas was busy or couldn't be reached).
+WRITES = {"landed": 0, "unsure": 0, "busy": 0}
+
+
 class UnsureWrite(Exception):
     """A create may or may not have reached Canvas; it was not sent again."""
 
@@ -168,12 +174,17 @@ def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
     repeatable = (method != "POST") if safe_to_repeat is None else safe_to_repeat
     sleep = sleep or time.sleep
     last = len(_WAITS)
+    writes = method not in ("GET", "HEAD", "OPTIONS")
+    maybe = False  # an unanswered try that may have reached Canvas
     for attempt in range(last + 1):
         try:
             # requests.get/put/post/... by name (the same request as requests.request),
             # so callers' and tests' stubs of those functions still apply.
             resp = getattr(http, method.lower())(url, **kwargs)
         except _DROPPED as exc:
+            maybe = maybe or not _never_sent(exc)
+            if writes and (attempt == last or not (repeatable or _never_sent(exc))):
+                WRITES["unsure" if maybe else "busy"] += 1
             if not repeatable and not _never_sent(exc):
                 raise UnsureWrite(
                     f"the connection to Canvas dropped during a create ({type(exc).__name__}); "
@@ -185,6 +196,16 @@ def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
             sleep(_WAITS[attempt])
             continue
         status = _status(resp)
+        refused_for_now = status in _NOT_RECEIVED_STATUS
+        maybe = maybe or (status in _RETRY_STATUS and not refused_for_now)
+        if writes and status < 400:
+            WRITES["landed"] += 1
+        elif writes and (attempt == last or status not in _RETRY_STATUS
+                         or not (repeatable or refused_for_now)):  # the last word
+            if maybe:
+                WRITES["unsure"] += 1
+            elif refused_for_now:
+                WRITES["busy"] += 1
         if status in _RETRY_STATUS:
             if not repeatable and status not in _NOT_RECEIVED_STATUS:
                 raise UnsureWrite(
