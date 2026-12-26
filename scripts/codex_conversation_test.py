@@ -294,6 +294,12 @@ def _lines(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
 
 
+def codex_version() -> str:
+    if not shutil.which("codex"):
+        return ""
+    return subprocess.run(["codex", "--version"], capture_output=True, text=True, check=False).stdout.strip()
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0], allow_abbrev=False)
     p.add_argument("--course-folder", type=Path, required=True)
@@ -312,6 +318,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if any((d / ".git").exists() for d in (a.out.resolve(), *a.out.resolve().parents)):
         print("Stopped: --out must be outside any repo; it can hold course text.", file=sys.stderr)
+        return 2
+    if not (codex := codex_version()):
+        print("Stopped: Codex isn't installed on this computer.", file=sys.stderr)
         return 2
     a.out.mkdir(parents=True, exist_ok=True)
     out = a.out.resolve()
@@ -332,8 +341,7 @@ def main(argv: list[str] | None = None) -> int:
     with ThreadPoolExecutor(3) as pool:
         rows = list(pool.map(one, names))
     git = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False)
-    codex = subprocess.run(["codex", "--version"], capture_output=True, text=True, check=False)
-    report = {"toolkit": git.stdout.strip(), "codex": codex.stdout.strip(), "model": MODEL, "effort": EFFORT,
+    report = {"toolkit": git.stdout.strip(), "codex": codex, "model": MODEL, "effort": EFFORT,
               "own_settings_and_rules_file": "left out", "conversations": rows}
     (out / "report.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=1))

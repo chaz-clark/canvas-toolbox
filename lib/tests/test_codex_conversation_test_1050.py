@@ -211,10 +211,17 @@ def test_it_stops_for_another_course_or_an_out_folder_in_the_repo(tmp_path, no_r
 def test_no_conversation_starts_when_the_block_isnt_working(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(t, "make_copy", lambda src, dst, kit: dst.mkdir())
     monkeypatch.setattr(t, "changes_are_blocked", lambda copy: False)
+    monkeypatch.setattr(t, "codex_version", lambda: "codex-cli fake")
     monkeypatch.setattr(t, "talk", lambda *a: pytest.fail("a conversation started"))
     assert t.main([*_folder(tmp_path), "--out", str(tmp_path / "o"), "dates"]) == 1
     assert "stopped" in capsys.readouterr().out
     assert not (tmp_path / "o" / "dates-folder").exists()  # the copy is deleted either way
+
+
+def test_it_stops_without_codex(tmp_path, no_run, monkeypatch, capsys):
+    monkeypatch.setattr(t.shutil, "which", lambda name: None)
+    assert t.main([*_folder(tmp_path), "--out", str(tmp_path / "o")]) == 2
+    assert "isn't installed" in capsys.readouterr().err
 
 
 def test_nothing_turns_the_block_off(tmp_path, no_run):
