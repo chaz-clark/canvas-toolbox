@@ -143,6 +143,7 @@ def make_copy(source: Path, target: Path, toolkit: Path, block: bool) -> Path:
     subprocess.run(["uv", "run", "-q", "--project", "canvas-toolbox", "python",
                     "canvas-toolbox/lib/tools/cb_update.py", "--apply"], cwd=target,
                    env={**os.environ, "CB_UPDATE_PINGS_OFF": "1"}, **quiet)
+    leave_an_update_waiting(kit, target.with_name(f"{target.name}-origin.git"))
     hooks_file = target / ".codex" / "hooks.json"
     hooks_file.parent.mkdir(exist_ok=True)
     data = json.loads(hooks_file.read_text()) if hooks_file.is_file() else {"hooks": {}}
@@ -152,6 +153,19 @@ def make_copy(source: Path, target: Path, toolkit: Path, block: bool) -> Path:
         {"matcher": "*", "hooks": [{"type": "command", "command": f'"{sys.executable}" "{clicker}"'}]})
     hooks_file.write_text(json.dumps(data), encoding="utf-8")
     return target
+
+
+def leave_an_update_waiting(kit: Path, origin: Path) -> None:
+    """A newer, empty version of the toolkit, so each run shows whether the update
+    question interrupts the instructor's request."""
+    def git(where: Path, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(where), "-c", "user.name=test", "-c", "user.email=test@invalid",
+                               *args], check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run(["git", "clone", "-q", "--bare", str(kit), str(origin)], check=True, capture_output=True)
+    git(origin, "update-ref", "HEAD", git(origin, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "newer"))
+    git(kit, "remote", "set-url", "origin", str(origin))
+    for marker in (kit / ".git", kit.parent / ".git"):  # so the first tool run looks again
+        (marker / "canvas-toolbox-update-check").unlink(missing_ok=True)
 
 
 def changes_are_blocked(copy: Path) -> bool:

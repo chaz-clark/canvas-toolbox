@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "lib" / "tools")]
 import codex_conversation_test as t  # noqa: E402
 
 SEND = """
@@ -130,6 +130,21 @@ def test_conversations_leave_out_this_persons_settings_apps_and_approvals(tmp_pa
     for cmd in calls:
         assert {"--ignore-user-config", "--ignore-rules", "apps"} <= set(cmd)
         assert not any("dangerously-bypass-approvals" in c for c in cmd)
+
+
+def test_an_update_is_really_waiting(tmp_path, capsys, monkeypatch):
+    import _env_loader
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID"):
+        monkeypatch.delenv(name, raising=False)
+    course, kit = tmp_path / "course", tmp_path / "course" / "canvas-toolbox"
+    (course / ".git").mkdir(parents=True)
+    kit.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["remote", "add", "origin", "x"],
+                 ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x"]):
+        subprocess.run(["git", "-C", str(kit), *args], check=True, capture_output=True)
+    t.leave_an_update_waiting(kit, tmp_path / "origin.git")
+    _env_loader._check_toolkit_staleness(course, kit)
+    assert "update is available" in capsys.readouterr().err
 
 
 def _folder(tmp_path, cid="111"):
