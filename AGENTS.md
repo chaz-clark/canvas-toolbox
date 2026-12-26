@@ -217,7 +217,8 @@ Use `canvas_change_plan.py` only for supported Course Design content writers. It
 course-scoped plan hash binds approval to the exact reviewed file; every operation still
 uses its existing sanctioned writer and guards. A changed or broadened plan needs a new
 review and yes. It reports each change as done, not done or unsure, and keeps a result log
-beside the plan; an unsure change is checked in Canvas, never sent again blindly. Grading,
+beside the plan; an item changed in Canvas since the preview refuses the whole plan, and the same plan run
+again sends only what isn't there; an unsure change is read back, never sent again to find out. Grading,
 student interventions, and external writes stay on their existing workflows.
 <!-- /canvas-toolbox:toolkit-only -->
 

@@ -136,8 +136,10 @@ def _run(root, canvas, *args):
     return r, json.loads(r.stdout)
 
 
-def _apply(root, canvas, ops):
+def _apply(root, canvas, ops, look=True):
     sha = hashlib.sha256(_plan(root, ops).read_bytes()).hexdigest()
+    if look:  # the instructor's review
+        _run(root, canvas)
     r, got = _run(root, canvas, "--apply", "--sha256", sha)
     assert got["kind"] == "plan_result", r.stderr
     return r, got, {c["id"]: (c["result"], (c["reason"] or {}).get("code")) for c in got["changes"]}
@@ -182,14 +184,28 @@ def test_a_refusal_is_not_done(course, canvas):
 def test_an_item_changed_in_canvas_is_not_done_and_not_sent(course, canvas):
     root, ops = course
     canvas.pages["p1"]["body"] = "<p>fixed in Canvas</p>"
-    assert _apply(root, canvas, [ops["page-1"]])[2] == {"page-1": ("not_done", "changed_in_canvas")}
+    _plan(root, [ops["page-1"]])
+    _run(root, canvas)
+    canvas.pages["p1"]["body"] = "<p>old</p>"
+    answer, reads = canvas.answer, []
+
+    def changing(method, path, body):  # someone edits it just before it would be sent
+        if method == "GET" and path == f"{C}/pages/p1":
+            reads.append(path)
+            if len(reads) > 1:
+                canvas.pages["p1"]["body"] = "<p>fixed in Canvas</p>"
+        return answer(method, path, body)
+    _run(root, canvas)
+    canvas.answer = changing
+    assert _apply(root, canvas, [ops["page-1"]], look=False)[2] == {"page-1": ("not_done", "changed_in_canvas")}
     assert canvas.sent == []
 
 
 def test_stopping_before_anything_is_sent_is_not_done(course, canvas):
     root, ops = course
     canvas.quiz["title"] = "Another quiz"
-    assert _apply(root, canvas, [ops["quiz"]])[2] == {"quiz": ("not_done", "stopped_before_sending")}
+    ops["quiz"]["depends_on"] = ["page-1"]  # an earlier change might have made it
+    assert _apply(root, canvas, [ops["page-1"], ops["quiz"]])[2]["quiz"] == ("not_done", "stopped_before_sending")
 
 
 def test_running_a_finished_plan_again_sends_nothing(course, canvas):
@@ -206,10 +222,11 @@ def test_a_finished_plan_run_again_reads_canvas_before_saying_its_there(course, 
     _apply(root, canvas, both)
     canvas.sent.clear()
     assert _apply(root, canvas, both)[2] == dict.fromkeys(("syllabus", "page-1"), ("done", "already_in_canvas"))
+    sha = hashlib.sha256((root / "plan.yaml").read_bytes()).hexdigest()
     canvas.pages["p1"]["body"] = "<p>someone's fix</p>"
-    assert _apply(root, canvas, both)[2]["page-1"] == ("not_done", "changed_in_canvas")
+    assert _run(root, canvas, "--apply", "--sha256", sha)[1]["reason"]["code"] == "changed_in_canvas"
     canvas.on[f"GET {C}/pages/p1"] = (500, {})
-    assert _apply(root, canvas, both)[2]["page-1"] == ("not_done", "canvas_unreachable")
+    assert _run(root, canvas, "--apply", "--sha256", sha)[1]["reason"]["code"] == "canvas_unreachable"
     assert canvas.sent == []
 
 
@@ -220,10 +237,10 @@ def test_a_change_that_partly_landed_is_unsure(course, canvas):
     assert _apply(root, canvas, [ops["quiz"]])[2] == {"quiz": ("unsure", "partly_landed")}
 
 
-def test_a_refusal_after_an_unanswered_try_is_unsure(course, canvas):
+def test_a_refusal_after_an_unanswered_try_is_read_back(course, canvas):
     root, ops = course
     canvas.on[f"PUT {C}/pages/p1"] = ["then", "drop", (403, {"errors": "no"})]
-    assert _apply(root, canvas, [ops["page-1"]])[2] == {"page-1": ("unsure", "connection_dropped")}
+    assert _apply(root, canvas, [ops["page-1"]])[2] == {"page-1": ("not_done", "not_in_canvas")}
 
 
 def test_a_note_for_the_log_is_allowed_in_a_plan_and_shown(course, canvas):

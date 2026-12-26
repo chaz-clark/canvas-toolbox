@@ -181,6 +181,10 @@ _Avoid_: Unknown, UNSURE, maybe
 A file listing several course changes the instructor reviews together and approves with one yes; each ends as done, not done (one that was not tried counts here, with the reason) or unsure.
 _Avoid_: Batch, script, job
 
+**Fingerprint**:
+A short code made from what Canvas holds for an item, kept to tell whether it changed since.
+_Avoid_: Hash (in prose), checksum, snapshot
+
 **Not tried**:
 A change the run never sent: it stopped first, or a check before sending found the item changed in Canvas or couldn't read it.
 _Avoid_: Skipped (for this), pending, held back

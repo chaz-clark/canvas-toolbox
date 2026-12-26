@@ -39,6 +39,21 @@ non-quiz course-content operations.
   (`_change_result.py`, #1053). Only the writer can say done. A writer that stops without
   saying is not done if it sent Canvas nothing, and unsure otherwise. The runner stops at
   the first change that isn't done.
+- The preview reads each item in Canvas and keeps a fingerprint of it in
+  `.canvas/plans/<plan hash>.json` (#1054). Applying reads them all again before anything
+  is sent, and refuses the whole plan if one changed. The first fingerprint stands: a
+  second preview of the same file doesn't replace it, so going ahead takes a changed plan
+  and a new yes.
+- Applying a stopped plan again reads Canvas first and sends only what isn't there. What's
+  there is decided by comparing Canvas with the plan and with what the plan put there.
+  Fingerprints are kept per item, not per change, and saved after every step, so several
+  changes to one quiz keep their order and a run that is cut off can continue.
+- After a dropped connection the change is read back: there is done, the reviewed version
+  is not done, and anything else stays unsure and is never sent again by that plan. When
+  Canvas answered and took only part, the change is unsure too, but what landed is known,
+  so applying again sends the rest.
+- Question banks are the exception: Canvas can only export one, which is slow, so the
+  writer checks it when its turn comes.
 
 ## Consequences
 
@@ -47,8 +62,9 @@ non-quiz course-content operations.
 - Each run leaves a timestamped JSON record beside the plan with the reviewed plan,
   hash, and per-operation results.
 - If an operation fails, earlier operations may already be complete. The runner stops,
-  reports each attempted operation, and does not retry; the agent must read Canvas back
-  before deciding whether any retry is safe.
+  reports each attempted operation, and does not retry. The same approved plan can be
+  applied again; it reads Canvas first.
+- A plan must be previewed on this computer, while Canvas can be read, before it's applied.
 - The plan runner is a new Canvas writer, so its manifest declaration and write flag
   stay checked against the same registries as other writers.
 - This is a two-way door in code, with a wide blast radius because it coordinates
