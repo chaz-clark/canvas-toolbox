@@ -83,6 +83,7 @@ import requests
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
 from _challenge_dir_guard import resolve_challenge_dir
+from _typed_answer import typed_answer
 from _comment_block import block_under, heading_in_code_note, headings_in_code, unclosed_fence, unclosed_note  # one rule for where a block ends (#722)
 
 try:
@@ -410,15 +411,15 @@ def main() -> int:
 
     # Gates (same vocabulary as grader_push).
     if locked_resubmit and not args.allow_locked_resubmit and not args.yes:
-        if input("Type 'locked' to acknowledge + continue: ").strip().lower() != "locked":
+        if typed_answer("Type 'locked' to acknowledge + continue: ").strip().lower() != "locked":
             print("Aborted (lock guard).")
             return 1
     if collisions and not args.allow_collisions and not args.yes:
-        if input("Type 'collisions' to acknowledge + continue: ").strip().lower() != "collisions":
+        if typed_answer("Type 'collisions' to acknowledge + continue: ").strip().lower() != "collisions":
             print("Aborted (collision guard).")
             return 1
     if not args.yes:
-        if input(f"\nType 'update canvas' to send {len(pushable)} comment(s) to LIVE course {cid}: "
+        if typed_answer(f"\nType 'update canvas' to send {len(pushable)} comment(s) to LIVE course {cid}: "
                  ).strip().lower() != "update canvas":
             print("Aborted.")
             return 1

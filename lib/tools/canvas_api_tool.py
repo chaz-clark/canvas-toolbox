@@ -32,6 +32,7 @@ import requests
 from bs4 import BeautifulSoup
 
 import _everyone_card  # #894: assignment reads get the Everyone card (L39)
+from _typed_answer import typed_answer
 
 _everyone_card.install()
 
@@ -306,7 +307,7 @@ def request_confirmation(
     print(f"  Before    : {before}")
     print(f"  After     : {after}")
     print("─" * 60)
-    answer = input("Approve this change? (yes/no): ").strip().lower()
+    answer = typed_answer("Approve this change? (yes/no): ").strip().lower()
     approved = answer in ("yes", "y")
     if not approved:
         print("  → Change rejected.")

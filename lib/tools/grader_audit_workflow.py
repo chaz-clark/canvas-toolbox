@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 from _write_flag import add_write_flag  # #585: flags that change Canvas
+from _typed_answer import typed_answer
 import os
 import sys
 
@@ -237,7 +238,7 @@ def main() -> int:
 
     if not args.yes:
         print(f"\nThis sends {len(ready)} grade(s) again, unchanged, to the LIVE course {cid}.")
-        if input("Type 'fix' to proceed: ").strip().lower() != "fix":
+        if typed_answer("Type 'fix' to proceed: ").strip().lower() != "fix":
             print("Aborted.")
             return 1
 

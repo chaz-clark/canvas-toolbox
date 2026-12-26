@@ -42,6 +42,7 @@ What is NOT synced (Canvas API limitation or by design):
 
 import argparse
 import _folders  # #826: the course folder's folders, old names or new
+from _typed_answer import typed_answer
 import hashlib
 import json
 import os
@@ -248,7 +249,7 @@ def _confirm_module_match(master_title: str, candidates: list, context: str = ""
         if context:
             print(f"  {context}")
         try:
-            choice = input(f"  Enter index to use (or ENTER to skip): ").strip()
+            choice = typed_answer(f"  Enter index to use (or ENTER to skip): ").strip()
         except (EOFError, KeyboardInterrupt):
             choice = ""
         if choice.isdigit() and int(choice) < len(exact):

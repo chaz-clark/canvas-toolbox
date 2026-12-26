@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import argparse
 import _folders  # #826: the course folder's folders, old names or new
+from _typed_answer import someone_there, typed_answer
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 import json
 import os
@@ -1227,10 +1228,10 @@ def main() -> int:
         print("\n⚠ WARNING: Course content appears empty (no modules, pages, or assignments)", file=sys.stderr)
         print("  This might indicate an incomplete sync. Consider running:", file=sys.stderr)
         print(f"    CANVAS_COURSE_ID={source_course_id} uv run python lib/tools/canvas_sync.py --pull-all", file=sys.stderr)
-        confirm = input("\nContinue with empty course? [y/N]: ").strip().lower()
+        confirm = typed_answer("\nContinue with empty course? [y/N]: ").strip().lower()
         if confirm != "y":
             print("Aborted.")
-            return 0
+            return 0 if someone_there() else 1
 
     # Check for file references
     linked_files = course_content.get("linked_files", {})
@@ -1255,10 +1256,10 @@ def main() -> int:
             if not args.apply:
                 print(f"\n  (Continuing with preview mode...)")
             else:
-                confirm = input("\n  Continue restore WITHOUT files? [y/N]: ").strip().lower()
+                confirm = typed_answer("\n  Continue restore WITHOUT files? [y/N]: ").strip().lower()
                 if confirm != "y":
                     print("Aborted. Please download files first.")
-                    return 0
+                    return 0 if someone_there() else 1
         elif downloaded_count < len(linked_files):
             print(f"\n⚠ Note: {downloaded_count}/{len(linked_files)} referenced files downloaded.")
             print(f"  Some file links may be broken. Run --pull-files to download all.")

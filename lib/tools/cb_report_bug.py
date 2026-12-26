@@ -129,6 +129,7 @@ except ImportError:
 
 from _secret_scan import REVOKE_KINDS, find_secrets, redact_secrets  # credentials never leave (#462)
 from _secret_scan import _MARK as CREDENTIAL_MARK  # noqa: E402
+from _typed_answer import typed_answer  # noqa: E402
 
 # Reuse the canonical scrub helpers — single source of truth.
 try:
@@ -455,9 +456,11 @@ def main() -> int:
         title = (args.title or "").strip()
         if not title and not args.dry_run:
             try:
-                title = input("Bug title (one line): ").strip()
-            except (EOFError, KeyboardInterrupt):
-                print("\nAborted.", file=sys.stderr)
+                title = typed_answer("Bug title (one line): ").strip()
+            except KeyboardInterrupt:
+                title = ""
+            if not title:
+                print("\nAborted: a report needs a title (--title).", file=sys.stderr)
                 return 1
         if not title:
             title = "(no title)"
