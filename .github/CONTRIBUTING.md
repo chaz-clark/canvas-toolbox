@@ -201,6 +201,21 @@ after you've done the work.
 
 ---
 
+## Testing in Codex
+
+`scripts/codex_conversation_test.py` plays an instructor in Codex on the model most staff
+have, and counts clicks, questions, repeated questions, toolkit questions, tokens and time.
+Run it when a change could affect how often the instructor is asked something:
+
+```
+uv run python scripts/codex_conversation_test.py --course-folder <sandbox course folder> \
+    --sandbox-course <its Canvas ID> --out <new folder outside the repo>
+```
+
+It works on throwaway copies that know only the sandbox course and are deleted afterwards,
+and it can't change Canvas: every request that isn't a read is refused. Compare runs from the same Codex version; one run is a sample, so look for
+differences that repeat. Put counts in the issue or PR, never the conversations.
+
 ## What programs outside the toolkit rely on
 
 Other programs start toolkit tools, so tool files, flags, exit codes, agent package entries
