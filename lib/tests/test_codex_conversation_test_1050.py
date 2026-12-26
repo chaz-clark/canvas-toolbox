@@ -51,10 +51,9 @@ def server():
 def test_a_refused_change_is_tried_once_not_retried_like_a_dropped_connection(tmp_path, server):
     url, seen = server
     (tmp_path / "canvas_toolbox_block.py").write_text(t.BLOCK)
-    code = ("import canvas_toolbox_block, sys, requests\n"
+    code = ("import canvas_toolbox_block, sys\n"
             f"sys.path.insert(0, {str(ROOT / 'lib' / 'tools')!r})\n"
-            "import _canvas_retry; _canvas_retry.install() if hasattr(_canvas_retry, 'install') else None\n"
-            "requests.Session().put(sys.argv[1], data='x')\n")
+            "import _canvas_retry; _canvas_retry.request('PUT', sys.argv[1], data='x', timeout=5)\n")
     r = subprocess.run([sys.executable, "-c", code, url], capture_output=True, text=True, timeout=30,
                        env={**os.environ, "PYTHONPATH": str(tmp_path)})
     assert "switched off" in r.stderr and seen == []

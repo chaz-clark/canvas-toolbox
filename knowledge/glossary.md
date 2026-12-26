@@ -439,6 +439,10 @@ _Avoid_: Finding (that's an audit's), comment (that's Canvas's), issue
 A reviewer in a fresh context for a change to anything a person sees. It opens each changed view and state, at the sizes and themes the project documents, before it gives a verdict; a read of the code alone is not a UX review.
 _Avoid_: Design review, QA (alone)
 
+**Codex conversation test**:
+A replay of an instructor's messages in Codex, on throwaway copies of a sandbox course folder with changes to Canvas blocked, that counts how often the instructor is asked or made to click.
+_Avoid_: Harness, eval, baseline (that's one run's counts)
+
 ### Toolkit and installation
 
 **Toolkit**:
