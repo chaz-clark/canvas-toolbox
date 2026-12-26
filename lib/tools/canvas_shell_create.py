@@ -619,21 +619,32 @@ def create_shell(course_id: str, draft: dict) -> tuple[dict | None, str]:
     return back, ""
 
 
-def same_quiz(draft: dict, quiz: dict, description: bool = True) -> bool:
+def same_quiz(course_id: str, draft: dict, quiz: dict) -> bool:
     """Whether a quiz in Canvas has everything this draft sets. Its points and published
     state aren't compared: its questions and publishing it change those."""
-    from _plan_look import same_html
+    from _plan_look import same_shown
     from canvas_sync import _norm_dt
     for key, want in build_quiz_payload(draft)["quiz"].items():
         have = quiz.get(key)
-        if key in ("published", "points_possible") or (key == "description" and not description):
+        if key in ("published", "points_possible"):
             continue
-        if not (same_html(want, have or "") if key == "description" else
+        if not (same_shown(want, have or "") if key == "description" else
                 _norm_dt(want) == _norm_dt(have) if key in _DATE_FIELDS else
                 (have or "").strip() == want.strip() if key == "title" else
                 str(have) == str(want)):
             return False
+    if draft.get("grading_type"):  # kept on the quiz's assignment
+        linked = _get(f"/courses/{course_id}/assignments/{quiz.get('assignment_id')}")
+        return isinstance(linked, dict) and linked.get("grading_type") == draft["grading_type"]
     return True
+
+
+def _quiz_state(quiz: dict, *more) -> str:
+    """A fingerprint of a quiz's settings, and of `more`."""
+    kept = {k: quiz.get(k) for k in ("id", "title", "description", "quiz_type", "time_limit",
+                                     "allowed_attempts", "assignment_group_id",
+                                     *_QUIZ_VERIFIED_SETTINGS, *_DATE_FIELDS)}
+    return _text_hash(json.dumps([kept, *more], sort_keys=True, default=str))
 
 
 def _look(course_id: str, draft: dict, quizzes: list[dict], module_ids: list[str]) -> dict:
@@ -645,15 +656,11 @@ def _look(course_id: str, draft: dict, quizzes: list[dict], module_ids: list[str
         return found
     quiz = quizzes[0]
     placed = [item_in_module(course_id, m, "quiz", quiz["id"]) for m in module_ids]
-    same = same_quiz(draft, quiz)
-    if same and draft.get("grading_type"):
-        linked = _get(f"/courses/{course_id}/assignments/{quiz.get('assignment_id')}")
-        same = isinstance(linked, dict) and linked.get("grading_type") == draft["grading_type"]
-    kept = {k: quiz.get(k) for k in ("id", "title", "description", "quiz_type", "time_limit",
-                                     "allowed_attempts", "assignment_group_id",
-                                     *_QUIZ_VERIFIED_SETTINGS, *_DATE_FIELDS)}
-    return {**found, "state": _text_hash(json.dumps([kept, placed], sort_keys=True, default=str)),
-            "there": same and all(placed), "problem": None if same else "title_taken"}
+    same = same_quiz(course_id, draft, quiz)
+    # "part": made as this plan makes it, but not in every module yet, so it can go on
+    return {**found, "state": _quiz_state(quiz, placed), "there": same and all(placed),
+            "part": same and not all(placed) and not quiz.get("published"),
+            "problem": None if same else "title_taken"}
 
 
 def item_in_module(course_id: str, module_id: str, kind: str, content_id) -> bool:
@@ -1032,15 +1039,19 @@ def send_through_course_folder(root: Path, kind: str, files: list[str],
     return published
 
 
-def _look_unpublished(kind: str, matches: list[dict]) -> dict:
+def _look_unpublished(course_id: str, kind: str, matches: list[dict]) -> dict:
     """What Canvas has now for an item a plan publishes (#1055)."""
     if len(matches) != 1:
         return {"item": None, "state": None, "there": False, "problem": "item_not_found"}
     item = matches[0]
     ident = item[_KIND_ID_FIELD.get(kind, "id")]
-    kept = {k: item.get(k) for k in (_KIND_NAME_FIELD[kind], "description", "published", *_DATE_FIELDS)}
+    questions = []
+    if kind == "quiz":  # what students would see is part of what was reviewed
+        import _quiz_questions as _qq
+        questions = _qq.file_data(ident, _get_all(f"/courses/{course_id}/quizzes/{ident}/questions"),
+                                  [])["questions"]
     return {"item": f"Publish {kind}:{ident}", "there": bool(item.get("published")), "problem": None,
-            "state": _text_hash(json.dumps(kept, sort_keys=True, default=str))}
+            "state": _quiz_state(item, bool(item.get("published")), questions)}
 
 
 def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
@@ -1060,8 +1071,8 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
 
     id_field = _KIND_ID_FIELD.get(kind, "id")
     matches = find_all_by_title(course_id, kind, title)
-    if not apply:
-        _result.saw({"quiz": _look_unpublished(kind, matches)})
+    if _result.looking():
+        _result.saw({"quiz": _look_unpublished(course_id, kind, matches)})
     if not matches:
         hint = (" A New Quiz is listed as an assignment: try --publish assignment."
                 if kind == "quiz" else "")
@@ -1218,7 +1229,7 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
                   allow_override=allow_enrolled, label="shell-create target")
 
     matches = find_all_by_title(course_id, kind, draft["title"])
-    if kind == "quiz" and not apply:
+    if kind == "quiz" and _result.looking():
         _result.saw({"quiz": _look(course_id, draft, matches, module_ids)})
     if len(matches) > 1:
         # #970: which one "already exists" can't be told, so nothing is created or
@@ -1230,8 +1241,10 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
     existing = matches[0] if matches else None
     if existing:
         ident = existing[id_field]
-        if _result.asked() and kind == "quiz" and not same_quiz(draft, existing, description=False):
+        if _result.asked() and kind == "quiz" and not same_quiz(course_id, draft, existing):
             _result.say(_result.NOT_DONE, "title_taken")
+            print(f"\nNothing was sent. {_result.REASONS['title_taken']}")
+            return 1
         print(f"\n  already exists ({id_field} {ident}) — nothing to do. "
               f"This tool never edits an existing {kind}; use canvas_sync.py --update "
               f"for that once it's tracked locally.")

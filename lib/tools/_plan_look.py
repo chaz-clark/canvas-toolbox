@@ -46,6 +46,24 @@ def same_html(ours: str, canvas: str) -> bool:
     return True
 
 
+def shown(value, *, full: bool = True) -> str:
+    """The words HTML shows, with a mark for each image; `full` adds where images and
+    links point, which Canvas may rewrite."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(str(value or ""), "lxml")
+    for img in soup.find_all("img"):
+        what = img.get("alt") or img.get("src") or "no description"
+        img.replace_with(f" [image: {what}] " if full else " [image] ")
+    for link in soup.find_all("a") if full else []:
+        link.append(f" [link: {link.get('href')}]")
+    return " ".join(soup.get_text(" ").split())
+
+
+def same_shown(ours: str, canvas: str) -> bool:
+    """HTML that shows the same words and images, however Canvas tidied it (#1055)."""
+    return shown(ours, full=False) == shown(canvas, full=False)
+
+
 def same_fields(ours: dict, canvas: dict) -> bool:
     """Whether Canvas has every field the file gives. A field that can't be read counts
     as different, so nothing is called done on a guess."""

@@ -27,9 +27,9 @@ REASONS = {
     "changed_since_plan": "What Canvas has for this item isn't what the plan was reviewed with. Look at it in Canvas, then update the plan and review it again.",
     "not_previewed": "This plan wasn't previewed on this computer while Canvas could be read. Preview it again first.",
     "item_not_found": "Canvas doesn't have exactly one item with that name.",
-    "title_taken": "Canvas already has a quiz with that title, and it isn't the one in this plan.",
+    "title_taken": "Canvas has a quiz with that title, but not with all of this plan's settings. Change them in Canvas, or rename or delete that quiz, then preview the plan again.",
     "already_published": "Students can already see this quiz, so a plan doesn't add questions to it.",
-    "other_questions": "The quiz already has questions that aren't in the file, so nothing was added.",
+    "other_questions": "The quiz has questions that aren't in the file, or that differ from it, so nothing was added.",
     "kept_in_folder": "The course folder has this quiz's questions file. Update Canvas from that file instead.",
     "found_in_canvas": "Canvas didn't confirm it at first, but reading Canvas shows the change is there.",
     "not_in_canvas": "Canvas was read afterwards, and the change isn't there.",
@@ -70,6 +70,10 @@ def say_not_landed() -> None:
     """Canvas took nothing: refused, or busy. Otherwise what landed decides, at exit."""
     if not (_cr.WRITES["landed"] or _cr.WRITES["unsure"]):
         say(NOT_DONE, "canvas_busy" if _cr.WRITES["busy"] else "canvas_refused")
+
+
+def looking() -> bool:
+    return bool(os.environ.get(LOOK))
 
 
 def saw(items: dict) -> None:

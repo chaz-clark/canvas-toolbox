@@ -400,14 +400,30 @@ def check_new_questions(data) -> list[str]:
     return why
 
 
+def _as_shown(value, key: str = ""):
+    """A question with its HTML as the words it shows, so Canvas's tidying isn't a change."""
+    from _plan_look import shown
+    if isinstance(value, dict):
+        return {k: _as_shown(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_as_shown(v, key) for v in value]
+    if not isinstance(value, str):
+        return value
+    return shown(value, full=False) if key == "question_text" or key.endswith("_html") else value.strip()
+
+
+def _same_question(mine: dict, canvas: dict) -> bool:
+    return _qq._same(_as_shown(_qq.payload(mine)), _as_shown({"answers": [], **canvas}), kept_only=True)
+
+
 def _missing(wanted: list, have: list) -> tuple[list, list]:
     """(the file's questions the quiz doesn't have, the quiz's that aren't in the file).
-    Matched by name and type: Canvas may tidy the text of one it already took."""
+    One with the same name but other words, points or answers isn't the same question."""
     left = list(have)
     missing = []
     for q in wanted:
         found = next((h for h in left if h.get("question_name") == q["question_name"]
-                      and h.get("question_type") == q["question_type"]), None)
+                      and _same_question(q, h)), None)
         if found is None:
             missing.append(q)
         else:
@@ -450,10 +466,9 @@ def cmd_add(file_path: str, title: str, apply: bool, allow_enrolled: bool = Fals
     problem = ("other_questions" if others else None if not missing else
                "already_published" if quiz.get("published") else
                "kept_in_folder" if _kept_by_course_folder(file_path, quiz["id"]) else None)
-    if not apply:
-        exact = not missing and not others and all(
-            any(_qq._same(_qq.payload(q), h, kept_only=True) for h in have) for q in questions)
-        _result.saw({"quiz": {"item": f"New questions:{quiz['id']}", "there": exact, "problem": problem,
+    if _result.looking():
+        _result.saw({"quiz": {"item": f"New questions:{quiz['id']}", "there": not missing and not others,
+                              "part": len(missing) < len(questions) and not problem, "problem": problem,
                               "state": sc._text_hash(json.dumps(have, sort_keys=True, default=str))}})
     if problem:
         _result.say(_result.NOT_DONE, problem)
