@@ -839,6 +839,10 @@ def main() -> int:
         print("  ↳ replaced a blanket `.claude/skills/` ignore, which also hid the "
               "course's OWN skills from git (#271). Course-owned skills are now visible.")
 
+    from course_agents_md import describe_codex_reviewer, ensure_codex_reviewer
+    if line := describe_codex_reviewer(ensure_codex_reviewer(course_root, args.apply)):  # #1049
+        print(line)
+
     if (course_root / "CLAUDE.md").is_file() and not (course_root / "AGENTS.md").is_file():
         # A course that keeps its context in CLAUDE.md only: unchanged behaviour.
         fname, status = refresh_pointer(course_root, args.apply)
@@ -849,9 +853,6 @@ def main() -> int:
         toolkit_dir = course_root / toolkit_subdir
         status = cam.ensure_nested_agents_md(course_root, toolkit_dir, __version__, args.apply)
         print(f"The course folder's AGENTS.md: {cam.describe(status)}")
-        if line := cam.describe_codex_reviewer(  # #1049
-                cam.ensure_codex_reviewer(course_root, args.apply)):
-            print(line)
         codex_limit = cam.ensure_codex_doc_limit(course_root, args.apply)  # #847
         if line := cam.describe_codex_doc_limit(codex_limit):
             print(line)

@@ -166,14 +166,56 @@ def _looks_like_a_run(cmd: str) -> bool:
         __import__("re").search(r"(?:^|[\s;&|(`$])(?:uv|python3?|py|sh|bash|zsh|xargs|env)\b", cmd))
 
 
+_READS = {"grep", "rg", "cat", "head", "tail", "less", "sed", "awk", "ls", "wc", "git", "diff"}
+
+
+def _one_command(cmd: str) -> bool:
+    """No second command: nothing outside quotes that starts one, and no substitution
+    where the shell would run it."""
+    quote, i = "", 0
+    while i < len(cmd):
+        ch = cmd[i]
+        if quote == "'":
+            quote = "" if ch == "'" else quote
+        elif ch == "\\":
+            i += 1
+        elif ch == "`" or cmd.startswith("$(", i):
+            return False
+        elif quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch in ";&|<>()\n":
+            return False
+        i += 1
+    return not quote
+
+
+def _needs_the_instructor(cmd: str) -> bool:
+    """A run the instructor must be asked about: it changes Canvas, changes something
+    outside Canvas, or turns automatic mode on. Reading those tools' files doesn't."""
+    # `cd lib/tools && python canvas_sync.py`: the guardian knows tools by their folder
+    full = re.sub(r"\b(python3?|py)(\s+(?:-\S+\s+)*)(?:\./)?(?=[\w-]+\.py\b)", r"\1\2lib/tools/", cmd)
+    if not _one_command(full):  # what a substitution runs is a command of its own
+        inner = [a or b for a, b in re.findall(r"\$\(([^()]*)\)|`([^`]*)`", full)]
+        if any(gg._canvas_changes(p) for p in inner):
+            return True
+    if gg._canvas_changes(full):
+        return True
+    runs = [p for p in gg._pieces(full) if p.split()[0].rsplit("/", 1)[-1] not in _READS]
+    return any(gg.outside_write_ask(p) or gg.automatic_on_ask(p) for p in runs) \
+        and not gg._only_records_text(full)
+
+
 def _recorded_approver(event: dict) -> str | None:
-    """Who this turn's session record says is asked: "user", another reviewer's name,
-    "nobody", or None when it can't tell. Codex's hook input doesn't say. The record does,
-    in the turn's `turn_context` line, already written when this hook runs (seen in real
-    runs, #1048), but Codex doesn't promise its format, so nothing here may raise."""
+    """Who the session record says is asked in this turn: "user", another reviewer's
+    name, "nobody", or None when it can't tell. Codex's hook input doesn't say. The record
+    does, in the turn's `turn_context` line, already written when this hook runs (seen in
+    real runs, #1048), but Codex doesn't promise its format: what can't be read is skipped.
+    A turn that isn't in it can't be vouched for by an earlier one, only refused by it."""
     if event.get("permission_mode") == "bypassPermissions":
         return "nobody"
-    found = None
+    latest, matched = None, False
     try:
         with open(event.get("transcript_path") or "", encoding="utf-8", errors="replace") as fh:
             for line in fh:
@@ -182,48 +224,66 @@ def _recorded_approver(event: dict) -> str | None:
                 try:
                     row = json.loads(line)
                     given = row["payload"] if row["type"] == "turn_context" else None
-                except (ValueError, KeyError, TypeError):
+                except Exception:  # noqa: BLE001 — a line it can't read says nothing
                     continue
                 if isinstance(given, dict):
-                    found = given
-                    if given.get("turn_id") and given["turn_id"] == event.get("turn_id"):
+                    latest = given
+                    matched = bool(given.get("turn_id")) and given["turn_id"] == event.get("turn_id")
+                    if matched:
                         break
     except (OSError, ValueError):
         return None
-    if not found:
+    if not latest:
         return None
-    if found.get("approval_policy") == "never":
-        return "nobody"
-    reviewer = found.get("approvals_reviewer")
-    return reviewer if isinstance(reviewer, str) and reviewer else None
+    reviewer = latest.get("approvals_reviewer")
+    asked = ("nobody" if latest.get("approval_policy") == "never"
+             else reviewer if isinstance(reviewer, str) and reviewer else None)
+    return asked if matched or asked != "user" else None
 
 
-def _folder_asks_the_person(root: Path) -> bool:
-    """The course folder's own Codex settings send approval requests to the person. Read
-    without tomllib: a hook may run on a Python older than 3.11."""
+def _folder_reviewer(root: Path) -> str | None:
+    """Who the course folder's own Codex settings send approval requests to, or None."""
     try:
         text = Path(root, ".codex", "config.toml").read_text(encoding="utf-8-sig")
     except (OSError, ValueError):
-        return False
-    top = re.split(r"(?m)^\s*\[", text)[0]
-    return bool(re.search(r"""(?m)^\s*approvals_reviewer\s*=\s*["']user["']\s*(?:#.*)?$""", top))
+        return None
+    try:
+        import tomllib
+    except ImportError:  # a hook may run on a Python older than 3.11
+        top = re.split(r"(?m)^\s*\[", text)[0]
+        found = re.search(r"""(?m)^\s*approvals_reviewer\s*=\s*["'](\w+)["']\s*(?:#.*)?$""", top)
+        return found.group(1) if found else None
+    try:
+        value = tomllib.loads(text).get("approvals_reviewer")
+    except ValueError:
+        return None
+    return value if isinstance(value, str) else None
+
+
+_FIX_STOP = " AGENT: don't try the change another way."
 
 
 def _refuse_unless_the_instructor_is_asked(event: dict, root: Path) -> str:
     """"" when the approval request for this change goes to the person, else a denial (#1049)."""
-    approver = _recorded_approver(event)
-    if approver == "user" or (approver is None and _folder_asks_the_person(root)):
+    approver, folder = _recorded_approver(event), _folder_reviewer(root)
+    if approver == "user" or (approver is None and folder == "user"):
         return ""
-    return _deny(
-        "Codex wouldn't have asked the instructor about this change, so it was stopped. "
-        "Nothing was changed. Tell them: Codex is set to approve things without asking you, "
-        "and changes to your course need your own yes. To fix it, restart Codex in this "
-        "course folder, then ask again. "
-        "AGENT: before they restart, run the toolkit's cb_update.py --apply, which sets this "
-        "folder's approvals to go to the instructor. If this message comes back after the "
-        "restart, Codex was started with an option that overrides that (such as "
-        "--approvals-reviewer, --approve-for-me or approval_policy never), or .codex/config.toml "
-        "sets another approvals_reviewer: say so, and don't try the change another way.")
+    why = ("Codex wouldn't have asked the instructor about this change, so it was stopped. "
+           "Nothing was changed. Tell them: Codex is set to approve things without asking "
+           "you, and changes to your course need your own yes. ")
+    if folder == "user":
+        return _deny(why + "This course folder is already set to ask you, so restart Codex the "
+                     "ordinary way and ask again." + _FIX_STOP + " It was started before that "
+                     "setting, or with an option that overrides it (--approvals-reviewer, "
+                     "--approve-for-me, or approval_policy never).")
+    if folder:
+        return _deny(why + "This course folder's own Codex settings say so. May I change that so "
+                     "Codex asks you? Then restart Codex." + _FIX_STOP + " On a yes, set "
+                     "approvals_reviewer to \"user\" in .codex/config.toml.")
+    return _deny(why + "May I set this course folder so Codex asks you? Then restart Codex."
+                 + _FIX_STOP + " On a yes, run the toolkit's cb_update.py --apply; if "
+                 ".codex/config.toml still has no approvals_reviewer after that, add "
+                 "approvals_reviewer = \"user\" as its first line.")
 
 
 def _pre_tool(event: dict, root: Path) -> str:
@@ -240,28 +300,29 @@ def _pre_tool(event: dict, root: Path) -> str:
         words = []
     leading_tool = next((Path(w).name for w in words
                          if re.fullmatch(r"(?:[\w.-]+/)*lib/tools/[\w-]+\.py", w)), None)
-    if (leading_tool == "automatic_mode.py" and "--on" in words) or any(
-            flag in words for flag in gg.OUTSIDE_WRITERS.get(leading_tool or "", ())):
-        # The switch, and changes outside Canvas, are always the instructor's own click.
-        return _refuse_unless_the_instructor_is_asked(event, root)
-    if leading_tool and leading_tool not in _WRITERS:
+    needs = _needs_the_instructor(cmd)
+    on = automatic_mode.is_on(root)
+    if needs and not (on and _covered(cmd)):
+        if refusal := _refuse_unless_the_instructor_is_asked(event, root):
+            return refusal
+    if leading_tool and leading_tool not in _WRITERS and _one_command(cmd):
         return ""
     if not _mentions_writer(cmd):
         return ""
-    if not automatic_mode.is_on(root):
-        if gg._canvas_changes(cmd) == 0:
+    if not on:
+        if not needs:
             return ""
         try:
             data = _load(root)
         except (OSError, ValueError):
-            return _refuse_unless_the_instructor_is_asked(event, root)
+            return ""  # off: the rules decide
         started = (data.get("sessions") or {}).get(event.get("session_id") or "")
         off_at = data.get("off_at")
         if off_at and (not started or started < off_at):
             return _deny("Automatic mode was turned off after this Codex session started, and "
                          "Codex reads its rules only when it starts. Ask the instructor to "
                          "restart Codex so every change to Canvas asks again; nothing was run.")
-        return _refuse_unless_the_instructor_is_asked(event, root)
+        return ""
     if event.get("agent_id") or event.get("agent_type"):
         return _deny("Automatic mode allows a change to Canvas only from the conversation "
                      "with the instructor, not from a sub-agent. " + _ASK_FIRST)
@@ -271,9 +332,8 @@ def _pre_tool(event: dict, root: Path) -> str:
         return _deny("Automatic mode allows one plain run of one tool at a time: no other "
                      "commands, loops or substitutions alongside it. Run the tool on its own. "
                      + _ASK_FIRST)
-    if not _covered(cmd):  # a preview, or a change whose rule still asks the instructor
-        return _refuse_unless_the_instructor_is_asked(event, root) \
-            if gg._canvas_changes(cmd) else ""
+    if not _covered(cmd):
+        return ""  # a preview, or a change whose rule still asks the instructor
     turn = event.get("turn_id") or ""
     with _locked(root):
         data = _load(root)
@@ -394,11 +454,17 @@ def handle(event: dict, root: Path) -> str:
             return ""
         try:
             return _pre_tool(event, root)
-        except Exception:  # noqa: BLE001 — when on, anything it can't check is denied
+        except Exception:  # noqa: BLE001 — a change it can't check is denied, on or off
             if automatic_mode.is_on(root):
                 return _deny("The automatic-mode check couldn't run, so this change to Canvas "
                              "wasn't allowed. " + _ASK_FIRST)
-            return ""
+            try:
+                needs = _needs_the_instructor(str(given.get("command") or ""))
+            except Exception:  # noqa: BLE001
+                needs = _mentions_writer(str(given.get("command") or ""))
+            return _deny("The check that the instructor is asked about this change couldn't "
+                         "run, so nothing was changed. Tell the instructor, and restart Codex "
+                         "before trying again.") if needs else ""
     if name not in ("UserPromptSubmit", "SessionStart"):
         return ""
     if event.get("agent_id") or event.get("agent_type"):

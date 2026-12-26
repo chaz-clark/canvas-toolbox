@@ -63,7 +63,17 @@ def _denied(out):
 
 
 @pytest.mark.parametrize("cmd", [SYNC, PUSH, OUTSIDE, SWITCH_ON, f"bash -lc '{SYNC}'",
-                                 f"cd course && {SYNC}"])
+                                 f"cd course && {SYNC}",
+                                 # chained behind a tool that changes nothing (review)
+                                 f"uv run python lib/tools/cb_update.py && {SYNC}",
+                                 f"uv run python lib/tools/grader_fetch.py --x 1 && {PUSH}",
+                                 f"uv run python lib/tools/canvas_sync.py --status; {OUTSIDE}",
+                                 f"uv run python lib/tools/cb_update.py \n{SYNC}",
+                                 f"echo it\\'s; {SYNC}",
+                                 f'uv run python lib/tools/cb_report_bug.py --body "$({SYNC})"',
+                                 "uv run python lib/tools/github_actions_setup.py --appl",
+                                 "cd lib/tools && uv run python canvas_sync.py --update",
+                                 "cd lib/tools && python3 ./grader_push.py --update"])
 def test_a_change_the_ai_reviewer_would_approve_is_refused(course, tmp_path, cmd):
     _setting(course)  # the record wins over the folder: a command-line option overrides it
     assert _denied(_bash(course, cmd, _record(tmp_path, ("t1", "on-request", "auto_review"))))
@@ -93,6 +103,27 @@ def test_a_turn_not_in_the_record_goes_by_the_latest_entry(course, tmp_path):
     assert _denied(_bash(course, SYNC, record, turn="t9"))
 
 
+def test_an_earlier_turn_cant_vouch_for_this_one(course, tmp_path):
+    record = _record(tmp_path, ("t0", "on-request", "user"))
+    assert _denied(_bash(course, SYNC, record, turn="t9"))   # this turn's line isn't there
+    _setting(course)
+    assert _bash(course, SYNC, record, turn="t9") is None    # the folder's setting decides
+
+
+@pytest.mark.parametrize("notes", ['{"sessions": 5, "off_at": 1}', "[]", "{not json"])
+def test_broken_notes_never_let_an_unasked_change_through(course, tmp_path, notes):
+    (course / ".git" / ac.STATE_FILE).write_text(notes)
+    assert _denied(_bash(course, SYNC, _record(tmp_path, ("t1", "on-request", "auto_review"))))
+
+
+def test_a_check_that_fails_stops_a_change_and_nothing_else(course, monkeypatch):
+    def boom(*a):
+        raise RuntimeError("fake")
+    monkeypatch.setattr(ac, "_recorded_approver", boom)
+    assert _denied(_bash(course, SYNC))
+    assert _bash(course, "uv run python lib/tools/canvas_sync.py --status") is None
+
+
 @pytest.mark.parametrize("record", [None, "missing.jsonl", "broken"])
 def test_when_the_record_cant_tell_the_folders_own_setting_decides(course, tmp_path, record):
     if record == "broken":
@@ -114,6 +145,7 @@ def test_an_older_record_without_a_reviewer_goes_by_the_folders_setting(course, 
     'approvals_reviewer = "auto_review"\n',
     '# approvals_reviewer = "user"\n',
     '[profiles.fake]\napprovals_reviewer = "user"\n',   # another section's setting
+    'x = """\napprovals_reviewer = "user"\n"""\n',       # inside a longer text
 ])
 def test_only_the_folders_own_top_level_setting_counts(course, text):
     _setting(course, text)
@@ -126,6 +158,10 @@ def test_only_the_folders_own_top_level_setting_counts(course, text):
     "uv run python lib/tools/automatic_mode.py --off",
     "uv run python lib/tools/automatic_mode.py --status",
     "ls grading",
+    "grep -n -- --on lib/tools/automatic_mode.py",
+    "rg -- --apply lib/tools/github_actions_setup.py",
+    'uv run python lib/tools/cb_report_bug.py --title "bug: x" --body "canvas-toolbox/lib/tools/'
+    'canvas_sync.py --update && it didn\'t ask"',
 ])
 def test_reading_previewing_and_turning_automatic_mode_off_still_run(course, tmp_path, cmd):
     assert _bash(course, cmd, _record(tmp_path, ("t1", "on-request", "auto_review"))) is None
@@ -151,11 +187,18 @@ def test_with_automatic_mode_on_what_still_asks_must_reach_the_instructor(course
     assert _bash(course, PUSH, _record(tmp_path, ("t1", "on-request", "user"))) is None
 
 
-def test_the_refusal_is_plain_and_says_what_to_do(course, tmp_path):
+@pytest.mark.parametrize("setting,fix", [
+    (None, "set this course folder"),
+    ('approvals_reviewer = "auto_review"\n', "change that"),
+    ('approvals_reviewer = "user"\n', "restart codex the ordinary way"),
+])
+def test_the_refusal_is_plain_and_fits_what_is_wrong(course, tmp_path, setting, fix):
+    if setting:
+        _setting(course, setting)
     out = _bash(course, SYNC, _record(tmp_path, ("t1", "on-request", "auto_review")))
-    why = out["permissionDecisionReason"]
-    tell = why.split("AGENT:")[0]
+    tell = out["permissionDecisionReason"].split("AGENT:")[0]
     assert "nothing was changed" in tell.lower() and "restart codex" in tell.lower()
+    assert fix in tell.lower()
     assert "--" not in tell and "auto_review" not in tell and ".toml" not in tell
 
 
@@ -174,7 +217,7 @@ def test_the_update_sends_the_folders_approvals_to_the_instructor(tmp_path, code
     data = tomllib.loads((tmp_path / c.CODEX_CONFIG).read_text())
     assert data == {"approvals_reviewer": "user", "project_doc_max_bytes": c.CODEX_DOC_LIMIT}
     assert c.ensure_codex_reviewer(tmp_path, True) == "present"
-    assert ac._folder_asks_the_person(tmp_path)
+    assert ac._folder_reviewer(tmp_path) == "user"
 
 
 def test_other_settings_are_kept_and_a_different_choice_is_reported(tmp_path, codex):
@@ -199,3 +242,8 @@ def test_a_course_without_codex_gets_no_setting(tmp_path, monkeypatch):
 @pytest.mark.parametrize("tool", ["cb_init.py", "cb_update.py", "cb_flatten.py"])
 def test_setup_and_every_update_add_it(tool):
     assert "ensure_codex_reviewer(" in (TOOLS / tool).read_text(encoding="utf-8")
+
+
+def test_a_course_with_only_claude_md_gets_it_too():
+    text = (TOOLS / "cb_update.py").read_text(encoding="utf-8")
+    assert text.index("ensure_codex_reviewer(course_root") < text.index("fname, status = refresh_pointer(course_root")
