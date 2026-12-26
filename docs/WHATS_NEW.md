@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.44.9
+- When you approve a plan of several course changes, it's now refused, with nothing sent, if someone changed one of those items in Canvas after you reviewed the plan.
+- If a plan stops partway, the AI can run it again after your yes: it reads Canvas first and sends only what isn't there yet.
+
 ## 2.44.8
 - When you approve a plan of several course changes, the AI now tells you how each one ended: done, not done (and why), or unsure when Canvas's answer never came. It stops at the first one that isn't done.
 

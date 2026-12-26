@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""What Canvas holds now for the course-folder files a plan names (#1054). Read-only.
+
+`canvas_change_plan.py` starts this before it sends anything, and again to settle a change
+it's unsure of. For each file it answers with the item, a fingerprint of Canvas's version,
+whether Canvas already has the file's content, and why the file can't be sent as things
+stand. When Canvas already has it, the course folder's index records that.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import _canvas_retry as _cr
+import _change_result as _result
+import canvas_sync as cs
+from _env_loader import force_utf8_console
+
+LATER = {"item": None, "state": None, "there": False, "problem": None}  # its writer checks it
+
+
+def _found(item: str, text: str, there: bool, changed: bool) -> dict:
+    return {"item": item, "state": cs._text_hash(text), "there": there,
+            "problem": "changed_in_canvas" if changed and not there else None}
+
+
+def _shape(html: str) -> list:
+    """Every element and piece of text in order, without spacing or the attributes Canvas adds."""
+    from bs4 import BeautifulSoup, NavigableString, Tag
+    shape: list = []
+    for node in BeautifulSoup(html, "lxml").descendants:
+        depth = len(list(node.parents))
+        if isinstance(node, NavigableString):
+            text = " ".join(node.split())
+            if text:
+                shape.append((depth, type(node).__name__, text))
+        elif isinstance(node, Tag):
+            shape.append((depth, node.name, sorted((k, v) for k, v in node.attrs.items()
+                                                   if not k.startswith("data-api-"))))
+    return shape
+
+
+def same_html(ours: str, canvas: str) -> bool:
+    return ours == canvas or _shape(ours) == _shape(canvas)
+
+
+def same_fields(ours: dict, canvas: dict) -> bool:
+    """Whether Canvas has every field the file gives. A field that can't be read counts
+    as different, so nothing is called done on a guess."""
+    for key, value in ours.items():
+        if key == "assign_to":
+            continue
+        if key not in canvas:
+            if key in cs._PEER_REVIEW_FIELDS and not value:
+                continue
+            return False
+        theirs = canvas[key]
+        if key.endswith(("_at", "_date")):
+            same = cs._norm_dt(value) == cs._norm_dt(theirs)
+        elif key in ("description", "message"):
+            same = same_html(value or "", theirs or "")
+        else:
+            same = value == theirs
+        if not same:
+            return False
+    return True
+
+
+def _item(fp: str, kind: str, meta: dict) -> dict:
+    path, texts, changed, known = Path(fp), [], False, True
+    data = cs._file_data(fp)
+    for what, recorded in cs._version_checks(kind, meta):
+        text = cs._canvas_text(what, meta)
+        if text is None:
+            return {**LATER, "problem": "canvas_unreachable"}
+        texts.append(text)
+        if not meta.get(recorded):
+            known = False
+        elif cs._text_hash(text) != meta[recorded] and not (
+                recorded == "canvas_hash" and cs._recorded_before_979(kind, meta, text, data)):
+            changed = True
+    sidecar = Path(meta.get("settings_path") or "")
+    untouched = (cs._file_hash(path) == meta.get("hash") and not meta.get("publish") and not (
+        kind == "NewQuiz" and sidecar.is_file() and cs._file_hash(sidecar) != meta.get("sidecar_hash")))
+    there = untouched and known and not changed
+    if not there and kind != "NewQuiz" and not meta.get("publish"):
+        there = (same_html(path.read_text(encoding="utf-8"), texts[0])
+                 if kind in ("Page", "homepage", "syllabus")
+                 else data is not None and same_fields(data, json.loads(texts[0])))
+        if there:
+            meta["hash"], meta["canvas_hash"] = cs._file_hash(path), cs._text_hash(texts[0])
+            cs._mark_recorded(kind, meta)
+    item = {"Page": f"page:{meta.get('page_url')}", "homepage": f"page:{meta.get('page_url')}",
+            "syllabus": "syllabus"}.get(kind, f"{kind}:{meta.get('canvas_id')}")
+    return _found(item, "\n".join(texts), there, changed)
+
+
+def _course(path: Path, index: dict) -> dict:
+    now = cs._canvas_course_now()
+    if now is None:
+        return {**LATER, "problem": "canvas_unreachable"}
+    data, rec = json.loads(path.read_text(encoding="utf-8")), index.get("course") or {}
+    edited = cs._course_pushable_hash(path) != index.get("course_hash")
+    keys = cs._course_fields_sent(data, edited, cs.scheme_changed(path, index))
+    all_keys = cs._course_fields_sent(data, True, True)
+    return _found("course", json.dumps({k: now.get(k) for k in all_keys}, sort_keys=True, default=str),
+                  # an edit to something an update can't send isn't there
+                  all(data[k] == rec.get(k) for k in data if k not in all_keys)
+                  and bool(all_keys) and all(cs._course_same(k, data.get(k), now.get(k)) for k in all_keys),
+                  any(k in rec and not cs._course_same(k, rec[k], now.get(k)) for k in keys))
+
+
+def _module(path: Path, entry: dict) -> dict:
+    titles = cs._module_titles({})
+    mod, _ = cs._canvas_module(entry.get("canvas_id"))
+    if titles is None or mod is None:
+        return {**LATER, "problem": "canvas_unreachable"}
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    now, title = cs._canvas_module_settings(mod, titles), cs.module_title(raw)
+    return _found(f"module:{entry.get('canvas_id')}", json.dumps([now, mod.get("name")], sort_keys=True),
+                  not cs.settings_differ(cs.module_settings(raw), now)
+                  and title in (None, mod.get("name")),
+                  cs.module_settings_changed(entry) and now != entry.get("settings"))
+
+
+def _questions(path: Path, entry: dict) -> dict:
+    now = cs._pull_quiz_questions(cs.CANVAS_COURSE_ID, entry.get("canvas_id"))
+    if now is None:
+        return {**LATER, "problem": "canvas_unreachable"}
+    text = json.dumps(now, indent=2, default=str)
+    plan = cs._qq.plan(json.loads(path.read_text(encoding="utf-8")), now)
+    there = not any(plan[k] for k in ("update", "create", "delete", "problems", "not_sent"))
+    recorded = entry.get("questions_canvas_hash") if entry.get("questions_format") == cs._qq.FORMAT else None
+    return _found(f"questions:{entry.get('canvas_id')}", text,
+                  # students not having them yet, or an unconfirmed add, is for the update to finish
+                  there and not entry.get(cs._REBUILD_MARK) and not entry.get("questions_unsure"),
+                  bool(recorded) and cs._text_hash(text) != recorded)
+
+
+def look(target: str, index: dict) -> dict:
+    path = Path(target)
+    course = cs.COURSE_DIR / "_course.json"
+    if cs._names_file(str(course), target) and course.is_file():
+        return _course(course, index)
+    for entry in index.get("modules") or []:
+        if isinstance(entry, dict) and cs._names_file(str(cs.module_file(entry)), target):
+            return _module(cs.module_file(entry), entry)
+    files = {fp: m for fp, m in index.get("files", {}).items() if isinstance(m, dict)}
+    for meta in files.values():
+        if meta.get("questions_path") and cs._names_file(meta["questions_path"], target):
+            return _questions(path, meta)
+    named = [(fp, str(m.get("type")), m) for fp, m in files.items() if m.get("type") in cs._VERSION_CHECKED]
+    named += [(m["filepath"], kind, m) for kind in ("homepage", "syllabus")
+              for m in [index.get(kind)] if isinstance(m, dict) and m.get("filepath")]
+    named = [n for n in named if cs._names_file(n[0], target) and Path(n[0]).is_file()]
+    if len(named) != 1:
+        return dict(LATER)
+    fp, kind, meta = named[0]
+    return _item(fp, kind, meta)
+
+
+def main(targets: list[str]) -> int:
+    force_utf8_console()
+    cs._check_env()
+    cs._course_guard(cs.CANVAS_BASE_URL, cs._headers(), cs.CANVAS_COURSE_ID, "read",
+                     label="CANVAS_COURSE_ID")
+    index, before = cs._load_index(), json.dumps(cs._load_index(), default=str)
+    seen: dict = {}
+    for target in targets:
+        try:
+            seen[target] = look(target, index)
+        except _cr.requests.RequestException:
+            break  # Canvas isn't answering: don't wait out every file
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            seen[target] = dict(LATER)  # a file its writer will explain
+    for target in targets:
+        seen.setdefault(target, {**LATER, "problem": "canvas_unreachable"})
+    if json.dumps(index, default=str) != before:
+        cs._save_index(index)
+    _result.saw(seen)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

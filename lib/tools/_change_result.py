@@ -14,6 +14,7 @@ from pathlib import Path
 import _canvas_retry as _cr
 
 ENV = "CB_CHANGE_RESULT"
+LOOK = "CB_PLAN_LOOK"  # a file for what Canvas holds now, when only that is asked (#1054)
 DONE, NOT_DONE, UNSURE = "done", "not_done", "unsure"
 
 # Every reason a program can get, with the words for the instructor.
@@ -23,6 +24,11 @@ REASONS = {
     "left_unpublished": "It's in Canvas, but a quiz is still unpublished, so students can't see it.",
     "changed_in_canvas": "This item was changed in Canvas since your last refresh, so it was left alone.",
     "canvas_unreachable": "Canvas couldn't be read to check this item first, so nothing was sent.",
+    "changed_since_plan": "What Canvas has for this item isn't what the plan was reviewed with. Look at it in Canvas, then update the plan and review it again.",
+    "not_previewed": "This plan wasn't previewed on this computer while Canvas could be read. Preview it again first.",
+    "item_not_found": "Canvas doesn't have exactly one item with that name.",
+    "found_in_canvas": "Canvas didn't confirm it at first, but reading Canvas shows the change is there.",
+    "not_in_canvas": "Canvas was read afterwards, and the change isn't there.",
     "invalid_value": "A value in the file can't be sent to Canvas.",
     "nothing_to_send": "The toolkit found nothing new to send in that file, so nothing was sent.",
     "partly_sent": "Only part of the change could be sent. Make the rest in Canvas.",
@@ -54,6 +60,12 @@ def say(result: str, reason: str | None = None) -> None:
         raise ValueError(f"unknown result {result!r} or reason {reason!r}")
     Path(target).write_text(json.dumps({"result": result, "reason": reason}), encoding="utf-8")
     _said = True
+
+
+def saw(items: dict) -> None:
+    """What Canvas holds now for each thing asked about, for the plan runner."""
+    if os.environ.get(LOOK):
+        Path(os.environ[LOOK]).write_text(json.dumps(items), encoding="utf-8")
 
 
 def read(path: Path) -> tuple[str, str | None]:

@@ -20,6 +20,8 @@ def plan_file(tmp_path, monkeypatch):
     root.mkdir()
     monkeypatch.setattr(plan, "_COURSE_ENV", root / ".env")
     monkeypatch.setenv("CANVAS_COURSE_ID", "1234")
+    monkeypatch.setattr(plan, "_look", lambda ops, root: {  # Canvas as it was reviewed (#1054)
+        op["id"]: {"item": op["id"], "state": "s", "there": False, "problem": None} for op in ops})
     folder = root / "week-1"
     folder.mkdir()
     overview = folder / "overview.html"
@@ -91,6 +93,7 @@ def test_apply_checks_reviewed_hash_and_stops_at_first_failed_operation(
         return type("Result", (), {"returncode": 2 if len(calls) == 2 else 0})()
 
     monkeypatch.setattr(plan.subprocess, "run", fake_run)
+    plan.run(plan_file, apply=False)
     assert plan.run(plan_file, apply=True, expected_hash=digest) == 2
     assert len(calls) == 2
     assert calls[0][0][-1] == "--apply"

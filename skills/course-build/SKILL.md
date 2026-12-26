@@ -117,7 +117,7 @@ operations:
     verify: Read the quiz assignments back from Canvas
 ```
 
-Preview the plan, show its complete details and the exact operation derived from each
+Refresh the course from Canvas first, then write the plan. Preview it, show its complete details and the exact operation derived from each
 writer's arguments, then after the instructor's yes run it with the previewed SHA-256.
 Each dependency must refer to an earlier operation. The initial version supports updates
 to exact course-folder files and quiz assignments to Canvas Sections (not individual
@@ -125,8 +125,16 @@ students). Each file's hash is part of the plan, so changing a file after review
 a new preview and approval. Date changes in assignment files travel with that file.
 The runner executes operations in order and stops at the first one that isn't done. Each
 writer keeps its course guard and validation. Tell the instructor how each change ended,
-in the runner's words: **done**, **not done** (and why), or **unsure**. For an unsure
-change, read Canvas before anything else; never send it again first. The runner saves the
+in the runner's words: **done**, **not done** (and why), or **unsure**. The preview also
+reads each item in Canvas: sort out anything it marks "In Canvas now" before you ask for
+the yes. If an item changes in Canvas after that, the whole plan is refused and nothing is
+sent. Refresh, update the plan to match, and ask for a new yes.
+
+**If a plan stopped partway**, tell the instructor what's done and what isn't, fix the
+cause, and with their yes run the same plan again with the same SHA-256. It reads Canvas
+first and sends only what isn't there. It settles an unsure change by reading Canvas too;
+if it still can't tell, look at that item in Canvas together, and never send it again to
+find out. The runner saves the
 reviewed plan, its hash, and every operation's result in a timestamped JSON file beside
 the plan; `--json` prints the preview or the result for a program. Grading, student interventions, and writes outside Canvas stay in
 their own workflows.

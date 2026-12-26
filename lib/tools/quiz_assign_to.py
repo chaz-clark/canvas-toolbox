@@ -9,6 +9,8 @@ back to Everyone. Every write is read back before it is reported as complete.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import sys
 
@@ -114,6 +116,20 @@ def _target_form(assignment_id: int, student_ids: list[int], section_ids: list[i
     return fields
 
 
+def _state(quiz: dict, overrides: list[dict], clear: bool, student_ids: list[int],
+           section_ids: list[int]) -> dict:
+    """Who can see the quiz now, for a plan (#1054): a fingerprint, and whether that's
+    already what this run would set."""
+    who = sorted(json.dumps([o.get("id"), o.get("course_section_id"), o.get("group_id"),
+                             sorted(o.get("student_ids") or [])]) for o in overrides)
+    restricted = quiz.get("only_visible_to_overrides") is True
+    has = (not overrides if clear else
+           set(section_ids) <= {int(o["course_section_id"]) for o in overrides if o.get("course_section_id")}
+           and set(student_ids) <= {int(i) for o in overrides for i in o.get("student_ids") or []})
+    return {"item": f"Quiz:{quiz.get('id')}", "there": restricted and has, "problem": None,
+            "state": hashlib.sha256(json.dumps([restricted, who]).encode()).hexdigest()[:16]}
+
+
 def main(argv: list[str] | None = None) -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(description=__doc__)
@@ -157,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         matches = [q for q in _all(f"{api}/quizzes")
                    if (q.get("title") or "").strip() == args.title.strip()]
         if len(matches) != 1:
+            _result.saw({"quiz": {"item": None, "state": None, "there": False, "problem": "item_not_found"}})
             print(f"⛔ Expected one quiz titled {args.title!r} in course {course_id}; "
                   f"found {len(matches)}. Nothing was changed.")
             return 2
@@ -173,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
               "Nothing was changed.", file=sys.stderr)
         return 2
 
+    _result.saw({"quiz": _state(quiz, overrides, args.clear, student_ids, section_ids)})
     print(f"Quiz: {quiz.get('title')} (quiz {quiz.get('id')})\nCourse: {course_id}")
     if args.clear:
         print(f"Assign To: nobody; remove {len(overrides)} existing override(s)")

@@ -5,6 +5,11 @@ Plans are YAML files in the course folder. Each operation names one existing,
 sanctioned course-design writer and its exact argument list. The runner validates the
 whole plan before starting, executes operations in order, and stops on the first
 failure. It never calls the Canvas API itself.
+
+The preview reads every item it can in Canvas and keeps a fingerprint of each (#1054).
+Applying reads them again before anything is sent: if one changed since the preview, the
+whole plan is refused. A change Canvas already has isn't sent again, so applying a stopped
+plan again continues with what's missing.
 """
 from __future__ import annotations
 
@@ -19,6 +24,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -47,9 +53,10 @@ PLAN_WRITERS = {"canvas_sync.py", "quiz_assign_to.py"}
 class PlanError(ValueError):
     """Why a plan was refused: a code for programs, and plain words."""
 
-    def __init__(self, message: str, code: str = "plan_invalid"):
+    def __init__(self, message: str, code: str = "plan_invalid", blocked: dict | None = None):
         super().__init__(message)
         self.code = code
+        self.blocked = blocked or {}  # change id -> reason code
 
 
 def _course_root() -> Path:
@@ -259,16 +266,95 @@ def _reason(code: str | None) -> dict[str, str] | None:
     return {"code": code, "message": _result.REASONS[code]} if code else None
 
 
-def _preview_json(data: dict[str, Any], digest: str) -> dict[str, Any]:
+def _look(operations: list[dict[str, Any]], root: Path) -> dict[str, dict[str, Any]]:
+    """What Canvas holds now for each change (#1054). Read-only: no write flag is passed.
+    A change with no answer isn't in the result."""
+    jobs: list[tuple[list[str], dict[str, list[str]]]] = []
+    files: dict[str, list[str]] = {}
+    for op in operations:
+        if op["tool"] == "canvas_sync.py":
+            files.setdefault(_render_action(op["tool"], op["args"]), []).append(op["id"])
+        else:
+            jobs.append(([op["tool"], *(a for a in op["args"] if a != "--apply")], {"quiz": [op["id"]]}))
+    if files:
+        jobs.append((["_plan_look.py", *files], files))
+    found: dict[str, dict[str, Any]] = {}
+
+    def ask(job: tuple[int, tuple[list[str], dict[str, list[str]]]]) -> None:
+        number, (command, ids) = job
+        answer = Path(folder) / f"{number}.json"
+        env = {k: v for k, v in os.environ.items() if k != _result.ENV}
+        with contextlib.suppress(OSError, ValueError):
+            subprocess.run([sys.executable, str(TOOL_DIR / command[0]), *command[1:]], cwd=root,
+                           check=False, stdout=subprocess.DEVNULL, env={**env, _result.LOOK: str(answer)})
+            for key, seen in json.loads(answer.read_text(encoding="utf-8")).items():
+                found.update({ident: seen for ident in ids.get(key, [])})
+
+    with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(4) as pool:
+        list(pool.map(ask, enumerate(jobs)))
+    return found
+
+
+def _why_not(operation: dict[str, Any], seen: dict[str, Any] | None,
+             reviewed: dict[str, Any]) -> str | None:
+    """Why this change can't be sent now (a reason code), or None. `reviewed` holds what
+    Canvas had for each change when the plan was reviewed."""
+    ident = operation["id"]
+    if seen is None:
+        return "canvas_unreachable"
+    if seen["there"]:
+        return None
+    if seen["problem"] == "item_not_found" and operation["depends_on"]:
+        return None  # an earlier change may make it; its writer checks
+    if seen["problem"]:
+        return seen["problem"]
+    if seen["state"] is None:
+        return None  # its writer checks it before sending
+    if ident not in reviewed:
+        return "not_previewed"
+    return "changed_since_plan" if reviewed[ident] not in (None, seen["state"]) else None
+
+
+def _reviewed_path(root: Path, digest: str) -> Path:
+    return root / ".canvas" / "plans" / f"{digest}.json"
+
+
+def _load_reviewed(root: Path, digest: str) -> dict[str, Any]:
+    try:
+        data = json.loads(_reviewed_path(root, digest).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_reviewed(root: Path, digest: str, reviewed: dict[str, Any]) -> None:
+    path = _reviewed_path(root, digest)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(reviewed, indent=2), encoding="utf-8")
+
+
+def _settle(one: dict[str, Any], seen: dict[str, Any] | None, before: Any) -> None:
+    """Settle an unsure change by reading Canvas, never by sending it again (#1054)."""
+    if not seen or one["result"] != _result.UNSURE:
+        return
+    if seen["there"] and one["reason"]["code"] != "not_confirmed":
+        one.update(status="completed", result=_result.DONE, reason=_reason("found_in_canvas"))
+    elif seen["state"] and seen["state"] == before:
+        one.update(result=_result.NOT_DONE, reason=_reason("not_in_canvas"))
+
+
+def _preview_json(data: dict[str, Any], digest: str, checks: dict[str, str | None]) -> dict[str, Any]:
     return {"version": 1, "kind": "plan_preview", "plan_sha256": digest,
             **{k: data[k] for k in ("title", "course_id", "door", "blast_radius")},
             "changes": [{"id": op["id"], "action": _describe(op),
+                         "ready": checks[op["id"]] in (None, "already_in_canvas"),
+                         "reason": _reason(checks[op["id"]]),
                          **{k: op[k] for k in ("summary", "depends_on", "before", "expected",
                                                "validate", "verify")}}
                         for op in data["operations"]]}
 
 
-def _show_plan(data: dict[str, Any], digest: str) -> None:
+def _show_plan(data: dict[str, Any], digest: str, checks: dict[str, str | None]) -> None:
     print(f"Plan: {data['title']}")
     print(f"Course: {data['course_id']}")
     print(f"Door: {data['door']}; blast radius: {data['blast_radius']}")
@@ -282,12 +368,15 @@ def _show_plan(data: dict[str, Any], digest: str) -> None:
         print(f"   Expected: {operation['expected']}")
         print(f"   Validate: {operation['validate']}")
         print(f"   Verify: {operation['verify']}")
+        code = checks.get(operation["id"])
+        if code:
+            print(f"   In Canvas now: {_result.REASONS[code]}")
 
 
-def _batch_operations(data: dict[str, Any]) -> list[dict[str, Any]]:
+def _batch_operations(operations: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"tool": op["tool"], "path": str(TOOL_DIR / op["tool"]),
              "args": op["args"], "course_switch": os.environ.get("CB_COURSE_SWITCH")}
-            for op in data["operations"]]
+            for op in operations]
 
 
 def _run_one(operation: dict[str, Any], root: Path, folder: Path,
@@ -311,34 +400,67 @@ def _run_one(operation: dict[str, Any], root: Path, folder: Path,
 def run(path: Path, *, apply: bool, expected_hash: str | None = None,
         as_json: bool = False) -> int:
     data, digest = _read_plan(path, expected_hash if apply else None)
-    root = _course_root()
+    root, operations = _course_root(), data["operations"]
+    seen, reviewed = _look(operations, root), _load_reviewed(root, digest)
+    if not apply:
+        # The first look at each item stands: once it changes in Canvas, this plan can't
+        # run any more, and its new version needs a new yes.
+        for op in operations:
+            now = seen.get(op["id"])
+            if now and not now["problem"]:
+                reviewed.setdefault(op["id"], now["state"])
+        _save_reviewed(root, digest, reviewed)
+    checks = {op["id"]: _why_not(op, seen.get(op["id"]), reviewed) for op in operations}
+    there = [op["id"] for op in operations if op["id"] in seen and seen[op["id"]]["there"]]
     if not as_json:
-        _show_plan(data, digest)
+        _show_plan(data, digest, {**checks, **dict.fromkeys(there, "already_in_canvas")})
     if not apply:
         if as_json:
-            print(json.dumps(_without_names(_preview_json(data, digest), root), indent=2,
-                             ensure_ascii=False))
+            print(json.dumps(_without_names(_preview_json(
+                data, digest, {**checks, **dict.fromkeys(there, "already_in_canvas")}), root), indent=2,
+                ensure_ascii=False))
+        elif any(checks.values()):
+            print("\nPreview only. This plan can't be applied until each item marked "
+                  "\"In Canvas now\" is sorted out.")
         else:
             print("\nPreview only. Review this exact plan, then approve its SHA-256 before applying.")
         return 0
+    blocked = {ident: code for ident, code in checks.items() if code}
+    if blocked:
+        listed = "".join(f"\n- {ident}: {_result.REASONS[code]}" for ident, code in blocked.items())
+        raise PlanError(f"Nothing was sent.{listed}", next(iter(blocked.values())), blocked)
 
+    to_send = [op for op in operations if op["id"] not in there]
     nonce = os.environ.get("CANVAS_APPROVED_BATCH_NONCE")
     if nonce:
         import automatic_codex as ac
-        ac.begin_approved_batch(root, nonce, digest, _batch_operations(data))
+        ac.begin_approved_batch(root, nonce, digest, _batch_operations(to_send))
 
     started_at = datetime.now(timezone.utc).isoformat()
-    ended: dict[str, dict[str, Any]] = {}
+    ended: dict[str, dict[str, Any]] = {
+        ident: {"status": "completed", "exit_code": 0, "error": None, "result": _result.DONE,
+                "reason": _reason("already_in_canvas")} for ident in there}
     exit_code = 0
     try:
         with tempfile.TemporaryDirectory() as folder:
-            for operation in data["operations"]:
-                one = ended[operation["id"]] = _run_one(operation, root, Path(folder), as_json)
+            for operation in to_send:
+                ident = operation["id"]
+                one = ended[ident] = _run_one(operation, root, Path(folder), as_json)
+                code = (one["reason"] or {}).get("code")
+                settled = False
+                if one["result"] == _result.UNSURE or code == "partly_sent":
+                    now = _look([operation], root).get(ident)
+                    _settle(one, now, reviewed.get(ident))
+                    settled = one["result"] == _result.DONE
+                    if now and now["state"] and code in ("partly_landed", "partly_sent"):
+                        # What this plan itself left there, so the rest can go later. After a
+                        # dropped connection that can't be known: the change isn't sent again.
+                        reviewed[ident] = now["state"]
                 # A file with nothing new to send isn't a failure; the plan goes on
-                fine = one["result"] == _result.DONE or (one["reason"] or {}).get("code") == "nothing_to_send"
-                if one["exit_code"] or not fine:
+                fine = one["result"] == _result.DONE or code == "nothing_to_send"
+                if (one["exit_code"] and not settled) or not fine:
                     exit_code = one["exit_code"] or 1
-                    print(f"Stopped at {operation['id']} (exit {one['exit_code']}); "
+                    print(f"Stopped at {ident} (exit {one['exit_code']}); "
                           "later operations did not run.", file=sys.stderr)
                     break
     finally:
@@ -346,6 +468,14 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
             active_codex = sys.modules.get("automatic_codex")
             if active_codex:
                 active_codex.end_approved_batch(root, nonce)
+    # A later change to an item this run changed: what Canvas has now is this plan's doing
+    touched = {seen[op["id"]]["item"] for op in to_send if op["id"] in ended} - {None}
+    waiting = [op for op in to_send if op["id"] not in ended and seen[op["id"]]["item"] in touched]
+    if waiting:
+        reviewed.update({ident: now["state"] for ident, now in _look(waiting, root).items()
+                         if not now["problem"]})
+    with contextlib.suppress(OSError):  # not saved: applying again asks for a new review
+        _save_reviewed(root, digest, reviewed)
 
     not_tried = {"status": "not_tried", "exit_code": None, "error": None,
                  "result": _result.NOT_DONE, "reason": _reason("not_tried")}
@@ -409,7 +539,9 @@ def main(argv: list[str] | None = None) -> int:
                     "plan_unreadable" if isinstance(exc, (OSError, yaml.YAMLError)) else "plan_invalid")
             words = str(exc) if isinstance(exc, PlanError) else "The plan file can't be read."
             print(json.dumps(_without_names(
-                {"version": 1, "kind": "plan_refused", "reason": {"code": code, "message": words}},
+                {"version": 1, "kind": "plan_refused", "reason": {"code": code, "message": words},
+                 "changes": [{"id": ident, "reason": _reason(why)}
+                             for ident, why in getattr(exc, "blocked", {}).items()]},
                 _COURSE_ENV.parent if _COURSE_ENV else Path.cwd()), indent=2, ensure_ascii=False))
             return 2
         print(f"Plan stopped before Canvas changes: {exc}", file=sys.stderr)
