@@ -119,9 +119,9 @@ operations:
 
 Refresh the course from Canvas first, then write the plan. Preview it, show its complete details and the exact operation derived from each
 writer's arguments, then after the instructor's yes run it with the previewed SHA-256.
-Each dependency must refer to an earlier operation. The initial version supports updates
-to exact course-folder files and quiz assignments to Canvas Sections (not individual
-students). Each file's hash is part of the plan, so changing a file after review needs
+Each dependency must refer to an earlier operation. A plan supports updates to exact
+course-folder files, quiz assignments to Canvas Sections (not individual students), and new
+Classic Quizzes (below). Each file's hash is part of the plan, so changing a file after review needs
 a new preview and approval. Date changes in assignment files travel with that file.
 The runner executes operations in order and stops at the first one that isn't done. Each
 writer keeps its course guard and validation. Tell the instructor how each change ended,
@@ -129,6 +129,32 @@ in the runner's words: **done**, **not done** (and why), or **unsure**. The prev
 reads each item in Canvas: sort out anything it marks "In Canvas now" before you ask for
 the yes. If an item changes in Canvas after that, the whole plan is refused and nothing is
 sent. Refresh, update the plan to match, and ask for a new yes.
+
+**New Classic Quizzes in a plan (#1055).** Put all the quizzes the instructor wants in one
+plan, so one yes covers them. Each quiz takes two files in the course folder, a draft
+(`"kind": "quiz"`; the settings are in `canvas_shell_create.py`'s own docstring) and its
+questions (`{"questions": [...]}`, the format in `canvas_quiz_questions.py`, each with its own
+`question_name`), and two or three operations:
+
+```yaml
+  - id: make-week-2-quiz
+    tool: canvas_shell_create.py
+    args: [--draft, drafts/week-2-quiz.json, --module-id, "456789", --apply]
+  - id: fill-week-2-quiz
+    depends_on: [make-week-2-quiz]
+    tool: canvas_quiz_questions.py
+    args: [--add, drafts/week-2-questions.json, --title, Week 2 Quiz, --apply]
+  - id: publish-week-2-quiz        # only if the instructor asked for students to see it
+    depends_on: [make-week-2-quiz, fill-week-2-quiz]
+    tool: canvas_shell_create.py
+    args: [--publish, quiz, --title, Week 2 Quiz, --apply]
+```
+
+Every operation needs the other fields shown above; `source_sha256` is the draft's or the
+questions file's, and `""` for publishing. Quizzes are created unpublished: say so, and list
+publishing separately when you ask for the yes. Show the instructor every question the
+preview lists, not just the count. Afterwards, refresh the course from Canvas so the course
+folder has the new quizzes.
 
 **If a plan stopped partway**, tell the instructor what's done and what isn't, fix the
 cause, and with their yes run the same plan again with the same SHA-256. It reads Canvas
@@ -417,7 +443,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `blueprint_sync.py` | Updates the Blueprint so it matches the Master's course folder. | in another course | yes |
 | `canvas_change_plan.py` | Applies one reviewed plan of supported course-content changes in order, stopping at the first failure. | directly in Canvas | yes |
 | `canvas_pages.py` | Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page. | in another course | yes |
-| `canvas_quiz_questions.py` | Replaces or lists a Classic Quiz's questions from a questions file in the course folder. | directly in Canvas | yes |
+| `canvas_quiz_questions.py` | Adds questions to a new Classic Quiz, or replaces or lists a quiz's questions, from a questions file in the course folder. | directly in Canvas | yes |
 | `canvas_shell_create.py` | Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it (through the course folder when it has the item). | directly in Canvas | yes |
 | `canvas_sync.py` | Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh. | from the course folder | yes |
 | `cb_snapshot.py` | Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from. | directly in Canvas | yes |

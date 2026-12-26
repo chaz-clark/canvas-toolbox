@@ -306,3 +306,5 @@ module_item_move.py --title
 module_item_move.py --to-module
 module_item_move.py --version
 canvas_change_plan.py --json
+canvas_quiz_questions.py --add
+canvas_quiz_questions.py --title

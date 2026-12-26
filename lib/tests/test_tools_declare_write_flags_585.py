@@ -74,6 +74,7 @@ _MODIFIERS = {"--allow-enrolled", "--course-id", "--target", "--assignment-id", 
 # Tool-specific flags that only shape a write the declared flag turns on (checked in
 # each tool's code, #585), or that write only to local files.
 NOT_A_WRITE_ON_ITS_OWN = {
+    ("canvas_quiz_questions.py", "--add"): "a preview unless --apply (#1055)",
     ("blueprint_orphan_pages.py", "--apply-write"): "needed with --apply; --apply is declared",
     ("assign_to_dates.py", "--remove-whole-course-override"): "what to do; done only with --apply",
     ("canvas_sync.py", "--summary"): "the change log's line; Canvas changes only with --update",
