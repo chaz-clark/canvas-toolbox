@@ -849,6 +849,9 @@ def main() -> int:
         toolkit_dir = course_root / toolkit_subdir
         status = cam.ensure_nested_agents_md(course_root, toolkit_dir, __version__, args.apply)
         print(f"The course folder's AGENTS.md: {cam.describe(status)}")
+        if line := cam.describe_codex_reviewer(  # #1049
+                cam.ensure_codex_reviewer(course_root, args.apply)):
+            print(line)
         codex_limit = cam.ensure_codex_doc_limit(course_root, args.apply)  # #847
         if line := cam.describe_codex_doc_limit(codex_limit):
             print(line)

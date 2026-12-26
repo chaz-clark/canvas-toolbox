@@ -1272,7 +1272,10 @@ def main() -> int:
     if line := describe_codex_asks(ensure_codex_asks(root, args.apply, '')):
         print(f"  {line}")
     from course_agents_md import (CODEX_DOC_LIMIT, describe_codex_doc_limit,
-                                  ensure_codex_doc_limit, size_warning)
+                                  describe_codex_reviewer, ensure_codex_doc_limit,
+                                  ensure_codex_reviewer, size_warning)
+    if line := describe_codex_reviewer(ensure_codex_reviewer(root, args.apply)):  # #1049
+        print(f"  {line}")
     codex_limit = ensure_codex_doc_limit(root, args.apply)  # #847
     if line := describe_codex_doc_limit(codex_limit):
         print(f"  {line}")
