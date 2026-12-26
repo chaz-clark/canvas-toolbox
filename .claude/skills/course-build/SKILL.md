@@ -82,18 +82,10 @@ updates Canvas itself: a yes runs the update the usual way.
 
 ## One approval for a reviewed course redesign plan
 
-When an instructor asks for several related course-content changes, first look for a
-plan or spec they already have. If they only have an idea, guide a short planning
-interview: ask what course and objects are in scope, what should change, what must stay
-the same, which changes depend on others, and how each result will be checked. Offer a
-recommendation with each question where one is useful. Do not start Canvas changes while
-these decisions are still open.
-
-Before execution, show one complete plan in plain language. It names the course,
-affected objects, exact operation and target for each step, expected result, order,
-validation and read-back check, plus the door and blast radius. Ask the instructor to
-approve that plan once. If they change its scope, target, or operation, show the revised
-plan and get approval again.
+When an instructor asks for several related course-content changes, load the
+`planning-interview` skill: it says what to ask, how to show the plan, and what counts as
+the one yes. First look for a plan or spec they already have. Don't start Canvas changes
+while a decision is still open. This section is how the plan runs.
 
 For supported course-design operations, save the reviewed plan as YAML in the course
 folder. The format is:

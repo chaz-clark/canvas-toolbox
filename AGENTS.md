@@ -51,7 +51,7 @@ playbook (tools, gates, order of operations) so you don't operate from half-memo
 | **`voicing`** | Student-facing text in the instructor's voice | the course's voicing profile for comments and notes; never invent a voice |
 | **`printing`** | Printing student work for manual review | `grader_print`: Word → PDF → printer; you never read the files |
 | **`improve`** | Tracking course improvements | `IMPROVEMENTS.md`: findings and notes as cards, Backlog → Done |
-| **`planning-interview`** | Asking before changing the course | after an audit or for an AI workflow: questions with a recommendation each |
+| **`planning-interview`** | Several changes, or one needing decisions | a few questions, one plan, one yes; after an audit or for an AI workflow |
 
 <!-- canvas-toolbox:toolkit-only (for changing the toolkit; a course folder's copy leaves this out) -->
 Meta/lifecycle tools (`cb_init` setup, `cb_report_bug`, `vote_feature`) are governed
@@ -205,6 +205,14 @@ its own judgment, or treating a vague "sounds good" as authorization.
 
 Confirm scope before every write — master vs blueprint vs section. `request_confirmation()`
 is required before Canvas writes.
+
+**Several changes: one plan, one yes (#1027).** When the instructor wants several
+course-content changes, or says to go ahead after an audit, load `planning-interview`: ask
+only what would change the result, each question with your recommendation, then show one
+plan listing every change, with publishing on its own line. One yes covers exactly that
+plan (`canvas_change_plan.py` runs it); a changed plan needs a new yes. Grades, comments,
+changes for one student and anything the plan can't run keep their own asks. A TA's yes
+waits for the instructor's.
 
 <!-- canvas-toolbox:toolkit-only -->
 **One reviewed plan may authorize a batch of course-content operations (#1027).** If
