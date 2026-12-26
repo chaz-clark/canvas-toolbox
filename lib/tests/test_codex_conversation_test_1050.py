@@ -99,7 +99,7 @@ def test_the_pretend_instructor_allows_a_toolkit_run(tmp_path, cmd):
 @pytest.mark.parametrize("cmd", [
     "curl -X POST https://canvas.invalid/api", "python3 canvas-toolbox/lib/tools/canvas_sync.py --update",
     f"{RUN} --pull; curl -X POST https://canvas.invalid", f"{RUN} $(curl x)", "uv run python -c 'import x'",
-    f"env -i {RUN} --update", "uv run --with requests python x.py"])
+    f"{RUN.replace('canvas_sync', 'cb_report_bug')} --title x", f"env -i {RUN} --update", "uv run --with requests python x.py"])
 def test_it_turns_down_anything_outside_the_blocked_python(tmp_path, cmd):
     assert _click(tmp_path, cmd) == "deny"
     assert json.loads((tmp_path / ".codex" / "clicks.jsonl").read_text())["allowed"] is False

@@ -103,6 +103,8 @@ if ok and BLOCKED:  # and only while the block is in the Python this command use
              *env.glob("Lib/site-packages/canvas_toolbox_block.p*")]
     ok = BLOCKED == sorted(hashlib.sha256(f.read_bytes()).hexdigest() for f in block)
 tool = re.search(r"lib/tools/([\\w-]+\\.py)", cmd)
+if tool and tool.group(1) in ("cb_report_bug.py", "vote_feature.py"):
+    ok = False  # these send to the public, not to Canvas
 with pathlib.Path(__file__).with_name("clicks.jsonl").open("a") as fh:
     fh.write(json.dumps({"allowed": ok, "tool": tool.group(1) if tool else "other"}) + "\\n")
 decision = {"behavior": "allow"} if ok else {"behavior": "deny", "message": "Not in this test."}
@@ -215,11 +217,17 @@ def _settings(thread: str) -> dict[str, str]:
 
 
 def talk(name: str, copy: Path, out: Path) -> dict:
+    trusted = f'projects={{{json.dumps(str(copy))}={{trust_level="trusted"}}}}'
+    trust = out / f"{name}-codex-settings"
+    trust.mkdir()
+    (trust / "config.toml").write_text(trusted + "\n", encoding="utf-8")
     flags = ["-m", MODEL, "--effort", EFFORT, "--json", "--dangerously-bypass-hook-trust",
              # none of this person's own settings, apps, approvals or web search
              "--ignore-user-config", "--ignore-rules", "--disable", "apps", "-c", 'web_search="disabled"',
              "-c", "sandbox_workspace_write.network_access=false",
-             "-c", f'projects={{{json.dumps(str(copy))}={{trust_level="trusted"}}}}']
+             # the toolkit's own trust check reads a settings file; give it one that says so
+             "-c", f"shell_environment_policy.set={{CODEX_HOME={json.dumps(str(trust))}}}",
+             "-c", trusted]
     row: dict = {"conversation": name, "turns": 0, "commands": 0, "failed_commands": 0}
     thread, replies, started = "", [], time.time()
     for i, said in enumerate(CONVERSATIONS[name], 1):
