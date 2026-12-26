@@ -495,8 +495,10 @@ not prose. Essentials:
 ## Continuous improvement
 
 **Updates:** tools check the toolkit's remote once a day. If stderr says an update is
-available, tell the instructor in plain language and ask whether to update now; only on
-a yes, run the command it names. Never update silently, and never mid-task. After every
+available, **hold it until everything the instructor asked for is done** (#1051), then ask
+in plain language whether to update; only on a yes, run the command it names. Never update
+silently. The same goes for every question about the toolkit (packages, rules, settings):
+one at a time, never beside another question or while one waits for an answer. After every
 toolkit update, tell the instructor in plain words what its "What's new" list says, and
 about any new tool that changes Canvas it lists ("NEW — <package>").
 **Allow rules are learned one tool at a time** (#559): a tool that never changes Canvas

@@ -66,8 +66,8 @@ def tighten_grading_gitignore(course_root: Path, apply: bool) -> str:
     return "tightened"
 
 
-SELECTIVE_ASK = ("    ↳ Ask the instructor, in plain words, whether to make sure nothing new in "
-                 "the grading area goes into git (their own rubrics and specs still can). "
+SELECTIVE_ASK = ("    ↳ Not now, and never together with another question: once what they asked for is done, ask the instructor, "
+                 "in plain words, whether to make sure nothing new in the grading area goes into git (their own rubrics and specs still can). "
                  "On a yes, run this again with --tighten-grading.")
 
 

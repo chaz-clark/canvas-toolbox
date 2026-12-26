@@ -87,8 +87,8 @@ _BY_EXT = {".docx": "docx", ".pdf": "pdf", ".xlsx": "xlsx", ".ipynb": "jupyter",
 _TMP = ".deid_recheck_tmp"
 _TOOLS = Path(__file__).resolve().parent
 
-ASK = ("    ↳ Ask the instructor, in plain words, whether to de-identify those copies "
-       "again from their downloads (the de-id keys stay the same, and copies fixed "
+ASK = ("    ↳ Not now, and never together with another question: once what they asked for is done, ask the instructor, in plain "
+       "words, whether to de-identify those copies again from their downloads (the de-id keys stay the same, and copies fixed "
        "or reviewed by hand are kept). On a yes, run deid_recheck.py --redo --apply.")
 
 
