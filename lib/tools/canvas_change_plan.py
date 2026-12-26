@@ -47,7 +47,8 @@ TOOL_DIR = Path(__file__).resolve().parent
 PLAN_KEYS = {"version", "title", "course_id", "door", "blast_radius", "operations"}
 OPERATION_KEYS = {"id", "summary", "depends_on", "tool", "args", "source_sha256",
                   "before", "expected", "validate", "verify"}
-PLAN_WRITERS = {"canvas_sync.py", "quiz_assign_to.py"}
+PLAN_WRITERS = {"canvas_sync.py", "quiz_assign_to.py", "canvas_shell_create.py",
+                "canvas_quiz_questions.py"}  # the last two for new Classic Quizzes (#1055)
 
 
 class PlanError(ValueError):
@@ -121,12 +122,12 @@ def _read_plan(path: Path, expected_hash: str | None = None) -> tuple[dict[str, 
         command = shlex.join(["python", f"lib/tools/{tool}", *args])
         if not gg.canvas_write_ask(command):
             raise PlanError(f"Operation {operation['id']} does not contain a recognized write action.", "unsupported_change")
-        if tool == "canvas_sync.py":
+        bound = _file_of(tool, args)
+        if bound is not None:
             source_hash = operation["source_sha256"]
             if not isinstance(source_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", source_hash):
                 raise PlanError(f"Operation {operation['id']} needs the reviewed file's SHA-256.")
-            target = _render_action(tool, args)
-            source = (root / target).resolve()
+            source = (root / bound).resolve()
             if not source.is_relative_to(root) or not source.is_file():
                 raise PlanError(f"Operation {operation['id']} must name one existing file in this course folder.", "file_missing")
             # An update may write Canvas's version back into the file it sent (new questions'
@@ -137,7 +138,91 @@ def _read_plan(path: Path, expected_hash: str | None = None) -> tuple[dict[str, 
         elif operation["source_sha256"] != "":
             raise PlanError(f"Operation {operation['id']} cannot bind a course file to this writer.", "plan_invalid")
         _render_action(tool, args)
+    _check_new_quizzes(operations, root)
     return data, digest
+
+
+def _file_of(tool: str, args: list[str]) -> str | None:
+    """The course file a change sends, if it sends one; its content is part of the yes."""
+    if tool == "canvas_sync.py":
+        return _render_action(tool, args)
+    option = {"canvas_shell_create.py": "--draft", "canvas_quiz_questions.py": "--add"}.get(tool)
+    return _value(args, option) if option else None
+
+
+def _value(args: list[str], option: str) -> str | None:
+    """An option's value, written `--option value` or `--option=value`."""
+    for index, arg in enumerate(args):
+        if arg == option and index + 1 < len(args):
+            return args[index + 1]
+        if arg.startswith(option + "="):
+            return arg.split("=", 1)[1]
+    return None
+
+
+def _new_quiz(operation: dict[str, Any], root: Path) -> dict[str, Any] | None:
+    """The draft of a quiz this change creates."""
+    path = _file_of(operation["tool"], operation["args"])
+    if operation["tool"] != "canvas_shell_create.py" or path is None:
+        return None
+    import canvas_shell_create as sc
+    draft = sc.load_draft(str(root / path))
+    problems = sc.validate_draft(draft)
+    if draft.get("kind") != "quiz":
+        problems = ["a plan creates Classic Quizzes only (\"kind\": \"quiz\")"]
+    if problems:
+        raise PlanError(f"Operation {operation['id']}'s quiz can't be created: {'; '.join(problems)}.",
+                        "invalid_value")
+    return draft
+
+
+def _questions_of(operation: dict[str, Any], root: Path) -> list[dict[str, Any]]:
+    """The questions this change adds."""
+    path = _file_of(operation["tool"], operation["args"])
+    if operation["tool"] != "canvas_quiz_questions.py" or path is None:
+        return []
+    import canvas_quiz_questions as cqq
+    try:
+        data = json.loads((root / path).read_text(encoding="utf-8"))
+    except ValueError:
+        data = None
+    problems = cqq.check_new_questions(data)
+    if problems:
+        raise PlanError(f"Operation {operation['id']}'s questions can't be added: {'; '.join(problems)}.",
+                        "invalid_value")
+    return data["questions"]
+
+
+def _check_new_quizzes(operations: list[dict[str, Any]], root: Path) -> None:
+    """Each new quiz has its own title, what uses it comes after it, and it's published
+    only once its questions are in."""
+    made: dict[str, str] = {}
+    filled: set[str] = set()
+    published: set[str] = set()
+    for op in operations:
+        draft, questions = _new_quiz(op, root), _questions_of(op, root)
+        if draft:
+            title = draft["title"].strip()
+            if title in made or title in filled | published:
+                raise PlanError(f"Operation {op['id']} creates a quiz that an earlier change already names.")
+            made[title] = op["id"]
+            continue
+        title = (_value(op["args"], "--title") or "").strip()
+        if op["tool"] not in ("canvas_shell_create.py", "canvas_quiz_questions.py"):
+            continue
+        maker = made.get(title)
+        if maker and maker not in op["depends_on"]:
+            raise PlanError(f"Operation {op['id']} uses the quiz that {maker} creates, so it must "
+                            f"list {maker} in depends_on.")
+        if questions:
+            if title in published:
+                raise PlanError(f"Operation {op['id']} adds questions to a quiz after it's published. "
+                                "Put its publish line last.")
+            filled.add(title)
+        else:
+            if maker and title not in filled:
+                raise PlanError(f"Operation {op['id']} publishes a new quiz that has no questions.")
+            published.add(title)
 
 
 def _course_design_writers() -> set[str]:
@@ -227,6 +312,31 @@ def _render_action(tool: str, args: list[str]) -> str:
         return (f"Add Canvas Section IDs {', '.join(sections)} to the published Classic Quiz "
                 f"{titles[0]!r}, preserving all existing assignment overrides.")
 
+    if tool == "canvas_shell_create.py":
+        values, flags = _parse_options(args, {"--draft", "--module-id", "--publish", "--title"}, {"--apply"})
+        named = {option for option, found in values.items() if found}
+        if "--apply" not in flags or any(len(values[o]) > 1 for o in ("--draft", "--publish", "--title")):
+            raise PlanError("A planned new quiz needs one draft or title, and its write option.",
+                            "unsupported_change")
+        if named in ({"--draft"}, {"--draft", "--module-id"}):
+            if not all(m.isdigit() and int(m) > 0 for m in values["--module-id"]):
+                raise PlanError("--module-id takes a Canvas module's number.", "unsupported_change")
+            where = f" and place it in module {', '.join(values['--module-id'])}" if values["--module-id"] else ""
+            return f"Create the Classic Quiz in {values['--draft'][0]!r}, unpublished{where}."
+        if named == {"--publish", "--title"} and values["--publish"] == ["quiz"]:
+            return (f"PUBLISH the Classic Quiz {values['--title'][0]!r}, so students can see it. If this "
+                    "plan doesn't list its questions, check them in Canvas first.")
+        raise PlanError("A plan can create a Classic Quiz from a draft, or publish one by its exact title.",
+                        "unsupported_change")
+
+    if tool == "canvas_quiz_questions.py":
+        values, flags = _parse_options(args, {"--add", "--title"}, {"--apply"})
+        if flags != {"--apply"} or any(len(v) != 1 for v in values.values()):
+            raise PlanError("Planned questions need --add with one file, --title and the write option.",
+                            "unsupported_change")
+        return (f"Add the questions in {values['--add'][0]!r} to the unpublished Classic Quiz "
+                f"{values['--title'][0]!r}.")
+
     raise PlanError(f"{tool} has no exact course-content plan renderer.", "unsupported_change")
 
 
@@ -238,6 +348,93 @@ def _describe(operation: dict[str, Any]) -> str:
             if "--summary" in args else ""
         return f"Update Canvas from the course folder for the exact file {action!r}.{note}"
     return action
+
+
+_LABELS = {"title": "Title", "description": "Description", "quiz_type": "Kind",
+           "time_limit": "Time limit (minutes)", "allowed_attempts": "Attempts",
+           "show_correct_answers": "Students see the correct answers after submitting",
+           "shuffle_answers": "Answers are shuffled", "scoring_policy": "Score kept",
+           "assignment_group_id": "Assignment group (Canvas number)", "due_at": "Due",
+           "unlock_at": "Available from", "lock_at": "Until", "grading_type": "Display grade as"}
+_WORDS = {"assignment": "graded quiz", "practice_quiz": "practice quiz", "graded_survey": "graded survey",
+          "pass_fail": "complete/incomplete", "percent": "percentage", "gpa_scale": "GPA scale",
+          "keep_highest": "highest", "keep_latest": "latest", "keep_average": "average"}
+
+
+def _setting(key: str, value: Any) -> str:
+    """A quiz setting in the instructor's words, times in this computer's time zone."""
+    from _plan_look import shown
+    if key.endswith("_at"):
+        with contextlib.suppress(ValueError):
+            when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if when.tzinfo:
+                return when.astimezone().strftime("%b %d, %Y, %I:%M %p %Z")
+    if key == "description":
+        return shown(value)
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if key == "allowed_attempts" and value == -1:
+        return "unlimited"
+    return _WORDS.get(str(value), str(value).replace("_", " ") if key == "grading_type" else str(value))
+
+
+def _rest(item: dict[str, Any], used: set[str], indent: str) -> list[str]:
+    """Every other field that is sent, so the preview leaves nothing out."""
+    from _plan_look import shown
+    return [f"{indent}{key.replace('_', ' ')}: {shown(value) if key.endswith('_html') else value}"
+            for key, value in item.items() if key not in used and value not in (None, "", [])]
+
+
+def _answer_line(kind: str, answer: dict[str, Any]) -> list[str]:
+    from _plan_look import shown
+    used = {"answer_weight", "answer_text", "answer_html", "blank_id"}
+    text = shown(answer["answer_html"]) if answer.get("answer_html") else str(answer.get("answer_text") or "")
+    if kind == "matching_question":
+        used |= {"answer_match_left", "answer_match_right"}
+        text = f"{answer.get('answer_match_left') or text} -> {answer.get('answer_match_right')}"
+    elif kind == "numerical_question":
+        used |= {"numerical_answer_type", "answer_exact", "answer_error_margin", "answer_range_start",
+                 "answer_range_end", "answer_approximate", "answer_precision"} - {
+                     k for k in ("answer_approximate", "answer_precision") if answer.get(k)}
+        if answer.get("answer_exact") is not None:
+            text = f"{answer['answer_exact']} (within {answer.get('answer_error_margin') or 0})"
+        elif answer.get("answer_range_start") is not None:
+            text = f"{answer['answer_range_start']} to {answer.get('answer_range_end')}"
+        elif not answer.get("answer_approximate"):
+            text = "NO NUMBER GIVEN"
+    blank = f"[{answer['blank_id']}] " if answer.get("blank_id") else ""
+    right = kind in ("matching_question", "numerical_question", "short_answer_question",
+                     "fill_in_multiple_blanks_question", "calculated_question") or answer.get("answer_weight")
+    return [f"   {'correct' if right else 'wrong'}: {blank}{text}", *_rest(answer, used, "      ")]
+
+
+def _contents(operation: dict[str, Any], root: Path) -> list[str]:
+    """All that a new quiz and its questions will hold, so the yes covers what is sent."""
+    from _plan_look import shown
+    draft = _new_quiz(operation, root)
+    if draft:
+        import canvas_shell_create as sc
+        sent = {**sc.build_quiz_payload(draft)["quiz"], "grading_type": draft.get("grading_type")}
+        sent.setdefault("show_correct_answers", True)  # Canvas's default (L52)
+        return [f"{label}: {_setting(key, sent[key])}" for key, label in _LABELS.items()
+                if sent.get(key) not in (None, "")] + ["Points: the total of its questions"]
+    lines: list[str] = []
+    if operation["tool"] == "canvas_quiz_questions.py":
+        import _quiz_questions as qq
+        for number, raw in enumerate(_questions_of(operation, root), start=1):
+            q, kind = qq.payload(raw), raw["question_type"]
+            start = len(lines)
+            points = f"{q.get('points_possible', 1)} pt"
+            lines.append(f"{number}. {shown(q['question_text'])} "
+                         f"({kind.removesuffix('_question').replace('_', ' ')}, {points})")
+            for answer in q.get("answers") or []:
+                lines += _answer_line(kind, answer) if isinstance(answer, dict) else [f"   {answer}"]
+            if kind not in ("essay_question", "file_upload_question", "text_only_question",
+                            "calculated_question") and not any(
+                                line.startswith("   correct") for line in lines[start:]):
+                lines.append("   NO CORRECT ANSWER IS MARKED")
+            lines += _rest(q, {"question_text", "question_type", "points_possible", "answers"}, "   ")
+    return lines
 
 
 def _without_names(value: Any, root: Path) -> Any:
@@ -318,9 +515,14 @@ def _check(operations: list[dict[str, Any]], seen: dict[str, dict[str, Any]],
             blocked[ident] = "canvas_unreachable"
         elif now["there"] and alone:
             there.append(ident)
+        elif ident in progress["finished"] and now["state"] and expected.get(key) == now["state"]:
+            there.append(ident)
         elif now["problem"] == "item_not_found" and op["depends_on"]:
             pass  # an earlier change may make it; its writer checks
-        elif now["problem"]:
+        elif (ident not in progress["finished"] and (now.get("part") or now["state"] == "absent")
+              and (key in expected or f"change:{ident}" in expected)):
+            pass  # a new quiz not made yet, or part of what this plan makes: it can go on
+        elif now["problem"] and not (now["problem"] == "title_taken" and expected.get(key) == now["state"]):
             blocked[ident] = now["problem"]
         elif now["state"] is None:
             pass  # its writer checks it before sending
@@ -328,7 +530,7 @@ def _check(operations: list[dict[str, Any]], seen: dict[str, dict[str, Any]],
             blocked[ident] = "not_previewed"
         elif key in expected and expected[key] != now["state"]:
             blocked[ident] = "changed_since_plan"
-        elif ident in progress["finished"] or (now["there"] and key not in unfinished):
+        elif now["there"] and key not in unfinished:
             there.append(ident)
         if ident not in there:
             unfinished.add(key)
@@ -356,14 +558,14 @@ def _save_progress(root: Path, digest: str, progress: dict[str, Any]) -> None:
 
 
 def _after(operation: dict[str, Any], one: dict[str, Any], root: Path,
-           progress: dict[str, Any]) -> None:
+           progress: dict[str, Any], later: list[dict[str, Any]]) -> None:
     """Read Canvas after a change was sent: find an unsure one there or not, never by
     sending it again (#1054), and keep what this plan put there."""
     ident, code = operation["id"], (one["reason"] or {}).get("code")
-    if operation["tool"] == "canvas_sync.py":
+    sent = _file_of(operation["tool"], operation["args"])
+    if sent is not None:
         with contextlib.suppress(OSError):
-            progress["files"][ident] = hashlib.sha256(
-                (root / _render_action(operation["tool"], operation["args"])).read_bytes()).hexdigest()
+            progress["files"][ident] = hashlib.sha256((root / sent).read_bytes()).hexdigest()
     if one["result"] == _result.NOT_DONE and code != "partly_sent":
         return
     now = _look([operation], root).get(ident)
@@ -379,12 +581,20 @@ def _after(operation: dict[str, Any], one: dict[str, Any], root: Path,
     # this plan doesn't send that change again.
     if now and now["state"] and (one["result"] == _result.DONE or code in ("partly_landed", "partly_sent")):
         progress["expected"][key] = now["state"]
+    if one["result"] == _result.DONE and operation["tool"] == "canvas_quiz_questions.py":
+        # Its publish line is now for the quiz with these questions
+        title = _value(operation["args"], "--title")
+        same = [op for op in later if _value(op["args"], "--publish") and _value(op["args"], "--title") == title]
+        for ident, now in _look(same, root).items():
+            if now["state"]:
+                progress["expected"][_key({"id": ident}, now)] = now["state"]
 
 
-def _preview_json(data: dict[str, Any], digest: str, checks: dict[str, str | None]) -> dict[str, Any]:
+def _preview_json(data: dict[str, Any], digest: str, checks: dict[str, str | None],
+                  root: Path) -> dict[str, Any]:
     return {"version": 1, "kind": "plan_preview", "plan_sha256": digest,
             **{k: data[k] for k in ("title", "course_id", "door", "blast_radius")},
-            "changes": [{"id": op["id"], "action": _describe(op),
+            "changes": [{"id": op["id"], "action": _describe(op), "contents": _contents(op, root),
                          "ready": checks[op["id"]] in (None, "already_in_canvas"),
                          "reason": _reason(checks[op["id"]]),
                          **{k: op[k] for k in ("summary", "depends_on", "before", "expected",
@@ -392,7 +602,7 @@ def _preview_json(data: dict[str, Any], digest: str, checks: dict[str, str | Non
                         for op in data["operations"]]}
 
 
-def _show_plan(data: dict[str, Any], digest: str, checks: dict[str, str | None]) -> None:
+def _show_plan(data: dict[str, Any], digest: str, checks: dict[str, str | None], root: Path) -> None:
     print(f"Plan: {data['title']}")
     print(f"Course: {data['course_id']}")
     print(f"Door: {data['door']}; blast radius: {data['blast_radius']}")
@@ -400,6 +610,8 @@ def _show_plan(data: dict[str, Any], digest: str, checks: dict[str, str | None])
     for index, operation in enumerate(data["operations"], start=1):
         print(f"\n{index}. {operation['summary']} [{operation['id']}]")
         print(f"   Operation: {_describe(operation)}")
+        for line in _contents(operation, root):
+            print(f"     {line}")
         depends = ", ".join(operation["depends_on"]) or "none"
         print(f"   Depends on: {depends}")
         print(f"   Before: {operation['before']}")
@@ -452,10 +664,10 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
     checks: dict[str, str | None] = {op["id"]: blocked.get(op["id"]) for op in operations}
     checks.update(dict.fromkeys(there, "already_in_canvas"))
     if not as_json:
-        _show_plan(data, digest, checks)
+        _show_plan(data, digest, checks, root)
     if not apply:
         if as_json:
-            print(json.dumps(_without_names(_preview_json(data, digest, checks), root), indent=2,
+            print(json.dumps(_without_names(_preview_json(data, digest, checks, root), root), indent=2,
                              ensure_ascii=False))
         elif blocked:
             print("\nPreview only. This plan can't be applied yet: sort out "
@@ -484,7 +696,7 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
                 ident = operation["id"]
                 one = ended[ident] = _run_one(operation, root, Path(folder), as_json)
                 unsure = one["result"] == _result.UNSURE
-                _after(operation, one, root, progress)
+                _after(operation, one, root, progress, to_send[to_send.index(operation) + 1:])
                 with contextlib.suppress(OSError):  # not saved: a rerun asks for a new review
                     _save_progress(root, digest, progress)
                 found = unsure and one["result"] == _result.DONE

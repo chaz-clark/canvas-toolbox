@@ -1,6 +1,6 @@
 # ADR-004: One approval for an exact course-content plan
 
-**Status:** accepted
+**Status:** accepted; its scope is widened by [ADR-005](adr-005-new-quizzes-in-a-plan.md)
 **Date:** 2026-12-23
 **Spec:** #1027
 

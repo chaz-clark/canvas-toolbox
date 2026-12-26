@@ -128,7 +128,7 @@ def _state(quiz: dict, overrides: list[dict], clear: bool, student_ids: list[int
     has = (not overrides if clear else
            set(section_ids) <= {int(o["course_section_id"]) for o in overrides if o.get("course_section_id")}
            and set(student_ids) <= {int(i) for o in overrides for i in o.get("student_ids") or []})
-    return {"item": f"Quiz:{quiz.get('id')}", "there": restricted and has, "problem": None,
+    return {"item": f"Assign to:{quiz.get('id')}", "there": restricted and has, "problem": None,
             "state": hashlib.sha256(json.dumps([restricted, who]).encode()).hexdigest()[:16]}
 
 

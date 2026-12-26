@@ -3327,10 +3327,13 @@
   },
   "canvas_quiz_questions.py": {
    "exit_codes": [
+    0,
     1,
-    2
+    2,
+    3
    ],
    "flags": [
+    "--add",
     "--allow-enrolled",
     "--assignment-id",
     "--course-id",
@@ -3338,6 +3341,7 @@
     "--list",
     "--mode",
     "--push",
+    "--title",
     "--update",
     "--version"
    ]

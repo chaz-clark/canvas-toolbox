@@ -1574,7 +1574,7 @@ def _grader_push_checkpoint(cmd: str) -> str | None:
 _U = ("--update", "--push")
 CANVAS_WRITERS = {
     "apply_sas_accommodations.py": ("--apply",), "blueprint_orphan_pages.py": ("--apply",),
-    "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U + ("--clear",),
+    "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U + ("--clear", "--apply"),
     "canvas_change_plan.py": ("--apply",),
     "canvas_shell_create.py": ("--apply",), "cb_snapshot.py": (),
     "quiz_assign_to.py": ("--apply",), "module_item_move.py": ("--apply",),

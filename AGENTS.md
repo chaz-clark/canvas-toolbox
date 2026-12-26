@@ -213,7 +213,8 @@ offer recommendations until targets, outcomes, constraints, order, and verificat
 clear. Show the complete plan—including affected objects, exact operations and
 dependencies, expected before/after state, read-back checks, door, and blast radius—before
 asking for one yes.
-Use `canvas_change_plan.py` only for supported Course Design content writers. Its
+Use `canvas_change_plan.py` only for supported Course Design content writers, new Classic Quizzes
+and their questions included (created unpublished; publishing is its own line). Its
 course-scoped plan hash binds approval to the exact reviewed file; every operation still
 uses its existing sanctioned writer and guards. A changed or broadened plan needs a new
 review and yes. It reports each change as done, not done or unsure, and keeps a result log

@@ -10,10 +10,14 @@ Usage:
     uv run python tools/canvas_quiz_questions.py --update <questions-file.json>
     uv run python tools/canvas_quiz_questions.py --list  <questions-file.json>
     uv run python tools/canvas_quiz_questions.py --clear <questions-file.json>
+    uv run python tools/canvas_quiz_questions.py --add <questions-file.json> --title "Quiz 1" [--apply]
 
     --update Delete all existing questions, then create from file (idempotent)
     --list   Show current questions in Canvas for this quiz (no changes)
     --clear  Delete all existing questions (no create)
+    --add    Add the file's questions to a new, unpublished quiz found by its exact title
+             (#1055). Never deletes one: a question already there isn't added twice, and
+             it stops if the quiz has others. A preview unless --apply is given.
 
     # NGAI Integration: Student-view fetch (no answers)
     uv run python tools/canvas_quiz_questions.py --list <file.json> --mode student_view --json
@@ -77,6 +81,9 @@ from pathlib import Path
 
 import requests
 
+import _canvas_retry as _cr
+import _change_result as _result  # tells a plan how this change ended (#1055)
+import _quiz_questions as _qq
 from canvas_course_guard import enforce as guard_enforce
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
@@ -271,7 +278,7 @@ def cmd_list(file_path: str, mode: str = "instructor_view", emit_json: bool = Fa
         print()
 
 
-def _kept_by_course_folder(file_path: str) -> bool:
+def _kept_by_course_folder(file_path: str, quiz_id=None) -> bool:
     """True when the course folder keeps this questions file up to date (#996): an update
     sends it question by question, so each keeps its id. Says so."""
     import _folders
@@ -282,7 +289,7 @@ def _kept_by_course_folder(file_path: str) -> bool:
         return False
     want = Path(file_path).resolve()
     try:
-        quiz_id = json.loads(want.read_text(encoding="utf-8")).get("canvas_quiz_id")
+        quiz_id = quiz_id or json.loads(want.read_text(encoding="utf-8")).get("canvas_quiz_id")
     except (OSError, ValueError, AttributeError):
         quiz_id = None
     for meta in (index.get("files") or {}).values() if isinstance(index, dict) else []:
@@ -366,6 +373,144 @@ def cmd_push(file_path: str, allow_enrolled: bool = False):
         print(f"Quiz {quiz_id} is ready. Canvas will recalculate total points automatically.")
 
 
+_TYPES = ("multiple_choice_question", "true_false_question", "short_answer_question",
+          "multiple_answers_question", "essay_question", "matching_question", "numerical_question",
+          "fill_in_multiple_blanks_question", "multiple_dropdowns_question", "calculated_question",
+          "file_upload_question", "text_only_question")
+
+
+def check_new_questions(data) -> list[str]:
+    """Why a file's questions can't be added to a new quiz as written, or []."""
+    questions = data.get("questions") if isinstance(data, dict) else None
+    if not isinstance(questions, list) or not questions or not all(isinstance(q, dict) for q in questions):
+        return ["it has no list of questions"]
+    why = []
+    if data.get("groups"):
+        why.append("it has question groups, which can't be added this way")
+    for n, q in enumerate(questions, 1):
+        if q.get("id") or q.get("quiz_group_id"):
+            why.append(f"question {n} has an id or a group from another quiz; take it out")
+        if q.get("question_type") not in _TYPES:
+            why.append(f"question {n} needs a question_type Canvas has, such as {_TYPES[0]}")
+        if not str(q.get("question_text") or "").strip():
+            why.append(f"question {n} has no question_text")
+    names = [q.get("question_name") for q in questions]
+    if len(set(map(str, names))) != len(names) or not all(names):
+        why.append("each question needs its own question_name, so none is added twice")
+    return why
+
+
+def _as_shown(value, key: str = ""):
+    """A question with its HTML as the words it shows, so Canvas's tidying isn't a change."""
+    from _plan_look import shown
+    if isinstance(value, dict):
+        return {k: _as_shown(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_as_shown(v, key) for v in value]
+    if not isinstance(value, str):
+        return value
+    return shown(value, full=False) if key == "question_text" or key.endswith("_html") else value.strip()
+
+
+def _same_question(mine: dict, canvas: dict) -> bool:
+    return _qq._same(_as_shown(_qq.payload(mine)), _as_shown({"answers": [], **canvas}), kept_only=True)
+
+
+def _missing(wanted: list, have: list) -> tuple[list, list]:
+    """(the file's questions the quiz doesn't have, the quiz's that aren't in the file).
+    One with the same name but other words, points or answers isn't the same question."""
+    left = list(have)
+    missing = []
+    for q in wanted:
+        found = next((h for h in left if h.get("question_name") == q["question_name"]
+                      and _same_question(q, h)), None)
+        if found is None:
+            missing.append(q)
+        else:
+            left.remove(found)
+    return missing, left
+
+
+def cmd_add(file_path: str, title: str, apply: bool, allow_enrolled: bool = False) -> int:
+    """Add a file's questions to one new, unpublished Classic Quiz (#1055)."""
+    import canvas_shell_create as sc
+    _check_env()
+    data = _load_file(file_path)
+    problems = check_new_questions(data)
+    if problems:
+        print(f"Nothing was sent: {'; '.join(problems)}.")
+        return 2
+    course_id, questions = DEFAULT_COURSE_ID, data["questions"]
+    if data.get("course_id") and str(data["course_id"]) != course_id:
+        print("Nothing was sent: the file is for another course.")
+        return 2
+    guard_enforce(CANVAS_BASE_URL, _h(), course_id, mode="write" if apply else "read",
+                  allow_override=allow_enrolled, label="quiz questions")
+
+    def now(quiz_id) -> list:
+        return _qq.file_data(quiz_id, sc._get_all(f"/courses/{course_id}/quizzes/{quiz_id}/questions"),
+                             [])["questions"]
+    try:
+        quizzes = sc.find_all_by_title(course_id, "quiz", title)
+        if len(quizzes) != 1:
+            _result.saw({"quiz": {"item": None, "state": None, "there": False, "problem": "item_not_found"}})
+            print(f"Nothing was sent: Canvas has {len(quizzes)} Classic Quizzes titled {title!r}, not one.")
+            return 1
+        quiz = quizzes[0]
+        have = now(quiz["id"])
+    except sc.ReadFailed as exc:
+        print(f"Nothing was sent: {exc}. Safe to run again.")
+        return 3
+    missing, others = _missing(questions, have)
+    before = len(missing)
+    problem = ("other_questions" if others else None if not missing else
+               "already_published" if quiz.get("published") else
+               "kept_in_folder" if _kept_by_course_folder(file_path, quiz["id"]) else None)
+    if _result.looking():
+        _result.saw({"quiz": {"item": f"New questions:{quiz['id']}", "there": not missing and not others,
+                              "part": len(missing) < len(questions) and not problem, "problem": problem,
+                              "state": sc._text_hash(json.dumps(have, sort_keys=True, default=str))}})
+    if problem:
+        _result.say(_result.NOT_DONE, problem)
+        print(f"Nothing was sent. {_result.REASONS[problem]}")
+        return 1
+    print(f"{quiz['title']}: {len(missing)} question(s) to add, {len(questions) - len(missing)} already there.")
+    if not apply:
+        print("Preview only. --apply adds them.")
+        return 0
+    if not missing:
+        _result.say(_result.DONE, "already_in_canvas")
+        return 0
+    url = f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/quizzes/{quiz['id']}/questions"
+    for q in missing:  # in order; stops at the first that fails, so the order holds
+        try:
+            resp = _cr.request("POST", url, client=requests, headers=_h(),
+                               json={"question": _qq.payload(q)}, timeout=20)
+            if resp.status_code >= 400:
+                print(f"  Not added: {q['question_name']} ({resp.text[:150]})")
+                break
+        except (_cr.UnsureWrite, requests.RequestException):
+            print(f"  No answer from Canvas while adding {q['question_name']}; reading the quiz.")
+            break
+        print(f"  Added {q['question_name']}")
+    try:
+        missing, others = _missing(questions, now(quiz["id"]))
+    except sc.ReadFailed as exc:
+        print(f"Unsure: {exc}. Check the quiz in Canvas.")
+        return 1  # what was sent decides, at exit
+    if missing or others:
+        print(f"Not done: the quiz doesn't have {', '.join(str(q['question_name']) for q in missing)}."
+              if missing else "Unsure: the quiz has questions that aren't in the file.")
+        _result.say_not_landed()
+        if missing and len(missing) == before:  # read back: none of them landed
+            _result.say(_result.NOT_DONE, "not_in_canvas")
+        _result.say(_result.UNSURE, "partly_landed" if missing else "not_confirmed")
+        return 1
+    _result.say(_result.DONE)
+    print(f"Done. Canvas has all {len(questions)} questions.")
+    return 0
+
+
 def main():
     force_utf8_console()  # Fix issue #123 — Windows cp1252 console crash
 
@@ -392,6 +537,11 @@ Exit codes:
     add_update_flag(parser, metavar="FILE", help="Clear existing + create from file (idempotent)")
     parser.add_argument("--list",  metavar="FILE", help="List current questions in Canvas")
     add_write_flag(parser, "--clear", metavar="FILE", help="Delete all existing questions")
+    parser.add_argument("--add", metavar="FILE",
+                        help="Add the file's questions to the new, unpublished quiz named by --title; "
+                             "a preview unless --apply is given")
+    parser.add_argument("--title", help="With --add: the quiz's exact title")
+    add_write_flag(parser, "--apply", action="store_true", help="With --add: add them in Canvas")
     parser.add_argument("--allow-enrolled", action="store_true",
                         help="Proceed even if the course has enrolled students")
     parser.add_argument("--mode", choices=["student_view", "instructor_view"],
@@ -402,6 +552,12 @@ Exit codes:
     args = parser.parse_args()
     note_old_flag()
 
+    if args.add:
+        if args.update or args.list or args.clear or not (args.title or "").strip():
+            parser.error("--add needs --title, and can't be combined with --update, --list or --clear")
+        sys.exit(cmd_add(args.add, args.title, args.apply, allow_enrolled=args.allow_enrolled))
+    if args.apply or args.title:
+        parser.error("--apply and --title are only used with --add")
     if args.update:
         cmd_push(args.update, allow_enrolled=args.allow_enrolled)
     elif args.list:

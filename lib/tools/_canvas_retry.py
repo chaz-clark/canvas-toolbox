@@ -164,6 +164,18 @@ def _note(why: str, wait: float, failed: int) -> None:
           f"(attempt {failed + 2} of {len(_WAITS) + 1}).", file=sys.stderr)
 
 
+def count(status: int | None, exc: Exception | None = None) -> None:
+    """Record in WRITES how a request sent without `request` ended (#1055)."""
+    if status is None:
+        WRITES["busy" if exc is not None and _never_sent(exc) else "unsure"] += 1
+    elif status < 400:
+        WRITES["landed"] += 1
+    elif status in _NOT_RECEIVED_STATUS:
+        WRITES["busy"] += 1
+    elif status >= 500:
+        WRITES["unsure"] += 1
+
+
 def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
             sleep=None, client=None, **kwargs):
     """requests.request with the retry rules above. Returns the final response;
