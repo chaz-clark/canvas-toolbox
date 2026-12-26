@@ -3309,6 +3309,7 @@
    "flags": [
     "--assignment-id",
     "--course-id",
+    "--json",
     "--sha256",
     "--version",
     "plan"

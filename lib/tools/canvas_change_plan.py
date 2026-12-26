@@ -9,6 +9,7 @@ failure. It never calls the Canvas API itself.
 from __future__ import annotations
 
 import argparse
+import contextlib
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -17,11 +18,13 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+import _change_result as _result
 import grade_guardian as gg
 from _write_flag import add_write_flag
 
@@ -41,9 +44,17 @@ OPERATION_KEYS = {"id", "summary", "depends_on", "tool", "args", "source_sha256"
 PLAN_WRITERS = {"canvas_sync.py", "quiz_assign_to.py"}
 
 
+class PlanError(ValueError):
+    """Why a plan was refused: a code for programs, and plain words."""
+
+    def __init__(self, message: str, code: str = "plan_invalid"):
+        super().__init__(message)
+        self.code = code
+
+
 def _course_root() -> Path:
     if _COURSE_ENV is None:
-        raise ValueError("Could not locate this course folder's .env file.")
+        raise PlanError("Could not locate this course folder's .env file.", "no_course_folder")
     return _COURSE_ENV.parent.resolve()
 
 
@@ -51,70 +62,70 @@ def _read_plan(path: Path, expected_hash: str | None = None) -> tuple[dict[str, 
     root = _course_root()
     resolved = path.resolve()
     if not resolved.is_relative_to(root) or ".git" in resolved.relative_to(root).parts:
-        raise ValueError("The plan must be a file in this course folder, outside .git.")
+        raise PlanError("The plan must be a file in this course folder, outside .git.", "outside_course_folder")
     raw = resolved.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     if expected_hash and digest != expected_hash.lower():
-        raise ValueError("The plan changed after review. Preview it again before applying it.")
+        raise PlanError("The plan changed after review. Preview it again before applying it.", "plan_changed")
     data = yaml.safe_load(raw)
     if not isinstance(data, dict) or set(data) != PLAN_KEYS:
-        raise ValueError(f"The plan must contain exactly these fields: {', '.join(sorted(PLAN_KEYS))}.")
+        raise PlanError(f"The plan must contain exactly these fields: {', '.join(sorted(PLAN_KEYS))}.")
     if data["version"] != 1:
-        raise ValueError("This plan version is not supported.")
+        raise PlanError("This plan version is not supported.", "unsupported_version")
     course_id = os.environ.get("CANVAS_COURSE_ID", "").strip()
     if not course_id or str(data["course_id"]) != course_id:
-        raise ValueError("The plan's course_id must match this course folder's Canvas course.")
+        raise PlanError("The plan's course_id must match this course folder's Canvas course.", "wrong_course")
     if not isinstance(data["door"], str) or data["door"] not in {"one-way", "two-way"}:
-        raise ValueError("door must be one-way or two-way.")
+        raise PlanError("door must be one-way or two-way.")
     for field in ("title", "blast_radius"):
         if not isinstance(data[field], str) or not data[field].strip():
-            raise ValueError(f"{field} must be a non-empty string.")
+            raise PlanError(f"{field} must be a non-empty string.")
     operations = data["operations"]
     if not isinstance(operations, list) or not operations:
-        raise ValueError("operations must be a non-empty list.")
+        raise PlanError("operations must be a non-empty list.")
 
     allowed = _course_design_writers()
     ids: set[str] = set()
     for index, operation in enumerate(operations, start=1):
         if not isinstance(operation, dict) or set(operation) != OPERATION_KEYS:
-            raise ValueError(f"Operation {index} must contain exactly: "
+            raise PlanError(f"Operation {index} must contain exactly: "
                              f"{', '.join(sorted(OPERATION_KEYS))}.")
         if not all(isinstance(operation[key], str) and operation[key].strip()
                    for key in ("id", "summary", "before", "expected", "validate", "verify")):
-            raise ValueError(f"Operation {index} needs non-empty id, summary, "
+            raise PlanError(f"Operation {index} needs non-empty id, summary, "
                              "before, expected, validate, and verify text.")
         dependencies = operation["depends_on"]
         if not isinstance(dependencies, list) or not all(isinstance(item, str)
                                                          for item in dependencies):
-            raise ValueError(f"Operation {operation['id']} needs a list of dependency IDs.")
+            raise PlanError(f"Operation {operation['id']} needs a list of dependency IDs.")
         if operation["id"] in ids:
-            raise ValueError(f"Operation id is repeated: {operation['id']}.")
+            raise PlanError(f"Operation id is repeated: {operation['id']}.")
         if operation["id"] in dependencies:
-            raise ValueError(f"Operation {operation['id']} cannot depend on itself.")
+            raise PlanError(f"Operation {operation['id']} cannot depend on itself.")
         if any(dependency not in ids for dependency in dependencies):
-            raise ValueError(f"Operation {operation['id']} may depend only on an earlier operation.")
+            raise PlanError(f"Operation {operation['id']} may depend only on an earlier operation.")
         ids.add(operation["id"])
         tool = operation["tool"]
         args = operation["args"]
         if not isinstance(tool, str) or tool not in allowed or not isinstance(args, list) or not all(
                 isinstance(arg, str) for arg in args):
-            raise ValueError(f"Operation {operation['id']} must use a supported course-design writer "
-                             "and a list of string arguments.")
+            raise PlanError(f"Operation {operation['id']} must use a supported course-design writer "
+                             "and a list of string arguments.", "unsupported_change")
         command = shlex.join(["python", f"lib/tools/{tool}", *args])
         if not gg.canvas_write_ask(command):
-            raise ValueError(f"Operation {operation['id']} does not contain a recognized write action.")
+            raise PlanError(f"Operation {operation['id']} does not contain a recognized write action.", "unsupported_change")
         if tool == "canvas_sync.py":
             source_hash = operation["source_sha256"]
             if not isinstance(source_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", source_hash):
-                raise ValueError(f"Operation {operation['id']} needs the reviewed file's SHA-256.")
+                raise PlanError(f"Operation {operation['id']} needs the reviewed file's SHA-256.")
             target = _render_action(tool, args)
             source = (root / target).resolve()
             if not source.is_relative_to(root) or not source.is_file():
-                raise ValueError(f"Operation {operation['id']} must name one existing file in this course folder.")
+                raise PlanError(f"Operation {operation['id']} must name one existing file in this course folder.", "file_missing")
             if hashlib.sha256(source.read_bytes()).hexdigest() != source_hash:
-                raise ValueError(f"Operation {operation['id']}'s course file changed after review.")
+                raise PlanError(f"Operation {operation['id']}'s course file changed after review.", "file_changed")
         elif operation["source_sha256"] != "":
-            raise ValueError(f"Operation {operation['id']} cannot bind a course file to this writer.")
+            raise PlanError(f"Operation {operation['id']} cannot bind a course file to this writer.", "plan_invalid")
         _render_action(tool, args)
     return data, digest
 
@@ -143,7 +154,7 @@ def _parse_options(args: list[str], valued: set[str], flags: set[str]) -> tuple[
             index += 1
         elif item in valued:
             if index + 1 >= len(args) or args[index + 1].startswith("--"):
-                raise ValueError(f"{item} needs a value.")
+                raise PlanError(f"{item} needs a value.", "unsupported_change")
             values[item].append(args[index + 1])
             index += 2
         elif any(item.startswith(option + "=") for option in valued):
@@ -151,7 +162,7 @@ def _parse_options(args: list[str], valued: set[str], flags: set[str]) -> tuple[
             values[option].append(value)
             index += 1
         else:
-            raise ValueError(f"Unsupported operation argument: {item!r}.")
+            raise PlanError(f"Unsupported operation argument: {item!r}.", "unsupported_change")
     return values, seen_flags
 
 
@@ -159,49 +170,97 @@ def _render_action(tool: str, args: list[str]) -> str:
     """Describe only operations whose exact targets can be derived from their args."""
     if tool == "canvas_sync.py":
         given = [arg for arg in args if arg != "--quiet"]
+        if "--summary" in given:  # the note for the course folder's log (#798)
+            at = given.index("--summary")
+            if len(given) < at + 2 or given[at + 1].startswith("--"):
+                raise PlanError("--summary needs a value.", "unsupported_change")
+            del given[at:at + 2]
         if args.count("--quiet") > 1:
-            raise ValueError("A planned course-folder update may use --quiet only once.")
+            raise PlanError("A planned course-folder update may use --quiet only once.", "unsupported_change")
         target = None
         if given and given[0] == "--update":
             if len(given) > 1:
                 target = given[1]
             if len(given) > (2 if target is not None else 1):
-                raise ValueError("A planned course-folder update may name one file or module only.")
+                raise PlanError("A planned course-folder update may name one file or module only.", "unsupported_change")
         elif len(given) == 1 and given[0].startswith("--update="):
             target = given[0].split("=", 1)[1]
         else:
-            raise ValueError("A plan can use course-folder updates only through canvas_sync.")
+            raise PlanError("A plan can use course-folder updates only through canvas_sync.", "unsupported_change")
         if target and target.startswith("--"):
             target = None
         if not target or not Path(target).suffix:
-            raise ValueError("A planned course-folder update must name one exact content file.")
+            raise PlanError("A planned course-folder update must name one exact content file.", "unsupported_change")
         return target
 
     if tool == "quiz_assign_to.py":
         if any(arg == "--student-id" or arg.startswith("--student-id=")
                for arg in args):
-            raise ValueError("A course-content plan cannot target individual students.")
+            raise PlanError("A course-content plan cannot target individual students.", "unsupported_change")
         values, flags = _parse_options(args, {"--title", "--section-id"},
                                        {"--clear", "--apply"})
         titles = values["--title"]
         sections = values["--section-id"]
         if len(titles) != 1:
-            raise ValueError("A planned quiz assignment change needs one exact quiz title.")
+            raise PlanError("A planned quiz assignment change needs one exact quiz title.", "unsupported_change")
         if "--apply" not in flags:
-            raise ValueError("A planned quiz assignment change needs its write option.")
+            raise PlanError("A planned quiz assignment change needs its write option.", "unsupported_change")
         if "--clear" in flags:
             if sections or flags != {"--clear", "--apply"}:
-                raise ValueError("Clearing quiz assignments cannot include other targets.")
+                raise PlanError("Clearing quiz assignments cannot include other targets.", "unsupported_change")
             return f"Clear all assignment targets from the published Classic Quiz {titles[0]!r}, leaving nobody assigned."
         if not sections:
-            raise ValueError("A planned quiz assignment change needs at least one Canvas Section ID.")
+            raise PlanError("A planned quiz assignment change needs at least one Canvas Section ID.", "unsupported_change")
         if flags != {"--apply"} or any(not value.isdigit() or int(value) < 1
                                        for value in sections):
-            raise ValueError("A planned quiz assignment change may target Canvas Sections only.")
+            raise PlanError("A planned quiz assignment change may target Canvas Sections only.", "unsupported_change")
         return (f"Add Canvas Section IDs {', '.join(sections)} to the published Classic Quiz "
                 f"{titles[0]!r}, preserving all existing assignment overrides.")
 
-    raise ValueError(f"{tool} has no exact course-content plan renderer.")
+    raise PlanError(f"{tool} has no exact course-content plan renderer.", "unsupported_change")
+
+
+def _describe(operation: dict[str, Any]) -> str:
+    action = _render_action(operation["tool"], operation["args"])
+    if operation["tool"] == "canvas_sync.py":
+        return f"Update Canvas from the course folder for the exact file {action!r}."
+    return action
+
+
+def _without_names(value: Any, root: Path) -> Any:
+    """The same data with any full student name on the course's local list replaced."""
+    patterns = []
+    for path in (root / "grading" / ".known_names.txt", root / ".known_names.txt"):
+        with contextlib.suppress(OSError):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                words = re.findall(r"[^\W\d_][\w'’-]*", line) if not line.startswith("#") else []
+                if len(words) > 1:
+                    patterns += [r"[\s,._-]+".join(map(re.escape, order))
+                                 for order in (words, [words[-1], *words[:-1]])]
+    if not patterns:
+        return value
+    names = re.compile(rf"(?<!\w)(?:{'|'.join(patterns)})(?!\w)", re.IGNORECASE)
+
+    def clean(item: Any) -> Any:
+        if isinstance(item, dict):
+            return {k: clean(v) for k, v in item.items()}
+        if isinstance(item, list):
+            return [clean(v) for v in item]
+        return names.sub("[student]", item) if isinstance(item, str) else item
+    return clean(value)
+
+
+def _reason(code: str | None) -> dict[str, str] | None:
+    return {"code": code, "message": _result.REASONS[code]} if code else None
+
+
+def _preview_json(data: dict[str, Any], digest: str) -> dict[str, Any]:
+    return {"version": 1, "kind": "plan_preview", "plan_sha256": digest,
+            **{k: data[k] for k in ("title", "course_id", "door", "blast_radius")},
+            "changes": [{"id": op["id"], "action": _describe(op),
+                         **{k: op[k] for k in ("summary", "depends_on", "before", "expected",
+                                               "validate", "verify")}}
+                        for op in data["operations"]]}
 
 
 def _show_plan(data: dict[str, Any], digest: str) -> None:
@@ -211,10 +270,7 @@ def _show_plan(data: dict[str, Any], digest: str) -> None:
     print(f"SHA-256: {digest}")
     for index, operation in enumerate(data["operations"], start=1):
         print(f"\n{index}. {operation['summary']} [{operation['id']}]")
-        action = _render_action(operation["tool"], operation["args"])
-        if operation["tool"] == "canvas_sync.py":
-            action = f"Update Canvas from the course folder for the exact file {action!r}."
-        print(f"   Operation: {action}")
+        print(f"   Operation: {_describe(operation)}")
         depends = ", ".join(operation["depends_on"]) or "none"
         print(f"   Depends on: {depends}")
         print(f"   Before: {operation['before']}")
@@ -229,56 +285,66 @@ def _batch_operations(data: dict[str, Any]) -> list[dict[str, Any]]:
             for op in data["operations"]]
 
 
-def run(path: Path, *, apply: bool, expected_hash: str | None = None) -> int:
+def _run_one(operation: dict[str, Any], root: Path, folder: Path,
+             quiet: bool) -> dict[str, Any]:
+    """Start one writer and record how its change ended. Only the writer can say done."""
+    said = folder / "result.json"
+    said.unlink(missing_ok=True)
+    command = [sys.executable, str(TOOL_DIR / operation["tool"]), *operation["args"]]
+    error = None
+    try:
+        code = subprocess.run(command, cwd=root, check=False, stdout=sys.stderr if quiet else None,
+                              env={**os.environ, _result.ENV: str(said)}).returncode
+        result, reason = _result.read(said)
+    except OSError as exc:
+        code, error = 127, str(exc)
+        result, reason = _result.NOT_DONE, "could_not_start"
+    return {"status": "completed" if code == 0 else "failed", "exit_code": code, "error": error,
+            "result": result, "reason": _reason(reason)}
+
+
+def run(path: Path, *, apply: bool, expected_hash: str | None = None,
+        as_json: bool = False) -> int:
     data, digest = _read_plan(path, expected_hash if apply else None)
-    _show_plan(data, digest)
+    root = _course_root()
+    if not as_json:
+        _show_plan(data, digest)
     if not apply:
-        print("\nPreview only. Review this exact plan, then approve its SHA-256 before applying.")
+        if as_json:
+            print(json.dumps(_without_names(_preview_json(data, digest), root), indent=2,
+                             ensure_ascii=False))
+        else:
+            print("\nPreview only. Review this exact plan, then approve its SHA-256 before applying.")
         return 0
 
-    root = _course_root()
     nonce = os.environ.get("CANVAS_APPROVED_BATCH_NONCE")
     if nonce:
         import automatic_codex as ac
         ac.begin_approved_batch(root, nonce, digest, _batch_operations(data))
 
     started_at = datetime.now(timezone.utc).isoformat()
-    results: list[dict[str, Any]] = []
+    ended: dict[str, dict[str, Any]] = {}
     exit_code = 0
     try:
-        for operation in data["operations"]:
-            command = [sys.executable, str(TOOL_DIR / operation["tool"]), *operation["args"]]
-            try:
-                completed = subprocess.run(command, cwd=root, check=False)
-                code = completed.returncode
-                error = None
-            except OSError as exc:
-                code = 127
-                error = str(exc)
-            results.append({"id": operation["id"], "summary": operation["summary"],
-                            "tool": operation["tool"], "args": operation["args"],
-                            "status": "completed" if code == 0 else "failed",
-                            "exit_code": code, "error": error})
-            if code:
-                exit_code = code
-                print(f"Stopped at {operation['id']} (exit {code}); later operations did not run.",
-                      file=sys.stderr)
-                break
+        with tempfile.TemporaryDirectory() as folder:
+            for operation in data["operations"]:
+                one = ended[operation["id"]] = _run_one(operation, root, Path(folder), as_json)
+                if one["exit_code"] or one["result"] != _result.DONE:
+                    exit_code = one["exit_code"] or 1
+                    print(f"Stopped at {operation['id']} (exit {one['exit_code']}); "
+                          "later operations did not run.", file=sys.stderr)
+                    break
     finally:
         if nonce:
             active_codex = sys.modules.get("automatic_codex")
             if active_codex:
                 active_codex.end_approved_batch(root, nonce)
 
-    attempted = {result["id"] for result in results}
+    not_tried = {"status": "not_tried", "exit_code": None, "error": None,
+                 "result": _result.NOT_DONE, "reason": _reason("not_tried")}
     report = [{"id": operation["id"], "summary": operation["summary"],
                "tool": operation["tool"], "args": operation["args"],
-               "status": "not_tried" if operation["id"] not in attempted else next(
-                   result["status"] for result in results if result["id"] == operation["id"]),
-               "exit_code": next((result["exit_code"] for result in results
-                                  if result["id"] == operation["id"]), None),
-               "error": next((result["error"] for result in results
-                              if result["id"] == operation["id"]), None)}
+               **ended.get(operation["id"], not_tried)}
               for operation in data["operations"]]
     log_path = path.with_name(
         f"{path.stem}.run-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')}.json")
@@ -287,6 +353,7 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None) -> int:
            "plan_sha256": digest, "started_at": started_at,
            "completed_at": datetime.now(timezone.utc).isoformat(), "plan": data,
            "operations": report}
+    saved = True
     try:
         temp_path = log_path.with_suffix(log_path.suffix + ".tmp")
         temp_path.write_text(json.dumps(log, indent=2, ensure_ascii=False) + "\n",
@@ -295,11 +362,20 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None) -> int:
     except OSError as exc:
         print(f"Plan run finished, but its result log could not be saved: {exc}",
               file=sys.stderr)
+        saved = False
         exit_code = exit_code or 3
 
+    if as_json:
+        print(json.dumps(_without_names(
+            {"version": 1, "kind": "plan_result", "plan_sha256": digest,
+             "course_id": data["course_id"], "log": log_path.name if saved else None,
+             "changes": [{k: item[k] for k in ("id", "summary", "result", "reason")}
+                         for item in report]}, root), indent=2, ensure_ascii=False))
+        return exit_code
     print("\nPlan results:")
-    for result in report:
-        print(f"- {result['id']}: {result['status'].replace('_', ' ')}")
+    for item in report:
+        why = f" ({item['reason']['message']})" if item["reason"] else ""
+        print(f"- {item['id']}: {item['result'].replace('_', ' ')}{why}")
     print(f"Reviewable result log: {log_path}")
     return exit_code
 
@@ -313,12 +389,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("plan", type=Path, help="reviewed YAML plan in the course folder")
     parser.add_argument("--sha256", help="the hash shown by the reviewed preview")
     add_write_flag(parser, "--apply", action="store_true", help="run the reviewed plan")
+    parser.add_argument("--json", action="store_true",
+                        help="print the preview, the result or the refusal as JSON")
     args = parser.parse_args(argv)
     if args.apply and not args.sha256:
         parser.error("--apply requires the reviewed plan's --sha256")
     try:
-        return run(args.plan, apply=args.apply, expected_hash=args.sha256)
+        return run(args.plan, apply=args.apply, expected_hash=args.sha256, as_json=args.json)
     except (OSError, ValueError, yaml.YAMLError) as exc:
+        if args.json:
+            code = (exc.code if isinstance(exc, PlanError) else
+                    "plan_unreadable" if isinstance(exc, (OSError, yaml.YAMLError)) else "plan_invalid")
+            words = str(exc) if isinstance(exc, PlanError) else "The plan file can't be read."
+            print(json.dumps(_without_names(
+                {"version": 1, "kind": "plan_refused", "reason": {"code": code, "message": words}},
+                _COURSE_ENV.parent if _COURSE_ENV else Path.cwd()), indent=2, ensure_ascii=False))
+            return 2
         print(f"Plan stopped before Canvas changes: {exc}", file=sys.stderr)
         return 2
 

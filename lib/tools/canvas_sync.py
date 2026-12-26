@@ -65,6 +65,7 @@ from typing import Any, NoReturn, Optional
 import requests
 
 import _assign_to_cards  # #894: each item's Assign-to cards, students counted
+import _change_result as _result  # #1053: tells a plan how this change ended
 import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
@@ -544,6 +545,33 @@ def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
         if o not in used:
             print(f"--overwrite {o} matched no item changed in the course folder, so "
                   f"nothing was replaced for it.")
+
+
+def _tell_plan(run: dict, sent: bool, not_done: list, unsure_files: list) -> None:
+    """#1053: how this update ended, for the plan that started it. A plan names one file."""
+    if unsure_files or run["unsure"]:
+        _result.say(_result.UNSURE, "not_confirmed")
+    elif _cr.WRITES["unsure"]:
+        _result.say(_result.UNSURE, "connection_dropped")
+    elif run["changed"]:
+        _result.say(_result.NOT_DONE, "changed_in_canvas")
+    elif run["not_checked"]:
+        _result.say(_result.NOT_DONE, "canvas_unreachable")
+    elif run.get("invalid"):
+        _result.say(_result.NOT_DONE, "invalid_value")
+    elif run["failed"] or not_done:
+        _result.say(_result.NOT_DONE, "canvas_refused")
+    elif run.get("needs_save"):
+        _result.say(_result.DONE, "needs_save")
+    elif run.get("left_unpublished"):
+        _result.say(_result.DONE if sent else _result.NOT_DONE,
+                    "left_unpublished" if sent else "nothing_to_send")
+    elif sent:
+        _result.say(_result.DONE)
+    elif run["frame_only"]:
+        _result.say(_result.DONE, "already_in_canvas")
+    else:
+        _result.say(_result.NOT_DONE, "nothing_to_send")
 
 
 def _push_exit_code(run: dict) -> int:
@@ -4707,6 +4735,13 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                                        or run.get("invalid")):
             print(_push_summary(pushed_course_level))
         _report_not_tried(run, overwrite, used)
+        # The file named has no change since Canvas last had it: Canvas has this version
+        same = any(isinstance(m, dict) and m.get("hash") and Path(f).is_file()
+                   and _names(f, target) and _file_hash(Path(f)) == m["hash"]
+                   for f, m in files.items()) if target else False
+        if same and not pushed_course_level and not _push_exit_code(run):
+            _result.say(_result.DONE, "already_in_canvas")
+        _tell_plan(run, bool(pushed_course_level), [], [])
         return _push_exit_code(run)
 
     # Commit-style log prompt
@@ -4864,6 +4899,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     _report_not_tried(run, overwrite, used)
     _report_unsure()
     print(f"Logged to {PUSH_LOG}")
+    _tell_plan(run, bool(pushed or pushed_course_level), not_done, unsure_files)
     return int(bool(not_done or unsure_files or _push_exit_code(run)))
 
 

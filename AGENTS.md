@@ -216,7 +216,8 @@ asking for one yes.
 Use `canvas_change_plan.py` only for supported Course Design content writers. Its
 course-scoped plan hash binds approval to the exact reviewed file; every operation still
 uses its existing sanctioned writer and guards. A changed or broadened plan needs a new
-review and yes. The runner keeps a timestamped result log beside the plan. Grading,
+review and yes. It reports each change as done, not done or unsure, and keeps a result log
+beside the plan; an unsure change is checked in Canvas, never sent again blindly. Grading,
 student interventions, and external writes stay on their existing workflows.
 <!-- /canvas-toolbox:toolkit-only -->
 

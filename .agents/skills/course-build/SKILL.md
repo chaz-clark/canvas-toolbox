@@ -110,6 +110,7 @@ operations:
     depends_on: []
     tool: quiz_assign_to.py
     args: [--title, Week 1 Quiz, --section-id, "456", --apply]
+    source_sha256: ""   # for a course-folder file: that file's SHA-256
     before: The quiz is assigned to Everyone
     expected: Only that section can access the quiz
     validate: Read back that the quiz is visible only to its Assign To overrides
@@ -122,11 +123,12 @@ Each dependency must refer to an earlier operation. The initial version supports
 to exact course-folder files and quiz assignments to Canvas Sections (not individual
 students). Each file's hash is part of the plan, so changing a file after review needs
 a new preview and approval. Date changes in assignment files travel with that file.
-The runner executes operations in order and stops at the first failure. Each writer
-keeps its course guard and validation; report every attempted result and mark later
-steps not tried. Never retry an uncertain write before reading Canvas back. The runner
-saves the reviewed plan, its hash, and every operation's result in a timestamped JSON
-file beside the plan. Grading, student interventions, and writes outside Canvas stay in
+The runner executes operations in order and stops at the first one that isn't done. Each
+writer keeps its course guard and validation. Tell the instructor how each change ended,
+in the runner's words: **done**, **not done** (and why), or **unsure**. For an unsure
+change, read Canvas before anything else; never send it again first. The runner saves the
+reviewed plan, its hash, and every operation's result in a timestamped JSON file beside
+the plan; `--json` prints the preview or the result for a program. Grading, student interventions, and writes outside Canvas stay in
 their own workflows.
 
 ## One course per session

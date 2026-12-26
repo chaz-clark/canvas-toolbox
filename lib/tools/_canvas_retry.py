@@ -107,6 +107,11 @@ def json_of(resp):
         raise requests.exceptions.InvalidJSONError(str(e), response=resp) from e
 
 
+# Requests this process sent that can change Canvas: answered with success, and
+# unanswered ones that may have landed. For `_change_result` (#1053).
+WRITES = {"landed": 0, "unsure": 0}
+
+
 class UnsureWrite(Exception):
     """A create may or may not have reached Canvas; it was not sent again."""
 
@@ -168,12 +173,17 @@ def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
     repeatable = (method != "POST") if safe_to_repeat is None else safe_to_repeat
     sleep = sleep or time.sleep
     last = len(_WAITS)
+    writes = method not in ("GET", "HEAD", "OPTIONS")
+    maybe = False  # an unanswered try that may have reached Canvas
     for attempt in range(last + 1):
         try:
             # requests.get/put/post/... by name (the same request as requests.request),
             # so callers' and tests' stubs of those functions still apply.
             resp = getattr(http, method.lower())(url, **kwargs)
         except _DROPPED as exc:
+            maybe = maybe or not _never_sent(exc)
+            if writes and maybe and (attempt == last or not repeatable):
+                WRITES["unsure"] += 1
             if not repeatable and not _never_sent(exc):
                 raise UnsureWrite(
                     f"the connection to Canvas dropped during a create ({type(exc).__name__}); "
@@ -185,6 +195,11 @@ def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
             sleep(_WAITS[attempt])
             continue
         status = _status(resp)
+        maybe = maybe or (status in _RETRY_STATUS and status not in _NOT_RECEIVED_STATUS)
+        if writes and status < 400:
+            WRITES["landed"] += 1
+        elif writes and maybe and status in _RETRY_STATUS and (attempt == last or not repeatable):
+            WRITES["unsure"] += 1
         if status in _RETRY_STATUS:
             if not repeatable and status not in _NOT_RECEIVED_STATUS:
                 raise UnsureWrite(

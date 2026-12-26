@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.44.8
+- When you approve a plan of several course changes, the AI now tells you how each one ended: done, not done (and why), or unsure when Canvas's answer never came. It stops at the first one that isn't done.
+
 ## 2.44.7
 - The AI no longer gets stuck when a tool needs your typed answer: the tool stops without changing anything, and the AI is told to ask you.
 
