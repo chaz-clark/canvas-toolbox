@@ -1,0 +1,5518 @@
+{
+ "knowledge": {
+  "README.md": [
+   "Adding a new knowledge file",
+   "How to choose between them",
+   "Knowledge References",
+   "Tag stack — full audit output",
+   "The files",
+   "[`assessments_knowledge.md`](assessments_knowledge.md)",
+   "[`backwards_design_knowledge.md`](backwards_design_knowledge.md)",
+   "[`cognitive_load_theory_knowledge.md`](cognitive_load_theory_knowledge.md)",
+   "[`course_design_language_knowledge.md`](course_design_language_knowledge.md)",
+   "[`course_design_standards_knowledge.md`](course_design_standards_knowledge.md)",
+   "[`course_engagement_audit_knowledge.md`](course_engagement_audit_knowledge.md)",
+   "[`critical_thinking_knowledge.md`](critical_thinking_knowledge.md)",
+   "[`designer_thinking_knowledge.md`](designer_thinking_knowledge.md)",
+   "[`evidence_centered_design_knowledge.md`](evidence_centered_design_knowledge.md)",
+   "[`experiential_learning_knowledge.md`](experiential_learning_knowledge.md)",
+   "[`grader_hybrid_architecture.md`](grader_hybrid_architecture.md)",
+   "[`grader_knowledge.md`](grader_knowledge.md)",
+   "[`grader_setup_knowledge.md`](grader_setup_knowledge.md)",
+   "[`grader_voice_knowledge.md`](grader_voice_knowledge.md)",
+   "[`hattie_3phase_knowledge.md`](hattie_3phase_knowledge.md)",
+   "[`inverted_blooms_knowledge.md`](inverted_blooms_knowledge.md)",
+   "[`merrill_first_principles_knowledge.md`](merrill_first_principles_knowledge.md)",
+   "[`outcomes_quality_knowledge.md`](outcomes_quality_knowledge.md)",
+   "[`print_manual_review_knowledge.md`](print_manual_review_knowledge.md)",
+   "[`rubrics_knowledge.md`](rubrics_knowledge.md)",
+   "[`structured_teaching_knowledge.md`](structured_teaching_knowledge.md)",
+   "[`syllabus_knowledge.md`](syllabus_knowledge.md)",
+   "[`taxonomy_explorer_knowledge.md`](taxonomy_explorer_knowledge.md)",
+   "[`three_domains_knowledge.md`](three_domains_knowledge.md)",
+   "[`toyota_gap_analysis_knowledge.md`](toyota_gap_analysis_knowledge.md)",
+   "[`voice_coaching_knowledge.md`](voice_coaching_knowledge.md)",
+   "[`workload_calibration_knowledge.md`](workload_calibration_knowledge.md)"
+  ],
+  "agent_instruction_files_knowledge.md": [
+   "Agent instruction files — who reads what",
+   "Measurements",
+   "Provenance of the original error",
+   "Related",
+   "Support matrix",
+   "The fix",
+   "The headline",
+   "What this is NOT"
+  ],
+  "assessments_knowledge.md": [
+   "AI-Resistant Assessment Design (Hardman 2024; Kassorla *Inverted Bloom's*; BYUI Architects of Learning 2026)",
+   "Alignment to Outcomes (the why behind the assessment)",
+   "Assessment Strategies catalog",
+   "Assessments — Formative, Summative, and AI-Resistant Design",
+   "Audit Tags Emitted",
+   "BYUI-context constraints (Chaz)",
+   "Design principles (synthesized from notes + transcript + Kassorla via `inverted_blooms_knowledge.md`)",
+   "Formative Assessment",
+   "How AI broke the assumption",
+   "Quick Reference for Auditors",
+   "Recommendations for Summative Assessments",
+   "References (full)",
+   "Summative Assessment",
+   "Terms",
+   "The Assessment Litmus Test",
+   "The Path Forward",
+   "The Seven Principles for Formative Assessment",
+   "The limits of grading outputs",
+   "What hasn't changed",
+   "When to combine"
+  ],
+  "backwards_design_knowledge.md": [
+   "Audit Indicators (UbD applied to Canvas)",
+   "Audit Tags Emitted",
+   "Backward Design — Understanding by Design (Wiggins & McTighe)",
+   "How this pairs with `designer_thinking_knowledge.md`",
+   "Quick Reference for Auditors",
+   "References (full)",
+   "Terms",
+   "The Seven Tenets of UbD (McTighe & Wiggins)",
+   "The Three Stages of Backward Design",
+   "Understanding by Design (UbD)",
+   "Wiggins's \"What's the Point of Your Course?\" Exercise"
+  ],
+  "canvas_api_knowledge.md": [
+   "Canvas API — Documented Surface",
+   "D1 — Rubrics are three resources",
+   "D10 — Enhanced Peer Review (\"Peer Review Allocation and Grading\")",
+   "D2 — Module Items reference content; they are not the content",
+   "D3 — Classic Quizzes have two canonical IDs",
+   "D4 — New Quizzes use a separate API namespace",
+   "D5 — Classic Quiz vs. Discussion date fields",
+   "D6 — Course context vs. Account context",
+   "D7 — Peer review is per individual submission",
+   "D8 — Group assignments and peer-review scoping",
+   "D9 — Group categories (group sets)",
+   "Documented Data Models",
+   "Documented Universal Patterns",
+   "Out of Scope",
+   "Pairs With",
+   "Per-Resource Endpoint Pointers",
+   "References",
+   "Two Files, One Workflow",
+   "U1 — Pagination via `Link` header",
+   "U2 — Parameter encoding: form-encoded or JSON",
+   "U3 — Permission scopes are role-based",
+   "U4 — Include parameter for embedded resources",
+   "U5 — Standard HTTP verbs",
+   "U6 — Standard HTTP status codes"
+  ],
+  "canvas_api_lessons_learned.md": [
+   "Audit Indicators",
+   "Canvas API — Lessons Learned (Empirical Companion)",
+   "Cross-Cutting Patterns",
+   "Group sets (also verified 2026-09-21)",
+   "L1 — Module prerequisites silently fail with JSON payload",
+   "L10 — Empty modules are a sync artifact",
+   "L11 — Blueprint migration reports `workflow_state: completed` even when items silently skipped",
+   "L12 — A stale `.env` can silently point a write-capable tool at the wrong course",
+   "L13 — Canvas's UI sync creates `-N` slug orphan Pages",
+   "L14 — Canvas's lock-state-only sync can silently revert section page bodies",
+   "L15 — Canvas auto-suffixes a Page URL on title collision",
+   "L16 — Clearing a module-item completion requirement needs the whole object blanked",
+   "L17 — Blueprint `asset_type` vocabulary differs between two endpoints",
+   "L18 — Canvas does NOT update / strip `data-api-*` enrichment when an `<a href>` is later swapped",
+   "L19 — \"Submit on behalf of student\" is a GraphQL mutation, not the REST `/submissions` endpoint",
+   "L2 — Module published state is form-encoded too",
+   "L20 — Grades pushed under a MANUAL posting policy are entered but HIDDEN, not \"stuck\"",
+   "L21 — Page `todo_date` needs `student_todo_at` sent in the same PUT",
+   "L22 — `peer_reviews=true` is accepted on quiz, discussion and paper assignments; only `external_tool` refuses it",
+   "L23 — Peer-review creation needs a real second student; the submission id exists before anything is submitted",
+   "L24 — Peer rubric assessments are invisible on the submission; read them from the rubric",
+   "L25 — Group-assignment and peer-review fields behave identically on self-signup and teacher-assigned group sets",
+   "L26 — Quiz `points_possible` is derived from questions, not settable at creation",
+   "L27 — Assignment Groups API rejects the wrapped-key payload shape every other object type here uses",
+   "L28 — New Quiz `quiz_settings.filters.ips` writes silently no-op; `multiple_attempts`/`result_view_settings` need per-field expansion",
+   "L29 — Hot-spot media upload is a two-step presigned-URL flow, not a direct POST",
+   "L3 — Semester due-date updates fail without `lock_at: null` and `unlock_at: null`",
+   "L30 — New Quiz `student_analysis` report job reports `completed` on a file that was never written",
+   "L31 — Quiz `question_count` and `points_possible` don't reflect essay questions",
+   "L32 — New Quiz create ignores `assignment_group_id`; a PATCH sets it",
+   "L33 — Classic quiz `published` must be in the quiz PUT; unpublish is refused once students have submitted",
+   "L34 — A dropped connection does not mean the write failed",
+   "L35 — An override date you leave out isn't overridden",
+   "L36 — The overrides list ignores `?page=`",
+   "L37 — A module's Lock until date wins over a student's override",
+   "L38 — New Quizzes accommodations can't be read back, and \"successful\" isn't proof",
+   "L39 — A read in the Teacher role applies students' overrides to an assignment's dates",
+   "L4 — `late_policy` PATCH returns 403 for instructor tokens",
+   "L40 — A student sees new override dates at once; the stored Due date waits for a job",
+   "L41 — A course copy duplicates a target's own same-titled items, but not its own earlier copy",
+   "L42 — An upload's file is real only after its redirect; resending it with overwrite replaces it",
+   "L43 — A late grade sent again gets the current late policy; a changed policy isn't applied to a waiting submission",
+   "L44 — A new grading rubric association replaces an assignment's old one",
+   "L45 — Sending the same peer review pairing twice gives back the same pairing",
+   "L46 — A JSON `false` for `submission[excuse]` is ignored; form-encoded `false` unexcuses",
+   "L47 — The course's students/submissions list pages by bookmark: `page=2` answers 400",
+   "L48 — A Classic Quiz extension sets the values; sending it again doesn't add to them",
+   "L49 — Canvas keeps one override per student per assignment; a second is refused",
+   "L5 — Classic quiz `points_possible` may show 0 after question push",
+   "L50 — A submission comment sent twice is added twice; a proxy submission can be read back",
+   "L51 — A submission already posted stays posted: a manual posting policy doesn't hide later grades or comments on it",
+   "L52 — A new Classic Quiz shows correct answers unless told not to; quiz feedback needs the `_html` fields",
+   "L53 — Editing an assignment's rubric link turns grading from the rubric off, for that assignment only",
+   "L54 — An override's dates win, and Canvas accepts an Until before the due date",
+   "L55 — A file in a student's own files opens for the instructor only with its link's verifier",
+   "L56 — A Classic question bank can be read with a token but not changed",
+   "L57 — A published Classic Quiz gives students a saved copy; the API rebuilds it only when publishing an unpublished quiz",
+   "L58 — The API's position for a Classic Quiz question isn't where the question is",
+   "L59 — A Classic Quiz group always draws at random, in a random order",
+   "L6 — Classic quizzes have two IDs",
+   "L60 — A question bank's question list gives its next page as a bare path",
+   "L61 — Choosing a course's grading scheme: a 200 that may change nothing, and 0 is Canvas's default",
+   "L62 — Module settings: three more 200s that change nothing, and one that clears",
+   "L63 — A course end date is kept only when the course limits students to its dates",
+   "L64 — A Classic Quiz answer's fields come back under other names than Canvas reads",
+   "L65 — An assignment update with a due date assigns the work to everyone, even when the date is unchanged",
+   "L7 — Discussions use `todo_date`, not `due_at`",
+   "L8 — NewQuiz / ExternalTool items use a separate REST surface",
+   "L9 — Workaround: `GET /assignments?include[]=rubric` works for student tokens",
+   "Out of Scope",
+   "P-LL1 — Form-encoded for nested writes (defends L1, L2, L16, L46)",
+   "P-LL2 — Date writes always send `due_at` + `lock_at` + `unlock_at` (defends L3)",
+   "P-LL3 — Idempotent writes via title-existence check (defends L15, prevents L12 amplification)",
+   "P-LL4 — Startup safety guard for writes (defends L12)",
+   "P-LL5 — Plan-first, apply-second with explicit confirmation (defends every L)",
+   "P-LL6 — Post-write verification (defends L5, L11, L48, L49, L50, L65)",
+   "P-LL7 — Polite throttling and pagination (universal hygiene)",
+   "Pairs With",
+   "Quick Reference for Tool Authors",
+   "References",
+   "The 19 Lessons",
+   "Why This File Exists"
+  ],
+  "cognitive_load_theory_knowledge.md": [
+   "Canvas Audit Indicators",
+   "Cognitive Load Theory — Knowledge Reference",
+   "Dual Channel Theory",
+   "Extraneous load — eliminate",
+   "Germane load — protect and encourage",
+   "Intrinsic load — sequence, don't reduce",
+   "Load-Type Tags Used in Audit Output",
+   "Quick Reference for Auditors",
+   "Schemas: Why Prior Knowledge Matters",
+   "The Memory Model",
+   "The Problem Space",
+   "The Three Types of Cognitive Load"
+  ],
+  "content_representation_knowledge.md": [
+   "Audit output (what the tool emits)",
+   "Content Representation — Auditor's Reference",
+   "The core idea",
+   "The evidence-based stance (why the tool surfaces, never scores)",
+   "What it can and can't see (honest scope)"
+  ],
+  "course_design_language_knowledge.md": [
+   "Audit Tags Used in Audit Output",
+   "Auditable from a course mirror",
+   "Canonical example (Week 07 Course Map rubric, criterion 5 of 5)",
+   "Canvas API note — fetching rubrics with a student token",
+   "Cognitive Load Mapping",
+   "Course Design Language — Knowledge Reference",
+   "Gap signals",
+   "Gap signals (audit)",
+   "Hattie Phase Mapping",
+   "Principle 1 — Unified Visual Grammar",
+   "Principle 2 — Sustained Narrative Metaphor",
+   "Principle 3 — Dual-Framing on Every Task",
+   "Principle 4 — Consistent Structural Beats",
+   "Principle 5 — Rubrics as Observable Behaviors, Not Adjectives",
+   "Principle 6 — Alignment Traceability",
+   "Quick Audit Checklist",
+   "Quick Reference for Auditors",
+   "Recipe",
+   "Recipe (required on every instructional artifact)",
+   "Recipe — Assignment",
+   "Recipe — Assignment, in this order",
+   "Recipe — Syllabus, in this order",
+   "Recipe — Week instruction page",
+   "Recipe — Week instruction page, in this order",
+   "Templates",
+   "The Palette",
+   "Why this exists"
+  ],
+  "course_design_standards_knowledge.md": [
+   "Audit-coverage summary",
+   "Category 1 — Course aligns with BYU-Idaho's mission and values",
+   "Category 2 — Course uses and measures appropriate learning outcomes",
+   "Category 3 — Course activities and materials promote learning and engagement",
+   "Category 4 — Course employs organizational and delivery strategies for student success",
+   "Category 5 — Course is maintainable and scalable",
+   "Category 6 — Course provides resources to help students overcome roadblocks",
+   "Category 7 — Course promotes successful facilitation",
+   "Course Design Standards — BYU-Idaho Institutional Audit Reference",
+   "Cross-walk: standards → existing canvas-toolbox tools",
+   "Gap 1 — Alignment chain audit (standard 2.3)",
+   "Gap 2 — Learning Model module check (standard 3.1)",
+   "Gap 3 — Formative activity variety (standard 3.3)",
+   "Gap 4 — Web accessibility (standard 6.3)",
+   "Gap 5 — Grading load estimator (standard 7.3)",
+   "Modality scope",
+   "Open gaps (worth promoting to new audit tools)",
+   "Operator notes",
+   "Short titles index (from the BYUI HTML canonical)",
+   "The 7 NWCCU categories",
+   "What this knowledge file does NOT replace",
+   "Why this exists"
+  ],
+  "course_engagement_audit_knowledge.md": [
+   "1 — Why this exists",
+   "2 — What counts as academic engagement (Title IV definitions)",
+   "3 — The activity screening groups",
+   "4 — The Downloads-folder pattern (FERPA tier 3)",
+   "5 — Title IV source provenance + re-verification",
+   "6 — Faculty workflow (end-to-end)",
+   "7 — Anti-patterns (what this tool will NOT do)",
+   "Course Engagement Audit — Title IV last-date-of-engagement classifier",
+   "Operational limits of the audit",
+   "Quick-reference: the audit in one paragraph",
+   "What to do if a source is SUSPICIOUS",
+   "When to re-run `update_title_iv_snapshot.py`",
+   "✅ Counts (distance-ed examples DOE cites)",
+   "❌ Does NOT count"
+  ],
+  "course_homepage_knowledge.md": [
+   "Accessibility",
+   "Anti-patterns to refuse if an instructor asks",
+   "Bootstrap-from-Canvas caveats",
+   "Course-homepage generation — pure HTML/CSS, DesignPLUS-free",
+   "Cross-reference",
+   "Decision tree: when NOT to use this",
+   "FERPA notes",
+   "Integration with other canvas-toolbox tools",
+   "One-time setup (per course)",
+   "Per-week (or per-day) refresh",
+   "Pure-CSS techniques used (and why)",
+   "The model",
+   "The pattern this replaces",
+   "The schedule.yml schema (the source of truth)",
+   "When to use this knowledge file",
+   "Workflow for an instructor adopting this"
+  ],
+  "critical_thinking_knowledge.md": [
+   "1 — What critical thinking IS (Facione Delphi definition)",
+   "2 — The five-dimension spine (AAC&U VALUE Rubric)",
+   "3 — Critical questioning (the Socratic taxonomy)",
+   "4 — Paul-Elder framework (the elements + intellectual standards)",
+   "5 — Rubric language patterns (for authoring + scoring against)",
+   "6 — Gap signals (what to flag during an audit)",
+   "7 — Audit tags",
+   "8 — Cross-walk to other knowledge files",
+   "Assignment-prompt audit gap signals",
+   "Author-side patterns (use these in rubrics)",
+   "Critical Thinking & Critical Questioning — Auditor's & Grader's Reference",
+   "Dimension 1 — Explanation of issues",
+   "Dimension 2 — Evidence (selecting + using sources)",
+   "Dimension 3 — Influence of context and assumptions",
+   "Dimension 4 — Student's position (perspective, thesis, hypothesis)",
+   "Dimension 5 — Conclusions and related outcomes (implications, consequences)",
+   "Eight elements of reasoning",
+   "Grader-side patterns (what to look for in student work)",
+   "How Paul-Elder maps to AAC&U (the dual-framework bridge)",
+   "Nine intellectual standards",
+   "Observable in assignment prompts (audit)",
+   "Observable in student work (grader)",
+   "Operator notes",
+   "Prose-assignment-specific signals (Bean, *Engaging Ideas*)",
+   "Rubric-audit gap signals",
+   "The six Socratic question types",
+   "Toulmin's argument structure (when a student is *making an argument*)",
+   "What critical thinking is NOT",
+   "What this knowledge file does NOT cover",
+   "Why this file exists (dual-consumer framing)",
+   "`critical_thinking_demand_level`",
+   "`critical_thinking_prompt`"
+  ],
+  "deid_master_knowledge.md": [
+   "De-identification master — the foundational primitive",
+   "FERPA tier — gitignored repo file (tier 2)",
+   "For AI Agents",
+   "How `deid_code` is computed",
+   "How downstream tools consume the master",
+   "Path A — `.known_names.txt` is now derived from the master (v0.71.0)",
+   "Refresh discipline",
+   "Related knowledge",
+   "The 4-column contract",
+   "Why `withdrawn` matters",
+   "Why this exists"
+  ],
+  "designer_thinking_knowledge.md": [
+   "Architects of Learning",
+   "Designer Thinking — The Backward Design Framework",
+   "How to apply this to course audits",
+   "Teacher vs. Designer",
+   "The Backward Design Framework"
+  ],
+  "evidence_centered_design_knowledge.md": [
+   "Evidence-Centered Assessment Design (ECD) — Redesign Playbooks",
+   "Operating frame",
+   "Playbooks",
+   "References",
+   "Related Knowledge",
+   "ai_visibility_stress_test",
+   "full_assessment_redesign",
+   "validity_gate_check"
+  ],
+  "experiential_learning_knowledge.md": [
+   "Canvas Audit Indicators",
+   "Domain-Specific Applications (Direct Relevance to BYUI IT/DS Courses)",
+   "Educator-as-designer signals",
+   "Experience-first sequencing",
+   "Experiential Learning — Knowledge Reference",
+   "Learning Precedes Language",
+   "Multi-Region Neural Activation",
+   "Multi-region engagement",
+   "Practical Steps for Course Redesign",
+   "Quick Reference for Auditors",
+   "Tag Used in Audit Output",
+   "The Bottom Line",
+   "The Brain-Aligned Sequence",
+   "The Core Claim",
+   "The Educator Role Shift",
+   "Why Explanation-First Models Struggle"
+  ],
+  "grader_hybrid_architecture.md": [
+   "Anti-patterns",
+   "Enrichment vs token-reduction — know which lever you're pulling",
+   "How it maps to cb tools",
+   "Hybrid grading architecture — layer-routed NLP + LLM",
+   "Routing rubric criteria by checkability",
+   "Signal taxonomy — tag every signal in `grader_signals.py`",
+   "Stage 0 — when there is no rubric, elicit one first",
+   "The audit loop",
+   "The ceiling (build at the right altitude)",
+   "The core principle",
+   "The four layers (cheapest/most-deterministic → richest/most-semantic)",
+   "The guardrails (non-negotiable)",
+   "The rubric is the source of truth"
+  ],
+  "grader_knowledge.md": [
+   "1 — FERPA boundary is the architecture (the guardrail every other lesson depends on)",
+   "10 — Push to Canvas: local, FERPA-fine, behind a required review gate (✅ PROTOTYPED)",
+   "11 — Rubric handling: pull / file / generate; named tiers + quarter-points",
+   "12 — Acceptance checks (what \"this skill works\" means)",
+   "13 — Open gaps (priority-ranked)",
+   "14 — Token reality (cost calibration)",
+   "15 — What we've ruled out (don't re-walk these)",
+   "16 — Deterministic-first design principle (✅ codified 2026-06-22)",
+   "17 — Cross-faculty sharing: export/import the course substrate, never the voice (v0.67.0+)",
+   "2 — Scoring philosophy: holistic, not additive; reasoning, not exact-match",
+   "3 — Signals are priors, not scores",
+   "4 — Consensus + confidence-driven review queue (inter-rater reliability)",
+   "5 — Prompt-injection defense (✅ PROTOTYPED partial — hard-delimiting OPEN)",
+   "6 — Judge bias: position, verbosity, self-preference",
+   "7 — Multi-output grading: one submission → N grades → N Canvas items",
+   "8 — Grade earned, not asked: reconcile against the gradebook",
+   "9 — Wellbeing flags: grade the evidence, flag the human",
+   "Answer-group clustering (OPEN — from Gradescope)",
+   "Calibration anchors (✅ PROTOTYPED)",
+   "Calibration is the tool's design intent, not a defect to fix",
+   "Conflict → needs-review",
+   "Cost calibration (decision tree)",
+   "Critical thinking is formative *by default*, scored only when the instructor opts in",
+   "Cross-walk: where each lesson is enforced",
+   "Enumerated rubric items with bound feedback (OPEN, from PrairieLearn / Gradescope)",
+   "Formal reliability coefficients (OPEN)",
+   "Forward-looking: this principle enables the v1.2 auto-grade-on-cycle feature",
+   "Grader — Core Knowledge",
+   "Grading runs agent-in-the-loop by default — the orchestrator is an optional accelerator",
+   "Group assignments — grade one representative per group; mirror feedback to members (issue #100, v0.64.0+)",
+   "High priority",
+   "Local FERPA self-check",
+   "Low priority / caution",
+   "Medium priority",
+   "Named performance tiers + quarter-points",
+   "Never execute student code",
+   "Non-submitters are the LMS's job",
+   "Order matters",
+   "Out-of-band drops and re-submissions",
+   "Parallel graders need shared anchors",
+   "Per-assignment-scoped idempotency",
+   "Post-push workflow-state repair (issue #226, v1.7.25+)",
+   "Quick-reference: the grader's job in one paragraph",
+   "Re-grade detection — consult `_existing_grades.csv` before assigning a score (issue #96 part 3, v0.61.0+)",
+   "Rubric marks — an assignment that grades from its rubric in Canvas (#583, #666)",
+   "Standard Work — \"grade X\" stops at `_all_comments.md`; pushing is a separate, human-approved step (issue #97, v0.62.0+)",
+   "Standard Work — the 3-pass default is enforced, not advisory (issue #95, v0.59.0+)",
+   "Standard Work — the task page is the source of truth, NOT the answer key (issue #102, v0.63.0+)",
+   "Style / ESL fairness (✅ PARTIAL beta)",
+   "The five rules",
+   "The full FERPA chain — what's automatic and what's not (v0.33+)",
+   "The generic shape",
+   "The leak surface is the editor / console, not the pipeline",
+   "The mechanism (✅ PROTOTYPED in `consensus.py`)",
+   "The mechanism (✅ PROTOTYPED in `push_grades.py`)",
+   "The mechanism (✅ PROTOTYPED in `reconcile_gradebook.py`)",
+   "The mechanism (✅ PROTOTYPED)",
+   "The messy middle (where the principle stops being mechanical)",
+   "The pattern",
+   "The receiver's next steps (codified in the receiver README)",
+   "The three biases to design against",
+   "The three tiers of identity-handling",
+   "The two tools",
+   "The two-rubric pattern (active vs next-semester)",
+   "Three sources (the setup interview picks one — `grader_setup_knowledge.md` §B)",
+   "Verifiable self-report quizzes (✅ PROTOTYPED, §J of source handoff — see Classic-mirror pattern below)",
+   "Version compatibility — hard refuse on local-older-than-export",
+   "What canvas-toolbox already follows (the good pattern)",
+   "What gets scrubbed",
+   "What goes in the comment",
+   "What goes in the score",
+   "What signals to extract",
+   "What the LLM is GOOD at (a preference, not an exclusivity claim)",
+   "What's IN the export (per challenge)",
+   "What's OUT (FERPA + voice-preservation)",
+   "What's in place (ds460 round 1)",
+   "What's still OPEN",
+   "When designing or extending a grader tool, work the question — don't just apply a filter",
+   "Where it applies",
+   "Where it doesn't",
+   "Where the canvas_course_guard fits",
+   "Where this fits the bigger picture",
+   "Where this principle composes with the rest of the file",
+   "Why priors-not-scores",
+   "Why this discipline matters",
+   "Why this discipline matters (the \"lean Python\" preference)",
+   "Why this exists",
+   "Why this isn't optional",
+   "Why this matters for the design",
+   "Why three (not two, not five)",
+   "`0` means *not submitted*, not *not graded*"
+  ],
+  "grader_setup_knowledge.md": [
+   "After the interview — the per-assignment config object",
+   "Generic capability",
+   "Grader — Setup Interview Knowledge",
+   "Onboarding a brand-new instructor",
+   "Pipeline after the interview",
+   "Quick-reference: the interview in one paragraph",
+   "Step 1 — Input format → which de-id adapter to use",
+   "Step 2 — Rubric or no rubric → THREE paths",
+   "Step 3 — Critical thinking: scored or formative?",
+   "Step 4 — One grade or several? (multi-output)",
+   "Step 5 — Verifiable against the gradebook?",
+   "Step 6 — Scale, bands, labels, voice",
+   "The 6-step interview (run in order)",
+   "The problem",
+   "The recipe (mirror New Quiz → Classic Quiz)",
+   "What the operator captures in the config",
+   "Why this interview matters",
+   "§J — The verifiable-quiz Classic-mirror pattern (Step 5 branch)"
+  ],
+  "grader_voice_knowledge.md": [
+   "1 — The structure (shared across instructors)",
+   "2 — The hard rule: never feed back data values",
+   "3 — Tone (the dial)",
+   "4 — The edit roundtrip (how the per-instructor voice file gets built)",
+   "5 — Banned patterns (default list — extendable per instructor)",
+   "6 — Template openers are intentional (NOT an AI tell)",
+   "7 — What does NOT go in the comment",
+   "8 — When the comment doesn't fit",
+   "9 — Per-instructor file contract (what `student_feedback_voice_<instructor>.md` must contain)",
+   "Anti-pattern: the \"two things\" preamble",
+   "Cross-instructor invariants",
+   "Grader — Comment Voice Knowledge",
+   "Phrase-level",
+   "Quick-reference: the voice rules in one paragraph",
+   "Step 1 — Bulk-emit ALL comments to ONE file",
+   "Step 2 — Instructor edits in their voice",
+   "Step 3 — Sync edits back into per-student files",
+   "Step 4 — Bake recurring patterns into the per-instructor voice file",
+   "Structure-level",
+   "The dimensions to calibrate per instructor",
+   "The four parts, in order",
+   "The substitution: concept + question",
+   "Three layers of banned-pattern knowledge (issue: cross-faculty sharing, v0.67.0+)",
+   "What it means",
+   "Why both review surfaces matter",
+   "Why each part exists",
+   "Why fairness",
+   "Why per-instructor",
+   "Why safety",
+   "Word-level"
+  ],
+  "hattie_3phase_knowledge.md": [
+   "Canvas indicators Deep is supported",
+   "Canvas indicators Surface is supported",
+   "Canvas indicators Transfer is supported",
+   "Canvas indicators of a Deep gap",
+   "Canvas indicators of a Surface gap",
+   "Canvas indicators of a Transfer gap",
+   "Cognitive load connection",
+   "Hattie's 3-Phase Learning Model — Knowledge Reference",
+   "Mapping to BYUI Module Structure",
+   "Phase 1: Surface Learning",
+   "Phase 2: Deep Learning",
+   "Phase 3: Transfer Learning",
+   "Phase Gap Tags Used in Audit Output",
+   "The Three Phases"
+  ],
+  "imscc_format_knowledge.md": [
+   "1. Human-Readable Identifiers",
+   "2. Missing course_settings/ Files",
+   "3. Timezone Conversion Errors",
+   "4. Breaking Date Constraints",
+   "5. Forgetting Module Dates",
+   "Assignment Date Fields",
+   "Blueprint-locked items \"shift back\" (2026-07-12 finding)",
+   "Canvas .imscc Format - Technical Reference",
+   "Canvas-Specific Extensions",
+   "Common Pitfalls",
+   "Course Elements That ARE Included",
+   "Critical Insight: Dual System",
+   "Date Adjustment Workflow (for Sprint 4)",
+   "Date Constraints (Canvas Validation)",
+   "Date Fields in Assignment XML",
+   "Date Format Specification",
+   "File Attachments and References",
+   "File References in HTML",
+   "File Storage in .imscc",
+   "File Structure",
+   "Full Workflow",
+   "Holiday Adjustment Strategy",
+   "Identifier Format (CRITICAL!)",
+   "Identifiers and Canvas Import Requirements",
+   "Implication: PRESERVE identifiers on roundtrip — do NOT regenerate them",
+   "Module Structure and Unlock Dates",
+   "Never Assume Pacific Time",
+   "New Quizzes revert quirk",
+   "Overview",
+   "Parsing .imscc for Date Adjustment",
+   "Quiz Date Handling",
+   "Re-Import Behavior (Canvas Overwrite Semantics) — CRITICAL for offline_export.py",
+   "References",
+   "Related gradebook finding (not .imscc, but shapes the offline flow)",
+   "Sample .imscc for Testing",
+   "Sprint 4 Implementation Checklist",
+   "Student-Specific Data (Requires API)",
+   "Testing Strategy",
+   "Timezone Considerations",
+   "Timezone Conversion Pattern",
+   "Top-Level Files (Standard IMS CC)",
+   "Triggering Canvas Import Mode",
+   "Validation Checklist",
+   "What's NOT in .imscc Files",
+   "course_settings.xml Structure",
+   "module_meta.xml Structure",
+   "⚠️ Overwrite is DESTRUCTIVE"
+  ],
+  "inverted_blooms_knowledge.md": [
+   "Canvas Audit Indicators",
+   "Inverted Bloom's — Assessment Design for the Age of AI",
+   "Practical Test for Auditors",
+   "Productive Friction",
+   "Quick Reference for Auditors",
+   "Relationship to Traditional Bloom's",
+   "The Core Shift",
+   "The Inverted Model",
+   "The Post-Creation Learning Journey"
+  ],
+  "merrill_first_principles_knowledge.md": [
+   "Audit signal for the sequence",
+   "Audit-tool integration",
+   "Cross-walk to other frameworks in the knowledge stack",
+   "Merrill's First Principles of Instruction — Reference",
+   "Operator notes",
+   "Principle 1 — Task-centered (also called Problem-centered)",
+   "Principle 2 — Activation",
+   "Principle 3 — Demonstration (also called \"Show me\")",
+   "Principle 4 — Application (also called \"Let me\")",
+   "Principle 5 — Integration",
+   "Quick reference",
+   "Recommended companion audits",
+   "The five principles",
+   "The pebble-in-the-pond instructional sequence",
+   "The sequence",
+   "What this looks like in a Canvas course",
+   "Why this exists in the knowledge stack",
+   "`learning_model_audit.py --preset merrill`"
+  ],
+  "outcomes_quality_knowledge.md": [
+   "BYUI's 5 Kinds of Learning Outcomes",
+   "Behavioral vs. Cognitive Objective Formats",
+   "Beyond Bloom — Other Dimensions of an Outcome",
+   "CLO Quality & Outcome Hierarchy",
+   "Canvas Audit Indicators",
+   "Observable Verb Reference (Bloom's Revised, Anderson et al. 2001)",
+   "Quick Reference for Auditors",
+   "The AoL CLO Quality Rubric (6 Criteria)",
+   "The Outcome Hierarchy",
+   "The Performance-Content Matrix (Merrill 1983)",
+   "The Process vs. Outcome Anti-Pattern",
+   "The Standard Statement Format",
+   "What Makes an Outcome Well-Formed"
+  ],
+  "print_manual_review_knowledge.md": [
+   "Conversion paths (tried in order)",
+   "FERPA",
+   "Not supported (reported and skipped)",
+   "Printing paths",
+   "Printing student work for manual review",
+   "Why PDF first"
+  ],
+  "rubrics_knowledge.md": [
+   "AAC&U VALUE Rubrics — Cross-Institutional Reference",
+   "Analytic",
+   "Audit Tags",
+   "BYUI Institutional Context",
+   "Canvas API Signals",
+   "Canvas Audit Indicators",
+   "Common Pitfalls (synthesized across sources)",
+   "Comparison",
+   "Criterion 1 — Criteria Alignment",
+   "Criterion 2 — Rating Levels",
+   "Criterion 3 — Process-Oriented Assessment",
+   "Criterion 4 — Points and Weights",
+   "Developmental / Feedback-Style",
+   "Holistic",
+   "Number-of-Criteria and Number-of-Levels Guidance",
+   "Pairs With",
+   "Quick Reference for Auditors",
+   "References",
+   "Rubric Quality & Typology — Auditor's Reference",
+   "Rubric Typology",
+   "Single-Point",
+   "The 4-Criteria Meta-Rubric (backbone)",
+   "The Core Question",
+   "The Process vs. Product Anti-Pattern (rubric edition)",
+   "Walvoord & Anderson — Primary Trait Analysis"
+  ],
+  "sas_accommodations_knowledge.md": [
+   "Canvas-tier key → tool dispatch",
+   "Handoff schema (YAML — `grading/.sas_accommodations.yml`)",
+   "Policy-tier flags (instructor practice, no LMS change)",
+   "Proctoring-tier flags (faculty handle outside Canvas)",
+   "Related",
+   "SAS accommodations — catalog + dispatch knowledge",
+   "Three tiers — what gets automated, what's a flag",
+   "Updating the catalog",
+   "`occasional_extensions` vs `test_reschedule` — pick by what should move"
+  ],
+  "structured_teaching_knowledge.md": [
+   "Belonging & academic mindset (the mechanism)",
+   "How the agent should apply this",
+   "Structured Teaching as an Equity Lever — Reasoning Reference",
+   "The core claim",
+   "Why it's a *reasoning* frame, not a new audit"
+  ],
+  "syllabus_knowledge.md": [
+   "Advisory signals (data only — never drive the verdict)",
+   "Canonical sources",
+   "Caveats",
+   "Cross-walk: 3.3.1 required elements → 25-item rubric",
+   "Detection caveat (evidence-based stance)",
+   "Faculty Guide 3.3.1 (canonical BYU-I policy — operator-supplied 2026-06-08)",
+   "Five research-backed dimensions (advisory only)",
+   "Honest limit: 0 vs 1 vs 2 with a keyword detector",
+   "Implication for the audit",
+   "Link-presence detection (new in audit)",
+   "Putting the syllabus in Canvas's `syllabus` field (validates current architecture)",
+   "Source attribution",
+   "Syllabi do three things at once (purpose taxonomy)",
+   "Syllabus Completeness — Auditor's Reference",
+   "The AI-policy requirement (a first-class gate)",
+   "The completeness checklist (required sections)",
+   "Updated sources block (v0.3 additions)",
+   "What 3.3.1 adds beyond the 25-item rubric",
+   "What the rubric adds (over the original 9-section check)",
+   "v0.2 (2026-06-08) — granular 25-item rubric integration",
+   "v0.3 (2026-06-10) — empirical best practices (advisory)"
+  ],
+  "taxonomy_explorer_knowledge.md": [
+   "Affective Domain — Krathwohl (1964)",
+   "BYUI Taxonomy Explorer — Knowledge Reference",
+   "BYUI's Domain Summaries",
+   "Canvas Audit Indicators (BYUI-Tool Framing)",
+   "Cognitive Domain — Bloom Revised (Anderson & Krathwohl, 2001)",
+   "Psychomotor Domain — Simpson (1972) — *BYUI's chosen model*",
+   "Quick Reference for Auditors (BYUI Mode)",
+   "Simpson vs. Harrow — when each fits",
+   "Tag Used in Audit Output",
+   "Verb Lookup — How It Works",
+   "What the Taxonomy Explorer Is"
+  ],
+  "three_domains_knowledge.md": [
+   "Affective domain present?",
+   "Bloom 1956 vs. Anderson/Krathwohl 2001",
+   "Canvas Audit Indicators",
+   "Cognitive domain present?",
+   "Critical boundary — physical ≠ psychomotor",
+   "Domain Tags Used in Audit Output",
+   "Embodied learning (relevant exception)",
+   "Holistic design — all three domains",
+   "Psychomotor domain present?",
+   "Quick Reference for Auditors",
+   "The Affective Domain",
+   "The Cognitive Domain",
+   "The Psychomotor Domain",
+   "Three Domains of Learning — Knowledge Reference",
+   "Where affective growth shows up in any course",
+   "Why the affective domain matters for any course",
+   "Why three domains, not one"
+  ],
+  "toolkit_reuse_knowledge.md": [
+   "Make it enforceable — the `grade_guardian` hook",
+   "The core rule",
+   "The migration map (custom → vendored)",
+   "The migration procedure",
+   "The one-line summary",
+   "Use the vendored tools — don't reimplement them",
+   "Why this file exists (the drift trap)"
+  ],
+  "toyota_gap_analysis_knowledge.md": [
+   "A3 Example — Editor Notes in Item Titles (Sprint 1)",
+   "A3 Example — Sprint 3 Missing Overview",
+   "Gap Severity vs. Hattie Phase Priority",
+   "Genchi Genbutsu — The Prerequisite to A3",
+   "Isolated vs. Systemic Gaps",
+   "Output Format for Change Plans",
+   "The A3 Structure (applied to course design)",
+   "Toyota Gap Analysis — Knowledge Reference",
+   "Why Gap Analysis for Course Design"
+  ],
+  "voice_coaching_knowledge.md": [
+   "1 — The WHAT/HOW split, named",
+   "2 — The WHAT — universal effectiveness criteria (4-point check)",
+   "3 — The HOW — voice dimensions (8 axes)",
+   "4 — The 80/20 boundary, made visible",
+   "5 — First-time voice articulation (the interview)",
+   "6 — Edge cases — when voice and effectiveness conflict",
+   "7 — Cross-walk to the existing voice infrastructure",
+   "8 — The research grounding (one-line citations)",
+   "Check 1 — Does it answer \"Where am I going?\"",
+   "Check 2 — Does it answer \"How am I going?\"",
+   "Check 3 — Does it answer \"Where to next?\"",
+   "Check 4 — Is it scoped to 1-2 priority items?",
+   "Notes on the new axes",
+   "Quick-reference: the voice coaching rules in one paragraph",
+   "Scenario A — voice includes harsh comparative feedback",
+   "Scenario B — voice never affirms anything",
+   "Scenario C — voice is so long students disengage",
+   "The contract — your voice is the asset",
+   "The five questions",
+   "The four checks in summary",
+   "The output",
+   "The pattern",
+   "Voice Coaching — Upstream Scaffolding for the Per-Instructor Voice File",
+   "Worked examples — the same WHAT, different HOWs"
+  ],
+  "working_style_canvas_toolbox.md": [
+   "1. Local files are source of truth",
+   "10. Keep institutional and course-specific facts out of committed files",
+   "11. Sandbox-first testing: validate new or changed tools against a sandbox course before handing them off",
+   "12. Surface-before-apply (P-002) applies to every state-changing action",
+   "13. `git push` after every commit",
+   "14. Placeholder names in code comments, commit messages, and prose docs must be visibly fake",
+   "15. Deterministic-first grader design — bias toward Python; reach for the LLM where contextual judgment or voice-anchored prose is the better fit",
+   "2. Ground pedagogical work in the knowledge base — don't free-style it",
+   "3. Validate audit baseline before redesign workflows",
+   "4. Canvas IDs are course-specific",
+   "5. Adding content requires two steps: course + module",
+   "6. Confirm scope before any write",
+   "7. `request_confirmation()` must return `approved=true` before any Canvas write",
+   "8. Run `course_quality_check.py` after every push",
+   "9. Completion requirements enable the prerequisite chain",
+   "Canvas Toolbox Working Style (Detailed)",
+   "HERMES Refresh Cycle (Canvas-Toolbox Specific)"
+  ],
+  "workload_calibration_knowledge.md": [
+   "Audit output",
+   "Audit signals",
+   "Honest scope (what's computable from the API vs not)",
+   "The two questions",
+   "Workload Calibration — Auditor's Reference"
+  ]
+ },
+ "packages": {
+  "course-design": {
+   "fields": [
+    "credentials",
+    "data_access",
+    "description",
+    "entry_prompt",
+    "id",
+    "name",
+    "network",
+    "requires_course_folder",
+    "schema_version",
+    "ships",
+    "skills",
+    "version"
+   ],
+   "tools": {
+    "accessibility-audit": {
+     "approval": "none",
+     "command": "lib/tools/accessibility_audit.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "accessibility-audit",
+     "skill": "audit"
+    },
+    "assign-to-dates": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/assign_to_dates.py",
+     "data_class": "course_configuration",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "assign-to-dates",
+     "skill": "course-build"
+    },
+    "assign-to-report": {
+     "approval": "none",
+     "command": "lib/tools/assign_to_report.py",
+     "data_class": "course_configuration",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "assign-to-report",
+     "skill": "course-build"
+    },
+    "blueprint-exception-report": {
+     "approval": "none",
+     "command": "lib/tools/blueprint_exception_report.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-exception-report",
+     "skill": "audit"
+    },
+    "blueprint-orphan-pages": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/blueprint_orphan_pages.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-orphan-pages",
+     "skill": "course-build"
+    },
+    "blueprint-presync-check": {
+     "approval": "none",
+     "command": "lib/tools/blueprint_presync_check.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-presync-check",
+     "skill": "course-build"
+    },
+    "blueprint-sync": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/blueprint_sync.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-sync",
+     "skill": "course-build"
+    },
+    "canvas-change-plan": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/canvas_change_plan.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "canvas-change-plan",
+     "skill": "course-build"
+    },
+    "canvas-pages": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/canvas_pages.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "canvas-pages",
+     "skill": "course-build"
+    },
+    "canvas-quiz-questions": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/canvas_quiz_questions.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "canvas-quiz-questions",
+     "skill": "course-build"
+    },
+    "canvas-shell-create": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/canvas_shell_create.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "canvas-shell-create",
+     "skill": "course-build"
+    },
+    "canvas-sync": {
+     "approval": "always",
+     "canvas_route": "folder",
+     "command": "lib/tools/canvas_sync.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "canvas-sync",
+     "skill": "course-build"
+    },
+    "cb-snapshot": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/cb_snapshot.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "cb-snapshot",
+     "skill": "course-build"
+    },
+    "clo-catalog-import": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/clo_catalog_import.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "clo-catalog-import",
+     "skill": "course-build"
+    },
+    "clo-quality-audit": {
+     "approval": "none",
+     "command": "lib/tools/clo_quality_audit.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "clo-quality-audit",
+     "skill": "audit"
+    },
+    "content-fetch": {
+     "approval": "none",
+     "command": "lib/tools/content_fetch.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "content-fetch",
+     "skill": "course-build"
+    },
+    "content-representation-audit": {
+     "approval": "none",
+     "command": "lib/tools/content_representation_audit.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "content-representation-audit",
+     "skill": "audit"
+    },
+    "course-alignment-audit": {
+     "approval": "none",
+     "command": "lib/tools/course_alignment_audit.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "course-alignment-audit",
+     "skill": "audit"
+    },
+    "course-audit": {
+     "approval": "none",
+     "command": "lib/tools/course_audit.py",
+     "data_class": "course_metadata",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "course-audit",
+     "skill": "audit"
+    },
+    "course-homepage-build": {
+     "approval": "always",
+     "canvas_route": "folder",
+     "command": "lib/tools/course_homepage_build.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "course-homepage-build",
+     "skill": "course-build"
+    },
+    "course-map-build": {
+     "approval": "none",
+     "command": "lib/tools/course_map_build.py",
+     "data_class": "course_content",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "course-map-build",
+     "skill": "audit"
+    },
+    "course-mirror": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/course_mirror.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "course-mirror",
+     "skill": "course-build"
+    },
+    "course-quality-check": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/course_quality_check.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "course-quality-check",
+     "skill": "audit"
+    },
+    "export-imscc": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/export_imscc.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "export-imscc",
+     "skill": "course-build"
+    },
+    "formative-variety-audit": {
+     "approval": "none",
+     "command": "lib/tools/formative_variety_audit.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "formative-variety-audit",
+     "skill": "audit"
+    },
+    "github-actions-setup": {
+     "approval": "always",
+     "command": "lib/tools/github_actions_setup.py",
+     "data_class": "none",
+     "effect": "external_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "github-actions-setup",
+     "skill": "scheduled-peer-review"
+    },
+    "grader-quiz-mirror": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_quiz_mirror.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-quiz-mirror",
+     "skill": "course-build"
+    },
+    "grading-load-audit": {
+     "approval": "none",
+     "command": "lib/tools/grading_load_audit.py",
+     "data_class": "course_configuration",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grading-load-audit",
+     "skill": "audit"
+    },
+    "grading-scheme-setup": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grading_scheme_setup.py",
+     "data_class": "course_configuration",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grading-scheme-setup",
+     "skill": "course-build"
+    },
+    "grading-structure-audit": {
+     "approval": "none",
+     "command": "lib/tools/grading_structure_audit.py",
+     "data_class": "course_configuration",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grading-structure-audit",
+     "skill": "audit"
+    },
+    "imscc-adjust-dates": {
+     "approval": "none",
+     "command": "lib/tools/imscc_adjust_dates.py",
+     "data_class": "course_content",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "imscc-adjust-dates",
+     "skill": "course-build"
+    },
+    "imscc-record": {
+     "approval": "none",
+     "command": "lib/tools/imscc_record.py",
+     "data_class": "course_content",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "imscc-record",
+     "skill": "course-build"
+    },
+    "learning-model-audit": {
+     "approval": "none",
+     "command": "lib/tools/learning_model_audit.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "learning-model-audit",
+     "skill": "audit"
+    },
+    "module-item-move": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/module_item_move.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "module-item-move",
+     "skill": "course-build"
+    },
+    "module-settings-sync": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/module_settings_sync.py",
+     "data_class": "course_configuration",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "module-settings-sync",
+     "skill": "course-build"
+    },
+    "module-structure-diff": {
+     "approval": "none",
+     "command": "lib/tools/module_structure_diff.py",
+     "data_class": "course_configuration",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "module-structure-diff",
+     "skill": "course-build"
+    },
+    "new-quiz-crud-probe": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/new_quiz_crud_probe.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "new-quiz-crud-probe",
+     "skill": "course-build"
+    },
+    "offline-import": {
+     "approval": "none",
+     "command": "lib/tools/offline_import.py",
+     "data_class": "course_content",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "offline-import",
+     "skill": "course-build"
+    },
+    "peer-review-assign": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/peer_review_assign.py",
+     "data_class": "course_configuration",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "peer-review-assign",
+     "skill": "course-build"
+    },
+    "peer-review-schedule": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/peer_review_schedule.py",
+     "data_class": "course_configuration",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "peer-review-schedule",
+     "skill": "scheduled-peer-review"
+    },
+    "peer-review-setup": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/peer_review_setup.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "peer-review-setup",
+     "skill": "course-build"
+    },
+    "question-bank-find": {
+     "approval": "none",
+     "command": "lib/tools/question_bank_find.py",
+     "data_class": "course_content",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "question-bank-find",
+     "skill": "course-build"
+    },
+    "question-bank-update": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/question_bank_update.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "question-bank-update",
+     "skill": "course-build"
+    },
+    "quiz-assign-to": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/quiz_assign_to.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "quiz-assign-to",
+     "skill": "course-build"
+    },
+    "rubric-clone-without-criterion": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/rubric_clone_without_criterion.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "rubric-clone-without-criterion",
+     "skill": "course-build"
+    },
+    "rubric-coverage-audit": {
+     "approval": "none",
+     "command": "lib/tools/rubric_coverage_audit.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "rubric-coverage-audit",
+     "skill": "audit"
+    },
+    "rubric-quality-audit": {
+     "approval": "none",
+     "command": "lib/tools/rubric_quality_audit.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "rubric-quality-audit",
+     "skill": "audit"
+    },
+    "rubric-recommender": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/rubric_recommender.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "rubric-recommender",
+     "skill": "audit"
+    },
+    "sandbox-new-quiz-fixtures": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/sandbox_new_quiz_fixtures.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "sandbox-new-quiz-fixtures",
+     "skill": "course-build"
+    },
+    "sandbox-rubric-fixtures": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/sandbox_rubric_fixtures.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "sandbox-rubric-fixtures",
+     "skill": "audit"
+    },
+    "syllabus-audit": {
+     "approval": "none",
+     "command": "lib/tools/syllabus_audit.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "syllabus-audit",
+     "skill": "audit"
+    },
+    "sync-to-new": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/sync_to_new.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "sync-to-new",
+     "skill": "course-build"
+    },
+    "update-reminder": {
+     "approval": "none",
+     "command": "lib/tools/update_reminder.py",
+     "data_class": "course_content",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "update-reminder",
+     "skill": "course-build"
+    },
+    "validate-blueprint-sync": {
+     "approval": "none",
+     "command": "lib/tools/validate_blueprint_sync.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "validate-blueprint-sync",
+     "skill": "course-build"
+    },
+    "validate-imscc": {
+     "approval": "none",
+     "command": "lib/tools/validate_imscc.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "validate-imscc",
+     "skill": "course-build"
+    },
+    "workload-audit": {
+     "approval": "none",
+     "command": "lib/tools/workload_audit.py",
+     "data_class": "course_metadata",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "workload-audit",
+     "skill": "audit"
+    }
+   }
+  },
+  "grading": {
+   "fields": [
+    "credentials",
+    "data_access",
+    "description",
+    "entry_prompt",
+    "id",
+    "name",
+    "network",
+    "requires_course_folder",
+    "schema_version",
+    "ships",
+    "skills",
+    "version"
+   ],
+   "tools": {
+    "build-deid-master": {
+     "approval": "none",
+     "command": "lib/tools/build_deid_master.py",
+     "data_class": "student_roster",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "build-deid-master",
+     "skill": "ferpa-deid"
+    },
+    "deid-lookup": {
+     "approval": "none",
+     "command": "lib/tools/deid_lookup.py",
+     "data_class": "student_roster",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "deid-lookup",
+     "skill": "ferpa-deid"
+    },
+    "deid-master-view": {
+     "approval": "none",
+     "command": "lib/tools/deid_master_view.py",
+     "data_class": "student_roster",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "deid-master-view",
+     "skill": "ferpa-deid"
+    },
+    "deid-recheck": {
+     "approval": "none",
+     "command": "lib/tools/deid_recheck.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "deid-recheck",
+     "skill": "ferpa-deid"
+    },
+    "grader-audit-workflow": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_audit_workflow.py",
+     "data_class": "student_evaluation",
+     "effect": "canvas_grade_comment_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-audit-workflow",
+     "skill": "grading"
+    },
+    "grader-comment-scan": {
+     "approval": "none",
+     "command": "lib/tools/grader_comment_scan.py",
+     "data_class": "student_submission",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-comment-scan",
+     "skill": "grading"
+    },
+    "grader-competency-grade": {
+     "approval": "none",
+     "command": "lib/tools/grader_competency_grade.py",
+     "data_class": "deidentified_student_work",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-competency-grade",
+     "skill": "grading"
+    },
+    "grader-config-audit": {
+     "approval": "none",
+     "command": "lib/tools/grader_config_audit.py",
+     "data_class": "none",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-config-audit",
+     "skill": "grading"
+    },
+    "grader-consensus": {
+     "approval": "none",
+     "command": "lib/tools/grader_consensus.py",
+     "data_class": "deidentified_student_work",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-consensus",
+     "skill": "grading"
+    },
+    "grader-correct": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_correct.py",
+     "data_class": "student_evaluation",
+     "effect": "canvas_grade_comment_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-correct",
+     "skill": "grading"
+    },
+    "grader-deidentify-comments": {
+     "approval": "none",
+     "command": "lib/tools/grader_deidentify_comments.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-deidentify-comments",
+     "skill": "ferpa-deid"
+    },
+    "grader-deidentify-databricks": {
+     "approval": "none",
+     "command": "lib/tools/grader_deidentify_databricks.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-deidentify-databricks",
+     "skill": "ferpa-deid"
+    },
+    "grader-deidentify-docx": {
+     "approval": "none",
+     "command": "lib/tools/grader_deidentify_docx.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-deidentify-docx",
+     "skill": "ferpa-deid"
+    },
+    "grader-deidentify-gradebook": {
+     "approval": "none",
+     "command": "lib/tools/grader_deidentify_gradebook.py",
+     "data_class": "student_evaluation",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-deidentify-gradebook",
+     "skill": "ferpa-deid"
+    },
+    "grader-deidentify-jupyter": {
+     "approval": "none",
+     "command": "lib/tools/grader_deidentify_jupyter.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-deidentify-jupyter",
+     "skill": "ferpa-deid"
+    },
+    "grader-deidentify-pdf": {
+     "approval": "none",
+     "command": "lib/tools/grader_deidentify_pdf.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-deidentify-pdf",
+     "skill": "ferpa-deid"
+    },
+    "grader-deidentify-text": {
+     "approval": "none",
+     "command": "lib/tools/grader_deidentify_text.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-deidentify-text",
+     "skill": "ferpa-deid"
+    },
+    "grader-deidentify-xlsx": {
+     "approval": "none",
+     "command": "lib/tools/grader_deidentify_xlsx.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-deidentify-xlsx",
+     "skill": "ferpa-deid"
+    },
+    "grader-export": {
+     "approval": "none",
+     "command": "lib/tools/grader_export.py",
+     "data_class": "student_evaluation",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-export",
+     "skill": "grading"
+    },
+    "grader-fetch": {
+     "approval": "none",
+     "command": "lib/tools/grader_fetch.py",
+     "data_class": "student_submission",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-fetch",
+     "skill": "grading"
+    },
+    "grader-fetch-gradebook": {
+     "approval": "none",
+     "command": "lib/tools/grader_fetch_gradebook.py",
+     "data_class": "student_evaluation",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-fetch-gradebook",
+     "skill": "grading"
+    },
+    "grader-fetch-nq-responses": {
+     "approval": "none",
+     "command": "lib/tools/grader_fetch_nq_responses.py",
+     "data_class": "student_submission",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-fetch-nq-responses",
+     "skill": "grading"
+    },
+    "grader-fetch-resubmissions": {
+     "approval": "none",
+     "command": "lib/tools/grader_fetch_resubmissions.py",
+     "data_class": "student_submission",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-fetch-resubmissions",
+     "skill": "grading"
+    },
+    "grader-follow-share-url": {
+     "approval": "none",
+     "command": "lib/tools/grader_follow_share_url.py",
+     "data_class": "student_submission",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-follow-share-url",
+     "skill": "grading"
+    },
+    "grader-grade": {
+     "approval": "none",
+     "command": "lib/tools/grader_grade.py",
+     "data_class": "deidentified_student_work",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-grade",
+     "skill": "grading"
+    },
+    "grader-gradebook-apply": {
+     "approval": "none",
+     "command": "lib/tools/grader_gradebook_apply.py",
+     "data_class": "student_evaluation",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-gradebook-apply",
+     "skill": "grading"
+    },
+    "grader-import": {
+     "approval": "none",
+     "command": "lib/tools/grader_import.py",
+     "data_class": "student_evaluation",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-import",
+     "skill": "grading"
+    },
+    "grader-join": {
+     "approval": "none",
+     "command": "lib/tools/grader_join.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-join",
+     "skill": "ferpa-deid"
+    },
+    "grader-letter-comments": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_letter_comments.py",
+     "data_class": "student_evaluation",
+     "effect": "canvas_grade_comment_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-letter-comments",
+     "skill": "grading"
+    },
+    "grader-list-assignments": {
+     "approval": "none",
+     "command": "lib/tools/grader_list_assignments.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-list-assignments",
+     "skill": "grading"
+    },
+    "grader-lowband-audit": {
+     "approval": "none",
+     "command": "lib/tools/grader_lowband_audit.py",
+     "data_class": "student_evaluation",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-lowband-audit",
+     "skill": "grading"
+    },
+    "grader-meta-summary": {
+     "approval": "none",
+     "command": "lib/tools/grader_meta_summary.py",
+     "data_class": "student_evaluation",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-meta-summary",
+     "skill": "grading"
+    },
+    "grader-name-leak-check": {
+     "approval": "none",
+     "command": "lib/tools/grader_name_leak_check.py",
+     "data_class": "deidentified_student_work",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-name-leak-check",
+     "skill": "ferpa-deid"
+    },
+    "grader-post-policy": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_post_policy.py",
+     "data_class": "student_evaluation",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-post-policy",
+     "skill": "grading"
+    },
+    "grader-prep-answer-key": {
+     "approval": "none",
+     "command": "lib/tools/grader_prep_answer_key.py",
+     "data_class": "course_content",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-prep-answer-key",
+     "skill": "grading"
+    },
+    "grader-print": {
+     "approval": "none",
+     "command": "lib/tools/grader_print.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-print",
+     "skill": "printing"
+    },
+    "grader-pull-ta-grades": {
+     "approval": "none",
+     "command": "lib/tools/grader_pull_ta_grades.py",
+     "data_class": "student_evaluation",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-pull-ta-grades",
+     "skill": "grading"
+    },
+    "grader-push": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_push.py",
+     "data_class": "student_evaluation",
+     "effect": "canvas_grade_comment_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-push",
+     "skill": "grading"
+    },
+    "grader-push-comments": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_push_comments.py",
+     "data_class": "student_evaluation",
+     "effect": "canvas_grade_comment_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-push-comments",
+     "skill": "grading"
+    },
+    "grader-quiz-clear-pending": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_quiz_clear_pending.py",
+     "data_class": "student_evaluation",
+     "effect": "canvas_grade_comment_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-quiz-clear-pending",
+     "skill": "grading"
+    },
+    "grader-reconcile": {
+     "approval": "none",
+     "command": "lib/tools/grader_reconcile.py",
+     "data_class": "student_evaluation",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-reconcile",
+     "skill": "grading"
+    },
+    "grader-reidentify": {
+     "approval": "none",
+     "command": "lib/tools/grader_reidentify.py",
+     "data_class": "student_evaluation",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-reidentify",
+     "skill": "ferpa-deid"
+    },
+    "grader-reidentify-gradebook": {
+     "approval": "none",
+     "command": "lib/tools/grader_reidentify_gradebook.py",
+     "data_class": "student_evaluation",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-reidentify-gradebook",
+     "skill": "ferpa-deid"
+    },
+    "grader-rubric": {
+     "approval": "none",
+     "command": "lib/tools/grader_rubric.py",
+     "data_class": "course_content",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-rubric",
+     "skill": "grading"
+    },
+    "grader-rubric-fetch": {
+     "approval": "none",
+     "command": "lib/tools/grader_rubric_fetch.py",
+     "data_class": "course_content",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-rubric-fetch",
+     "skill": "grading"
+    },
+    "grader-scaffold": {
+     "approval": "none",
+     "command": "lib/tools/grader_scaffold.py",
+     "data_class": "none",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-scaffold",
+     "skill": "grading"
+    },
+    "grader-setup": {
+     "approval": "none",
+     "command": "lib/tools/grader_setup.py",
+     "data_class": "student_roster",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-setup",
+     "skill": "grading"
+    },
+    "grader-signals": {
+     "approval": "none",
+     "command": "lib/tools/grader_signals.py",
+     "data_class": "deidentified_student_work",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-signals",
+     "skill": "grading"
+    },
+    "grader-standing": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_standing.py",
+     "data_class": "student_evaluation",
+     "effect": "canvas_grade_comment_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-standing",
+     "skill": "grading"
+    },
+    "grader-submission-health": {
+     "approval": "none",
+     "command": "lib/tools/grader_submission_health.py",
+     "data_class": "student_submission",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-submission-health",
+     "skill": "grading"
+    },
+    "grader-term-banks": {
+     "approval": "none",
+     "command": "lib/tools/grader_term_banks.py",
+     "data_class": "none",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-term-banks",
+     "skill": "grading"
+    },
+    "grader-voice-samples": {
+     "approval": "none",
+     "command": "lib/tools/grader_voice_samples.py",
+     "data_class": "student_submission",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-voice-samples",
+     "skill": "voicing"
+    },
+    "local-feedback-join": {
+     "approval": "none",
+     "command": "lib/tools/local_feedback_join.py",
+     "data_class": "student_evaluation",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "local-feedback-join",
+     "skill": "grading"
+    },
+    "peer-review-summary": {
+     "approval": "none",
+     "command": "lib/tools/peer_review_summary.py",
+     "data_class": "student_evaluation",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "peer-review-summary",
+     "skill": "grading"
+    },
+    "rubric-grading-off": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/rubric_grading_off.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "rubric-grading-off",
+     "skill": "grading"
+    },
+    "submission-history-fetch": {
+     "approval": "none",
+     "command": "lib/tools/submission_history_fetch.py",
+     "data_class": "student_submission",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "submission-history-fetch",
+     "skill": "grading"
+    },
+    "sync-grading-protocol": {
+     "approval": "none",
+     "command": "lib/tools/sync_grading_protocol.py",
+     "data_class": "none",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "sync-grading-protocol",
+     "skill": "grading"
+    }
+   }
+  },
+  "student-support": {
+   "fields": [
+    "credentials",
+    "data_access",
+    "description",
+    "entry_prompt",
+    "id",
+    "name",
+    "network",
+    "requires_course_folder",
+    "schema_version",
+    "ships",
+    "skills",
+    "version"
+   ],
+   "tools": {
+    "ai-engagement-classifier": {
+     "approval": "none",
+     "command": "lib/tools/ai_engagement_classifier.py",
+     "data_class": "student_engagement",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "ai-engagement-classifier",
+     "skill": "title-iv"
+    },
+    "apply-sas-accommodations": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/apply_sas_accommodations.py",
+     "data_class": "student_accommodation",
+     "effect": "canvas_student_intervention",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "apply-sas-accommodations",
+     "skill": "accommodations"
+    },
+    "course-engagement-audit": {
+     "approval": "none",
+     "command": "lib/tools/course_engagement_audit.py",
+     "data_class": "student_engagement",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "course-engagement-audit",
+     "skill": "title-iv"
+    },
+    "exempt-by-date": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/exempt_by_date.py",
+     "data_class": "student_accommodation",
+     "effect": "canvas_student_intervention",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "exempt-by-date",
+     "skill": "accommodations"
+    },
+    "fix-group-override-recalc": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/fix_group_override_recalc.py",
+     "data_class": "student_accommodation",
+     "effect": "canvas_student_intervention",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "fix-group-override-recalc",
+     "skill": "accommodations"
+    },
+    "student-late-accommodation": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/student_late_accommodation.py",
+     "data_class": "student_accommodation",
+     "effect": "canvas_student_intervention",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "student-late-accommodation",
+     "skill": "accommodations"
+    },
+    "student-quiz-time-extension": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/student_quiz_time_extension.py",
+     "data_class": "student_accommodation",
+     "effect": "canvas_student_intervention",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "student-quiz-time-extension",
+     "skill": "accommodations"
+    },
+    "submit-on-behalf": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/submit_on_behalf.py",
+     "data_class": "student_submission",
+     "effect": "canvas_student_intervention",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "submit-on-behalf",
+     "skill": "accommodations"
+    },
+    "update-title-iv-snapshot": {
+     "approval": "none",
+     "command": "lib/tools/update_title_iv_snapshot.py",
+     "data_class": "student_engagement",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "update-title-iv-snapshot",
+     "skill": "title-iv"
+    }
+   }
+  }
+ },
+ "tools": {
+  "accessibility_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--emit-json",
+    "--local",
+    "--report",
+    "--skip-assignments",
+    "--skip-pages",
+    "--skip-syllabus",
+    "--target",
+    "--target-grade",
+    "--version"
+   ]
+  },
+  "ai_engagement_classifier.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--dry-run",
+    "--list-profiles",
+    "--model",
+    "--out",
+    "--profile",
+    "--provider",
+    "--transcript",
+    "--version"
+   ]
+  },
+  "allow_learning.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--decline",
+    "--hook",
+    "--remember",
+    "--status",
+    "--version"
+   ]
+  },
+  "apply_sas_accommodations.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--audit-log",
+    "--course-id",
+    "--file",
+    "--version"
+   ]
+  },
+  "assign_to_dates.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--due",
+    "--module",
+    "--only-later",
+    "--remove-whole-course-override",
+    "--title-prefix",
+    "--until",
+    "--version"
+   ]
+  },
+  "assign_to_report.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--format",
+    "--module",
+    "--title-prefix",
+    "--version"
+   ]
+  },
+  "automatic_codex.py": {
+   "exit_codes": [],
+   "flags": []
+  },
+  "automatic_mode.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--off",
+    "--on",
+    "--status",
+    "--version"
+   ]
+  },
+  "bloom_verbs.py": {
+   "exit_codes": [],
+   "flags": []
+  },
+  "blueprint_exception_report.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--migration-id",
+    "--report",
+    "--suggest-locks",
+    "--version"
+   ]
+  },
+  "blueprint_orphan_pages.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--apply-write",
+    "--assignment-id",
+    "--course-id",
+    "--report",
+    "--scope-titles",
+    "--version"
+   ]
+  },
+  "blueprint_presync_check.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--blueprint",
+    "--bp",
+    "--course-id",
+    "--json",
+    "--report",
+    "--suggest-locks",
+    "--version"
+   ]
+  },
+  "blueprint_sync.py": {
+   "exit_codes": [
+    1
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--pull",
+    "--push",
+    "--status",
+    "--update",
+    "--version"
+   ]
+  },
+  "build_deid_master.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--dry-run",
+    "--force",
+    "--hash-bits",
+    "--out",
+    "--prefix",
+    "--roster-json",
+    "--version"
+   ]
+  },
+  "canvas_api_tool.py": {
+   "exit_codes": [],
+   "flags": [
+    "--audit",
+    "--dry-run",
+    "--test"
+   ]
+  },
+  "canvas_change_plan.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--sha256",
+    "--version",
+    "plan"
+   ]
+  },
+  "canvas_course_guard.py": {
+   "exit_codes": [
+    2
+   ],
+   "flags": []
+  },
+  "canvas_pages.py": {
+   "exit_codes": [],
+   "flags": []
+  },
+  "canvas_quiz_questions.py": {
+   "exit_codes": [
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--json",
+    "--list",
+    "--mode",
+    "--push",
+    "--update",
+    "--version"
+   ]
+  },
+  "canvas_shell_create.py": {
+   "exit_codes": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--draft",
+    "--module-id",
+    "--place",
+    "--publish",
+    "--target",
+    "--title",
+    "--version"
+   ]
+  },
+  "canvas_sync.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--build",
+    "--destination",
+    "--discard-local",
+    "--find-file",
+    "--folder",
+    "--init",
+    "--max-file-size",
+    "--max-total-size",
+    "--migrate-from",
+    "--overwrite",
+    "--pull",
+    "--pull-banks",
+    "--pull-file",
+    "--pull-files",
+    "--pull-reference",
+    "--push",
+    "--quiet",
+    "--rebind",
+    "--status",
+    "--summary",
+    "--to",
+    "--update",
+    "--version"
+   ]
+  },
+  "capability_consent.py": {
+   "exit_codes": [],
+   "flags": []
+  },
+  "cb_enter_token.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--base-url",
+    "--check",
+    "--course-id",
+    "--open",
+    "--popup",
+    "--version"
+   ]
+  },
+  "cb_flatten.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-rules",
+    "--apply",
+    "--approve",
+    "--approve-all",
+    "--assignment-id",
+    "--catch-up-packages",
+    "--course-id",
+    "--course-root",
+    "--pull",
+    "--remote",
+    "--rules-only",
+    "--tighten-grading",
+    "--version"
+   ]
+  },
+  "cb_init.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--check",
+    "--course-id",
+    "--grading",
+    "--mode",
+    "--skip-playwright",
+    "--version",
+    "--with-handoffs",
+    "--with-rust",
+    "--yes",
+    "-y"
+   ]
+  },
+  "cb_report_bug.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--body",
+    "--course-id",
+    "--dry-run",
+    "--endpoint",
+    "--from",
+    "--issue",
+    "--title",
+    "--version"
+   ]
+  },
+  "cb_secure_token.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--env",
+    "--replace",
+    "--test-dir",
+    "--version"
+   ]
+  },
+  "cb_snapshot.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--no-canvas",
+    "--no-local",
+    "--output-dir",
+    "--version"
+   ]
+  },
+  "cb_update.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--allow-rules",
+    "--apply",
+    "--assignment-id",
+    "--catch-up-packages",
+    "--course-id",
+    "--multi-course",
+    "--no-token-check",
+    "--pull",
+    "--single-course",
+    "--tighten-grading",
+    "--version"
+   ]
+  },
+  "cb_update_pings.py": {
+   "exit_codes": [
+    0
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--no",
+    "--status",
+    "--version",
+    "--yes"
+   ]
+  },
+  "clo_catalog_import.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--catalog",
+    "--catalog-host",
+    "--course-code",
+    "--course-id",
+    "--institution",
+    "--json",
+    "--save-local",
+    "--target",
+    "--version"
+   ]
+  },
+  "clo_quality_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--detailed",
+    "--json",
+    "--local",
+    "--report",
+    "--target",
+    "--version"
+   ]
+  },
+  "clone_health.py": {
+   "exit_codes": [],
+   "flags": []
+  },
+  "content_fetch.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--access-mode",
+    "--assignment-id",
+    "--course-id",
+    "--json",
+    "--module-id",
+    "--output",
+    "--page-url",
+    "--version"
+   ]
+  },
+  "content_representation_audit.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--detailed",
+    "--json",
+    "--local",
+    "--max-pages",
+    "--report",
+    "--target",
+    "--version"
+   ]
+  },
+  "course_agents_md.py": {
+   "exit_codes": [],
+   "flags": []
+  },
+  "course_alignment_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--detailed",
+    "--emit-json",
+    "--local",
+    "--report",
+    "--target",
+    "--version"
+   ]
+  },
+  "course_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--detailed",
+    "--full",
+    "--json",
+    "--report",
+    "--skip",
+    "--target",
+    "--version"
+   ]
+  },
+  "course_engagement_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--dry-run",
+    "--include-inactive",
+    "--out",
+    "--passing-score",
+    "--rust",
+    "--uf-date",
+    "--version"
+   ]
+  },
+  "course_homepage_build.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--bootstrap-from-canvas",
+    "--course-id",
+    "--date",
+    "--output",
+    "--schedule",
+    "--title",
+    "--version"
+   ]
+  },
+  "course_map_build.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--class-days",
+    "--course",
+    "--course-dir",
+    "--course-id",
+    "--emit-blank",
+    "--local",
+    "--output-md",
+    "--version"
+   ]
+  },
+  "course_mirror.py": {
+   "exit_codes": [
+    1
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--pull",
+    "--push",
+    "--status",
+    "--update",
+    "--version"
+   ]
+  },
+  "course_quality_check.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--alignment",
+    "--all",
+    "--assignment-id",
+    "--blueprint",
+    "--course",
+    "--course-id",
+    "--dry-run",
+    "--files",
+    "--link-metadata",
+    "--master",
+    "--validate-dates",
+    "--version"
+   ]
+  },
+  "deid_lookup.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--all-ids",
+    "--assignment-id",
+    "--challenge-dir",
+    "--code",
+    "--course-id",
+    "--master",
+    "--user-id",
+    "--version"
+   ]
+  },
+  "deid_master_view.py": {
+   "exit_codes": [
+    0,
+    2,
+    3
+   ],
+   "flags": [
+    "--assignment-id",
+    "--code",
+    "--course-id",
+    "--master",
+    "--user-id",
+    "--version"
+   ]
+  },
+  "deid_recheck.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--course-root",
+    "--redo",
+    "--version"
+   ]
+  },
+  "exempt_by_date.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--assignment-ids",
+    "--before-date",
+    "--before-week",
+    "--course-id",
+    "--deid-code",
+    "--undo",
+    "--user-id",
+    "--version"
+   ]
+  },
+  "export_imscc.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--output",
+    "--version"
+   ]
+  },
+  "ferpa_pre_push.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--version"
+   ]
+  },
+  "fix_group_override_recalc.py": {
+   "exit_codes": [
+    2,
+    130
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--dry-run",
+    "--group-id",
+    "--student-id",
+    "--version"
+   ]
+  },
+  "formative_variety_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--emit-json",
+    "--high-weight-pct",
+    "--local",
+    "--low-weight-pct",
+    "--precedence-weeks",
+    "--report",
+    "--target",
+    "--version"
+   ]
+  },
+  "generate_adapters.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--check",
+    "--course-id",
+    "--repo-root",
+    "--version"
+   ]
+  },
+  "github_actions_setup.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--env",
+    "--repo",
+    "--version",
+    "--yes"
+   ]
+  },
+  "glossary_map.py": {
+   "exit_codes": [],
+   "flags": []
+  },
+  "grade_guardian.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--version"
+   ]
+  },
+  "grader_audit_workflow.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--all-assignments",
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--version",
+    "--yes",
+    "-y"
+   ]
+  },
+  "grader_comment_scan.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--since",
+    "--version"
+   ]
+  },
+  "grader_competency_grade.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--config",
+    "--course-id",
+    "--format",
+    "--out",
+    "--version"
+   ]
+  },
+  "grader_config_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--config",
+    "--course-id",
+    "--dimension",
+    "--format",
+    "--version"
+   ]
+  },
+  "grader_consensus.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--course-id",
+    "--expected",
+    "--feedback-dir",
+    "--flag",
+    "--out",
+    "--rebuild-marks",
+    "--refresh-marks",
+    "--score-max",
+    "--uncalibrated",
+    "--version"
+   ]
+  },
+  "grader_correct.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--allow-change",
+    "--allow-enrolled",
+    "--assignment-id",
+    "--comment-column",
+    "--course-id",
+    "--csv",
+    "--disclosure",
+    "--grade-column",
+    "--key-column",
+    "--log",
+    "--post",
+    "--push",
+    "--test-user",
+    "--update",
+    "--version",
+    "--yes"
+   ]
+  },
+  "grader_deidentify_comments.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--course-id",
+    "--out",
+    "--primary-assignment-id",
+    "--summary-out",
+    "--version"
+   ]
+  },
+  "grader_deidentify_databricks.py": {
+   "exit_codes": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--cleanup-legacy",
+    "--course-id",
+    "--in",
+    "--map",
+    "--names",
+    "--out",
+    "--prefix",
+    "--version"
+   ]
+  },
+  "grader_deidentify_docx.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--cleanup-legacy",
+    "--course-id",
+    "--in",
+    "--map",
+    "--names",
+    "--out",
+    "--prefix",
+    "--version"
+   ]
+  },
+  "grader_deidentify_gradebook.py": {
+   "exit_codes": [
+    0
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course",
+    "--course-id",
+    "--hash-bits",
+    "--input",
+    "--map",
+    "--out",
+    "--prefix",
+    "--version"
+   ]
+  },
+  "grader_deidentify_jupyter.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--cleanup-legacy",
+    "--course-id",
+    "--in",
+    "--map",
+    "--names",
+    "--out",
+    "--prefix",
+    "--version"
+   ]
+  },
+  "grader_deidentify_pdf.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--cleanup-legacy",
+    "--course-id",
+    "--in",
+    "--map",
+    "--names",
+    "--out",
+    "--prefix",
+    "--version"
+   ]
+  },
+  "grader_deidentify_text.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--cleanup-legacy",
+    "--course-id",
+    "--in",
+    "--map",
+    "--names",
+    "--out",
+    "--prefix",
+    "--version"
+   ]
+  },
+  "grader_deidentify_xlsx.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--cleanup-legacy",
+    "--course-id",
+    "--in",
+    "--map",
+    "--names",
+    "--out",
+    "--prefix",
+    "--version"
+   ]
+  },
+  "grader_export.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenges",
+    "--course-id",
+    "--course-label",
+    "--dry-run",
+    "--exported-at",
+    "--grading-root",
+    "--out",
+    "--version"
+   ]
+  },
+  "grader_fetch.py": {
+   "exit_codes": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--comment-attachments",
+    "--course-id",
+    "--deid-adapter",
+    "--follow-share-urls",
+    "--force",
+    "--no-chain",
+    "--no-roster",
+    "--no-sibling-pages",
+    "--prefix",
+    "--test-student-only",
+    "--version"
+   ]
+  },
+  "grader_fetch_gradebook.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--force",
+    "--max-age-hours",
+    "--out-dir",
+    "--version"
+   ]
+  },
+  "grader_fetch_nq_responses.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--csv-out",
+    "--extract-filename-dates",
+    "--force-refresh",
+    "--include-names",
+    "--no-cache",
+    "--out",
+    "--quiz-id",
+    "--version"
+   ]
+  },
+  "grader_fetch_resubmissions.py": {
+   "exit_codes": [
+    1,
+    2
+   ],
+   "flags": [
+    "--all",
+    "--assignment-id",
+    "--base-url",
+    "--course-id",
+    "--output-dir",
+    "--version"
+   ]
+  },
+  "grader_follow_share_url.py": {
+   "exit_codes": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--course-id",
+    "--force",
+    "--hydration-wait",
+    "--rate-limit",
+    "--timeout",
+    "--version"
+   ]
+  },
+  "grader_grade.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--answer-key",
+    "--assignment-id",
+    "--bulk",
+    "--challenge-dir",
+    "--config",
+    "--course-context",
+    "--course-id",
+    "--mark-calibrated",
+    "--model",
+    "--output-label",
+    "--passes",
+    "--provider",
+    "--rubric",
+    "--signals",
+    "--single",
+    "--temperature-base",
+    "--temperature-step",
+    "--version",
+    "--voice",
+    "--with-signals",
+    "--yes"
+   ]
+  },
+  "grader_gradebook_apply.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--assignment-name",
+    "--course",
+    "--course-id",
+    "--gradebook",
+    "--out",
+    "--prefix",
+    "--scores",
+    "--version"
+   ]
+  },
+  "grader_import.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--dry-run",
+    "--into",
+    "--version",
+    "--yes",
+    "--zip"
+   ]
+  },
+  "grader_join.py": {
+   "exit_codes": [
+    0
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--out",
+    "--stdout",
+    "--task-dir",
+    "--version"
+   ]
+  },
+  "grader_letter_comments.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--comment-column",
+    "--course-id",
+    "--csv",
+    "--key-column",
+    "--push",
+    "--update",
+    "--version",
+    "--yes"
+   ]
+  },
+  "grader_list_assignments.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--filter",
+    "--format",
+    "--include-unsubmitted-count",
+    "--published-only",
+    "--version"
+   ]
+  },
+  "grader_lowband_audit.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--config",
+    "--course-id",
+    "--frac",
+    "--model",
+    "--provider",
+    "--rubric",
+    "--version"
+   ]
+  },
+  "grader_meta_summary.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--cohort-glob",
+    "--course-id",
+    "--format",
+    "--out",
+    "--score-column",
+    "--score-file",
+    "--task-dirs",
+    "--version"
+   ]
+  },
+  "grader_name_leak_check.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--course-id",
+    "--deid-dir",
+    "--map",
+    "--names",
+    "--stop",
+    "--version"
+   ]
+  },
+  "grader_post_policy.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--after-posting",
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--hold",
+    "--release",
+    "--restore",
+    "--state-dir",
+    "--status",
+    "--target",
+    "--version"
+   ]
+  },
+  "grader_prep_answer_key.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--out",
+    "--version",
+    "key"
+   ]
+  },
+  "grader_print.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--list-printers",
+    "--printer",
+    "--version",
+    "paths"
+   ]
+  },
+  "grader_pull_ta_grades.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--include-workflow-state",
+    "--out",
+    "--version"
+   ]
+  },
+  "grader_push.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-bad-disclosure-tags",
+    "--allow-collisions",
+    "--allow-enrolled",
+    "--allow-locked-resubmit",
+    "--allow-lower",
+    "--allow-single-pass",
+    "--assignment-id",
+    "--auto-fix-workflow",
+    "--challenge-dir",
+    "--collision-window-days",
+    "--comments-only",
+    "--course-id",
+    "--default-comment",
+    "--disclosure",
+    "--force",
+    "--grade",
+    "--grade-only",
+    "--include-inactive",
+    "--mark-reviewed",
+    "--no-collision-check",
+    "--no-hold-tokens",
+    "--no-lock-check",
+    "--post",
+    "--prefix",
+    "--publish-now",
+    "--push",
+    "--regrade",
+    "--retract",
+    "--retract-keys",
+    "--review",
+    "--roster-csv",
+    "--skip-if-student-replied",
+    "--test-user",
+    "--update",
+    "--version",
+    "--yes"
+   ]
+  },
+  "grader_push_comments.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-collisions",
+    "--allow-enrolled",
+    "--allow-locked-resubmit",
+    "--assignment-id",
+    "--collision-window-days",
+    "--course-id",
+    "--disclosure",
+    "--include-inactive",
+    "--no-collision-check",
+    "--no-lock-check",
+    "--push",
+    "--task-dir",
+    "--update",
+    "--version",
+    "--yes"
+   ]
+  },
+  "grader_quiz_clear_pending.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--blank-answers-zero",
+    "--course-id",
+    "--quiz-id",
+    "--user-id",
+    "--version"
+   ]
+  },
+  "grader_quiz_mirror.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--filter-extra",
+    "--spec",
+    "--version"
+   ]
+  },
+  "grader_reconcile.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--config",
+    "--course-id",
+    "--out",
+    "--primary-assignment-id",
+    "--version"
+   ]
+  },
+  "grader_reidentify.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--course-id",
+    "--map",
+    "--out",
+    "--summary",
+    "--version"
+   ]
+  },
+  "grader_reidentify_gradebook.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--input",
+    "--map",
+    "--out",
+    "--version"
+   ]
+  },
+  "grader_rubric.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--rubric",
+    "--version"
+   ]
+  },
+  "grader_rubric_fetch.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--challenge-dir",
+    "--check",
+    "--course-id",
+    "--version"
+   ]
+  },
+  "grader_scaffold.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--assignment-ids",
+    "--combine",
+    "--course-id",
+    "--force",
+    "--out-root",
+    "--task-dir-name",
+    "--version"
+   ]
+  },
+  "grader_setup.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--course-root",
+    "--version"
+   ]
+  },
+  "grader_signals.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--course-id",
+    "--deid-dir",
+    "--language",
+    "--out",
+    "--rubric",
+    "--version"
+   ]
+  },
+  "grader_standing.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--allow-swings",
+    "--assignment-id",
+    "--course-id",
+    "--csv",
+    "--grade-column",
+    "--key-column",
+    "--post",
+    "--push",
+    "--swing-threshold",
+    "--update",
+    "--version",
+    "--yes"
+   ]
+  },
+  "grader_submission_health.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--challenge-dir",
+    "--course-id",
+    "--format",
+    "--version"
+   ]
+  },
+  "grader_term_banks.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--model",
+    "--provider",
+    "--rubric",
+    "--samples",
+    "--version"
+   ]
+  },
+  "grader_voice_samples.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-code",
+    "--course-id",
+    "--course-ids",
+    "--find",
+    "--out",
+    "--version"
+   ]
+  },
+  "grading_load_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--credits",
+    "--emit-json",
+    "--local",
+    "--report",
+    "--students",
+    "--submission-rate",
+    "--target",
+    "--time-defaults-json",
+    "--version"
+   ]
+  },
+  "grading_scheme_setup.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--assignment-ids",
+    "--convert-graded",
+    "--course-id",
+    "--preset",
+    "--set-course-default",
+    "--target",
+    "--tiers",
+    "--title",
+    "--version"
+   ]
+  },
+  "grading_structure_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--category-carry",
+    "--course-dir",
+    "--course-id",
+    "--emit-json",
+    "--local",
+    "--over-influence",
+    "--report",
+    "--target",
+    "--temporal-stack",
+    "--too-small",
+    "--version"
+   ]
+  },
+  "imscc_adjust_dates.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--input",
+    "--out",
+    "--shift-days",
+    "--timezone",
+    "--utc",
+    "--version"
+   ]
+  },
+  "imscc_record.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--output",
+    "--version"
+   ]
+  },
+  "learning_model_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--emit-json",
+    "--local",
+    "--phases-config",
+    "--preset",
+    "--report",
+    "--target",
+    "--version"
+   ]
+  },
+  "local_feedback_join.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--first-name-column",
+    "--id-column",
+    "--last-name-column",
+    "--output",
+    "--results",
+    "--results-id-column",
+    "--results-text-column",
+    "--roster",
+    "--version"
+   ]
+  },
+  "merge_cleanup.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--check",
+    "--course-id",
+    "--course-root",
+    "--source",
+    "--version"
+   ]
+  },
+  "migrate_flat_to_nested.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--course-root",
+    "--remove-old-copies",
+    "--version"
+   ]
+  },
+  "migrate_folder_names.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--course-root",
+    "--version"
+   ]
+  },
+  "migrate_nested_to_flat.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--course-root",
+    "--finalize",
+    "--rollback",
+    "--version"
+   ]
+  },
+  "module_item_move.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--from-module",
+    "--position",
+    "--remove",
+    "--title",
+    "--to-module",
+    "--version"
+   ]
+  },
+  "module_settings_sync.py": {
+   "exit_codes": [
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--module-prefix",
+    "--policy",
+    "--rename-match",
+    "--target",
+    "--version",
+    "--yes"
+   ]
+  },
+  "module_structure_diff.py": {
+   "exit_codes": [
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--version"
+   ]
+  },
+  "new_quiz_crud_probe.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--version",
+    "--yes"
+   ]
+  },
+  "offline_import.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--imscc",
+    "--out",
+    "--version"
+   ]
+  },
+  "package_catalog.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--check",
+    "--course-id",
+    "--repo-root",
+    "--version"
+   ]
+  },
+  "package_validate.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--allow-empty",
+    "--assignment-id",
+    "--course-id",
+    "--json",
+    "--repo-root",
+    "--version"
+   ]
+  },
+  "peer_review_assign.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--group-set-id",
+    "--include-unsubmitted",
+    "--list-group-sets",
+    "--only-user-ids",
+    "--target",
+    "--title",
+    "--version"
+   ]
+  },
+  "peer_review_schedule.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--config",
+    "--course-id",
+    "--now",
+    "--version"
+   ]
+  },
+  "peer_review_setup.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--auto-count",
+    "--course-id",
+    "--criteria",
+    "--description-file",
+    "--due-at",
+    "--group-category-id",
+    "--intra-group",
+    "--not-anonymous",
+    "--points",
+    "--submission-type",
+    "--target",
+    "--title",
+    "--version"
+   ]
+  },
+  "peer_review_summary.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--csv",
+    "--target",
+    "--title",
+    "--version"
+   ]
+  },
+  "question_bank_find.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--find",
+    "--format",
+    "--replace-with",
+    "--save",
+    "--version"
+   ]
+  },
+  "question_bank_update.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--bank-id",
+    "--course-id",
+    "--find",
+    "--replace-with",
+    "--version"
+   ]
+  },
+  "quiz_assign_to.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--clear",
+    "--course-id",
+    "--section-id",
+    "--student-id",
+    "--title",
+    "--version"
+   ]
+  },
+  "rubric_clone_without_criterion.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--drop",
+    "--move",
+    "--rubric-id",
+    "--title",
+    "--version"
+   ]
+  },
+  "rubric_coverage_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--board",
+    "--course-dir",
+    "--course-id",
+    "--detailed",
+    "--json",
+    "--local",
+    "--report",
+    "--target",
+    "--version"
+   ]
+  },
+  "rubric_grading_off.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--board",
+    "--course-id",
+    "--version"
+   ]
+  },
+  "rubric_quality_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--detailed",
+    "--json",
+    "--local",
+    "--report",
+    "--target",
+    "--version"
+   ]
+  },
+  "rubric_recommender.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--allow-generic",
+    "--assignment-id",
+    "--course-id",
+    "--detailed",
+    "--json",
+    "--output",
+    "--report",
+    "--target",
+    "--version"
+   ]
+  },
+  "sandbox_new_quiz_fixtures.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--publish",
+    "--quiz-id",
+    "--teardown",
+    "--version",
+    "--yes"
+   ]
+  },
+  "sandbox_rubric_fixtures.py": {
+   "exit_codes": [
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--version"
+   ]
+  },
+  "student_late_accommodation.py": {
+   "exit_codes": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "flags": [
+    "--all",
+    "--assignment-id",
+    "--course-id",
+    "--deid-code",
+    "--force-recalc",
+    "--from",
+    "--from-days-ago",
+    "--master",
+    "--no-force-recalc",
+    "--remove",
+    "--shift-by-days",
+    "--user-id",
+    "--version"
+   ]
+  },
+  "student_quiz_time_extension.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--all-timed",
+    "--assignment-id",
+    "--course-id",
+    "--deid-code",
+    "--extend-from-end-at",
+    "--extra-attempts",
+    "--force-recalc",
+    "--manually-unlock",
+    "--master",
+    "--multiplier",
+    "--new-quiz-id",
+    "--no-force-recalc",
+    "--quiz-id",
+    "--user-id",
+    "--version"
+   ]
+  },
+  "submission_history_fetch.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--output",
+    "--test-student-only",
+    "--version"
+   ]
+  },
+  "submit_on_behalf.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--comment",
+    "--course-id",
+    "--deid-code",
+    "--file",
+    "--master",
+    "--user-id",
+    "--version"
+   ]
+  },
+  "syllabus_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--detailed",
+    "--institution",
+    "--json",
+    "--local",
+    "--report",
+    "--rubric",
+    "--target",
+    "--version"
+   ]
+  },
+  "syllabus_outcomes.py": {
+   "exit_codes": [],
+   "flags": []
+  },
+  "sync_grading_protocol.py": {
+   "exit_codes": [
+    0
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--version",
+    "course_roots"
+   ]
+  },
+  "sync_to_new.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--resume",
+    "--version"
+   ]
+  },
+  "update_reminder.py": {
+   "exit_codes": [
+    0
+   ],
+   "flags": [
+    "--asked",
+    "--assignment-id",
+    "--check",
+    "--course-id",
+    "--not-yet",
+    "--off",
+    "--on",
+    "--session-start",
+    "--version"
+   ]
+  },
+  "update_roadmap_votes.py": {
+   "exit_codes": [
+    1
+   ],
+   "flags": [
+    "--apply",
+    "--assignment-id",
+    "--course-id",
+    "--show",
+    "--version"
+   ]
+  },
+  "update_title_iv_snapshot.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--dry-run",
+    "--only",
+    "--out-dir",
+    "--version"
+   ]
+  },
+  "validate_blueprint_sync.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--report",
+    "--version"
+   ]
+  },
+  "validate_imscc.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--version",
+    "input"
+   ]
+  },
+  "vote_feature.py": {
+   "exit_codes": [
+    1
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--dry-run",
+    "--feature",
+    "--feature-id",
+    "--list",
+    "--version"
+   ]
+  },
+  "workload_audit.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-dir",
+    "--course-id",
+    "--credits",
+    "--detailed",
+    "--json",
+    "--local",
+    "--report",
+    "--target",
+    "--version"
+   ]
+  }
+ }
+}

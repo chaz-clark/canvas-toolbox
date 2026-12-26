@@ -51,3 +51,20 @@ jobs:
               --generate-notes
             echo "published GitHub Release v${ver}"
           fi
+
+      # For programs that start toolkit tools: what changed in files, flags,
+      # manifest entries and messages since the release before (#1052).
+      - name: Attach the list of changes for programs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(grep -m1 -oE '[0-9]+\.[0-9]+\.[0-9]+' pyproject.toml)
+          if gh release view "v${ver}" --json assets --jq '.assets[].name' | grep -qx surface-changes.json; then
+            echo "already attached"
+            exit 0
+          fi
+          before=$(git tag --list 'v*' --sort=-v:refname | grep -vx "v${ver}" | head -n 1)
+          python3 -m venv "$RUNNER_TEMP/surface"
+          "$RUNNER_TEMP/surface/bin/pip" install --quiet pyyaml
+          "$RUNNER_TEMP/surface/bin/python" scripts/outside_surface.py --since "$before" > surface-changes.json
+          gh release upload "v${ver}" surface-changes.json
