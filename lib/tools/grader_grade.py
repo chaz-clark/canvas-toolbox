@@ -125,6 +125,7 @@ import sys
 import time
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
+from _typed_answer import typed_answer
 
 try:
     from __toolbox_version__ import __version__
@@ -541,7 +542,7 @@ def main() -> int:
         if not args.yes:
             print(f"You're confirming the calibration cohort + voice roundtrip is complete for "
                   f"{challenge}.\nThis enables --bulk grading.")
-            if input("Type 'calibrated' to confirm: ").strip().lower() != "calibrated":
+            if typed_answer("Type 'calibrated' to confirm: ").strip().lower() != "calibrated":
                 print("Not marked.")
                 return 1
         marker.write_text("calibrated\n", encoding="utf-8")

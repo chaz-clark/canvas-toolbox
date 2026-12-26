@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 from _write_flag import add_write_flag  # #585: flags that change Canvas
+from _typed_answer import typed_answer
 import os
 import sys
 from datetime import datetime, timezone
@@ -108,7 +109,7 @@ def _confirm(title: str) -> bool:
     print(f"  Create: unpublished quiz {title!r}")
     print("  Create/update/delete: one fake true/false QuestionItem")
     print("  Cleanup: delete the fixture item and quiz")
-    return input("Approve this sandbox CRUD probe? (yes/no): ").strip().lower() in {
+    return typed_answer("Approve this sandbox CRUD probe? (yes/no): ").strip().lower() in {
         "yes", "y"
     }
 

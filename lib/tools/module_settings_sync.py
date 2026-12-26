@@ -63,6 +63,7 @@ Usage:
 
 import argparse
 from _write_flag import add_write_flag  # #585: flags that change Canvas
+from _typed_answer import typed_answer
 import json
 import os
 import re
@@ -673,7 +674,7 @@ def main():
         confirm = "APPLY"
     else:
         try:
-            confirm = input('Type "APPLY" to proceed: ').strip()
+            confirm = typed_answer('Type "APPLY" to proceed: ').strip()
         except (EOFError, KeyboardInterrupt):
             confirm = ""
     if confirm != "APPLY":

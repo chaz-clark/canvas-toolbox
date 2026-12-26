@@ -16,6 +16,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import canvas_api_tool as T  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _someone_at_the_keyboard(monkeypatch):
+    """These tests play a person typing; with nobody there, tools don't ask (#1052)."""
+    monkeypatch.setattr("_typed_answer.someone_there", lambda: True)
+
+
 class _Resp:
     def __init__(self, body=None, status=200):
         self._body, self.status_code = body, status

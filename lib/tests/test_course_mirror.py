@@ -18,6 +18,12 @@ import course_mirror as cm
 BASE, TARGET = "https://c.example", "999"
 
 
+@pytest.fixture(autouse=True)
+def _someone_at_the_keyboard(monkeypatch):
+    """These tests play a person typing; with nobody there, tools don't ask (#1052)."""
+    monkeypatch.setattr("_typed_answer.someone_there", lambda: True)
+
+
 class Resp:
     def __init__(self, status=200, data=None, headers=None, text=""):
         self.status_code, self._d, self.headers, self.text = status, data, headers or {}, text

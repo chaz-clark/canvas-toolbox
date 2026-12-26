@@ -17,6 +17,12 @@ if str(_TOOLS_DIR) not in sys.path:
 import module_settings_sync as mss  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _someone_at_the_keyboard(monkeypatch):
+    """These tests play a person typing; with nobody there, tools don't ask (#1052)."""
+    monkeypatch.setattr("_typed_answer.someone_there", lambda: True)
+
+
 @pytest.fixture
 def run(monkeypatch):
     seen = {"guard": [], "applied": 0, "prompted": 0}

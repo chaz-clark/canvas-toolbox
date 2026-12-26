@@ -52,6 +52,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+from _typed_answer import typed_answer
+
 try:
     from __toolbox_version__ import __version__
 except ImportError:
@@ -334,7 +336,7 @@ def main() -> int:
                     print()
         except (zipfile.BadZipFile, OSError):
             pass
-        if input("Type 'import' to confirm extraction: ").strip().lower() != "import":
+        if typed_answer("Type 'import' to confirm extraction: ").strip().lower() != "import":
             print("Aborted.")
             return 1
 

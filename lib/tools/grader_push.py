@@ -146,6 +146,7 @@ import sys
 import time
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
+from _typed_answer import typed_answer
 
 import requests
 from typing import Any, cast
@@ -2853,7 +2854,7 @@ def _main() -> int:
         if affected:
             print(f"\n⚠️  {len(affected)} row(s) to send ask the student to resubmit/redo while "
                   f"the assignment is locked ({lock_state.get('reason', 'unknown')}).")
-            if input("Type 'locked' to acknowledge + continue: ").strip().lower() != "locked":
+            if typed_answer("Type 'locked' to acknowledge + continue: ").strip().lower() != "locked":
                 print("Aborted (lock guard).")
                 return 1
 
@@ -2862,7 +2863,7 @@ def _main() -> int:
         if pushable_with_collisions:
             print(f"\n⚠️  {len(pushable_with_collisions)} row(s) to send have a comment collision "
                   f"(see warnings above). Re-read those before continuing.")
-            if input("Type 'collisions' to acknowledge + continue: ").strip().lower() != "collisions":
+            if typed_answer("Type 'collisions' to acknowledge + continue: ").strip().lower() != "collisions":
                 print("Aborted (collision guard).")
                 return 1
 
