@@ -131,7 +131,8 @@ def status_lines(status: str, tools_prefix: str) -> list[str]:
     if status == "unasked":
         return [
             "update pings: not asked yet",
-            "  ↳ AGENT: ask the instructor once, in plain words: \"Would you like to let "
+            "  ↳ AGENT: not now, and never together with another question. Once what "
+            "they asked for is done, ask the instructor once, in plain words: \"Would you like to let "
             "the toolkit's maintainer know, anonymously, each time you update? It sends "
             "only the old and new toolkit version, Mac/Windows/Linux, how the toolkit is "
             "installed in the course folder, and a random number for this computer: never "

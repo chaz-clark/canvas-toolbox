@@ -32,8 +32,8 @@ from pathlib import Path
 
 LOCK = "uv.lock"
 FLAG = "--catch-up-packages"
-ASK = ("    ↳ Ask the instructor, in plain words, whether to bring these up to the "
-       "toolkit's versions (older ones can miss security fixes). On a yes, run this "
+ASK = ("    ↳ Not now, and never together with another question: once what they asked for is done, ask the instructor, in plain "
+       "words, whether to bring these up to the toolkit's versions (older ones can miss security fixes). On a yes, run this "
        f"again with {FLAG} --apply.")
 
 _SHOWN = 6  # packages named in the update's line; the rest are counted

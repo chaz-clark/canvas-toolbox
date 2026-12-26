@@ -250,15 +250,21 @@ _STALENESS_CHECK_INTERVAL_DAYS = 1
 _STALENESS_MARKER = "canvas-toolbox-update-check"
 
 
+# #1051: said in the middle of a request, "ask whether to update now" took the
+# instructor's next yes. It waits for the work, on its own, once a session.
+_AFTER_THE_WORK = (
+    "AGENT: this can wait. Don't mention it yet: first finish everything the instructor "
+    "asked for, their pending answers included. Then ask once, as a question of its own, "
+)
 _UPDATE_NOTICE = (
-    "canvas-toolbox: an update is available. AGENT: tell the instructor and ask "
-    "whether to update now; if yes, run `uv run python lib/tools/cb_flatten.py "
+    "canvas-toolbox: an update is available. " + _AFTER_THE_WORK +
+    "whether to update; if yes, run `uv run python lib/tools/cb_flatten.py "
     "--pull --apply` from the course root."
 )
 # #705: nested course folders (toolkit in a visible subfolder) got no notice at all.
 _UPDATE_NOTICE_NESTED = (
-    "canvas-toolbox: an update is available. AGENT: tell the instructor and ask "
-    "whether to update now; if yes, run `uv run {project}python {kit}/lib/tools/cb_update.py "
+    "canvas-toolbox: an update is available. " + _AFTER_THE_WORK +
+    "whether to update; if yes, run `uv run {project}python {kit}/lib/tools/cb_update.py "
     "--pull --apply` from the course folder."
 )
 
@@ -275,13 +281,33 @@ def nested_update_notice(course_root: Path, kit: str) -> str:
 
 _RULES_NOTICE = (
     "canvas-toolbox: the rules in this course folder's AGENTS.md come from v{old}, but "
-    "the toolkit is v{new}. AGENT: tell the instructor and ask whether to bring them up "
-    "to date now; if yes, run `uv run {project}python {kit}/lib/tools/cb_update.py --apply` from "
+    "the toolkit is v{new}. " + _AFTER_THE_WORK + "whether to bring them up "
+    "to date; if yes, run `uv run {project}python {kit}/lib/tools/cb_update.py --apply` from "
     "the course folder."
 )
 
 
-def _check_rules_copy(course_root: Path, kit: Path) -> None:
+_NOTICED = "canvas-toolbox-noticed"
+
+
+def _first_time_this_session(git_dir: Path) -> bool:
+    """False when this AI session was already told about the toolkit's own upkeep, so one
+    session hears it once, not after every tool (#1051). A new session hears it again.
+    Without a session id (another AI tool, a terminal), always True."""
+    session = os.environ.get("CODEX_THREAD_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session or not git_dir.is_dir():
+        return True
+    path = git_dir / _NOTICED
+    try:
+        if path.is_file() and path.read_text(encoding="utf-8").strip() == session:
+            return False
+        path.write_text(session + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return True
+
+
+def _check_rules_copy(course_root: Path, kit: Path, git_dir: Path | None = None) -> None:
     """#705 (Q4): a nested course folder's AGENTS.md records the toolkit version its
     copy of the rules came from. A different version (e.g. after a `git pull` by
     hand in the toolkit folder) gets a notice: updates rewrite the copy, a tool run
@@ -293,7 +319,7 @@ def _check_rules_copy(course_root: Path, kit: Path) -> None:
         if not m:
             return
         from __toolbox_version__ import __version__
-        if m.group(1) != __version__:
+        if m.group(1) != __version__ and _first_time_this_session(git_dir or course_root / ".git"):
             print(_RULES_NOTICE.format(old=m.group(1), new=__version__, kit=kit.name,
                                        project=_project_flag(course_root, kit.name)),
                   file=sys.stderr)
@@ -324,7 +350,7 @@ def _check_toolkit_staleness(course_root: Path, kit: Path | None = None) -> None
     synced, so nothing here can ever register as a change to either repo."""
     clone = course_root / ".canvas-toolbox"
     git_dir = course_root / ".git"
-    notice = _UPDATE_NOTICE
+    notice, rules = _UPDATE_NOTICE, None
     try:
         if not clone.is_dir():
             # Nested (#705): this file sits in <course>/<toolkit>/lib/tools. The
@@ -334,9 +360,9 @@ def _check_toolkit_staleness(course_root: Path, kit: Path | None = None) -> None
             if kit.parent.resolve() != course_root.resolve() or not (kit / ".git").is_dir():
                 return
             clone, notice = kit, nested_update_notice(course_root, kit.name)
-            _check_rules_copy(course_root, kit)
             if not git_dir.is_dir():
                 git_dir = kit / ".git"
+            rules = (course_root, kit, git_dir)
         if not git_dir.is_dir():
             return
         marker = git_dir / _STALENESS_MARKER
@@ -354,7 +380,9 @@ def _check_toolkit_staleness(course_root: Path, kit: Path | None = None) -> None
                         ["git", "-C", str(clone), "rev-parse", "HEAD"],
                         capture_output=True, text=True, timeout=3)
                     if here.returncode == 0 and here.stdout.strip() != known:
-                        print(notice, file=sys.stderr)
+                        rules = None  # the update refreshes the rules too: one question
+                        if _first_time_this_session(git_dir):
+                            print(notice, file=sys.stderr)
                 return
 
         import subprocess
@@ -372,9 +400,14 @@ def _check_toolkit_staleness(course_root: Path, kit: Path | None = None) -> None
         remote_sha = remote.stdout.split()[0] if remote.stdout.strip() else ""
         if remote_sha and remote_sha != local.stdout.strip():
             marker.write_text(remote_sha, encoding="utf-8")  # remembered: behind
-            print(notice, file=sys.stderr)
+            rules = None  # the update refreshes the rules too: one question
+            if _first_time_this_session(git_dir):
+                print(notice, file=sys.stderr)
     except Exception:  # noqa: BLE001 — a staleness check must never break a tool run
         pass
+    finally:
+        if rules:
+            _check_rules_copy(*rules)
 
 
 # ---------------------------------------------------------------------------

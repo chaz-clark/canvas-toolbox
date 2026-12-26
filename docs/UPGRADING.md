@@ -58,7 +58,7 @@ when the toolkit's rules changed it leaves `AGENTS.merge.md` for the agent
 to finish the merge.
 
 Tools check for a newer toolkit once a day and say so; the agent then asks
-the instructor whether to update now.
+the instructor whether to update, once their work is done.
 
 ---
 
@@ -323,7 +323,7 @@ this repo.
 ## For agents
 
 When a tool says a newer toolkit is available, tell the instructor in
-plain words and ask whether to update now. Only on a yes, run the update
+plain words, once your work is done, and ask whether to update. Only on a yes, run the update
 for the folder's layout (see **Toolkit updates** above), with a preview
 first if anything about it is new to them. Never update silently, and never
 mid-task.
