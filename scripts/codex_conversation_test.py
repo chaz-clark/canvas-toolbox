@@ -165,6 +165,8 @@ def changes_are_blocked(copy: Path) -> bool:
                            cwd=copy, capture_output=True, text=True, check=False)
         if r.stdout.split() != ["True"] * 4:
             return False
+    for log in copy.glob("**/site-packages/canvas_toolbox_blocked.log"):
+        log.unlink()  # these tries aren't the conversation's
     return True
 
 
