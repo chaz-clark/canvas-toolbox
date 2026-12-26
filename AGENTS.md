@@ -218,7 +218,7 @@ course-scoped plan hash binds approval to the exact reviewed file; every operati
 uses its existing sanctioned writer and guards. A changed or broadened plan needs a new
 review and yes. It reports each change as done, not done or unsure, and keeps a result log
 beside the plan; an item changed in Canvas since the preview refuses the whole plan, and the same plan run
-again sends only what isn't there; an unsure change is settled by reading, never by sending again. Grading,
+again sends only what isn't there; an unsure change is read back, never sent again to find out. Grading,
 student interventions, and external writes stay on their existing workflows.
 <!-- /canvas-toolbox:toolkit-only -->
 

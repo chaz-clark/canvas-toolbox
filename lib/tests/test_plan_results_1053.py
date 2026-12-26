@@ -237,7 +237,7 @@ def test_a_change_that_partly_landed_is_unsure(course, canvas):
     assert _apply(root, canvas, [ops["quiz"]])[2] == {"quiz": ("unsure", "partly_landed")}
 
 
-def test_a_refusal_after_an_unanswered_try_is_settled_by_reading(course, canvas):
+def test_a_refusal_after_an_unanswered_try_is_read_back(course, canvas):
     root, ops = course
     canvas.on[f"PUT {C}/pages/p1"] = ["then", "drop", (403, {"errors": "no"})]
     assert _apply(root, canvas, [ops["page-1"]])[2] == {"page-1": ("not_done", "not_in_canvas")}

@@ -25,32 +25,31 @@ def _found(item: str, text: str, there: bool, changed: bool) -> dict:
             "problem": "changed_in_canvas" if changed and not there else None}
 
 
-def _shape(html: str) -> list:
-    """Every element and piece of text in order, without spacing or the attributes Canvas adds."""
-    from bs4 import BeautifulSoup, NavigableString, Tag
-    shape: list = []
-    for node in BeautifulSoup(html, "lxml").descendants:
-        depth = len(list(node.parents))
-        if isinstance(node, NavigableString):
-            text = " ".join(node.split())
-            if text:
-                shape.append((depth, type(node).__name__, text))
-        elif isinstance(node, Tag):
-            shape.append((depth, node.name, sorted((k, v) for k, v in node.attrs.items()
-                                                   if not k.startswith("data-api-"))))
-    return shape
+def _parts(html: str) -> list:
+    """Every element and piece of text in order, spacing included (a code sample's counts)."""
+    from bs4 import BeautifulSoup, Tag
+    return [(len(list(node.parents)), node.name if isinstance(node, Tag) else type(node).__name__,
+             node.attrs if isinstance(node, Tag) else str(node))
+            for node in BeautifulSoup(html.replace("\r\n", "\n").strip(), "lxml").descendants]
 
 
 def same_html(ours: str, canvas: str) -> bool:
-    return ours == canvas or _shape(ours) == _shape(canvas)
+    """The same HTML, but for the data-api- attributes Canvas adds to links."""
+    mine, theirs = _parts(ours), _parts(canvas)
+    if len(mine) != len(theirs):
+        return False
+    for (depth, name, a), (depth2, name2, b) in zip(mine, theirs):
+        if isinstance(a, dict) and isinstance(b, dict):
+            b = {k: v for k, v in b.items() if k in a or not k.startswith("data-api-")}
+        if (depth, name, a) != (depth2, name2, b):
+            return False
+    return True
 
 
 def same_fields(ours: dict, canvas: dict) -> bool:
     """Whether Canvas has every field the file gives. A field that can't be read counts
     as different, so nothing is called done on a guess."""
     for key, value in ours.items():
-        if key == "assign_to":
-            continue
         if key not in canvas:
             if key in cs._PEER_REVIEW_FIELDS and not value:
                 continue
@@ -67,8 +66,15 @@ def same_fields(ours: dict, canvas: dict) -> bool:
     return True
 
 
+def _with_assign_to(kind: str, meta: dict, text: str) -> dict:
+    """Canvas's fields, with the Assign-to cards an update never sends: an edit to those
+    in the file isn't in Canvas."""
+    return cs._with_cards(json.loads(text), cs._read_assign_to_cards(cs.CANVAS_COURSE_ID),
+                          cs._CARD_KINDS[kind], meta["canvas_id"]) or {}
+
+
 def _item(fp: str, kind: str, meta: dict) -> dict:
-    path, texts, changed, known = Path(fp), [], False, True
+    path, texts, changed, known, published = Path(fp), [], False, True, None
     data = cs._file_data(fp)
     for what, recorded in cs._version_checks(kind, meta):
         text = cs._canvas_text(what, meta)
@@ -80,6 +86,13 @@ def _item(fp: str, kind: str, meta: dict) -> dict:
         elif cs._text_hash(text) != meta[recorded] and not (
                 recorded == "canvas_hash" and cs._recorded_before_979(kind, meta, text, data)):
             changed = True
+    if kind in ("Page", "homepage"):  # an update of a page also sends whether it's published
+        page = cs._get(f"/courses/{cs.CANVAS_COURSE_ID}/" + (
+            "front_page" if kind == "homepage" else f"pages/{meta.get('page_url')}"))
+        if not isinstance(page, dict):
+            return {**LATER, "problem": "canvas_unreachable"}
+        published = page.get("published")
+        texts.append(str(published))
     sidecar = Path(meta.get("settings_path") or "")
     untouched = (cs._file_hash(path) == meta.get("hash") and not meta.get("publish") and not (
         kind == "NewQuiz" and sidecar.is_file() and cs._file_hash(sidecar) != meta.get("sidecar_hash")))
@@ -87,7 +100,11 @@ def _item(fp: str, kind: str, meta: dict) -> dict:
     if not there and kind != "NewQuiz" and not meta.get("publish"):
         there = (same_html(path.read_text(encoding="utf-8"), texts[0])
                  if kind in ("Page", "homepage", "syllabus")
-                 else data is not None and same_fields(data, json.loads(texts[0])))
+                 else data is not None and same_fields(
+                     data, _with_assign_to(kind, meta, texts[0]) if "assign_to" in data
+                     else json.loads(texts[0])))
+        if kind == "Page" and published != meta.get("published", True):
+            there = False
         if there:
             meta["hash"], meta["canvas_hash"] = cs._file_hash(path), cs._text_hash(texts[0])
             cs._mark_recorded(kind, meta)
@@ -118,7 +135,10 @@ def _module(path: Path, entry: dict) -> dict:
         return {**LATER, "problem": "canvas_unreachable"}
     raw = json.loads(path.read_text(encoding="utf-8"))
     now, title = cs._canvas_module_settings(mod, titles), cs.module_title(raw)
-    return _found(f"module:{entry.get('canvas_id')}", json.dumps([now, mod.get("name")], sort_keys=True),
+    return _found(f"module:{entry.get('canvas_id')}", json.dumps(
+        # by id: another module's new title isn't a change to this one
+        [{**now, "prerequisites": sorted(mod.get("prerequisite_module_ids") or [])}, mod.get("name")],
+        sort_keys=True),
                   not cs.settings_differ(cs.module_settings(raw), now)
                   and title in (None, mod.get("name")),
                   cs.module_settings_changed(entry) and now != entry.get("settings"))
@@ -133,8 +153,9 @@ def _questions(path: Path, entry: dict) -> dict:
     there = not any(plan[k] for k in ("update", "create", "delete", "problems", "not_sent"))
     recorded = entry.get("questions_canvas_hash") if entry.get("questions_format") == cs._qq.FORMAT else None
     return _found(f"questions:{entry.get('canvas_id')}", text,
-                  # students not having them yet, or an unconfirmed add, is for the update to finish
-                  there and not entry.get(cs._REBUILD_MARK) and not entry.get("questions_unsure"),
+                  # students not having them yet, or an unconfirmed add, isn't finished
+                  there and not any(entry.get(k) for k in (cs._REBUILD_MARK, cs._HIDDEN_MARK,
+                                                           "questions_unsure")),
                   bool(recorded) and cs._text_hash(text) != recorded)
 
 

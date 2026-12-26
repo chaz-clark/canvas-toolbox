@@ -45,9 +45,13 @@ non-quiz course-content operations.
   second preview of the same file doesn't replace it, so going ahead takes a changed plan
   and a new yes.
 - Applying a stopped plan again reads Canvas first and sends only what isn't there. What's
-  there is decided by comparing Canvas with the plan, not by the earlier run's log.
-- An unsure change is settled by reading: there is done, the reviewed version is not done,
-  and anything else stays unsure and is never sent again by that plan.
+  there is decided by comparing Canvas with the plan and with what the plan put there.
+  Fingerprints are kept per item, not per change, and saved after every step, so several
+  changes to one quiz keep their order and a run that is cut off can continue.
+- After a dropped connection the change is read back: there is done, the reviewed version
+  is not done, and anything else stays unsure and is never sent again by that plan. When
+  Canvas answered and took only part, the change is unsure too, but what landed is known,
+  so applying again sends the rest.
 - Question banks are the exception: Canvas can only export one, which is slow, so the
   writer checks it when its turn comes.
 

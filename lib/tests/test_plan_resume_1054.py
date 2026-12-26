@@ -103,16 +103,102 @@ def test_two_changes_to_one_quiz_resume(course, canvas):  # noqa: F811
     canvas.on[f"PUT {C}/pages/p1"] = (403, {"errors": "no"})
     _apply(root, canvas, [ops["quiz"], ops["page-1"], second])
     canvas.on.clear()
-    got = _again(root, canvas)
-    assert got["kind"] == "plan_result", got
+    assert _ended(_again(root, canvas)) == {
+        "quiz": ("done", "already_in_canvas"), "page-1": ("done", None), "quiz-2": ("unsure", "not_confirmed")}
+
+
+def _clear_then_add(ops):
+    clear = {**ops["quiz"], "id": "clear", "args": ["--title", "Quiz A", "--clear", "--apply"]}
+    return [clear, ops["quiz"]]
+
+
+def test_narrowing_a_quiz_clears_it_then_adds_the_section_back(course, canvas):  # noqa: F811
+    """The section is there before the clear, so it must still be added after it."""
+    root, ops = course
+    canvas.quiz["only_visible_to_overrides"] = True
+    canvas.overrides += [{"id": 5, "course_section_id": 456}, {"id": 6, "course_section_id": 457}]
+    answer = canvas.answer
+
+    def deleting(method, path, body):
+        if method == "DELETE":
+            canvas.sent.append(f"{method} {path}")
+            canvas.overrides[:] = [o for o in canvas.overrides if not path.endswith(f"/{o['id']}")]
+            return {}
+        return answer(method, path, body)
+    canvas.answer = deleting
+    canvas.on[f"PUT {C}/pages/p1"] = (403, {"errors": "no"})
+    plan = [*_clear_then_add(ops), ops["page-1"]]
+    assert _apply(root, canvas, plan)[2] == {
+        "clear": ("done", None), "quiz": ("done", None), "page-1": ("not_done", "canvas_refused")}
+    assert [o["course_section_id"] for o in canvas.overrides] == [456]
+    canvas.on.clear()  # the finished clear isn't run again
+    assert _ended(_again(root, canvas)) == {
+        "clear": ("done", "already_in_canvas"), "quiz": ("done", "already_in_canvas"), "page-1": ("done", None)}
+    assert [o["course_section_id"] for o in canvas.overrides] == [456]
+
+
+def test_someone_elses_change_during_a_run_isnt_taken_for_the_plans(course, canvas):  # noqa: F811
+    root, ops = course
+    second = {**ops["quiz"], "id": "clear", "args": ["--title", "Quiz A", "--clear", "--apply"]}
+    answer = canvas.answer
+
+    def meanwhile(method, path, body):
+        if f"{method} {path}" == f"PUT {C}/pages/p1":
+            canvas.overrides.append({"id": 9, "course_section_id": 999})
+            return (403, {"errors": "no"})
+        return answer(method, path, body)
+    canvas.answer = meanwhile
+    _apply(root, canvas, [ops["quiz"], ops["page-1"], second])
+    canvas.answer = answer
+    canvas.sent.clear()
+    assert _refused(_again(root, canvas))["clear"] == "changed_since_plan" and canvas.sent == []
+
+
+def test_a_page_unpublished_since_the_review_isnt_published_again(course, canvas):  # noqa: F811
+    root, ops = course
+    _plan(root, [ops["page-1"]])
+    _run(root, canvas)
+    canvas.pages["p1"]["published"] = False
+    assert _refused(_again(root, canvas)) == {"page-1": "changed_since_plan"} and canvas.sent == []
+
+
+def test_a_new_due_date_on_an_assign_to_card_counts_as_a_change(course, canvas):  # noqa: F811
+    root, ops = course
+    canvas.overrides.append({"id": 5, "course_section_id": 1})
+    _plan(root, _clear_then_add(ops)[:1])
+    _run(root, canvas)
+    canvas.overrides[0]["due_at"] = "2027-01-05T00:00:00Z"
+    assert _refused(_again(root, canvas)) == {"clear": "changed_since_plan"} and canvas.sent == []
+
+
+def test_a_file_the_update_rewrote_doesnt_block_the_rest(course, canvas, monkeypatch):  # noqa: F811
+    root, ops = course
+    _plan(root, [ops["page-1"], ops["page-2"]])
+    _run(root, canvas)
+    page = root / "canvas-copy" / "p1.html"
+    page.write_text("<p>new 1</p>\n")
+    assert _again(root, canvas)["reason"]["code"] == "file_changed"  # an edit after the review
+    saved = next((root / ".canvas" / "plans").glob("*.json"))
+    data = json.loads(saved.read_text())
+    data["files"]["page-1"] = hashlib.sha256(page.read_bytes()).hexdigest()  # the update's own
+    saved.write_text(json.dumps(data))
+    assert _again(root, canvas)["kind"] == "plan_result"
+
+
+def test_a_quiz_left_unpublished_isnt_done(tmp_path, monkeypatch):
+    cs, path = pl.cs, tmp_path / "q.questions.json"
+    path.write_text('{"canvas_quiz_id": 7, "questions": [], "groups": []}')
+    monkeypatch.setattr(cs, "_pull_quiz_questions", lambda *a: json.loads(path.read_text()))
+    assert pl._questions(path, {"canvas_id": 7})["there"]
+    assert not pl._questions(path, {"canvas_id": 7, cs._HIDDEN_MARK: "Quiz A is unpublished"})["there"]
 
 
 @pytest.mark.parametrize("canvas_has, want, sent_again", [
-    ('<p data-api-endpoint="x">new  1</p>\n', ("done", "found_in_canvas"), 0),  # it landed
+    ('<p data-api-endpoint="x">new 1</p>\n', ("done", "found_in_canvas"), 0),  # it landed
     ("<p>old</p>", ("not_done", "not_in_canvas"), 1),  # it didn't
     ("<p>new 1, tidied</p>", ("unsure", "connection_dropped"), 0),  # can't tell
 ])
-def test_an_unsure_change_is_settled_by_reading(course, canvas, canvas_has, want, sent_again):  # noqa: F811
+def test_an_unsure_change_is_read_back(course, canvas, canvas_has, want, sent_again):  # noqa: F811
     root, ops = course
     answer = canvas.answer
 
@@ -158,6 +244,8 @@ def test_what_was_found_in_canvas_is_recorded_so_the_next_update_agrees(course, 
     ('<a href="/c/1">x</a>', '<a href="/c/2">x</a>', False),
     ("<p>a<b>x</b></p>", "<p>a</p><b>x</b>", False),
     ("<p>a</p><!-- note -->", "<p>a</p>", False),
+    ("<pre>if x:\n    y</pre>", "<pre>if x:\n  y</pre>", False),  # a code sample's indentation
+    ("see <b>this</b>", "see<b>this</b>", False),
 ])
 def test_same_html(ours, theirs, same):
     assert pl.same_html(ours, theirs) is same
@@ -168,6 +256,7 @@ def test_same_html(ours, theirs, same):
     ({"points_possible": 0}, {"points_possible": None}, False),
     ({"peer_reviews": False}, {}, True),
     ({"new_setting": 1}, {}, False),
+    ({"name": "A", "assign_to": [1]}, {"name": "A", "assign_to": []}, False),
     ({"description": None}, {"description": ""}, True),
 ])
 def test_same_fields(ours, theirs, same):

@@ -132,7 +132,7 @@ sent. Refresh, update the plan to match, and ask for a new yes.
 
 **If a plan stopped partway**, tell the instructor what's done and what isn't, fix the
 cause, and with their yes run the same plan again with the same SHA-256. It reads Canvas
-first and sends only what isn't there. It settles an unsure change by reading Canvas too;
+first and sends only what isn't there. It reads an unsure change back too;
 if it still can't tell, look at that item in Canvas together, and never send it again to
 find out. The runner saves the
 reviewed plan, its hash, and every operation's result in a timestamped JSON file beside
