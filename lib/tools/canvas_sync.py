@@ -65,6 +65,7 @@ from typing import Any, NoReturn, Optional
 import requests
 
 import _assign_to_cards  # #894: each item's Assign-to cards, students counted
+import _json_report as _out  # --json: one JSON answer for programs (#1057)
 import _change_result as _result  # #1053: tells a plan how this change ended
 import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
@@ -500,6 +501,8 @@ def _frame_check(path: Path, meta: dict, canvas_text: Optional[str]) -> str:
 
 
 def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
+    if run.get("left_unpublished"):
+        _out.notice("quiz_unpublished")
     for hidden in run.get("left_unpublished") or []:  # first: students can't see it (#996)
         print(f"⛔ {hidden}")
     if run["changed"]:
@@ -543,6 +546,7 @@ def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
               f"rebound to this course). They're checked from now on.")
     for o in overwrite:
         if o not in used:
+            _out.notice("overwrite_unused")
             print(f"--overwrite {o} matched no item changed in the course folder, so "
                   f"nothing was replaced for it.")
 
@@ -552,10 +556,12 @@ def _report_not_tried(run: dict, overwrite: list, used: set) -> None:
 _FOR_PLAN = {"already": False, "partly": False}
 
 
-def _tell_plan(run: dict, sent: bool, not_done: list, unsure_files: list) -> None:
-    """#1053: how this update ended, for the plan that started it. Once anything reached
-    Canvas, a problem is unsure, never plainly not done."""
-    say, stopped = _result.say, None
+def _how_it_ended(run: dict, writes: dict, sent: bool, not_done: list,
+                  unsure_files: list) -> tuple[str, Optional[str]]:
+    """Done, not done or unsure, with the reason, for a plan (the whole run) or the JSON
+    (one item's part of it). Once anything reached Canvas, a problem is unsure, never
+    plainly not done."""
+    stopped = None
     if run["changed"]:
         stopped = "changed_in_canvas"
     elif run["not_checked"]:
@@ -563,27 +569,94 @@ def _tell_plan(run: dict, sent: bool, not_done: list, unsure_files: list) -> Non
     elif run.get("invalid"):
         stopped = "invalid_value"
     elif run["failed"] or not_done:
-        stopped = "canvas_busy" if _cr.WRITES["busy"] else "canvas_refused"
+        stopped = "canvas_busy" if writes["busy"] else "canvas_refused"
     if unsure_files or run["unsure"]:
-        say(_result.UNSURE, "not_confirmed")
-    elif _cr.WRITES["unsure"]:
-        say(_result.UNSURE, "connection_dropped")
-    elif stopped and _cr.WRITES["landed"]:
-        say(_result.UNSURE, "partly_landed")
-    elif stopped:
-        say(_result.NOT_DONE, stopped)
-    elif _FOR_PLAN["partly"]:
-        say(_result.NOT_DONE, "partly_sent")
-    elif run.get("needs_save"):
-        say(_result.DONE, "needs_save")
-    elif sent and run.get("left_unpublished"):
-        say(_result.DONE, "left_unpublished")
-    elif sent:
-        say(_result.DONE)
-    elif _FOR_PLAN["already"] or run["frame_only"]:
-        say(_result.DONE, "already_in_canvas")
-    else:
-        say(_result.NOT_DONE, "nothing_to_send")
+        return _result.UNSURE, "not_confirmed"
+    if writes["unsure"]:
+        return _result.UNSURE, "connection_dropped"
+    if stopped and writes["landed"]:
+        return _result.UNSURE, "partly_landed"
+    if stopped:
+        return _result.NOT_DONE, stopped
+    if _FOR_PLAN["partly"]:
+        return _result.NOT_DONE, "partly_sent"
+    if run.get("needs_save"):
+        return _result.DONE, "needs_save"
+    if sent and run.get("left_unpublished"):
+        return _result.DONE, "left_unpublished"
+    if sent:
+        return _result.DONE, None
+    if _FOR_PLAN["already"] or run["frame_only"]:
+        return _result.DONE, "already_in_canvas"
+    return _result.NOT_DONE, "nothing_to_send"
+
+
+def _tell_plan(run: dict, sent: bool, not_done: list, unsure_files: list) -> None:
+    """#1053: how this update ended, for the plan that started it."""
+    _result.say(*_how_it_ended(run, _cr.WRITES, sent, not_done, unsure_files))
+
+
+# --json: what a program is told, beyond the reasons every tool shares (#1057).
+_REASONS = {
+    "canvas_refused": "Canvas refused the change, or the file couldn't be sent.",
+    "only_in_canvas": "This kind of item can only be changed in Canvas.",
+    "file_missing": "The file isn't in the course folder, so an update leaves the item in Canvas as it is.",
+    "no_item_in_canvas": "No item in Canvas goes with this file, so an update doesn't send it.",
+    "kept_in_another_file": "The quiz's questions are kept in another file now, so this one isn't sent.",
+    # warnings: about a change that is still sent
+    "not_compared": "The item was sent without checking whether it changed in Canvas since the last refresh.",
+    # notices: about the whole run
+    "canvas_not_read": "Canvas wasn't read for this list. An update checks each item there first.",
+    "not_refreshed": "The course folder has no items yet. Refresh it from Canvas first.",
+    "quiz_unpublished": "An update left a quiz unpublished, so students can't see it. Publish it in Canvas.",
+    "overwrite_unused": "A file named to replace Canvas's version had nothing to replace.",
+    # why nothing was sent
+    "folder_names_mixed": "The course folder has both old and new folder names.",
+    "settings_missing": "The Canvas address, token or course isn't set up in this folder.",
+    "course_refused": "The course check refused this course.",
+    "target_unclear": "The file or folder named matches nothing, or more than one item.",
+}
+_ITEM: dict = {}  # --json: the item being sent, and where the run stood when it began
+
+
+def _item_begins(ident: str, action: str, run: dict, sent: list, not_done: Optional[list] = None,
+                 unsure_files: Optional[list] = None, read_back: bool = False) -> None:
+    """--json: this item is next, and the one before it is over. `sent` lists what the
+    run has updated; `read_back` is for items the run only calls done once Canvas shows
+    them, so a dropped send doesn't make one unsure."""
+    if not _out.active():
+        return
+    _items_end()
+    not_done = [] if not_done is None else not_done
+    unsure_files = [] if unsure_files is None else unsure_files
+    if not _out.planned(ident):
+        _out.change(ident, action)
+    _out.sending(ident)
+    lists = {**run, "sent": sent, "not_done": not_done, "unsure_files": unsure_files}
+    _ITEM.update(ident=ident, run=run, sent=sent, not_done=not_done, unsure_files=unsure_files,
+                 at={k: len(v) for k, v in lists.items()}, writes=dict(_cr.WRITES),
+                 flags=dict(_FOR_PLAN), read_back=read_back)
+    _FOR_PLAN.update(already=False, partly=False)
+
+
+def _items_end() -> None:
+    """--json: the item being sent is over; say how from what the run noted about it."""
+    if not _ITEM:
+        return
+    at = _ITEM["at"]
+    part = {k: v[at.get(k, 0):] for k, v in _ITEM["run"].items()}
+    lists = [_ITEM[k][at[k]:] for k in ("sent", "not_done", "unsure_files")]
+    writes = {k: n - _ITEM["writes"][k] for k, n in _cr.WRITES.items()}
+    if _ITEM["read_back"] and lists[0]:
+        writes["unsure"] = 0
+    if _FOR_PLAN["partly"] and part.get("needs_save"):  # the edits that went in need it
+        _out.warn(_ITEM["ident"], "needs_save")
+    if part["unchecked"]:
+        _out.warn(_ITEM["ident"], "not_compared")
+    _out.ended(_ITEM["ident"], *_how_it_ended(part, writes, bool(lists[0]), lists[1], lists[2]))
+    for flag, was in _ITEM["flags"].items():
+        _FOR_PLAN[flag] = _FOR_PLAN[flag] or was
+    _ITEM.clear()
 
 
 def _look_for_plan(target: Optional[str], index: dict, run: dict) -> None:
@@ -3743,18 +3816,51 @@ def _push_summary(pushed_course_level: list) -> str:
     return "Nothing to update — all files match Canvas."
 
 
+def _item_action(meta: dict) -> str:
+    words = {"NewQuiz": "new quiz"}.get(meta.get("type") or "", str(meta.get("type") or "item").lower())
+    return f"{'publish' if meta.get('publish') else 'update'} {words}"
+
+
+def _special_id(label: str, fp: str) -> str:
+    """--json: a module's title is a change of its own, in the same file as its settings."""
+    return f"{fp} (title)" if label == "Module title" else fp
+
+
+def _course_sends(path: Path, index: dict) -> bool:
+    """--json: whether an update sends anything of a changed _course.json."""
+    return bool(_course_fields_sent(json.loads(path.read_text(encoding="utf-8")),
+                                    _course_pushable_hash(path) != index.get("course_hash"),
+                                    scheme_changed(path, index)))
+
+
 def cmd_status() -> None:
     """Show which local files differ from what was last synced to Canvas."""
     index = _load_index()
+    _out.notice("canvas_not_read")
     files = index.get("files", {})
 
     pending = pending_changes(index)
     if not files and not pending["special"] and not (
             index.get("homepage") or index.get("syllabus")):
+        _out.notice("not_refreshed")
+        _out.preview_ready()
         print("No tracked files. Run --init first.")
         return
     changed, missing, special = pending["changed"], pending["missing"], pending["special"]
     unindexed_md = _unindexed_markdown(index)
+    for label, fp in special:
+        _out.change(_special_id(label, fp), f"update {label.lower()}",
+                    reason="nothing_to_send" if label == "Course" and not _course_sends(Path(fp), index) else None)
+    for fp, meta in changed:
+        _out.change(fp, _item_action(meta), reason="only_in_canvas" if meta.get("type") in METADATA_ONLY_TYPES
+                    else None)
+    for fp in missing:
+        _out.change(fp, _item_action(files[fp]), reason="file_missing")
+    for fp in unindexed_md:
+        _out.change(fp, "update page", reason="no_item_in_canvas")
+    for fp, _home in _stray_questions(index):
+        _out.change(str(fp), "update quiz questions", reason="kept_in_another_file")
+    _out.preview_ready()
     _print_stray_questions(index)
 
     if not changed and not missing and not special:
@@ -4394,6 +4500,7 @@ def _create_front_page(path: Path, index: dict, overwrite: list, used: set,
             page = now.json() or {}
             if _text_hash(page.get("body") or "") == _text_hash(body):
                 record(page)
+                _FOR_PLAN["already"] = True
                 print("    Already Canvas's front page (an earlier update made it); "
                       "recorded.")
                 return True
@@ -4490,7 +4597,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     Each item is checked first: one changed in Canvas since the last refresh is left
     alone unless named in `overwrite` (#646)."""
-    _check_env()
+    with _out.refusing("settings_missing"):
+        _check_env()
     overwrite = overwrite or []
     used: set = set()  # --overwrite paths that matched an item
     # Not tried: changed in Canvas / Canvas couldn't be checked; and sent unchecked.
@@ -4501,8 +4609,11 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     files = index.get("files", {})
     problem = _target_problem(target, index) if target else None
     if problem:
+        _out.refuse("target_unclear")
         print(problem)  # before anything is sent
         return 2
+    _out.applying()
+    _ITEM.clear()
 
     # Course-level files written this run (homepage / _course.json / syllabus).
     # They live outside index["files"], so the summary below must count them —
@@ -4518,6 +4629,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         if homepage_path.exists():
             current_hash = _file_hash(homepage_path)
             if current_hash != homepage_meta.get("hash"):
+                _item_begins(str(homepage_path), "update homepage", run, pushed_course_level)
                 print(f"  [Homepage] {homepage_path}")
             if current_hash != homepage_meta.get("hash") and not _left_alone(
                     str(homepage_path), "homepage", homepage_meta, overwrite, used, run):
@@ -4545,14 +4657,17 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     print(f"    FAILED: {resp.text[:200]}")
                     run["failed"].append(str(homepage_path))
                 _save_index(index)
+    _items_end()
     built = _built_homepage()
     if not homepage_meta and built and (not target or target == "homepage"
                                         or _names(built["filepath"], target)):
+        _item_begins(built["filepath"], "update homepage", run, pushed_course_level)
         print(f"  [Homepage] {built['filepath']} (Canvas has no home page yet)")
         if _create_front_page(Path(built["filepath"]), index, overwrite, used, run):
             pushed_course_level.append("Homepage")
             _save_index(index)
 
+    _items_end()
     # Check _course.json — late_policy and other course-level settings
     course_path = COURSE_DIR / "_course.json"
     if course_path.exists() and (not target or target in ("_course", "_course.json")
@@ -4572,6 +4687,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         changed = [k for k in keys if now is not None and k in rec
                    and not _course_same(k, rec[k], now.get(k))]
         if keys:
+            _item_begins(str(course_path), "update course", run, pushed_course_level)
             print(f"  [Course] {course_path}")
         if not keys:
             if course_hash != stored_hash:  # nothing in it is sent: just record it
@@ -4660,6 +4776,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                       "this as modified until it applies)")
             _save_index(index)
 
+    _items_end()
     # Check syllabus separately — it's tracked under index["syllabus"], not index["files"]
     syllabus_meta = index.get("syllabus")
     if syllabus_meta and (not target or target == "syllabus"
@@ -4668,6 +4785,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         if syllabus_path.exists():
             current_hash = _file_hash(syllabus_path)
             if current_hash != syllabus_meta.get("hash"):
+                _item_begins(str(syllabus_path), "update syllabus", run, pushed_course_level)
                 print(f"  [Syllabus] {syllabus_path}")
             if current_hash != syllabus_meta.get("hash") and not _left_alone(
                     str(syllabus_path), "syllabus", syllabus_meta, overwrite, used, run):
@@ -4692,6 +4810,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     run["failed"].append(str(syllabus_path))
                 _save_index(index)
 
+    _items_end()
     # Module settings: prerequisites, requirements, sequential order (#956); then titles
     retitled = [e for e in index.get("modules") or [] if isinstance(e, dict)
                 and module_title_changed(e)
@@ -4706,11 +4825,15 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             continue
         if target and not _names(str(module_file(entry)), target):
             continue
+        _item_begins(str(module_file(entry)), "update module settings", run, pushed_course_level,
+                     read_back=True)
         if _push_module_settings(entry, overwrite, used, run, module_ctx):
             pushed_course_level.append(f"Module settings ({entry.get('title')})")
         _save_index(index)
     renamed = 0  # a module's new title, sent after every module's settings
     for entry in _rename_order(retitled, wants):
+        _item_begins(_special_id("Module title", str(module_file(entry))), "update module title",
+                     run, pushed_course_level, read_back=True)
         if _push_module_title(entry, overwrite, used, run, module_ctx):
             pushed_course_level.append(f"Module title ({entry.get('title')})")
             renamed += 1
@@ -4730,15 +4853,18 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             continue
         entry = next(m for m in files.values() if isinstance(m, dict)
                      and m.get("questions_path") == fp)
+        _item_begins(fp, "update quiz questions", run, pushed_course_level, read_back=True)
         if _push_quiz_questions(entry, overwrite, used, run):
             pushed_course_level.append(f"Quiz questions ({entry.get('title')})")
         _save_index(index)
     for fp in _banks_changed(index):  # a Classic question bank's file (#1002)
         if target and not _names(fp, target):
             continue
+        _item_begins(fp, "update question bank", run, pushed_course_level, read_back=True)
         if _send_bank(index, fp, overwrite, used, run):
             pushed_course_level.append(f"Question bank ({Path(fp).name})")
         _save_index(index)
+    _items_end()
     for rec in [m for m in (index.get("question_banks") or {}).values() if m.get(_HIDDEN_MARK)]:
         try:  # a quiz a bank update left unpublished (#1002)
             quiz_now = _get(f"/courses/{CANVAS_COURSE_ID}/quizzes/{rec[_HIDDEN_MARK].get('quiz_id')}")
@@ -4778,6 +4904,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         if current_hash != meta.get("hash") or sidecar_changed or meta.get("publish"):
             push_candidates[filepath_str] = (path, meta)
 
+    for fp, (_path, meta) in push_candidates.items():
+        _out.change(fp, _item_action(meta))
     if not push_candidates:
         if pushed_course_level or not (run["changed"] or run["not_checked"]
                                        or run["failed"] or run["unsure"]
@@ -4819,6 +4947,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     print(f"\nUpdating Canvas with {len(push_candidates)} changed file(s)...\n")
 
     pushed = 0
+    updated: list[str] = []
     not_done: list[str] = []
     unsure_files: list[str] = []
     no_answer_in_a_row = 0  # Canvas down: stop instead of waiting out every file (#445)
@@ -4830,9 +4959,13 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             not_done.extend(f for f, _ in items[i:])
             break
         item_type = meta.get("type")
+        _item_begins(filepath_str, _item_action(meta), run, updated, not_done, unsure_files)
         print(f"  [{item_type}] {filepath_str}")
         unsure_before = len(_UNSURE)
         no_answer = False
+        if item_type not in _VERSION_CHECKED:
+            _ITEM.clear()
+            _out.ended(filepath_str, _out.NOT_DONE, "only_in_canvas")
         if item_type in _VERSION_CHECKED:
             _SEEN["text"] = None
             status = _ok_to_send(filepath_str, item_type, meta, overwrite, used)
@@ -4907,6 +5040,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             _share_canvas_version(index, item_type, index["files"][filepath_str], before)
             print(f"    OK")
             pushed += 1
+            updated.append(filepath_str)
         else:
             if not no_answer and item_type in _VERSION_CHECKED:
                 # Part of a send may have landed (a quiz's dates refused after its
@@ -4925,6 +5059,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 print(f"    FAILED — hash not updated, will retry on the next update")
                 not_done.append(filepath_str)
 
+    _items_end()
     _save_index(index)
     left_alone = set(run["changed"]) | set(run["not_checked"]) | set(run["frame_only"])
     _log_push(summary, comment, [f for f in push_candidates if f not in left_alone],
@@ -5488,7 +5623,7 @@ def cmd_pull_file(pattern: str) -> None:
 # CLI
 # ---------------------------------------------------------------------------
 
-if __name__ == "__main__":
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="canvas_sync — local mirror of a Canvas course",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -5592,13 +5727,24 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
                         help="Skip individual files larger than this (e.g. 100mb, 1gb)")
     parser.add_argument("--max-total-size", metavar="SIZE",
                         help="Abort --pull-files if total scanned size exceeds this")
+    parser.add_argument("--json", action="store_true",
+                        help="With --status or --update: print the list or the result as JSON, for a "
+                             "program to read; the messages go to stderr")
     parser.add_argument("--allow-enrolled", action="store_true",
                         help="bypass the startup safety guard (allow writes to a "
                              "course flagged as enrolled or a Blueprint child)")
 
     args = parser.parse_args()
     note_old_flag()
-    _folders.check()  # #826: stop before anything if old and new folder names mix
+    if args.json and (args.status == (args.update is not None) or args.init or args.pull is not None
+                      or args.pull_reference or args.destination is not None or args.build or args.rebind
+                      or args.migrate_from or args.to or args.apply or args.upload or args.set_todo_dates
+                      or args.pull_banks or args.pull_files or args.find_file or args.pull_file):
+        parser.error("--json goes with one of --status or --update, and no other action")
+    _out.start(args.json)
+    _out.about(course_id=CANVAS_COURSE_ID)
+    with _out.refusing("folder_names_mixed"):
+        _folders.check()  # #826: stop before anything if old and new folder names mix
 
     if args.quiet:
         globals()["QUIET"] = True
@@ -5635,10 +5781,11 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
     # Startup safety guard (#27) — never block --build (local-only, no Canvas call).
     if not args.build:
         _write_mode = bool(args.update is not None) or bool(args.upload) or bool(args.set_todo_dates)
-        _course_guard(CANVAS_BASE_URL, _headers(), CANVAS_COURSE_ID,
-                      "write" if _write_mode else "read",
-                      allow_override=args.allow_enrolled,
-                      label="CANVAS_COURSE_ID")
+        with _out.refusing("course_refused"):
+            _course_guard(CANVAS_BASE_URL, _headers(), CANVAS_COURSE_ID,
+                          "write" if _write_mode else "read",
+                          allow_override=args.allow_enrolled,
+                          label="CANVAS_COURSE_ID")
 
     if args.init or args.pull == "":
         cmd_init(discard_local=args.discard_local)
@@ -5668,3 +5815,8 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
         cmd_pull_file(args.pull_file)
     else:
         parser.print_help()
+
+
+if __name__ == "__main__":
+    with _out.running("canvas_sync.py", _REASONS):
+        main()

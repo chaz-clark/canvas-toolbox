@@ -11,6 +11,7 @@ a new `version`. New codes and fields can be added, so ignore ones you don't kno
 |---|---|
 | `canvas_change_plan.py` | 2.44.8 (its own kinds: `plan_preview`, `plan_result`, `plan_refused`) |
 | `grader_push.py` | 2.46.1 |
+| `canvas_sync.py` with `--update` or `--status` | 2.46.2 |
 
 ## Fields
 
@@ -29,6 +30,9 @@ a new `version`. New codes and fields can be added, so ignore ones you don't kno
   - `warnings`: things to know about a change that is still sent, in the same form.
 - `notices`: things to know about the whole run, in the same form.
 
+If the run stops on a problem it didn't expect, such as a file that can't be read, the notice
+`stopped_early` is there: changes it hadn't reached may not be listed.
+
 If the options themselves are wrong, the tool prints its usual usage message and no JSON.
 
 ## Updating grades and comments (`grader_push.py`)
@@ -42,3 +46,15 @@ If the options themselves are wrong, the tool prints its usual usage message and
 - When a group shares one grade, only the member it was graded on is listed, with the notice
   `group_members`: Canvas gives the grade and comment to the others too.
 - Look for the notice `grades_hidden`: the grades are in Canvas, but students can't see them yet.
+
+## Updating Canvas from the course folder (`canvas_sync.py`)
+
+- `id` is the file's path in the course folder. A module's title is a change of its own, with
+  ` (title)` after the path. `before` and `expected` are always `null`.
+- With `--status` the kind is `change_preview`. Canvas isn't read for it (the notice
+  `canvas_not_read`), so an item can be `ready` here and still end `changed_in_canvas`.
+- With `--update`, only changed items are listed. An empty list means there was nothing to send,
+  unless the notice `stopped_early` is there.
+- `partly_landed` and `connection_dropped` are `unsure`: look in Canvas first.
+- Look for `needs_save`, as a reason or a warning (students get the new questions once the quiz is saved in Canvas) and
+  the notice `quiz_unpublished`.

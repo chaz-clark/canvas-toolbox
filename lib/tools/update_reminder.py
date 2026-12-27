@@ -81,7 +81,10 @@ def waiting() -> list[tuple[str, str, str]]:
     for fp, meta in pending["changed"]:
         kind = _KIND.get(meta.get("type", ""), "item")
         title = meta.get("title") or Path(fp).stem
-        items.append((fp, _fingerprint(fp), f'the {kind} "{title}"'))
+        now = _fingerprint(fp)
+        if meta.get("type") == "NewQuiz" and meta.get("settings_path"):  # its content file too
+            now += _fingerprint(meta["settings_path"])
+        items.append((fp, now, f'the {kind} "{title}"'))
     return items
 
 

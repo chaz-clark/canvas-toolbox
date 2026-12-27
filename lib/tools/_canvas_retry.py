@@ -186,7 +186,8 @@ def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
     repeatable = (method != "POST") if safe_to_repeat is None else safe_to_repeat
     sleep = sleep or time.sleep
     last = len(_WAITS)
-    writes = method not in ("GET", "HEAD", "OPTIONS")
+    # An export is a POST that changes nothing in the course
+    writes = method not in ("GET", "HEAD", "OPTIONS") and not str(url).endswith("/content_exports")
     maybe = False  # an unanswered try that may have reached Canvas
     for attempt in range(last + 1):
         try:
