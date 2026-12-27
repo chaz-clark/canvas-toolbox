@@ -38,9 +38,11 @@ SKILL_FOLDERS = ("skills", ".claude/skills", ".agents/skills")
 
 
 def take_out(copy: Path, skill: str) -> None:
-    """Take the skill out of the copy, with its line in AGENTS.md and any note in another skill
-    that sends the agent to it. The rules it rests on stay, and so do passing mentions in other
-    skills: an agent that follows one finds nothing there."""
+    """Take the skill out of the copy, with its line in AGENTS.md and every note and sentence that
+    names it in another skill, or an agent stops because a skill it was told to load is missing.
+    The rules it rests on stay."""
+    more = r"""(?:[^.!?\n]|\n(?!\s*\n|\s*[-*] )|[.!?](?!["')*]*\s))*"""
+    sentence = re.compile(rf"""(?<!\S)(?=\S){more}`{skill}`{more}[.!?]?["')*]*[ \n]?""")
     for top in (copy, copy / "canvas-toolbox"):
         for folder in SKILL_FOLDERS:
             place = top / folder / skill
@@ -51,6 +53,7 @@ def take_out(copy: Path, skill: str) -> None:
             for other in (top / folder).glob("*/SKILL.md"):
                 text = other.read_text(encoding="utf-8")
                 kept = re.sub(r"(?m)(?:^>.*\n)+", lambda m: "" if f"`{skill}`" in m.group() else m.group(), text)
+                kept = sentence.sub(lambda m: "\n" if m.group()[-1] == "\n" and m.string[m.start() - 1] != "\n" else "", kept)
                 if kept != text:
                     other.write_text(kept, encoding="utf-8")
         rules = top / "AGENTS.md"

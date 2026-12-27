@@ -30,7 +30,9 @@ def _copy(tmp_path, skill="planning-interview"):
             for name in (skill, "grading"):
                 (top / folder / name).mkdir(parents=True)
                 (top / folder / name / "SKILL.md").write_text(
-                    f"> The rules bind you.\n\n> Several changes? Load\n> the `{skill}` skill now.\n\nHow to grade.\n")
+                    f"> The rules bind you.\n\n> Several changes? Load\n> the `{skill}` skill now.\n\nHow to grade (v. 2.1).\n"
+                    f"Load the\n`{skill}` skill: it asks. Then preview.\n\n- **Ask**: say \"Now?\" and load `{skill}`.\n"
+                    f"- Keep `grades.md`.\n- **`{skill}`** asks\n  about cards.\n")
         (top / "AGENTS.md").write_bytes((ROOT / "AGENTS.md").read_bytes())
     return tmp_path
 
@@ -40,7 +42,9 @@ def test_without_the_skill_it_is_nowhere_and_every_other_skill_and_rule_stays(tm
     s.take_out(_copy(tmp_path, path.stem), path.stem)
     assert not list(tmp_path.rglob(f"{path.stem}/SKILL.md"))
     others = [p.read_text() for p in tmp_path.rglob("grading/SKILL.md")]
-    assert len(others) == 6 and set(others) == {"> The rules bind you.\n\n\nHow to grade.\n"}
+    assert len(others) == 6 and set(others) == {
+        "> The rules bind you.\n\n\nHow to grade (v. 2.1).\nThen preview.\n\n- **Ask**: say \"Now?\" "
+        "\n- Keep `grades.md`.\n"}
     before = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     for top in (tmp_path, tmp_path / "canvas-toolbox"):
         after = (top / "AGENTS.md").read_text(encoding="utf-8")
