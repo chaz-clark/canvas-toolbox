@@ -146,7 +146,7 @@ from _allow_rules import ensure_allow_rules, explain as explain_allow_rules
 from _update_ping import report_update, status_lines, version_of
 import _whats_new
 from glossary_map import ensure_glossary_map
-from cb_update import (CLAUDE_SHIM, install_claude_shim, migrate_local_only_file,
+from cb_update import (CLAUDE_SHIM, drop_builder_links, install_claude_shim, migrate_local_only_file,
                        plan_claude_shim, print_local_only_migration,
                        print_zone2_coverage)
 
@@ -1189,6 +1189,8 @@ def main() -> int:
         print("  (--approve / --approve-all are no longer needed: an update tells the "
               "instructor what's new instead of waiting for approval.)")
 
+    if args.apply:
+        drop_builder_links(clone)
     counts = apply_sync(clone, root, to_copy, to_delete, args.apply, previously_owned=old)
     verb = "wrote" if args.apply else "would write"
     print(f"{verb}: {counts['copied']} copied, {counts['deleted']} removed"

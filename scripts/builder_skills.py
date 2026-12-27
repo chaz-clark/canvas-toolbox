@@ -4,7 +4,8 @@
 They're kept in builder-skills/, where no AI tool looks, because a nested course folder
 holds a clone of this repo and Claude Code loads the skills of any subfolder it reads
 from. `--link` puts links to them in .claude/skills/ and .agents/skills/ of this clone;
-the links are gitignored, so a course folder's clone never has them.
+the links are gitignored, so a clone doesn't come with them, and setting up or updating a
+course folder takes any out of its copy of the toolkit.
 
 Each is an unchanged copy, with its licence, from the version in
 builder-skills/upstream.json. Don't edit one: `--check` (and the tests) fail. Send the
@@ -72,8 +73,8 @@ def problems(root: Path = ROOT) -> list[str]:
 
 def in_course_folder(root: Path) -> bool:
     sys.path.insert(0, str(ROOT / "lib" / "tools"))
-    from cb_init import course_folder_around
-    return course_folder_around(root)
+    from cb_init import COURSE_MARKERS
+    return root.name == ".canvas-toolbox" or any((root.parent / m).exists() for m in COURSE_MARKERS)
 
 
 def link(root: Path = ROOT) -> int:
@@ -81,17 +82,17 @@ def link(root: Path = ROOT) -> int:
         print("This copy of the toolkit is inside a course folder. The builder skills are for "
               "changing the toolkit itself, so they aren't linked here.")
         return 2
-    for runtime in RUNTIMES:
-        for name in names(root):
-            at = root / runtime / name
-            target = os.path.relpath(root / FOLDER / name, at.parent)
-            if at.is_symlink() and os.readlink(at) == target:
-                continue
-            if at.exists() or at.is_symlink():
-                print(f"{runtime}/{name} is already there and isn't this link: left alone.")
-                return 1
-            at.parent.mkdir(parents=True, exist_ok=True)
-            at.symlink_to(target, target_is_directory=True)
+    links = {root / runtime / name: os.path.relpath(root / FOLDER / name, root / runtime)
+             for runtime in RUNTIMES for name in names(root)}
+    new = {at: to for at, to in links.items() if not (at.is_symlink() and os.readlink(at) == to)}
+    taken = [at for at in new if at.exists() or at.is_symlink()]
+    if taken:
+        print("Nothing linked. Already there, and not one of these links: "
+              + ", ".join(at.relative_to(root).as_posix() for at in taken))
+        return 1
+    for at, to in new.items():
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.symlink_to(to, target_is_directory=True)
     print(f"{len(names(root))} builder skills linked for Claude Code and Codex.")
     return 0
 

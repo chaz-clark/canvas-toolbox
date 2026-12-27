@@ -30,7 +30,6 @@ def test_the_ten_skills_are_here_unchanged_with_a_pinned_version_and_licence():
 def repo(tmp_path):
     root = tmp_path / "work" / "toolkit"
     shutil.copytree(ROOT / b.FOLDER, root / b.FOLDER)
-    (tmp_path / "work" / "another-project").mkdir()       # so it isn't taken for a course folder
     return root
 
 
@@ -61,6 +60,7 @@ def test_linking_never_replaces_something_else(repo):
     mine = repo / ".claude" / "skills" / "retro"
     mine.mkdir(parents=True)
     assert b.link(repo) == 1 and not mine.is_symlink()
+    assert not (repo / ".agents").exists()                # and links nothing
 
 
 def test_linking_is_refused_in_a_course_folders_copy(tmp_path):
@@ -112,7 +112,7 @@ def toolkit(tmp_path_factory):
             (out / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / rel, out / rel)
     subprocess.run(["git", "init", "-q", "-b", "main", str(out)], check=True)
-    _git(out, "add", "-A")
+    _git(out, "add", "-Af")
     _git(out, "commit", "-qm", "toolkit")
     return out
 
@@ -142,19 +142,31 @@ def _never_offered(course: Path) -> None:
     assert "builder-skills" not in rules and "builder skill" not in rules.lower()
 
 
-def test_a_nested_course_folder_isnt_offered_them(tmp_path, toolkit):
+@pytest.fixture(params=[False, True], ids=["fresh", "linked before setup"])
+def linked(request):
+    return request.param
+
+
+def test_a_nested_course_folder_isnt_offered_them(tmp_path, toolkit, linked):
     course = tmp_path / "course"
     subprocess.run(["git", "init", "-q", str(course)], check=True)
     subprocess.run(["git", "clone", "-q", str(toolkit), str(course / "canvas-toolbox")], check=True)
+    if linked:
+        assert b.link(course / "canvas-toolbox") == 0 and set(NAMES) <= _offered(course)
     _run(course, course / "canvas-toolbox" / "lib" / "tools" / "cb_update.py", "--apply", "--no-token-check")
     _never_offered(course)
     assert (course / "canvas-toolbox" / b.FOLDER).is_dir()    # the files are there, not offered
 
 
-def test_a_flat_course_folder_isnt_offered_or_sent_them(tmp_path, toolkit):
+def test_a_flat_course_folder_isnt_offered_or_sent_them(tmp_path, toolkit, linked):
     course = tmp_path / "course"
     subprocess.run(["git", "init", "-q", str(course)], check=True)
     subprocess.run(["git", "clone", "-q", str(toolkit), str(course / ".canvas-toolbox")], check=True)
+    if linked:                                             # e.g. renamed from a linked clone
+        for runtime in b.RUNTIMES:
+            for n in NAMES:
+                (course / ".canvas-toolbox" / runtime / n).symlink_to(f"../../{b.FOLDER}/{n}")
+        assert set(NAMES) <= _offered(course)
     _run(course, course / ".canvas-toolbox" / "lib" / "tools" / "cb_flatten.py", "--apply")
     _never_offered(course)
     assert not (course / b.FOLDER).exists()

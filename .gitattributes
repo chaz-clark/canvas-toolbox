@@ -1,3 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# Unchanged copies, checked by hash: never a line-ending change (#1058)
+builder-skills/** -text
 *.cmd text eol=crlf
