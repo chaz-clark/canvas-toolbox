@@ -13,7 +13,7 @@ last_updated: 2026-11-22
 > "AI is great at tactical programming and terrible at strategic programming." The strategic part (what to build, where the seams go, how the design holds up) is the human's job.
 > — Matt Pocock, on NetworkChuck's "How to Actually Code with AI" (2026-11-20)
 
-This file condenses that video and Matt Pocock's public skills into the loop this toolkit follows. The skills are MIT-licensed. This repo carries the ones for each step but building as builder skills (see *How it runs in this repo*); the rest can be installed as a Claude Code plugin (`mattpocock-skills`), or as skills for Codex, Copilot, Gemini and other agents (see that repo's README). This file is the tool-agnostic summary. Use it whether or not the skills are installed.
+This file condenses that video and Matt Pocock's public skills into the loop this toolkit follows. The skills are MIT-licensed. This repo carries the ones for each step but building and the PR as builder skills (see *How it runs in this repo*); the rest can be installed as a Claude Code plugin (`mattpocock-skills`), or as skills for Codex, Copilot, Gemini and other agents (see that repo's README). This file is the tool-agnostic summary. Use it whether or not the skills are installed.
 
 **Source caveat:** written from the video's description and chapters plus the skills' own documentation, not a full transcript.
 
@@ -92,7 +92,7 @@ In the toolkit repo, the skills marked † are **builder skills**: they come wit
 
 | Step | Skill | What it serves here |
 |---|---|---|
-| 1. Align | `grilling` † (`grill-with-docs` in the plugin) | Nemawashi (P-002 Plan Before Acting). Settled terms go into `knowledge/glossary.md` in the same session. |
+| 1. Align | `grilling` † (`grill-with-docs` in the plugin) | Nemawashi (P-002 Plan Before Acting). Settled terms go into `knowledge/glossary.md` in the same session: `grilling` doesn't do that by itself, so add them. |
 | 2. Spec | `to-spec` † | A GitHub issue holding the user story and every decision already made, including what is out of scope. |
 | 3. Tickets | `to-tickets` † | Heijunka and small steps (P-005): tracer-bullet issues, each with its blockers, each fitting one fresh session. |
 | 4. Build | `tdd` (and `implement` for a whole ticket) | Jidoka: the failing test comes first, and a red test blocks progress. |

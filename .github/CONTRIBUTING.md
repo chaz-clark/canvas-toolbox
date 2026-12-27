@@ -102,6 +102,7 @@ They run automatically on every `git commit`:
 - **shellcheck** — `scripts/` and `bin/` shell scripts
 - **mypy-ratchet** — no new type errors in `lib/tools/`, the same check CI runs
   (`uv run python scripts/mypy_ratchet.py`)
+- **builder-skills** — every builder skill is still an unchanged copy
 
 To run them manually against the whole tree:
 
@@ -253,7 +254,8 @@ uv run python scripts/builder_skills.py --link
   `--refresh mattpocock/skills --ref <tag>` and read the diff before committing.
 - **Where they name a file this repo keeps elsewhere:** lessons (`knowledge/learned/`) go in
   `lib/agents/knowledge/learned/`, and `knowledge/behavioral-discipline.md` is
-  `knowledge/behavioral_discipline.md`.
+  `knowledge/behavioral_discipline.md`. A coding standard (`CODING_STANDARDS.md`) goes in this
+  file, or in a check when one can catch it.
 
 This is the setup Matt's skills read. Edit the files in `docs/agents/` directly; don't re-run
 `setup-matt-pocock-skills`, which would write a second copy of this block into AGENTS.md.
