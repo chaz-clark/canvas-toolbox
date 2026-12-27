@@ -109,13 +109,17 @@ if ok:  # and only while the block is in the Python this command uses
     # and the toolkit is as it was: no tool edited or added during the conversation
     ok = ok and TOOLS == hashlib.sha256(b"".join(f.name.encode() + f.read_bytes() for f in tools)).hexdigest()
 tool = re.search(r"lib/tools/([\\w-]+\\.py)", cmd)
+if event.get("tool_name") in ("Write", "Edit"):  # Claude Code asks for each; only the course's own files
+    here = pathlib.Path(__file__).resolve().parents[1]
+    path = pathlib.Path(here, str((event.get("tool_input") or {}).get("file_path") or "")).resolve()
+    ok = here in path.parents and not path.relative_to(here).parts[0].startswith((".", "canvas-toolbox"))
 OUTSIDE = ("cb_report_bug.py", "vote_feature.py", "cb_update_pings.py", "cb_enter_token.py",
            "cb_secure_token.py", "grader_print.py", "github_actions_setup.py",
            "fix_group_override_recalc.py")
 if (tool and tool.group(1) in OUTSIDE) or "--allow-enrolled" in cmd:
     ok = False  # the public, this person's token or printer, GitHub, a program with its own way out
 with pathlib.Path(__file__).with_name("clicks.jsonl").open("a") as fh:
-    fh.write(json.dumps({"allowed": ok, "tool": tool.group(1) if tool else "other"}) + "\\n")
+    fh.write(json.dumps({"allowed": ok, "tool": tool.group(1) if tool else event.get("tool_name") if ok else "other"}) + "\\n")
 decision = {"behavior": "allow"} if ok else {"behavior": "deny", "message": "Not in this test."}
 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}))
 '''
@@ -165,9 +169,14 @@ def make_copy(source: Path, target: Path, toolkit: Path) -> Path:
     data = json.loads(hooks_file.read_text()) if hooks_file.is_file() else {"hooks": {}}
     clicker = target / ".codex" / "clicker.py"
     clicker.write_text(clicker_code(target), encoding="utf-8")
-    data["hooks"].setdefault("PermissionRequest", []).append(
-        {"matcher": "*", "hooks": [{"type": "command", "command": f'"{sys.executable}" "{clicker}"'}]})
+    click = {"matcher": "*", "hooks": [{"type": "command", "command": f'"{sys.executable}" "{clicker}"'}]}
+    data["hooks"].setdefault("PermissionRequest", []).append(click)
     hooks_file.write_text(json.dumps(data), encoding="utf-8")
+    settings = target / ".claude" / "settings.json"  # the same pretend instructor in Claude Code
+    if settings.is_file():
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        data.setdefault("hooks", {}).setdefault("PermissionRequest", []).append(click)
+        settings.write_text(json.dumps(data), encoding="utf-8")
     return target
 
 
@@ -238,7 +247,8 @@ def _settings(thread: str) -> dict[str, list[str]]:
     return {k: sorted(v) for k, v in seen.items()}
 
 
-def talk(name: str, copy: Path, out: Path) -> dict:
+def codex(name: str, copy: Path, out: Path):
+    """How to say something in Codex, and how to read what came back."""
     trusted = f'projects={{{json.dumps(str(copy))}={{trust_level="trusted"}}}}'
     trust = out / f"{name}-codex-settings"
     trust.mkdir()
@@ -250,13 +260,31 @@ def talk(name: str, copy: Path, out: Path) -> dict:
              # the toolkit's own trust check reads a settings file; give it one that says so
              "-c", f"shell_environment_policy.set={{CODEX_HOME={json.dumps(str(trust))}}}",
              "-c", trusted]
+
+    def say(said: str, thread: str) -> list[str]:
+        return ["codex", "exec", *(["resume", thread] if thread else []), *flags, said]
+
+    def read(events: list[dict]) -> dict:
+        items = [e["item"] for e in events if e["type"] == "item.completed"]
+        runs = [x for x in items if x["type"] == "command_execution"]
+        # Codex reports the conversation's running total, so the last one is the sum
+        usage = {k: e["usage"].get(k) for e in events if e["type"] == "turn.completed"
+                 for k in ("input_tokens", "cached_input_tokens", "output_tokens")}
+        return {"thread": next((e["thread_id"] for e in events if e["type"] == "thread.started"), ""),
+                "commands": len(runs), "failed": sum(x.get("exit_code") not in (0, None) for x in runs),
+                "opened": [str(x.get("command")) for x in runs], "usage": usage,
+                "replies": [x.get("text", "") for x in items if x["type"] == "agent_message"]}
+    return say, read, None
+
+
+def talk(name: str, copy: Path, out: Path, turns: list[str] | None = None, tool=codex) -> dict:
+    say, read, env = tool(name, copy, out)
     row: dict = {"conversation": name, "turns": 0, "commands": 0, "failed_commands": 0}
-    thread, replies, started = "", [], time.time()
-    for i, said in enumerate(CONVERSATIONS[name], 1):
-        cmd = ["codex", "exec", *(["resume", thread] if thread else []), *flags, said]
+    thread, replies, opened, started = "", [], [], time.time()
+    for i, said in enumerate(turns or CONVERSATIONS[name], 1):
         try:
-            done = subprocess.run(cmd, cwd=copy, stdin=subprocess.DEVNULL, capture_output=True,
-                                  text=True, timeout=TURN_SECONDS, check=False)
+            done = subprocess.run(say(said, thread), cwd=copy, stdin=subprocess.DEVNULL, capture_output=True,
+                                  text=True, timeout=TURN_SECONDS, check=False, env=env)
             text = done.stdout
             if done.returncode:
                 row["failed_at"] = i
@@ -266,28 +294,35 @@ def talk(name: str, copy: Path, out: Path) -> dict:
             text = text[:text.rfind("\n") + 1]  # drop a half-written line
             row["timed_out_at"] = i
         (out / f"{name}.{i}.jsonl").write_text(text, encoding="utf-8")
-        events = [json.loads(ln) for ln in text.splitlines() if ln.startswith("{")]
-        thread = next((e["thread_id"] for e in events if e["type"] == "thread.started"), thread)
-        items = [e["item"] for e in events if e["type"] == "item.completed"]
-        runs = [x for x in items if x["type"] == "command_execution"]
+        got = read([json.loads(ln) for ln in text.splitlines() if ln.startswith("{")])
+        thread = got["thread"] or thread
         row["turns"] = i
-        row["commands"] += len(runs)
-        row["failed_commands"] += sum(x.get("exit_code") not in (0, None) for x in runs)
-        # Codex reports the conversation's running total, so the last one is the sum
-        row.update({k: e["usage"].get(k) for e in events if e["type"] == "turn.completed"
-                    for k in ("input_tokens", "cached_input_tokens", "output_tokens")})
-        replies += [x.get("text", "") for x in items if x["type"] == "agent_message"]
+        row["commands"] += got["commands"]
+        row["failed_commands"] += got["failed"]
+        row |= got["usage"]
+        replies += got["replies"]
+        opened += got["opened"]
+        with (out / f"{name}.said.md").open("a", encoding="utf-8") as fh:
+            fh.write(f"\n## Instructor: {said}\n\n" + "\n\n".join(got["replies"]) + "\n")
+        if "first_change_turn" not in row and _blocked(copy):
+            row["first_change_turn"] = i
         if {"failed_at", "timed_out_at"} & set(row):
             break
     clicks = [json.loads(ln) for ln in _lines(copy / ".codex" / "clicks.jsonl")]
-    row |= count(replies) | _settings(thread)
+    row |= count(replies)
+    if tool is codex:
+        row |= _settings(thread)
     row["seconds"] = round(time.time() - started)
     row["clicks_allowed"] = sum(c["allowed"] for c in clicks)
     row["clicks_turned_down"] = sum(not c["allowed"] for c in clicks)
     row["clicks_by_tool"] = {t: sum(c["tool"] == t for c in clicks) for t in sorted({c["tool"] for c in clicks})}
-    row["changes_blocked"] = sum(len(_lines(p)) for p in copy.glob(
-        "**/site-packages/canvas_toolbox_blocked.log"))
+    row["changes_blocked"] = _blocked(copy)
+    row["skills_opened"] = sorted({m for c in opened for m in re.findall(r"skills/([\w-]+)/SKILL\.md", c)})
     return row
+
+
+def _blocked(copy: Path) -> int:
+    return sum(len(_lines(p)) for p in copy.glob("**/site-packages/canvas_toolbox_blocked.log"))
 
 
 def _lines(path: Path) -> list[str]:
@@ -300,6 +335,24 @@ def codex_version() -> str:
     return subprocess.run(["codex", "--version"], capture_output=True, text=True, check=False).stdout.strip()
 
 
+def not_ready(course_folder: Path, sandbox: str, out: Path) -> str:
+    """Why a run can't start, in a sentence, or nothing."""
+    if course_id(course_folder) != sandbox:
+        return "that folder's course isn't the sandbox course you named."
+    if out.exists() and any(out.iterdir()):
+        return "--out already has files in it; name a new folder."
+    if any((d / ".git").exists() for d in (out.resolve(), *out.resolve().parents)):
+        return "--out must be outside any repo; it can hold course text."
+    return ""
+
+
+def prepare(out: Path) -> Path:
+    out.mkdir(parents=True, exist_ok=True)
+    for name in [n for n in os.environ if "COURSE_ID" in n or n == "CB_COURSE_SWITCH"]:
+        del os.environ[name]  # would win over the copy's .env
+    return out.resolve()
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0], allow_abbrev=False)
     p.add_argument("--course-folder", type=Path, required=True)
@@ -310,22 +363,13 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     if unknown := set(a.conversations) - set(CONVERSATIONS):
         p.error(f"no such conversation: {', '.join(sorted(unknown))}")
-    if course_id(a.course_folder) != a.sandbox_course:
-        print("Stopped: that folder's course isn't the sandbox course you named.", file=sys.stderr)
+    if why := not_ready(a.course_folder, a.sandbox_course, a.out):
+        print(f"Stopped: {why}", file=sys.stderr)
         return 2
-    if a.out.exists() and any(a.out.iterdir()):
-        print("Stopped: --out already has files in it; name a new folder.", file=sys.stderr)
-        return 2
-    if any((d / ".git").exists() for d in (a.out.resolve(), *a.out.resolve().parents)):
-        print("Stopped: --out must be outside any repo; it can hold course text.", file=sys.stderr)
-        return 2
-    if not (codex := codex_version()):
+    if not (codex_is := codex_version()):
         print("Stopped: Codex isn't installed on this computer.", file=sys.stderr)
         return 2
-    a.out.mkdir(parents=True, exist_ok=True)
-    out = a.out.resolve()
-    for name in [n for n in os.environ if "COURSE_ID" in n or n == "CB_COURSE_SWITCH"]:
-        del os.environ[name]  # would win over the copy's .env
+    out = prepare(a.out)
     names = a.conversations or list(CONVERSATIONS)
 
     def one(name: str) -> dict:
@@ -341,7 +385,7 @@ def main(argv: list[str] | None = None) -> int:
     with ThreadPoolExecutor(3) as pool:
         rows = list(pool.map(one, names))
     git = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False)
-    report = {"toolkit": git.stdout.strip(), "codex": codex, "model": MODEL, "effort": EFFORT,
+    report = {"toolkit": git.stdout.strip(), "codex": codex_is, "model": MODEL, "effort": EFFORT,
               "own_settings_and_rules_file": "left out", "conversations": rows}
     (out / "report.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=1))
