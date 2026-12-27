@@ -457,11 +457,41 @@ def test_grades_alone_a_test_grade_and_taking_back_comments_ask_too(extra, words
         assert ask_reason("Bash", {"command": f"{base} {verb}"}) is None
 
 
+def test_a_test_grade_prompt_names_the_comment_and_who_could_see_it():
+    base = "python lib/tools/grader_push.py --challenge-dir g --test-user 5 --assignment-id 5 --update"
+    assert "test comment" in ask_reason("Bash", {"command": base})
+    alone = ask_reason("Bash", {"command": base + " --grade-only"})
+    assert "comment" not in alone and "real student" in alone
+
+
 def test_comments_by_user_id_ask_as_comments_whatever_else_is_there():
     """grader_push takes --roster-csv first, so the prompt does too."""
     cmd = ("python lib/tools/grader_push.py --challenge-dir g --roster-csv n.csv --grade-only "
            "--assignment-id 5 --update")
     assert _grader_push_checkpoint(cmd) == "push"
+    assert ask_reason("Bash", {"command": cmd}).startswith("Send comments to")
+
+
+def test_each_command_in_a_chain_asks_in_its_own_words():
+    gp = "uv run python lib/tools/grader_push.py --challenge-dir g --assignment-id 5"
+    asked = ask_reason("Bash", {"command": f"{gp} --test-user 9 && {gp} --update --yes"})
+    assert asked.startswith("Send grades and comments")          # the first is a preview
+    asked = ask_reason("Bash", {"command": f"{gp} --retract --update; {gp} --grade-only --update"})
+    assert "Take back comments" in asked and "Send grades to" in asked
+    standing = "uv run python lib/tools/grader_standing.py --challenge-dir g --assignment-id 6 --update --yes"
+    alone = ask_reason("Bash", {"command": standing})
+    assert alone and ask_reason("Bash", {"command": f"{standing} && {gp} --grade-only"}) == alone
+    both = ask_reason("Bash", {"command": f"{standing} && {gp} --grade-only --update"})
+    assert alone in both and "Send grades to" in both
+
+
+@pytest.mark.parametrize("cmd", [
+    "F=--update; {gp} $F", "echo --update | xargs {gp}", "bash -c '{gp}; true --update'",
+    "for f in --update; do {gp} $f; done", "{gp} \\\n  --update && echo done",
+    "uv run python lib/tools/grader_standing.py --update; F=--update; {gp} $F"])
+def test_a_command_the_shell_builds_still_asks(cmd):
+    gp = "uv run python lib/tools/grader_push.py --challenge-dir g --assignment-id 5"
+    assert "Send grades and comments" in ask_reason("Bash", {"command": cmd.format(gp=gp)})
 
 
 def test_grades_alone_can_still_follow_their_confirm_in_one_turn():

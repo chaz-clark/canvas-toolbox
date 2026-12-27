@@ -110,18 +110,19 @@ data = {"quiz[due_at]": new_due, "quiz[lock_at]": None, "quiz[unlock_at]": None}
 
 ### L5 — Classic quiz `points_possible` may show 0 after question push
 
-**What Canvas does:** Pushing questions to a Classic Quiz via `POST /quizzes/:id/questions` causes Canvas to auto-calculate `points_possible` from the question sum — but the quiz object's `points_possible` field is NOT updated to reflect this. Gradebook shows 0 until a manual refresh in the UI.
+**What Canvas does:** adding questions with `POST /quizzes/:id/questions` doesn't show in the quiz's
+`points_possible` right away. While a new quiz is unpublished, `points_possible` and
+`question_count` stay empty. Publishing it fills both in, on the quiz and on its gradebook column,
+with nothing else sent (sandbox, 2026-12-27: questions worth 1, 1 and 2 gave 4 points).
 
-**Why it matters:** Auto-graded quizzes show as 0-point in the gradebook the moment students submit. Students see "0 / 0" on a multi-point quiz.
+**Why it matters:** empty points on an unpublished quiz aren't a failed update. On a quiz that was
+already published when its questions changed, check the points in Canvas before students submit:
+that case wasn't tested, and an earlier version of this lesson saw 0 in the gradebook.
 
-**How the toolkit handles it:** Explicit `PUT /quizzes/:id {"quiz": {"points_possible": N}}` after the question push.
+**How the toolkit handles it:** it doesn't send points for a quiz; Canvas works them out from the
+questions (L26).
 
-**Provenance:** `canvas_quiz_questions.py`.
-
-**Checked in a sandbox (2026-12-27):** while a new quiz is unpublished, its `points_possible` and
-`question_count` stay empty after questions are added. Publishing it filled both in, on the quiz and
-on its gradebook column, with nothing else sent: three questions worth 1, 1 and 2 gave 4 points. So
-empty points on an unpublished quiz aren't a failed update.
+**Provenance:** `canvas_quiz_questions.py`, `canvas_shell_create.py --publish`.
 
 ### L6 — Classic quizzes have two IDs
 

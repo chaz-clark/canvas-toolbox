@@ -1453,11 +1453,13 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
                 "from Canvas. Grades don't change.\n"
                 "Allow deletes them; Deny keeps them.")
     if kind == "test":
-        return (f"Send a test grade on {a} in {c}, to one user, to check that sending works.\n"
+        what = "" if re.search(r"--grade-only\b", cmd) else " and a test comment"
+        return (f"Send a test grade{what} on {a} in {c}, to one user, to check that sending "
+                "works. It's meant for Canvas's Test Student: a real student could see it right away.\n"
                 "Allow sends it; Deny sends nothing.")
     # the send (the update checkpoint)
     what = ("grades" if kind == "grades" else
-            "comments" if re.search(r"--comments-only\b", cmd) else "grades and comments")
+            "comments" if re.search(r"--(?:comments-only|roster-csv)\b", cmd) else "grades and comments")
     if re.search(r"--post(?![\w-])", cmd):
         when = "Students see them right away."
     elif re.search(r"--publish-now(?![\w-])", cmd):
@@ -1992,6 +1994,19 @@ def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     if tool_name != "Bash":
         return None
     cmd = tool_input.get("command", "") or ""
+    # Each command in a plain chain asks in its own words: one's flags don't describe
+    # another (#1074). Anything the shell could build a command from, or a chain where no
+    # piece asks, is read whole, as before, so this never turns an ask into none.
+    chain = cmd.replace("\\\n", " ")
+    pieces = _pieces(chain)
+    if (len(pieces) > 1 and _grader_push_checkpoint(chain)
+            and not re.search(r"[|<>()$`'\"]", chain)):
+        kinds = [(p, _grader_push_checkpoint(p)) for p in pieces]
+        asks = [_checkpoint_reason(kind, p) for p, kind in kinds if kind]
+        rest = " ; ".join(p for p, kind in kinds if not kind)
+        asks += [r for r in (canvas_write_ask(rest), outside_write_ask(rest)) if r]
+        if asks:
+            return "\n\n".join(dict.fromkeys(asks))
     kind = _grader_push_checkpoint(cmd)
     if kind:
         return _checkpoint_reason(kind, cmd)

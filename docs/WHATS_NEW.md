@@ -13,7 +13,7 @@ counted, not listed. The full record is CHANGELOG.md.
 -->
 
 ## 2.46.3
-- In Claude Code, three kinds of grade change now ask you first, as every other change to Canvas does: sending grades without comments, taking back comments already sent, and sending a test grade.
+- In Claude Code, three kinds of grade change now ask you first, as every other change to Canvas does: sending grades without comments, taking back comments already sent, and sending a test grade or test comment.
 
 ## 2.46.1
 - Plus 1 behind-the-scenes change.

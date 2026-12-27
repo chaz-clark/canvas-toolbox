@@ -2453,7 +2453,7 @@ def _main() -> int:
         return push_roster_comments(args, base, cid, headers, challenge, disclosure_kind)
 
     # --- one-shot Test Student validation ---
-    if args.test_user:
+    if args.test_user is not None:
         # The grade comes from the assignment's points in Canvas, never a fixed number.
         try:
             tmeta = fetch_assignment_lock_state(base, cid, headers, args.assignment_id)
