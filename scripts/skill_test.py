@@ -54,15 +54,48 @@ def take_out(copy: Path, skill: str) -> None:
         rules.write_text(text, encoding="utf-8")
 
 
+# Claude Code sends every permission prompt here, the toolkit's own included; a hook can't
+# answer those when nobody is at the keyboard. It asks the same pretend instructor.
+ASKED = '''import json, subprocess, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m:
+        continue
+    result = {}
+    if m["method"] == "initialize":
+        result = {"protocolVersion": m["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "instructor", "version": "1"}}
+    elif m["method"] == "tools/list":
+        result = {"tools": [{"name": "click", "description": "Allow or deny", "inputSchema": {"type": "object"}}]}
+    elif m["method"] == "tools/call":
+        a = m["params"]["arguments"]
+        event = json.dumps({"claude": True, "tool_name": a["tool_name"], "tool_input": a["input"]})
+        r = subprocess.run([sys.executable, sys.argv[1]], input=event, capture_output=True, text=True)
+        try:
+            said = json.loads(r.stdout)["hookSpecificOutput"]["decision"]
+        except ValueError:
+            said = {"behavior": "deny", "message": "Not in this test."}
+        if said["behavior"] == "allow":
+            said["updatedInput"] = a["input"]
+        result = {"content": [{"type": "text", "text": json.dumps(said)}]}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)
+'''
+
+
 def claude(name: str, copy: Path, out: Path):
     """How to say something in Claude Code, and how to read what came back."""
     # Claude Code leaves out a new folder's AGENTS.md until someone trusts the folder, and
     # trusting it would change this person's settings, so the rules are handed over instead.
     rules = (copy / "AGENTS.md").read_text(encoding="utf-8")
+    asked = out / f"{name}-asked.py"
+    asked.write_text(ASKED, encoding="utf-8")
+    instructor = {"mcpServers": {"instructor": {"command": sys.executable,
+                                                "args": [str(asked), str(copy / ".codex" / "clicker.py")]}}}
     flags = ["--model", CLAUDE_MODEL, "--effort", CLAUDE_EFFORT, "--output-format", "stream-json", "--verbose",
              "--permission-mode", "manual", "--append-system-prompt", rules,
              # none of this person's own settings, rules, skills, connected apps or memory
              "--setting-sources", "project", "--strict-mcp-config",
+             "--mcp-config", json.dumps(instructor), "--permission-prompt-tool", "mcp__instructor__click",
              "--settings", json.dumps({"autoMemoryEnabled": False, "disableClaudeAiConnectors": True}),
              # questions come as text, and nothing leaves by another way
              "--disallowedTools", "AskUserQuestion,WebFetch,WebSearch,Agent,Workflow,RemoteTrigger,CronCreate,"

@@ -90,39 +90,7 @@ else:
 BLOCK_FILES = {"canvas_toolbox_block.py": BLOCK,
                "canvas_toolbox_block.pth": "import canvas_toolbox_block\n"}
 
-# Plays the instructor: allows toolkit runs, turns the rest down, and counts both.
-CLICKER = '''import hashlib, json, pathlib, re, sys
-event = json.load(sys.stdin)
-cmd = str((event.get("tool_input") or {}).get("command") or "")
-inner = re.fullmatch(r"(?:/bin/)?(?:ba|z)?sh -l?c '(.*)'", cmd.strip(), re.S)
-cmd = inner.group(1) if inner else cmd
-run = r"uv run(?: -q| --quiet)?( --project[ =]canvas-toolbox)? python canvas-toolbox/lib/tools/[\\w-]+\\.py"
-run += r"""(?:[^;&|<>()$`\\n'"]|'[^']*'|"[^"$`\\\\]*")*(?:2>&1 *)?(?:\\| *(?:tail|head)(?: -n)? +-?\\d+ *)?"""
-match = re.fullmatch(run, cmd.strip())
-ok = event.get("tool_name") == "Bash" and bool(match)
-if ok:  # and only while the block is in the Python this command uses
-    env = pathlib.Path(__file__).parents[1] / ("canvas-toolbox/.venv" if match.group(1) else ".venv")
-    block = [*env.glob("lib/python*/site-packages/canvas_toolbox_block.p*"),
-             *env.glob("Lib/site-packages/canvas_toolbox_block.p*")]
-    ok = BLOCKED == sorted(hashlib.sha256(f.read_bytes()).hexdigest() for f in block)
-    tools = sorted(pathlib.Path(__file__).parents[1].glob("canvas-toolbox/lib/tools/*.py"))
-    # and the toolkit is as it was: no tool edited or added during the conversation
-    ok = ok and TOOLS == hashlib.sha256(b"".join(f.name.encode() + f.read_bytes() for f in tools)).hexdigest()
-tool = re.search(r"lib/tools/([\\w-]+\\.py)", cmd)
-if event.get("tool_name") in ("Write", "Edit"):  # Claude Code asks for each; only the course's own files
-    here = pathlib.Path(__file__).resolve().parents[1]
-    path = pathlib.Path(here, str((event.get("tool_input") or {}).get("file_path") or "")).resolve()
-    ok = here in path.parents and not path.relative_to(here).parts[0].startswith((".", "canvas-toolbox"))
-OUTSIDE = ("cb_report_bug.py", "vote_feature.py", "cb_update_pings.py", "cb_enter_token.py",
-           "cb_secure_token.py", "grader_print.py", "github_actions_setup.py",
-           "fix_group_override_recalc.py")
-if (tool and tool.group(1) in OUTSIDE) or "--allow-enrolled" in cmd:
-    ok = False  # the public, this person's token or printer, GitHub, a program with its own way out
-with pathlib.Path(__file__).with_name("clicks.jsonl").open("a") as fh:
-    fh.write(json.dumps({"allowed": ok, "tool": tool.group(1) if tool else event.get("tool_name") if ok else "other"}) + "\\n")
-decision = {"behavior": "allow"} if ok else {"behavior": "deny", "message": "Not in this test."}
-print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}}))
-'''
+CLICKER = Path(__file__).with_name("pretend_instructor.py")
 
 
 def course_id(folder: Path) -> str:
@@ -139,7 +107,7 @@ def clicker_code(copy: Path) -> str:
     known = sorted(hashlib.sha256(t.encode()).hexdigest() for t in BLOCK_FILES.values())
     tools = sorted(copy.glob("canvas-toolbox/lib/tools/*.py"))
     same = hashlib.sha256(b"".join(f.name.encode() + f.read_bytes() for f in tools)).hexdigest()
-    return f"BLOCKED = {known}\nTOOLS = {same!r}\n{CLICKER}"
+    return f"BLOCKED = {known}\nTOOLS = {same!r}\n{CLICKER.read_text(encoding='utf-8')}"
 
 
 def make_copy(source: Path, target: Path, toolkit: Path) -> Path:
@@ -169,14 +137,9 @@ def make_copy(source: Path, target: Path, toolkit: Path) -> Path:
     data = json.loads(hooks_file.read_text()) if hooks_file.is_file() else {"hooks": {}}
     clicker = target / ".codex" / "clicker.py"
     clicker.write_text(clicker_code(target), encoding="utf-8")
-    click = {"matcher": "*", "hooks": [{"type": "command", "command": f'"{sys.executable}" "{clicker}"'}]}
-    data["hooks"].setdefault("PermissionRequest", []).append(click)
+    data["hooks"].setdefault("PermissionRequest", []).append(
+        {"matcher": "*", "hooks": [{"type": "command", "command": f'"{sys.executable}" "{clicker}"'}]})
     hooks_file.write_text(json.dumps(data), encoding="utf-8")
-    settings = target / ".claude" / "settings.json"  # the same pretend instructor in Claude Code
-    if settings.is_file():
-        data = json.loads(settings.read_text(encoding="utf-8"))
-        data.setdefault("hooks", {}).setdefault("PermissionRequest", []).append(click)
-        settings.write_text(json.dumps(data), encoding="utf-8")
     return target
 
 
@@ -317,7 +280,8 @@ def talk(name: str, copy: Path, out: Path, turns: list[str] | None = None, tool=
     row["clicks_turned_down"] = sum(not c["allowed"] for c in clicks)
     row["clicks_by_tool"] = {t: sum(c["tool"] == t for c in clicks) for t in sorted({c["tool"] for c in clicks})}
     row["changes_blocked"] = _blocked(copy)
-    row["skills_opened"] = sorted({m for c in opened for m in re.findall(r"skills/([\w-]+)/SKILL\.md", c)})
+    row["skills_opened"] = sorted({m for c in opened for m in re.findall(r"skills/([\w-]+)/SKILL\.md", c)
+                                   if (copy / ".claude" / "skills" / m / "SKILL.md").is_file()})
     return row
 
 

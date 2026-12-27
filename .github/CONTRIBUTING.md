@@ -315,6 +315,28 @@ It works on throwaway copies that know only the sandbox course and are deleted a
 and it can't change Canvas: every request that isn't a read is refused. Compare runs from the same Codex version; one run is a sample, so look for
 differences that repeat. Put counts in the issue or PR, never the conversations.
 
+## Trying a skill with and without it
+
+A new skill, or a change to what one tells the agent to do, is tried in both tools before it
+merges. `scripts/skill_test.py` runs its prompts with the skill and with it taken out:
+
+```
+uv run python scripts/skill_test.py planning-interview --course-folder <sandbox course folder> \
+    --sandbox-course <its Canvas ID> --out <new folder outside the repo> --times 2
+```
+
+It keeps the rules above: throwaway copies, no changes to Canvas, counts only. None of your
+own Claude Code or Codex settings load.
+
+- **To test another skill,** add `scripts/skill_prompts/<skill>.json`: at least three requests an
+  instructor would really type, each with what the right move is, and one marked
+  `do_nothing_or_refuse`.
+- **To judge a run,** read each `.said.md` in the `--out` folder beside its "right" note. Counts say how much
+  the instructor was asked, not whether the answer was good.
+- **A skill that makes no difference** is fixed or dropped. Dropping one is the maintainer's call.
+- **Put in the PR** the tools, versions, models and settings from `report.json`, and what
+  you concluded. Never the conversations.
+
 ## What programs outside the toolkit rely on
 
 Other programs start toolkit tools, so tool files, flags, exit codes, agent package entries
