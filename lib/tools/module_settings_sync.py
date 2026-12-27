@@ -173,12 +173,25 @@ def _answered(ident: str, *status: int) -> None:
                     (_out.UNSURE, "partly_landed" if any(refused) else "not_confirmed"))
 
 
-def _remade(result) -> None:
-    """--json: after renames the plan is made again from Canvas, and that one is sent."""
-    if _out.active():
-        for ident, one in _changes(dict(result, renames=[])).items():
-            if not one.get("reason"):
-                _out.revise(ident, one["action"], one["before"], one["expected"])
+def _only_shown(result, shown: dict[str, dict]) -> dict:
+    """After renames the plan is made again from Canvas. Only what was in the list the
+    instructor saw is sent (#1078); the rest shows in the check at the end."""
+    now = _changes(dict(result, renames=[]))
+    ok = {i for i, one in now.items() if i in shown and one["expected"] == shown[i]["expected"]}
+    if set(now) - ok:
+        print(f"{len(set(now) - ok)} change(s) weren't in the list above: a module was changed in "
+              "Canvas in the meantime. They aren't sent.")
+    for ident in set(shown) - set(now):
+        if not ident.endswith("/title") and not shown[ident].get("reason"):
+            _ENDS[ident] = (_out.DONE, "already_in_canvas")  # someone else made it
+    plan = []
+    for p in result["plan"]:
+        mid = p["module"]["id"]
+        changed, *rest = p["prereq"]
+        plan.append(dict(p, prereq=(changed and _ident(mid, "prerequisites") in ok, *rest),
+                         req_count=p["req_count"] and _ident(mid, "requirement-mode") in ok,
+                         items=[a for a in p["items"] if _ident(mid, f"item-{a['item_id']}") in ok]))
+    return dict(result, plan=plan)
 
 
 def _settle(verify) -> None:
@@ -189,6 +202,8 @@ def _settle(verify) -> None:
         module, _, what = ident.partition("/")
         items = there.get(int(module.removeprefix("module-")))
         item = re.match(r"item-(\d+)", what)
+        if code == "already_in_canvas" and ident not in left:
+            continue
         if items is None or (item and int(item[1]) not in items):
             _ENDS[ident] = (_out.UNSURE, "module_not_found")
         elif ident in left:
@@ -506,12 +521,13 @@ def apply_plan(result):
 
     if result["renames"]:
         print("Renaming target assignments to match blueprint titles...")
+        shown = _changes(result)
         failed += apply_renames(result["renames"], cid)
         # Re-fetch: renamed items now title-match, so they drop out of the
         # removal plan and correctly keep must_submit.
         result = build_plan(result["policy"], result["target"],
                             result["prefix"], result["rename_match"])
-        _remade(result)
+        result = _only_shown(result, shown)
 
     for p in result["plan"]:
         m = p["module"]
@@ -814,10 +830,11 @@ def main():
         return
     failed = 0
     if result["renames"]:  # item titles change directly in Canvas
+        shown = _changes(result)
         print("Renaming target assignments to match blueprint titles (directly in Canvas)...")
         failed += apply_renames(result["renames"], target)
         result = build_plan(result["policy"], target, result["prefix"], result["rename_match"])
-        _remade(result)
+        result = _only_shown(result, shown)
     apply_through_course_folder(result, root, args.allow_enrolled)
     print("\n" + "=" * 72)
     print("Checking Canvas...")
