@@ -65,7 +65,7 @@ If the options themselves are wrong, the tool prints its usual usage message and
 ## Module settings (`module_settings_sync.py`)
 
 - `id` is made of Canvas's own IDs: `module-26/prerequisites`, `module-26/requirement-mode`,
-  `module-26/item-50` for an item's completion requirement and `module-26/item-50/title` for a
+  `module-26/item-50` for an item's requirement and `module-26/item-50/title` for a
   renamed item.
 - `before` and `expected` are the module titles, the requirement (such as `must_submit`) or the
   title. `null` means none.

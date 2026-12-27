@@ -79,6 +79,30 @@ def test_when_the_pairings_cant_be_read_back_nothing_is_called_done(run):
     assert code == 1 and _ended(data) == [("unsure", "not_confirmed")] * 6
 
 
+def test_a_server_error_isnt_a_refusal(run):
+    canvas = _Canvas()
+    real, reads = canvas.post, canvas.get_all
+
+    def lands(endpoint, form):
+        real(endpoint, form)
+        return False, "HTTP 500"
+    canvas.post = lands
+    canvas.get_all = lambda ep, p=None: None if canvas.posts and ep.endswith("/peer_reviews") else reads(ep, p)
+    assert set(_ended(run("--apply", "--json", canvas=canvas)[1])) == {("unsure", "connection_dropped")}
+    canvas = _Canvas(readback=False)
+    canvas.post = lambda *a: (False, "HTTP 500")
+    assert set(_ended(run("--apply", "--json", canvas=canvas)[1])) == {("not_done", "not_in_canvas")}
+
+
+def test_naming_some_students_only_says_what_is_true_of_them(run):
+    canvas = _Canvas()
+    run("--apply", "--json", canvas=canvas)
+    data = run("--json", "--only-user-ids", str(_IDS[0]), canvas=canvas)[1]
+    assert (data["changes"], data["notices"]) == ([], [])      # every pair is in the group
+    data = run("--json", "--only-user-ids", "999", canvas=canvas)[1]
+    assert [n["code"] for n in data["notices"]] == ["selected_not_in_groups"]
+
+
 def test_a_run_stopped_by_hand_never_says_a_sent_pairing_wasnt_tried(run):
     canvas = _Canvas()
     real = canvas.post
