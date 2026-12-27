@@ -5074,6 +5074,7 @@
     "--course-id",
     "--group-set-id",
     "--include-unsubmitted",
+    "--json",
     "--list-group-sets",
     "--only-user-ids",
     "--target",

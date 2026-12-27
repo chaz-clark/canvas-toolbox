@@ -205,6 +205,7 @@ peer_review_assign.py --assignment-id
 peer_review_assign.py --course-id
 peer_review_assign.py --group-set-id
 peer_review_assign.py --include-unsubmitted
+peer_review_assign.py --json
 peer_review_assign.py --list-group-sets
 peer_review_assign.py --only-user-ids
 peer_review_assign.py --target

@@ -53,7 +53,9 @@ class _Run:
             code = one["reason"]
             if kind == "change_result":
                 result = one["result"]
-                if result is None and ident == self.current:  # stopped while sending it
+                if result is None and one["so_far"]:
+                    result, code = one["so_far"]
+                elif result is None and ident == self.current:  # stopped while sending it
                     result, code = ((NOT_DONE, "stopped_before_sending") if self.unsent
                                     else (UNSURE, "no_report"))
                 elif result is None:
@@ -132,7 +134,7 @@ def change(ident: str, action: str, *, before: str | None = None, expected: str 
             number += 1
             ident = f"{base}-{number}"
         _run.changes[ident] = {"id": ident, "action": action, "before": before, "expected": expected,
-                               "reason": reason, "result": None, "warnings": []}
+                               "reason": reason, "result": None, "so_far": None, "warnings": []}
     return ident
 
 
@@ -188,6 +190,14 @@ def applying() -> None:
 def sending(ident: str) -> None:
     if _run:
         _run.current, _run.sent_before = ident, _sent()
+
+
+def so_far(ident: str, result: str, reason: str | None = None) -> None:
+    """How a change ended as far as is known, until Canvas is read again: what is said if
+    the run stops before `ended`."""
+    if _run and ident in _run.changes:
+        _run.changes[ident]["so_far"] = (result, reason)
+        _run.current = None
 
 
 def ended(ident: str, result: str, reason: str | None = None) -> None:

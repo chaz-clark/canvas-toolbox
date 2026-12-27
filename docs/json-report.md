@@ -13,6 +13,7 @@ a new `version`. New codes and fields can be added, so ignore ones you don't kno
 | `grader_push.py` | 2.46.1 |
 | `canvas_sync.py` with `--update` or `--status` | 2.46.2 |
 | `module_settings_sync.py` | 2.46.4 |
+| `peer_review_assign.py` | 2.46.5 |
 
 ## Fields
 
@@ -70,3 +71,10 @@ If the options themselves are wrong, the tool prints its usual usage message and
 - `done` means Canvas was read afterwards and has it.
 - `canvas_only` is never sent: someone has to change it in Canvas. The exit code can still be 0.
 - With the notice `refresh_afterwards`, refresh the course from Canvas before editing the course folder.
+
+## Pairing peer reviewers (`peer_review_assign.py`)
+
+- `id` is two Canvas user IDs: `111-reviews-222`. There is never a name. `before` and `expected` are `null`.
+- Pairs already in Canvas aren't listed. Running it again adds only what's missing.
+- `done` means Canvas was read afterwards and has the pairing.
+- `--list-group-sets` has no JSON.
