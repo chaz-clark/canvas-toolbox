@@ -139,6 +139,7 @@ except ImportError:
         pass  # No-op if _env_loader not available
 
 import _change_result as _result  # tells a plan how this change ended (#1055)
+import _json_report as _out  # --json (#1057)
 import _canvas_retry as _cr  # retry a busy Canvas or a dropped connection
 import _folders
 import canvas_course_guard as guard
@@ -158,6 +159,35 @@ if _raw_url and not _raw_url.startswith("http"):
 CANVAS_BASE_URL = _raw_url
 
 _TIMEOUT = 20
+_REASONS = {  # --json: what each code means, in plain words
+    "already_exists": "Canvas already has an item with that title. It was left as it is, and wasn't compared with this one.",
+    "already_in_module": "The item is already in this module.",
+    "module_unreadable": "Canvas didn't give this module's items, so nothing was added to it.",
+    # notices: about the whole run
+    "not_in_a_module": "The item isn't put in a module, so refreshing the course folder won't bring it in until it is.",
+    "refresh_afterwards": "Refresh the course from Canvas afterwards, so the course folder has this.",
+    # why nothing was sent
+    "settings_missing": "The Canvas address, token or course isn't set up in this folder.",
+    "options_unclear": "The options don't name one thing to do, or leave something out. The messages say what.",
+    "draft_unusable": "The file describing the new item can't be used. The messages say why.",
+    "course_refused": "The course check refused this course.",
+    "refresh_first": "The course folder doesn't match Canvas for this item. Refresh it from Canvas first.",
+    "unsent_changes": "The course folder has changes to this item that Canvas doesn't have yet, and publishing would show students those too.",
+}
+
+
+def _in_module(module_id: str) -> str:
+    return f"module-{module_id}"
+
+
+def _unlanded(before: dict[str, int]) -> tuple[str, str]:
+    """--json: how a change that didn't succeed ended, from what reached Canvas since."""
+    new = {k: _cr.WRITES[k] - before[k] for k in before}
+    if new["landed"]:
+        return _out.UNSURE, "partly_landed"
+    if new["unsure"]:
+        return _out.UNSURE, "connection_dropped"
+    return _out.NOT_DONE, "canvas_busy" if new["busy"] else "canvas_refused"
 _VALID_GRADING_TYPES = {"pass_fail", "percent", "letter_grade", "gpa_scale", "points", "not_graded"}
 _VALID_QUIZ_TYPES = {"practice_quiz", "assignment", "graded_survey", "survey"}
 _VALID_SCORING_POLICIES = {"keep_highest", "keep_latest", "keep_average"}
@@ -706,7 +736,13 @@ def place_in_modules(course_id: str, kind: str, content_id, title: str,
     every module succeeded (added or already there)."""
     all_ok = True
     for module_id in module_ids:
+        change, before = _in_module(module_id), dict(_cr.WRITES)
+        _out.sending(change)
         status, err = add_to_module(course_id, module_id, kind, content_id, title)
+        _out.ended(change, *((_out.DONE, None) if status == "added" else
+                             (_out.DONE, "already_in_module") if status == "already_in_module" else
+                             (_out.NOT_DONE, "module_unreadable") if status == "not_tried" else
+                             _unlanded(before)))
         if status == "added":
             print(f"  ✓ added to module {module_id}")
         elif status == "already_in_module":
@@ -762,24 +798,33 @@ def main() -> int:
                     help="Write to Canvas. Without this the run is a dry run.")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="Proceed even if the course has enrolled students")
+    ap.add_argument("--json", action="store_true",
+                    help="Print the preview, the result or the refusal as JSON, for a program "
+                         "to read; the messages go to stderr.")
     args = ap.parse_args()
+    _out.start(args.json)
 
     if not CANVAS_API_TOKEN or not CANVAS_BASE_URL:
+        _out.refuse("settings_missing")
         print("ERROR: CANVAS_API_TOKEN and CANVAS_BASE_URL must be set.")
         return 2
     course_id = (args.course_id or os.environ.get(args.target, "")).strip()
     if not course_id:
+        _out.refuse("settings_missing")
         source = "--course-id" if args.course_id else f"${args.target}"
         print(f"ERROR: course ID not found via {source}.")
         print("       Set the env var, or pass --course-id <id> directly.")
         return 2
 
+    _out.about(course_id=course_id)
     modes = [m for m in ("draft", "place", "publish") if getattr(args, m)]
     if len(modes) > 1:
+        _out.refuse("options_unclear")
         print("ERROR: --draft (create), --place (place an existing item) and --publish "
               "(publish an existing item) are mutually exclusive.")
         return 2
     if not modes:
+        _out.refuse("options_unclear")
         print("ERROR: one of --draft, --place or --publish is required.")
         return 2
 
@@ -795,6 +840,7 @@ def main() -> int:
                            module_ids=args.module_id, apply=args.apply,
                            allow_enrolled=args.allow_enrolled)
     except ReadFailed as e:
+        _out.refuse("canvas_unreachable")
         # #839: every title lookup comes before the run's first change.
         print(f"\nStopped before changing anything: {e}, so the run can't tell what's "
               "already there. Safe to run again once Canvas answers.")
@@ -804,9 +850,11 @@ def main() -> int:
 def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list[str],
                apply: bool, allow_enrolled: bool) -> int:
     if not title or not title.strip():
+        _out.refuse("options_unclear")
         print("ERROR: --place requires --title (the exact title of the existing item).")
         return 2
     if not module_ids:
+        _out.refuse("options_unclear")
         print("ERROR: --place requires at least one --module-id.")
         return 2
     module_ids = list(dict.fromkeys(module_ids))  # a module named twice is placed once
@@ -816,16 +864,19 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
     for module_id in module_ids:
         print(f"  module:          {module_id}")
 
-    guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                  mode="write" if apply else "read",
-                  allow_override=allow_enrolled, label="shell-create target")
+    with _out.refusing("course_refused"):
+        guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
+                      mode="write" if apply else "read",
+                      allow_override=allow_enrolled, label="shell-create target")
 
     id_field = _KIND_ID_FIELD.get(kind, "id")
     matches = find_all_by_title(course_id, kind, title)
     if not matches:
+        _out.refuse("item_not_found")
         print(f"\nERROR: no existing {kind} titled {title!r} found in course {course_id}.")
         return 1
     if len(matches) > 1:
+        _out.refuse("item_not_found")
         # #838: placing changes what students see in a module, so a title two items
         # share stops the run, as --publish does, instead of picking the first.
         print(f"\nStopped: {len(matches)} {_plural(kind)} are titled {title!r} "
@@ -839,6 +890,9 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
     if not apply:
         return _preview_placement(course_id, kind, ident, module_ids)
 
+    _placing(module_ids)
+    _out.notice("refresh_afterwards")
+    _out.applying()
     ok = place_in_modules(course_id, kind, ident, title, module_ids)
     if not ok:
         return 1
@@ -847,12 +901,18 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
     return 0
 
 
+def _placing(module_ids: list[str]) -> None:
+    for module_id in module_ids:
+        _out.change(_in_module(module_id), "add to module")
+
+
 def _preview_placement(course_id: str, kind: str, content_id, module_ids: list[str]) -> int:
     """The preview of --place: for each module, whether --apply would add the item or
     it's already there, by the same check --apply uses (#838). Run again after
     --apply, it shows what landed. 0 when every module was checked; 3 when one couldn't
     be, so the preview isn't complete (nothing is changed either way)."""
     print()
+    _out.preview_ready()
     to_add, unchecked = 0, []
     for module_id in module_ids:
         try:
@@ -860,7 +920,9 @@ def _preview_placement(course_id: str, kind: str, content_id, module_ids: list[s
         except ReadFailed as e:  # a preview: nothing has changed, so report and go on
             print(f"  ? couldn't check module {module_id}: {e}")
             unchecked.append(module_id)
+            _out.change(_in_module(module_id), "add to module", reason="module_unreadable")
             continue
+        _out.change(_in_module(module_id), "add to module", reason="already_in_module" if there else None)
         if there:
             print(f"  already in module {module_id}")
         else:
@@ -1031,7 +1093,7 @@ def send_through_course_folder(root: Path, kind: str, files: list[str],
             if allow_enrolled:
                 cmd.append("--allow-enrolled")
             sys.stdout.flush()  # its output after ours, in order
-            subprocess.run(cmd, cwd=root, check=False)
+            subprocess.run(cmd, cwd=root, check=False, **_out.child_output())
         back = read_back()
         published = back.get("published") is True if isinstance(back, dict) else None
     finally:
@@ -1059,20 +1121,24 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
     """Publish one existing item, matched by exact title. It is never sent twice in a
     run: whatever Canvas answers, reading it back decides Done / Not done / Unsure."""
     if not title or not title.strip():
+        _out.refuse("options_unclear")
         print("ERROR: --publish requires --title (the exact title of the existing item).")
         return 2
 
     print(f"Publish existing {kind}: {title}"
           f"   ({'MAKING THE CHANGE' if apply else 'PREVIEW — add --apply to make the change'})")
 
-    guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                  mode="write" if apply else "read",
-                  allow_override=allow_enrolled, label="shell-create target")
+    with _out.refusing("course_refused"):
+        guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
+                      mode="write" if apply else "read",
+                      allow_override=allow_enrolled, label="shell-create target")
 
     id_field = _KIND_ID_FIELD.get(kind, "id")
     matches = find_all_by_title(course_id, kind, title)
     if _result.looking():
         _result.saw({"quiz": _look_unpublished(course_id, kind, matches)})
+    if len(matches) != 1:
+        _out.refuse("item_not_found")
     if not matches:
         hint = (" A New Quiz is listed as an assignment: try --publish assignment."
                 if kind == "quiz" else "")
@@ -1085,7 +1151,13 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
         return 1
     existing = matches[0]
     ident = existing[id_field]
-    if existing.get("published"):
+    published_now = bool(existing.get("published"))
+    _out.about(item_id=str(ident))
+    _out.change("publish", f"publish {kind}", before="published" if published_now else "unpublished",
+                expected="published", reason="already_in_canvas" if published_now and not apply else None)
+    if published_now:
+        _out.applying() if apply else _out.preview_ready()
+        _out.ended("publish", _out.DONE, "already_in_canvas")
         print(f"\n  This {kind} ({id_field} {ident}) is already published. Nothing to do.")
         _result.say(_result.DONE, "already_in_canvas")
         return 0
@@ -1121,9 +1193,11 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
             json.loads((root / f).read_text(encoding="utf-8")).get("published") is True)
             and f not in waiting] if not problem else []
         if problem:
+            _out.refuse("refresh_first")
             print(f"\n  Stopped: {problem} Nothing was published.")
             return 1
         if waiting:
+            _out.refuse("unsent_changes")
             print(f"\n  Stopped: the course folder has changes to this {kind} that Canvas "
                   "doesn't have yet, and publishing would show students those too, not "
                   "just what you checked in Canvas. Update Canvas with them first (or "
@@ -1134,6 +1208,7 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
             return 1
         if stale and not any(kind != "page" and _marked_only(root / f, _index(root)["files"][f])
                              for f in stale):
+            _out.refuse("refresh_first")
             print(f"\n  Stopped: the course folder says this {kind} is published, but "
                   "Canvas says it isn't, so it was unpublished in Canvas since the last "
                   "refresh. Refresh it from Canvas, then publish. Nothing was published.")
@@ -1146,13 +1221,19 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
         print(f"  It's published directly in Canvas: {why_direct}.")
 
     if not apply:
+        _out.preview_ready()
         print("\nAdd --apply to publish it.")
         return 0
 
+    _out.applying()
+    _out.sending("publish")
     endpoint = f"/courses/{course_id}{_KIND_ENDPOINT[kind]}/{ident}"
     if copies and root:
         published = send_through_course_folder(root, kind, copies, allow_enrolled,
                                                lambda: _get(endpoint))
+        _out.ended("publish", *((_out.DONE, None) if published else
+                                (_out.UNSURE, "not_confirmed") if published is None else
+                                (_out.NOT_DONE, "not_in_canvas")))
         _result.say(*((_result.DONE,) if published else
                       (_result.UNSURE, "not_confirmed") if published is None else
                       (_result.NOT_DONE, "canvas_refused")))
@@ -1171,6 +1252,10 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
         return 1
     outcome, detail = _put_form(endpoint, build_publish_payload(kind))
     back = _get(endpoint)
+    _out.ended("publish", *((_out.DONE, None) if isinstance(back, dict) and back.get("published") else
+                            (_out.NOT_DONE, "canvas_refused") if outcome == "refused" else
+                            (_out.NOT_DONE, "not_in_canvas") if isinstance(back, dict) else
+                            (_out.UNSURE, "not_confirmed")))
     if isinstance(back, dict) and back.get("published"):
         print(f"  Done: the {kind} is published (confirmed by reading it back).")
         _result.say(_result.DONE)
@@ -1195,10 +1280,12 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
     try:
         draft = load_draft(draft_path)
     except ValueError as e:
+        _out.refuse("draft_unusable")
         print(f"ERROR: {e}")
         return 2
     errors = validate_draft(draft)
     if errors:
+        _out.refuse("draft_unusable")
         print("ERROR: draft is invalid:")
         for err in errors:
             print(f"  - {err}")
@@ -1208,6 +1295,7 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
     module_eligible = kind in _MODULE_ITEM_KINDS
 
     if module_ids and not module_eligible:
+        _out.refuse("options_unclear")
         print(f"ERROR: --module-id is not valid for kind '{kind}' — modules and "
               "assignment groups are never module items themselves.")
         return 2
@@ -1224,14 +1312,16 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
             print("  module:          (none — will not be picked up by `canvas_sync.py "
                   "--pull` until placed in a module)")
 
-    guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                  mode="write" if apply else "read",
-                  allow_override=allow_enrolled, label="shell-create target")
+    with _out.refusing("course_refused"):
+        guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
+                      mode="write" if apply else "read",
+                      allow_override=allow_enrolled, label="shell-create target")
 
     matches = find_all_by_title(course_id, kind, draft["title"])
     if kind == "quiz" and _result.looking():
         _result.saw({"quiz": _look(course_id, draft, matches, module_ids)})
     if len(matches) > 1:
+        _out.refuse("item_not_found")
         # #970: which one "already exists" can't be told, so nothing is created or
         # placed, as --place and --publish stop on a shared title.
         print(f"\nStopped: {len(matches)} {_plural(kind)} are titled {draft['title']!r} "
@@ -1239,8 +1329,13 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
               "Canvas so the title is unique, then run again. Nothing was created or placed.")
         return 1
     existing = matches[0] if matches else None
+    _out.change("create", f"create {kind.replace('_', ' ')}", expected=draft["title"],
+                reason="already_exists" if existing else None)
+    if module_eligible and not module_ids:
+        _out.notice("not_in_a_module")
     if existing:
         ident = existing[id_field]
+        _out.about(item_id=str(ident))
         if _result.asked() and kind == "quiz" and not same_quiz(course_id, draft, existing):
             _result.say(_result.NOT_DONE, "title_taken")
             print(f"\nNothing was sent. {_result.REASONS['title_taken']}")
@@ -1251,6 +1346,9 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
         if module_ids and module_eligible:
             if not apply:
                 return _preview_placement(course_id, kind, ident, module_ids)  # #970
+            _placing(module_ids)
+            _out.applying()
+            _out.ended("create", _out.NOT_DONE, "already_exists")
             # #355: hitting "already exists" used to short-circuit before ever
             # reaching module placement, so --module-id silently did nothing on
             # a second run. Place it (idempotently) instead of just returning.
@@ -1261,18 +1359,28 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
                 _result.say_not_landed()
             return 0 if ok else 1
         _result.say(_result.DONE, "already_in_canvas")
+        _out.applying() if apply else _out.preview_ready()
+        _out.ended("create", _out.NOT_DONE, "already_exists")
         return 0
 
+    _placing(module_ids)
     if not apply:
+        _out.preview_ready()
         print("\nRe-run with --apply to create it.")
         return 0
 
+    _out.notice("refresh_afterwards")
+    _out.applying()
+    _out.sending("create")
+    before = dict(_cr.WRITES)
     created, err = create_shell(course_id, draft)
+    _out.ended("create", *((_out.DONE, None) if created else _unlanded(before)))
     if not created:
         print(f"\nERROR creating {kind}: {err}")
         _result.say_not_landed()
         return 1
     ident = created[id_field]
+    _out.about(item_id=str(ident))
     status = "no publish state" if kind in _KINDS_WITHOUT_PUBLISH_STATE else "unpublished"
     print(f"\n  ✓ {kind} created and verified ({id_field} {ident}, {status})")
 
@@ -1299,4 +1407,5 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with _out.running("canvas_shell_create.py", _REASONS):
+        sys.exit(main())

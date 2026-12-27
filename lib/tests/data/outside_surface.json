@@ -3358,6 +3358,7 @@
     "--assignment-id",
     "--course-id",
     "--draft",
+    "--json",
     "--module-id",
     "--place",
     "--publish",

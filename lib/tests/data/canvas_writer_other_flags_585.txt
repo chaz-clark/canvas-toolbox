@@ -34,6 +34,7 @@ canvas_quiz_questions.py --mode
 canvas_shell_create.py --allow-enrolled
 canvas_shell_create.py --course-id
 canvas_shell_create.py --draft
+canvas_shell_create.py --json
 canvas_shell_create.py --module-id
 canvas_shell_create.py --place
 canvas_shell_create.py --publish
