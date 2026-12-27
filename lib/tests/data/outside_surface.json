@@ -4513,6 +4513,7 @@
     "--grade",
     "--grade-only",
     "--include-inactive",
+    "--json",
     "--mark-reviewed",
     "--no-collision-check",
     "--no-hold-tokens",
