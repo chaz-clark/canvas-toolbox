@@ -30,6 +30,9 @@ a new `version`. New codes and fields can be added, so ignore ones you don't kno
   - `warnings`: things to know about a change that is still sent, in the same form.
 - `notices`: things to know about the whole run, in the same form.
 
+If the run stops on a problem it didn't expect, such as a file that can't be read, the notice
+`stopped_early` is there: changes it hadn't reached may not be listed.
+
 If the options themselves are wrong, the tool prints its usual usage message and no JSON.
 
 ## Updating grades and comments (`grader_push.py`)
@@ -50,7 +53,8 @@ If the options themselves are wrong, the tool prints its usual usage message and
   ` (title)` after the path. `before` and `expected` are always `null`.
 - With `--status` the kind is `change_preview`. Canvas isn't read for it (the notice
   `canvas_not_read`), so an item can be `ready` here and still end `changed_in_canvas`.
-- With `--update`, only changed items are listed. An empty list means there was nothing to send.
+- With `--update`, only changed items are listed. An empty list means there was nothing to send,
+  unless the notice `stopped_early` is there.
 - `partly_landed` and `connection_dropped` are `unsure`: look in Canvas first.
-- Look for `needs_save` (students get the new questions once the quiz is saved in Canvas) and
+- Look for `needs_save`, as a reason or a warning (students get the new questions once the quiz is saved in Canvas) and
   the notice `quiz_unpublished`.

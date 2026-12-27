@@ -649,6 +649,8 @@ def _items_end() -> None:
     writes = {k: n - _ITEM["writes"][k] for k, n in _cr.WRITES.items()}
     if _ITEM["read_back"] and lists[0]:
         writes["unsure"] = 0
+    if _FOR_PLAN["partly"] and part.get("needs_save"):  # the edits that went in need it
+        _out.warn(_ITEM["ident"], "needs_save")
     if part["unchecked"]:
         _out.warn(_ITEM["ident"], "not_compared")
     _out.ended(_ITEM["ident"], *_how_it_ended(part, writes, bool(lists[0]), lists[1], lists[2]))
@@ -3824,10 +3826,16 @@ def _special_id(label: str, fp: str) -> str:
     return f"{fp} (title)" if label == "Module title" else fp
 
 
+def _course_sends(path: Path, index: dict) -> bool:
+    """--json: whether an update sends anything of a changed _course.json."""
+    return bool(_course_fields_sent(json.loads(path.read_text(encoding="utf-8")),
+                                    _course_pushable_hash(path) != index.get("course_hash"),
+                                    scheme_changed(path, index)))
+
+
 def cmd_status() -> None:
     """Show which local files differ from what was last synced to Canvas."""
     index = _load_index()
-    _out.preview_ready()
     _out.notice("canvas_not_read")
     files = index.get("files", {})
 
@@ -3835,12 +3843,14 @@ def cmd_status() -> None:
     if not files and not pending["special"] and not (
             index.get("homepage") or index.get("syllabus")):
         _out.notice("not_refreshed")
+        _out.preview_ready()
         print("No tracked files. Run --init first.")
         return
     changed, missing, special = pending["changed"], pending["missing"], pending["special"]
     unindexed_md = _unindexed_markdown(index)
     for label, fp in special:
-        _out.change(_special_id(label, fp), f"update {label.lower()}")
+        _out.change(_special_id(label, fp), f"update {label.lower()}",
+                    reason="nothing_to_send" if label == "Course" and not _course_sends(Path(fp), index) else None)
     for fp, meta in changed:
         _out.change(fp, _item_action(meta), reason="only_in_canvas" if meta.get("type") in METADATA_ONLY_TYPES
                     else None)
@@ -3850,6 +3860,7 @@ def cmd_status() -> None:
         _out.change(fp, "update page", reason="no_item_in_canvas")
     for fp, _home in _stray_questions(index):
         _out.change(str(fp), "update quiz questions", reason="kept_in_another_file")
+    _out.preview_ready()
     _print_stray_questions(index)
 
     if not changed and not missing and not special:
@@ -4646,6 +4657,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     print(f"    FAILED: {resp.text[:200]}")
                     run["failed"].append(str(homepage_path))
                 _save_index(index)
+    _items_end()
     built = _built_homepage()
     if not homepage_meta and built and (not target or target == "homepage"
                                         or _names(built["filepath"], target)):
@@ -4655,6 +4667,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             pushed_course_level.append("Homepage")
             _save_index(index)
 
+    _items_end()
     # Check _course.json — late_policy and other course-level settings
     course_path = COURSE_DIR / "_course.json"
     if course_path.exists() and (not target or target in ("_course", "_course.json")
@@ -4763,6 +4776,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                       "this as modified until it applies)")
             _save_index(index)
 
+    _items_end()
     # Check syllabus separately — it's tracked under index["syllabus"], not index["files"]
     syllabus_meta = index.get("syllabus")
     if syllabus_meta and (not target or target == "syllabus"
@@ -4796,6 +4810,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     run["failed"].append(str(syllabus_path))
                 _save_index(index)
 
+    _items_end()
     # Module settings: prerequisites, requirements, sequential order (#956); then titles
     retitled = [e for e in index.get("modules") or [] if isinstance(e, dict)
                 and module_title_changed(e)
@@ -5721,8 +5736,11 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
 
     args = parser.parse_args()
     note_old_flag()
-    if args.json and not (args.status or args.update is not None):
-        parser.error("--json goes with --status or --update")
+    if args.json and (args.status == (args.update is not None) or args.init or args.pull is not None
+                      or args.pull_reference or args.destination is not None or args.build or args.rebind
+                      or args.migrate_from or args.to or args.apply or args.upload or args.set_todo_dates
+                      or args.pull_banks or args.pull_files or args.find_file or args.pull_file):
+        parser.error("--json goes with one of --status or --update, and no other action")
     _out.start(args.json)
     _out.about(course_id=CANVAS_COURSE_ID)
     with _out.refusing("folder_names_mixed"):
