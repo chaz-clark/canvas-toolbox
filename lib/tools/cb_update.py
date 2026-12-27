@@ -115,6 +115,15 @@ def _managed_copy(link: Path) -> bool:
     return link.is_dir() and not link.is_symlink() and (link / _MARKER).is_file()
 
 
+def drop_builder_links(toolkit: Path) -> None:
+    """#1058: a course folder's copy of the toolkit never offers the builder skills
+    (scripts/builder_skills.py --link), even if they were linked before it became one."""
+    for runtime in SKILL_RUNTIMES:
+        for link in (toolkit / runtime / "skills").glob("*"):
+            if link.is_symlink() and "builder-skills" in Path(os.readlink(link)).parts:
+                link.unlink()
+
+
 def install_skill_symlinks(plan: list[tuple[Path, str]], apply: bool) -> list[tuple[str, str]]:
     """Create/refresh each skill link. Never clobbers a course-OWNED real dir (one
     without our marker). Returns [(skill, status)] where status ∈ present/
@@ -826,6 +835,8 @@ def main() -> int:
     last_version = _whats_new.last_seen(course_root, use_stamp=True)
     print(f"  {'APPLYING' if args.apply else 'DRY RUN — pass --apply to write'}\n")
 
+    if args.apply:
+        drop_builder_links(course_root / toolkit_subdir)
     for runtime in SKILL_RUNTIMES:
         plan = plan_skill_symlinks(course_root, toolkit_subdir, SKILLS, runtime)
         who = ("Claude Code, Copilot, Cline" if runtime == ".claude"

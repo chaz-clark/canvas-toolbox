@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.47.0
+- Plus 1 behind-the-scenes change.
+
 ## 2.46.8
 - When module settings renames items to match the Blueprint, it now sends only the changes in the list you said yes to. If someone changes a module in Canvas in between, that waits for the next run.
 

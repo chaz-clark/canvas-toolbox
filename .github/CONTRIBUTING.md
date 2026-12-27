@@ -102,6 +102,7 @@ They run automatically on every `git commit`:
 - **shellcheck** — `scripts/` and `bin/` shell scripts
 - **mypy-ratchet** — no new type errors in `lib/tools/`, the same check CI runs
   (`uv run python scripts/mypy_ratchet.py`)
+- **builder-skills** — every builder skill is still an unchanged copy
 
 To run them manually against the whole tree:
 
@@ -233,8 +234,30 @@ included, since the release before.
 ## Agent skills
 
 Maintainers change the toolkit with the AI coding loop
-([`knowledge/ai-coding-loop.md`](../knowledge/ai-coding-loop.md)) and Matt Pocock's skills.
-This is the setup those skills read. Edit the files in `docs/agents/` directly; don't re-run
+([`knowledge/ai-coding-loop.md`](../knowledge/ai-coding-loop.md)) and the **builder skills** in
+`builder-skills/`. Once in each clone or worktree, link them in for Claude Code and Codex:
+
+```bash
+uv run python scripts/builder_skills.py --link
+```
+
+| From | Skills |
+|---|---|
+| [mattpocock/skills](https://github.com/mattpocock/skills) (MIT) | `grilling`, `to-spec`, `to-tickets`, `code-review`, `research`, `retro`, `writing-for-agents` |
+| [Make-AI-Agents](https://github.com/chaz-clark/Make-AI-Agents) (MIT) | `record-lesson`, `handle-handoff`, `delegate` |
+
+- `to-spec`, `to-tickets` and `retro` run only when you name them (`/retro`, or `$retro` in Codex).
+- **They're for the toolkit, never for a course folder.** The links are gitignored, and
+  `test_builder_skills_1058.py` sets up both layouts to prove a course folder isn't offered one.
+- **They're unchanged copies**, pinned in `builder-skills/upstream.json`. Don't edit one: the
+  test fails. Send the change to its own project, then take the new version with
+  `--refresh mattpocock/skills --ref <tag>` and read the diff before committing.
+- **Where they name a file this repo keeps elsewhere:** lessons (`knowledge/learned/`) go in
+  `lib/agents/knowledge/learned/`, and `knowledge/behavioral-discipline.md` is
+  `knowledge/behavioral_discipline.md`. A coding standard (`CODING_STANDARDS.md`) goes in this
+  file, or in a check when one can catch it.
+
+This is the setup Matt's skills read. Edit the files in `docs/agents/` directly; don't re-run
 `setup-matt-pocock-skills`, which would write a second copy of this block into AGENTS.md.
 
 ### Issue tracker

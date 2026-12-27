@@ -440,6 +440,8 @@ canvas-toolbox/
 │                             course-build, audit, …)
 ├── .claude/skills/, .agents/skills/  ← GENERATED runtime adapters — never edit
 │                             directly; regenerate via generate_adapters.py
+├── builder-skills/        ← skills for changing the toolkit, unchanged copies; never
+│                             in a course folder (scripts/builder_skills.py)
 ├── agent-packages/        ← schema-validated capability manifests (course-design,
 │                             grading, student-support) + registry.yaml
 ├── schemas/                ← package-manifest / distribution-manifest JSON schemas
@@ -546,8 +548,9 @@ Dev tools (gitignored) → add to `.gitignore` on creation.
 ---
 
 **Changing the toolkit itself** (maintainers, in the toolkit repo): follow the AI coding
-loop, [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md); the skills' setup is in
-`.github/CONTRIBUTING.md` → Agent skills. **A grill ends in a spec issue and ticket issues
+loop, [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md), with the builder skills in
+`builder-skills/`: run `uv run python scripts/builder_skills.py --link` once in a new clone or
+worktree. Their setup is in `.github/CONTRIBUTING.md` → Agent skills. **A grill ends in a spec issue and ticket issues
 before any build**: the spec records the decisions, and each ticket is one small PR.
 
 ---

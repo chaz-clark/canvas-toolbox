@@ -131,5 +131,27 @@ handoffs/
 *.bak
 *.orig
 
+# --- builder skills: links made by scripts/builder_skills.py --link, in this clone only (#1058) ---
+/.claude/skills/code-review
+/.claude/skills/delegate
+/.claude/skills/grilling
+/.claude/skills/handle-handoff
+/.claude/skills/record-lesson
+/.claude/skills/research
+/.claude/skills/retro
+/.claude/skills/to-spec
+/.claude/skills/to-tickets
+/.claude/skills/writing-for-agents
+/.agents/skills/code-review
+/.agents/skills/delegate
+/.agents/skills/grilling
+/.agents/skills/handle-handoff
+/.agents/skills/record-lesson
+/.agents/skills/research
+/.agents/skills/retro
+/.agents/skills/to-spec
+/.agents/skills/to-tickets
+/.agents/skills/writing-for-agents
+
 .databricks
 databricks.yml

@@ -13,7 +13,7 @@ last_updated: 2026-11-22
 > "AI is great at tactical programming and terrible at strategic programming." The strategic part (what to build, where the seams go, how the design holds up) is the human's job.
 > — Matt Pocock, on NetworkChuck's "How to Actually Code with AI" (2026-11-20)
 
-This file condenses that video and Matt Pocock's public skills into the loop this toolkit follows. The skills themselves are MIT-licensed and installable as a Claude Code plugin (`mattpocock-skills`), and as skills for Codex, Copilot, Gemini and other agents (see the repo's README). This file is the tool-agnostic summary. Use it whether or not the skills are installed.
+This file condenses that video and Matt Pocock's public skills into the loop this toolkit follows. The skills are MIT-licensed. This repo carries the ones for each step but building and the PR as builder skills (see *How it runs in this repo*); the rest can be installed as a Claude Code plugin (`mattpocock-skills`), or as skills for Codex, Copilot, Gemini and other agents (see that repo's README). This file is the tool-agnostic summary. Use it whether or not the skills are installed.
 
 **Source caveat:** written from the video's description and chapters plus the skills' own documentation, not a full transcript.
 
@@ -88,22 +88,24 @@ Retro's measure of success applies to this repo too: repeat mistakes turn into f
 
 ## How it runs in this repo
 
-In the toolkit repo, the skills are set up in `.github/CONTRIBUTING.md` → *Agent skills*, which points them to `docs/agents/` (issue tracker: GitHub; the five default triage labels; domain docs: the glossary and `docs/architecture/adr-*.md`). Those files are in the toolkit repo only; they don't ship to course folders. Each step, in order, with the skill and the practice it serves:
+In the toolkit repo, the skills marked † are **builder skills**: they come with the repo, in `builder-skills/`, for Claude Code and Codex alike. Run `uv run python scripts/builder_skills.py --link` once in each clone or worktree. The others need Matt's plugin. All are set up in `.github/CONTRIBUTING.md` → *Agent skills*, which points them to `docs/agents/` (issue tracker: GitHub; the five default triage labels; domain docs: the glossary and `docs/architecture/adr-*.md`). Those files are in the toolkit repo only; they don't ship to course folders. Each step, in order, with the skill and the practice it serves:
 
 | Step | Skill | What it serves here |
 |---|---|---|
-| 1. Align | `grill-with-docs` | Nemawashi (P-002 Plan Before Acting). Settled terms go into `knowledge/glossary.md` in the same session. |
-| 2. Spec | `to-spec` | A GitHub issue holding the user story and every decision already made, including what is out of scope. |
-| 3. Tickets | `to-tickets` | Heijunka and small steps (P-005): tracer-bullet issues, each with its blockers, each fitting one fresh session. |
+| 1. Align | `grilling` † (`grill-with-docs` in the plugin) | Nemawashi (P-002 Plan Before Acting). Settled terms go into `knowledge/glossary.md` in the same session: `grilling` doesn't do that by itself, so add them. |
+| 2. Spec | `to-spec` † | A GitHub issue holding the user story and every decision already made, including what is out of scope. |
+| 3. Tickets | `to-tickets` † | Heijunka and small steps (P-005): tracer-bullet issues, each with its blockers, each fitting one fresh session. |
 | 4. Build | `tdd` (and `implement` for a whole ticket) | Jidoka: the failing test comes first, and a red test blocks progress. |
 | 5. Verify | (no skill) | Genchi Gembutsu: run it on real course data or the sandbox before calling it done. |
-| 6. Review | `code-review` | The two-question review (Standards, Spec) for anything but a small two-way door. |
+| 6. Review | `code-review` † | The two-question review (Standards, Spec) for anything but a small two-way door. |
 | 7. PR | `pr` | The PR body: user story, merge danger, test plan. |
-| 8. Retro | `retro` | HERMES and Poka-yoke: a friction hit twice becomes a lesson in `lib/agents/knowledge/learned/`, and a repeat mistake becomes a check. |
+| 8. Retro | `retro` †, `record-lesson` † | HERMES and Poka-yoke: a friction hit twice becomes a lesson in `lib/agents/knowledge/learned/`, and a repeat mistake becomes a check. |
 
 **Every few days:** `improve-codebase-architecture` surveys for deep-module candidates. It produces candidates, not changes.
 
 **A hard bug:** `diagnosing-bugs`.
+
+**Also there:** `research` † (a question answered from primary sources), `writing-for-agents` † (before editing a skill or AGENTS.md), `delegate` † (well-defined pieces to a cheaper agent) and `handle-handoff` † (a file passed between repos).
 
 **Decisions:** a choice that is hard to reverse, surprising without context, and a real trade-off becomes the next `docs/architecture/adr-NNN-<slug>.md` in the toolkit repo, often during step 1.
 

@@ -15,6 +15,8 @@
 #   5. generate-adapters — fails if .agents/skills/ or .claude/skills/ are stale
 #                       relative to canonical root skills/ (v2, #317 Phase 5).
 #   6. mypy-ratchet  — no new type errors in lib/tools/, the same check CI runs (#1036).
+#   7. builder-skills — fails if a builder skill isn't the unchanged copy recorded in
+#                       builder-skills/upstream.json (#1058).
 #
 # What does NOT run here (deliberate):
 #   - ruff format     — would reformat ~84 existing files on first run. Deferred
@@ -83,6 +85,13 @@ repos:
         language: system
         pass_filenames: false
         files: '^skills/|^\.agents/skills/|^\.claude/skills/'
+
+      - id: builder-skills
+        name: builder-skills (unchanged copies)
+        entry: uv run python scripts/builder_skills.py --check
+        language: system
+        pass_filenames: false
+        files: '^builder-skills/|^scripts/builder_skills\.py$'
 
       - id: mypy-ratchet
         name: mypy-ratchet (no new type errors)
