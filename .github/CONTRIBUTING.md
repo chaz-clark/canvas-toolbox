@@ -249,7 +249,7 @@ canvas-toolbox/
 ├── lib/
 │   ├── agents/            ← agent specs, knowledge/, templates/, AGENT_LAYERS.md
 │   ├── tools/             ← Python CLIs (uv run python lib/tools/<script>)
-│   └── tests/             ← pytest (dev-only — not distributed to course repos)
+│   └── tests/             ← pytest (dev-only — not distributed to course folders)
 ├── skills/                ← operating-mode skills, CANONICAL source (grading,
 │                             course-build, audit, …)
 ├── .claude/skills/, .agents/skills/  ← GENERATED runtime adapters — never edit
@@ -272,7 +272,7 @@ canvas-toolbox/
 **Nested layout (the default for a new course folder since 2.27, #690):** the course
 folder clones `canvas-toolbox` into its own root (gitignored) as a visible subfolder and
 runs `cb_init.py` from there (README Step 3). The course folder's AGENTS.md holds a copy
-of this constitution (toolkit-only sections left out), then the course's own section, so
+of AGENTS.md (toolkit-only sections left out), then the course's own section, so
 any AI tool opened there loads the rules (`course_agents_md.py`). Skills are linked into
 `.claude/skills/` and `.agents/skills/`. Run tools via
 `uv run python canvas-toolbox/lib/tools/<script>`. Update:

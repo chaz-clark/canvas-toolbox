@@ -103,7 +103,7 @@ This file contains the **detailed explanations and motivating cases** for projec
 
 ## 7. `request_confirmation()` must return `approved=true` before any Canvas write
 
-**Rule**: Audit agents enforce this; honor it manually too.
+**Rule**: Every change to Canvas needs the instructor's yes first. `request_confirmation()` is how one older standalone tool (`canvas_api_tool.py`) asks, and its code refuses a change without it. Everywhere else the yes comes through the permission prompt, or in chat (AGENTS.md → Canvas writes).
 
 **Why**: FERPA gate + destructive-operation gate. Prevents accidental writes to live courses or exposure of student data.
 

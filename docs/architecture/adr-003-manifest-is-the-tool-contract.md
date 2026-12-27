@@ -22,6 +22,6 @@ Skills stay hand-written prose by kind of work. Their tool lists are generated f
 
 ## Consequences
 
-- One place to change a tool's description, checked by CI, and read the same way by the chat, the app and the catalog.
+- One place to change a tool's description, checked by CI, and read the same way by the chat, other programs and the catalog.
 - The fields are optional until every package has them (#785, #786); then they become required (#787).
 - The manifests now carry course-facing wording, so a summary that drifts from the glossary is a review finding, like any other tool message.

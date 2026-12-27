@@ -69,7 +69,7 @@ The preferred register — **TBP / Toyota lexicon** for execution discipline, **
 
 ---
 
-## The Ten Principles
+## The Principles
 
 Each principle leads with the plain-English action. The Toyota concept is in italic parentheses for the lineage. Stable IDs (P-001 through P-010) are defined in the JSON; P-011 is defined here; this section is the prose explanation.
 

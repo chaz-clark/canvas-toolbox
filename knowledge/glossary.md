@@ -537,7 +537,7 @@ A named bundle of toolkit capability (course design, grading, student support) w
 _Avoid_: Plugin, module
 
 **Tool summary**:
-One plain sentence about what a tool does for the course, with no tool or flag names, kept in the tool's agent package entry. With the skill that owns the tool, it's what an agent picks a tool by and what the catalog and the desktop app show.
+One plain sentence about what a tool does for the course, with no tool or flag names, kept in the tool's agent package entry. With the skill that owns the tool, it's what an agent picks a tool by and what the catalog and other programs show.
 _Avoid_: Tool description (for this field), docstring
 
 **Canvas route**:
@@ -565,7 +565,7 @@ The always-on rules in AGENTS.md that bind every session whatever the task.
 _Avoid_: System prompt, policy
 
 **Toolkit-only section**:
-A part of the constitution only for changing the toolkit (versioning, repo structure, release history, maintainer notes), marked so a course folder's copy of the constitution leaves it out.
+A part of the constitution only for changing the toolkit (how it's built, versioned and tested, and maintainer notes), marked so a course folder's copy of the constitution leaves it out.
 _Avoid_: Maintainer section, dev notes
 
 **Skill**:

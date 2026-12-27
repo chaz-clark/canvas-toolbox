@@ -171,8 +171,9 @@ their own workflows.
   setting. Refresh it only with `canvas_sync.py --pull-reference <NAME> --destination
   <folder>` into a separate child mirror. This never changes the primary course ID;
   the course guard refuses Canvas writes from inside the reference mirror.
-  Any read of another course goes through a tool that refuses a different course code (#591);
-  what it reads stays local, and the session's own course doesn't change.
+  What it reads stays local, and the session's own course doesn't change.
+- **Reading another Course Section of this course:** only with IDs the instructor chose, in a
+  read-only tool that refuses a different course code (#591), such as `grader_voice_samples.py`.
 - A folder that appears to hold several courses' config: tell the instructor it is
   unsupported and that each course needs its own folder and window.
 - The Canvas token lives in the **token file**, `~/.canvas/config`, in the user

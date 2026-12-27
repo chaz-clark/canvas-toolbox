@@ -154,7 +154,7 @@ def offer_text(tool: str, prefix: str) -> str:
             "changes Canvas. On a yes, run "
             f"`{prefix}allow_learning.py --remember {tool}`; on a no, run "
             f"`{prefix}allow_learning.py --decline {tool}`. No answer means no; don't ask again, "
-            "and don't offer to allow a whole set of tools.")
+            "and don't offer to allow a whole set of tools unless they ask for it.")
 
 
 def _tool(command: str, toolkit_root: Path) -> str | None:
