@@ -24,6 +24,7 @@ SKILL = " ".join((ROOT / "skills" / "planning-interview" / "SKILL.md").read_text
     "One open question never holds back the plan",
     "Publishing is its own line",
     "A yes covers exactly the changes they saw",
+    "A problem with one item doesn't stop the rest",
     "If a TA is answering**, their yes doesn't start the plan",
     "What's left over goes to the board, if they want it",
 ])

@@ -191,6 +191,11 @@ is exactly what will run. When the yes came with the answers, prepare the files,
 check that the preview matches what they said yes to, and run it. The AI tool may show its
 own Allow prompt for the run; say it's for the plan they approved, and don't ask in chat too.
 
+**A problem with one item doesn't stop the rest.** Found while preparing (an assignment that
+is in two modules, words that aren't there any more), leave that one out, run the others
+they approved, and report it as not done with the reason. Leaving a line out needs no new
+yes; adding or changing one does.
+
 Then say how each change ended: **done**, **not done** (and why) or **unsure**. Don't call
 the work finished while one isn't done.
 
