@@ -109,7 +109,16 @@ there are several.
 
 List every change so the instructor can judge it as a whole: the item by its name in the
 course, what it says now, and what it will say. New text, and every question of a new quiz
-with its answers, is shown in full. Then:
+with its answers, is shown in full.
+
+**A plan line is a change, not something to look into.** "Review the 8 critical findings" or
+"start on the rubrics" can't be approved or finished. Looking is read-only, so do it now,
+before you ask: open the items, find the exact words, and write each fix out ("Week 4
+Reading Quiz: the link 'click here' becomes 'Reading Quiz 4 instructions'"). When there's
+more than fits one plan, plan the most important fixes you can write out now, and name what
+stays on the board.
+
+Then:
 
 - **Publishing is its own line** ("Students will see Quiz 1"). New quizzes are created
   unpublished, and publishing is in the plan only if they asked for it.
@@ -125,7 +134,8 @@ under them: "If you take all of these, I'll make these changes: …". Then what 
 next can be the yes:
 
 - **"Use your recommendations, then go ahead and fix them"**: that's the yes to the plan
-  just shown. Do the work now. Don't show the plan again, and don't ask again.
+  just shown. Do all of it now, in this reply: edit the files, preview, and run it. Don't
+  show the plan again, don't ask again, and don't stop after another look at the course.
 - **"Use your recommendations"** alone settles the questions, not the plan: ask for its yes
   in one line.
 - **A different answer** changes the plan. Show the changed plan in this reply, and ask for

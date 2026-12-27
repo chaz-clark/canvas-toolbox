@@ -20,6 +20,7 @@ SKILL = " ".join((ROOT / "skills" / "planning-interview" / "SKILL.md").read_text
     "Every question carries your recommended answer",
     "show the plan your recommendations lead to in the same reply",
     "that's the yes to the plan just shown",
+    "A plan line is a change, not something to look into",
     "Publishing is its own line",
     "A yes covers exactly the changes they saw",
     "If a TA is answering**, their yes doesn't start the plan",
