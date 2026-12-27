@@ -120,7 +120,33 @@ Reading Quiz: the link 'click here' becomes 'Reading Quiz 4 instructions'"). Whe
 more than fits one plan, plan the most important fixes you can write out now, and name what
 stays on the board.
 
-Then:
+**From findings to plan lines**, before you show the plan:
+
+1. Run the check that names the items, not the summary: `accessibility_audit.py` lists each
+   link and heading with its assignment or page. For the syllabus, read the syllabus file.
+2. Open each item's file in the course folder and find the words. Drop a finding the file
+   shows is wrong (the section is already there), and say so. Leave test items out.
+3. Write each fix as its new words. A fix you can't write out now isn't in this plan.
+
+Link text, headings, image descriptions, syllabus text and dates can usually be written out
+now. Rubrics, moving points around and linking outcomes need choices for each assignment:
+they stay on the board for a plan of their own.
+
+```
+**Plan: 9 changes in DS 250**
+1. Week 2 Reading Quiz: the link "here" becomes "Project 0 reading".
+2. Week 4 Reading Quiz: the link "here" becomes "Project 1 reading".
+…
+9. Syllabus: add a Disclaimers section after Late Work: "Dates may change; I'll announce …"
+
+Students see these as soon as they're in Canvas; nothing new is published.
+Not in this plan: rubrics, and the points in the last two weeks. They stay on your board.
+The syllabus overview the check said was missing is already there.
+
+Shall I make these 9 changes?
+```
+
+A plan always has:
 
 - **Publishing is its own line** ("Students will see Quiz 1"). New quizzes are created
   unpublished, and publishing is in the plan only if they asked for it.
