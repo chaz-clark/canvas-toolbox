@@ -110,6 +110,31 @@ def test_a_lost_first_try_isnt_a_refusal(run, canvas, monkeypatch):  # noqa: F81
     assert _ended(run("--apply", "--json")[1])[B] == ("unsure", "connection_dropped")
 
 
+def test_a_busy_canvas_isnt_a_refusal(run, monkeypatch):
+    real = rc.requests.post
+    busy = _R(429, {})
+    busy.headers = {}
+    monkeypatch.setattr(rc._cr.time, "sleep", lambda s: None)
+    monkeypatch.setattr(rc.requests, "post", lambda url, **k: (
+        real(url, **k) if url.endswith("/rubrics") else busy))
+    assert _ended(run("--apply", "--json")[1])[B] == ("not_done", "canvas_busy")
+
+
+@pytest.mark.parametrize("answer", ["busy", "unreachable"])
+def test_a_copy_that_never_reached_canvas(run, monkeypatch, answer):
+    def post(url, **k):
+        if answer == "unreachable":
+            raise rc.requests.exceptions.ConnectTimeout("fake")
+        busy = _R(429, {})
+        busy.headers = {}
+        return busy
+    monkeypatch.setattr(rc._cr.time, "sleep", lambda s: None)
+    monkeypatch.setattr(rc.requests, "post", post)
+    data = run("--apply", "--json")[1]
+    assert _ended(data) == {COPY: ("not_done", "canvas_busy"), A: ("not_done", "canvas_busy"),
+                            B: ("not_done", "not_tried")}
+
+
 def test_what_cant_be_checked_is_unsure(run, monkeypatch):
     _fail_checks(monkeypatch, "103", "101")
     code, data, _err = run("--apply", "--json")

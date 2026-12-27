@@ -132,11 +132,6 @@ def _moves(aid: int) -> str:
     return f"assignment-{aid}"
 
 
-def _answer(status: int) -> tuple[str, str]:
-    """--json: how a change stands from Canvas's answer alone, until it's read again."""
-    return (_out.NOT_DONE, "canvas_refused") if 400 <= status < 500 else (_out.UNSURE, "not_confirmed")
-
-
 def _get(url, headers, params=None):
     r = _cr.request("GET", url, headers=headers, params=params, timeout=_TIMEOUT, client=requests)
     r.raise_for_status()
@@ -324,6 +319,11 @@ def main(argv: list[str] | None = None) -> int:
         first = rest.pop(0)  # made on it, so one send does both
         _out.so_far(_moves(first), _out.UNSURE, "connection_dropped")
         _out.so_far(_COPY, _out.UNSURE, "connection_dropped")
+        before = dict(_cr.WRITES)
+
+        def answered() -> None:
+            for change in (_COPY, _moves(first)):
+                _out.so_far(change, *_out.by_writes(before, "not_confirmed"))
         try:
             made = _cr.request("POST", f"{api}/rubrics", headers=headers, timeout=_TIMEOUT,
                                data=_rubric_form(title, new_criteria, first, assocs[first], rubric),
@@ -332,26 +332,27 @@ def main(argv: list[str] | None = None) -> int:
             print(f"⚠ Unsure: {e} Running the same command again finds the copy by its title "
                   "if it was made, and doesn't make another.", file=sys.stderr)
             return 1
-        _out.so_far(_moves(first), *_answer(made.status_code))
-        _out.so_far(_COPY, *_answer(made.status_code))
+        except requests.RequestException:
+            answered()
+            raise
+        answered()
         new_id = (made.json().get("rubric") or {}).get("id") if made.status_code < 400 else None
         if not new_id:
             print(f"⛔ Canvas refused the copy (HTTP {made.status_code}). Nothing was changed.",
                   file=sys.stderr)
             return 2
         _out.ended(_COPY, _out.DONE)
-    refused = set()
+    not_sent = {}  # --json: assignment -> why Canvas took nothing for it
     for aid in rest:
         # Associating again is harmless (an assignment keeps one grading rubric, L44).
         _out.so_far(_moves(aid), _out.UNSURE, "connection_dropped")
-        lost = _cr.WRITES["unsure"]
-        got = _cr.request("POST", f"{api}/rubric_associations", headers=headers, timeout=_TIMEOUT,
-                          data=_assoc_form(new_id, aid, assocs[aid]), safe_to_repeat=True, client=requests)
-        if _cr.WRITES["unsure"] > lost:
-            continue  # an earlier try had no answer, and may have landed whatever the last one says
-        _out.so_far(_moves(aid), *_answer(got.status_code))
-        if 400 <= got.status_code < 500:
-            refused.add(aid)
+        before = dict(_cr.WRITES)
+        _cr.request("POST", f"{api}/rubric_associations", headers=headers, timeout=_TIMEOUT,
+                    data=_assoc_form(new_id, aid, assocs[aid]), safe_to_repeat=True, client=requests)
+        how, why = _out.by_writes(before, "not_confirmed")
+        _out.so_far(_moves(aid), how, why)
+        if how == _out.NOT_DONE:
+            not_sent[aid] = why
 
     wrong, unknown = [], []
     for aid in sorted(set(assocs) | set(move)):
@@ -366,7 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     differs = {w[0] for w in wrong}
     for aid in todo:
         if aid in differs:
-            _out.ended(_moves(aid), _out.NOT_DONE, "canvas_refused" if aid in refused else "not_in_canvas")
+            _out.ended(_moves(aid), _out.NOT_DONE, not_sent.get(aid, "not_in_canvas"))
         elif aid not in unknown:
             _out.ended(_moves(aid), _out.DONE)
     if differs - set(todo):

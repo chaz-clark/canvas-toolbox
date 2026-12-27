@@ -81,6 +81,17 @@ def _sent() -> int:
     return _cr.WRITES["landed"] + _cr.WRITES["unsure"]
 
 
+def by_writes(before: dict[str, int], landed: str) -> tuple[str, str]:
+    """How a change stands from what the requests since `before` (a copy of the retry
+    code's WRITES) came to. `landed`: the reason when one got through."""
+    new = {k: _cr.WRITES[k] - before[k] for k in before}
+    if new["landed"]:
+        return UNSURE, landed
+    if new["unsure"]:
+        return UNSURE, "connection_dropped"
+    return NOT_DONE, "canvas_busy" if new["busy"] else "canvas_refused"
+
+
 @contextlib.contextmanager
 def running(tool: str, reasons: dict[str, str]) -> Iterator[None]:
     """Around a tool's main: prints the JSON at the end, however the run ends."""
