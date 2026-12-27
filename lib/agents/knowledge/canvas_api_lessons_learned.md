@@ -118,6 +118,11 @@ data = {"quiz[due_at]": new_due, "quiz[lock_at]": None, "quiz[unlock_at]": None}
 
 **Provenance:** `canvas_quiz_questions.py`.
 
+**Checked in a sandbox (2026-12-27):** while a new quiz is unpublished, its `points_possible` and
+`question_count` stay empty after questions are added. Publishing it filled both in, on the quiz and
+on its gradebook column, with nothing else sent: three questions worth 1, 1 and 2 gave 4 points. So
+empty points on an unpublished quiz aren't a failed update.
+
 ### L6 — Classic quizzes have two IDs
 
 **What Canvas does:** Documented — Canvas's quiz docs DO describe the two-ID pattern (covered in `canvas_api_knowledge.md` D3). The lesson here is what the toolkit had to do to handle it.

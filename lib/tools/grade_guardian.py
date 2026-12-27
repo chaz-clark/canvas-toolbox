@@ -31,9 +31,9 @@ WHAT IT DENIES
     enforced deterministically instead of by instruction (#212).
 
 WHAT IT ASKS (does not deny — forces a human prompt) (#264, #265)
-  - Bash: a grader_push.py AI-drafted checkpoint (not --grade-only / --test-user /
-    --retract) — at BOTH --mark-reviewed (the review attestation) and --update (the
-    write; --push, its old spelling, is matched the same, #493).
+  - Bash: every grader_push.py run that writes (--update; --push, its old spelling, is
+    matched the same, #493), --grade-only, --test-user and --retract included (#1074),
+    and --mark-reviewed (the review attestation) for AI-drafted comments.
     grader_push honors --yes on that path (no terminal keystroke — that
     dead-ended non-technical faculty at a shell), so an agent could `--mark-reviewed
     --yes` and self-attest review without ever showing the human _all_comments.md,
@@ -1334,9 +1334,10 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
 # means the instructor must click to attest review — the agent cannot skip it.
 # ---------------------------------------------------------------------------
 
-# What kind of AI-drafted checkpoint a grader_push command is — the moments a human
-# must consciously click. The value-only (--grade-only), test (--test-user), and
-# retract (--retract) paths are NOT AI-drafted-comment checkpoints.
+# What kind of checkpoint a grading command is — the moments a human must consciously
+# click. Sending grades alone (--grade-only), a test grade (--test-user) and taking
+# comments back (--retract) have no AI-drafted comments to review, but they change
+# Canvas, so each asks in its own words (#1074).
 _ROLE_LABELS = {"MASTER_COURSE_ID": "the Master course", "BLUEPRINT_COURSE_ID": "the Blueprint course"}
 
 
@@ -1447,8 +1448,16 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
                  "and the assignment stays on manual posting, so grades sent later are held too")
         return (f"Post grades for {a} in {c}: students see their comments and grades now, "
                 f"{after}.\nAllow posts them; Deny keeps them held.")
+    if kind == "take back":
+        return (f"Take back comments on {a} in {c}: the comments the toolkit sent are deleted "
+                "from Canvas. Grades don't change.\n"
+                "Allow deletes them; Deny keeps them.")
+    if kind == "test":
+        return (f"Send a test grade on {a} in {c}, to one user, to check that sending works.\n"
+                "Allow sends it; Deny sends nothing.")
     # the send (the update checkpoint)
-    what = "comments" if re.search(r"--comments-only\b", cmd) else "grades and comments"
+    what = ("grades" if kind == "grades" else
+            "comments" if re.search(r"--comments-only\b", cmd) else "grades and comments")
     if re.search(r"--post(?![\w-])", cmd):
         when = "Students see them right away."
     elif re.search(r"--publish-now(?![\w-])", cmd):
@@ -1532,8 +1541,8 @@ def _only_records_text(cmd: str) -> bool:
 
 
 def _grader_push_checkpoint(cmd: str) -> str | None:
-    """Return 'push', 'review', 'correct' or 'release' if this command is a human-checkpoint
-    moment, else None. --update (or --push) wins if both flags are present. 'release' is
+    """Return 'push', 'grades', 'test', 'take back', 'review', 'correct' or 'release' if this
+    command is a human-checkpoint moment, else None. --update (or --push) wins if both flags are present. 'release' is
     grader_post_policy --release --apply (a dry run posts nothing). Text that is only
     written down (a commit message, a PR body) is no checkpoint (#779)."""
     if _only_records_text(cmd):
@@ -1552,9 +1561,11 @@ def _grader_push_checkpoint(cmd: str) -> str | None:
         return "correct" if _WRITE_FLAG.search(cmd) else None
     if not re.search(r"grader_push(?![\w])", cmd):  # not grader_push_comments (#610 review)
         return None
-    if any(re.search(re.escape(f) + r"\b", cmd)
-           for f in ("--grade-only", "--test-user", "--retract")):
-        return None                                   # not the AI-drafted-comment path
+    if not (_WRITE_FLAG.search(cmd) and re.search(r"--roster-csv\b", cmd)):
+        # In grader_push's own order (--roster-csv comes first there)
+        for flag, kind in (("--test-user", "test"), ("--retract", "take back"), ("--grade-only", "grades")):
+            if re.search(re.escape(flag) + r"(?![\w-])", cmd):  # not --retract-keys alone
+                return kind if _WRITE_FLAG.search(cmd) else None  # no comments to review
     if _WRITE_FLAG.search(cmd):
         return "push"
     if re.search(r"--mark-reviewed\b", cmd):
@@ -2196,6 +2207,8 @@ def _refusal_for(cmd: str, calls: list) -> str | None:
         return None
     kind = _grader_push_checkpoint(cmd)
     if kind is None or "grader_post_policy" in cmd:  # posting grades has no step before it
+        return None
+    if kind in ("grades", "test", "take back"):  # no AI-drafted comments to read first
         return None
     bash = [(i.get("command", "") or "") for n, i in calls if n == "Bash"]
     if kind == "review" and any(_shows_review(n, i) for n, i in calls):
