@@ -572,6 +572,10 @@ _Avoid_: Maintainer section, dev notes
 A loadable playbook for one operating mode (grading, course build, audit, …).
 _Avoid_: Mode file, agent
 
+**Builder skill**:
+A skill for changing the toolkit itself (grilling, spec, tickets, review, retro…): an unchanged copy from another project, kept in `builder-skills/` and never offered in a course folder.
+_Avoid_: Dev skill, heavy skill
+
 **Runtime adapter**:
 A generated copy of the skills in the folder a particular AI tool reads; never edited by hand.
 _Avoid_: Adapter (unqualified)
