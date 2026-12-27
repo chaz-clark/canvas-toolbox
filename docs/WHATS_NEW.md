@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.48.0
+- The rules the AI reads in your course folder are half as long, so every AI tool reads all of them. The rules on student privacy, asking before Canvas changes, and one course at a time are the same.
+- The AI now also tells you what would be lost, and asks, before it deletes or overwrites your files, publishes or sends anything.
+- When you approve AI-drafted grades, you never need a terminal: you click to approve.
+
 ## 2.47.0
 - Plus 1 behind-the-scenes change.
 

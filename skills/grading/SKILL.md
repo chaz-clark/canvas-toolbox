@@ -129,7 +129,9 @@ cannot answer either for them, and you cannot confirm the review yourself.
    the same turn as the confirm is refused, #610), run
    `grader_push.py --challenge-dir grading/<name> --update --yes`. The
    `grade_guardian` hook asks a **second** permission prompt; the instructor **clicks Allow**,
-   and that click authorizes the write (#264). No terminal, ever.
+   and that click authorizes the write (#264). No terminal, ever: when a grading tool refuses
+   because it can't ask in a terminal, use its flag for that (`grader_standing.py --yes`, for a
+   grades-only update they approved) or ask in chat.
 
 ### Review-first draft — the default, so faculty review in SpeedGrader first
 

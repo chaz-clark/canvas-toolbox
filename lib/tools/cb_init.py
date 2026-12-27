@@ -867,7 +867,7 @@ def step_9_surface_docs(*, mode: str) -> bool:
     if mode == "adopter":
         print("  • Read AGENTS.md in the course folder: the toolkit's rules, then the course's own section")
     else:
-        print("  • Read " + str(REPO_ROOT) + "/AGENTS.md — Active Context tells you what's where")
+        print("  • Read " + str(REPO_ROOT) + "/AGENTS.md — the rules for every session, and the skills")
     print("  • What the instructor can ask once setup finishes, in plain words:")
     print('      "Run a course health audit."  "Help me grade <assignment>."')
     print("      More: README → What you can ask your AI agent to do.")
@@ -1012,7 +1012,7 @@ def step_12_generate_agents_md(*, course_root: Path, is_subdir: bool, mode: str,
     own dev repo" — see step_10's docstring), which combined with the missing
     course-half in cb_flatten's own fresh write (also fixed) meant a fresh flat
     course's AGENTS.md was canvas-toolbox's own constitution, unmodified — its
-    OWN repo-structure and Active Context sections, describing the toolkit's
+    OWN sections for changing it, describing the toolkit's
     development, not the course."""
     if mode == "maintainer":
         print("Step 12/14: ⏭  Maintainer mode — AGENTS.md generation skipped.")

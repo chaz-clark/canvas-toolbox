@@ -73,7 +73,7 @@ def test_the_daily_update_notice_names_the_command_that_works(tmp_path):
 
 
 def test_the_docs_give_the_project_form_for_a_folder_with_its_own_project():
-    for doc in ("AGENTS.md", "docs/UPGRADING.md"):
+    for doc in (".github/CONTRIBUTING.md", "docs/UPGRADING.md"):
         assert "uv run --project canvas-toolbox" in (ROOT / doc).read_text(encoding="utf-8"), doc
 
 

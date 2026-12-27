@@ -202,6 +202,104 @@ after you've done the work.
 
 ---
 
+## Git, checks and versions
+
+Trunk-based: branch off `main`, PR, squash-merge, delete branch, sync local `main`.
+`main` always works.
+
+**GitHub enforces this** (since 2026-11-29, admins included):
+- **A PR for every change**, even a one-line fix. No one can push straight to `main`.
+- **Merging needs the branch up to date with `main` and these checks green:** `smoke-and-unit`, `credentials-cross-platform (macos-latest)`, `credentials-cross-platform (windows-latest)` and `rust-recalc`.
+- **Squash merge only.** History stays linear, and force-pushes and deleting `main` are blocked.
+- **Several PRs merged in a row:** update each later one from `main` (`gh pr update-branch <n>`), and the checks run again.
+- **A new CI job** doesn't block merging until it's added to the required checks.
+- **Renaming a required job** blocks every PR until the repo settings list the new name, so change both together.
+- **Version tags** are pushed by the workflow and aren't covered by these rules.
+- **Secret scanning with push protection** and Dependabot alerts are on.
+
+**Bump `pyproject.toml` version IN THE PR** — patch by default,
+minor for a medium shift, major for a breaking change; docs-only may leave it. A
+change to the toolkit's **shape** — a new architecture (like the operating-mode
+skills split), a new subsystem, a consumer-facing reorganization — is a **minor**
+even if it's "just docs / just files": bump the 2nd digit when the toolkit
+*reorganizes*, not only when behavior changes. (The skills split shipped as a patch
+by oversight; 1.8.0 is its milestone.) On merge,
+`.github/workflows/version-bump.yml` auto-tags `vX.Y.Z`. Consumers track `main` via
+`git pull`, so the version is a milestone + drift marker, not a per-merge gate.
+
+**3.0 is the skills-first release.** It changes how the agent works: a light grill, a plan and a
+spec, then one yes runs the batch. Until it ships, the toolkit stays on 2.x, and after it, on
+3.x: a change that would break courses is reshaped to stay compatible instead, keeping the old
+flag or name working as an alias, as `--push` is for `--update`. Bump the major version only for
+that release, on the maintainer's go.
+
+**A new private dev tool** goes in `.gitignore` when you create it; secrets and runbooks go in
+`docs/dev/` (gitignored).
+
+**AGENTS.md stays under 24,000 bytes** (`test_course_constitution_704.py`), because some AI tools stop
+reading there. Before adding a rule: does it apply in every session? If not, it goes in the skill
+for that work. History goes in `CHANGELOG.md`.
+
+---
+
+## How the repo and course folders are laid out
+
+```
+canvas-toolbox/
+├── lib/
+│   ├── agents/            ← agent specs, knowledge/, templates/, AGENT_LAYERS.md
+│   ├── tools/             ← Python CLIs (uv run python lib/tools/<script>)
+│   └── tests/             ← pytest (dev-only — not distributed to course repos)
+├── skills/                ← operating-mode skills, CANONICAL source (grading,
+│                             course-build, audit, …)
+├── .claude/skills/, .agents/skills/  ← GENERATED runtime adapters — never edit
+│                             directly; regenerate via generate_adapters.py
+├── builder-skills/        ← skills for changing the toolkit, unchanged copies; never
+│                             in a course folder (scripts/builder_skills.py)
+├── agent-packages/        ← schema-validated capability manifests (course-design,
+│                             grading, student-support) + registry.yaml
+├── schemas/                ← package-manifest / distribution-manifest JSON schemas
+├── distribution/manifest.yaml  ← the course-facing payload allowlist — narrower
+│                             than `git ls-files`; see the file's own header
+├── bin/                    ← cb-init, cb-report-bug, cb-share entry points
+├── scaffold/                ← copy-once starters (.gitignore, .env.example)
+├── knowledge/                ← cross-cutting knowledge (behavioral discipline,
+│                             naming conventions, trunk-based development,
+│                             the AI coding loop)
+├── docs/, examples/, README.md, CHANGELOG.md
+```
+
+**Nested layout (the default for a new course folder since 2.27, #690):** the course
+folder clones `canvas-toolbox` into its own root (gitignored) as a visible subfolder and
+runs `cb_init.py` from there (README Step 3). The course folder's AGENTS.md holds a copy
+of this constitution (toolkit-only sections left out), then the course's own section, so
+any AI tool opened there loads the rules (`course_agents_md.py`). Skills are linked into
+`.claude/skills/` and `.agents/skills/`. Run tools via
+`uv run python canvas-toolbox/lib/tools/<script>`. Update:
+`uv run python canvas-toolbox/lib/tools/cb_update.py --pull --apply`. A course folder
+with its own `pyproject.toml` needs `uv run --project canvas-toolbox python
+canvas-toolbox/lib/tools/<script>` (a bare `uv run` uses the course's environment);
+the course copy of the rules says so in such a folder (#719).
+
+**Flat layout (documented as the default from 2.0 to 2.26, still supported):** the toolkit's files live
+directly in the course root, copied by `cb_flatten.py` from a hidden pristine clone
+(`.canvas-toolbox/`, gitignored) using the distribution manifest's allowlist. AGENTS.md is
+merged (constitution + the course's own section, joined by sentinel markers — see
+`merge_cleanup.py`). Run tools from the course root: `uv run python lib/tools/<script>`.
+Update: `uv run python lib/tools/cb_update.py --pull --apply` (it hands off to
+`cb_flatten.py`). README Step 3 never set it up; it came from `cb_flatten.py` or
+`migrate_nested_to_flat.py`.
+
+**Layout moves** are optional and preview first: `migrate_flat_to_nested.py` moves a flat
+course folder to nested (#707); `migrate_nested_to_flat.py` goes the other way. `migrate_folder_names.py` moves a
+course folder to the new folder names (#828).
+[`docs/UPGRADING.md`](../docs/UPGRADING.md) covers updating in both layouts.
+
+Setup and commands: [`README.md`](../README.md). Agent layers:
+[`lib/agents/AGENT_LAYERS.md`](../lib/agents/AGENT_LAYERS.md).
+
+---
+
 ## Testing in Codex
 
 `scripts/codex_conversation_test.py` plays an instructor in Codex on the model most staff

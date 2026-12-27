@@ -557,7 +557,7 @@ A course's own words, kept in `GLOSSARY.md` at its course folder's root, apart f
 _Avoid_: Local glossary, custom glossary
 
 **Glossary map**:
-`GLOSSARY-MAP.md` at a course folder's root: lists the toolkit's glossary and the course glossary. Written once, then the course's to edit.
+`GLOSSARY-MAP.md` at a course folder's root: lists the toolkit's glossary and the course glossary. Written once by the toolkit's update, then the course's to edit: add the course's line when its `GLOSSARY.md` is created.
 _Avoid_: Glossary index
 
 **Constitution**:

@@ -178,7 +178,8 @@ def test_the_rules_carry_it_and_the_incident_story_left_course_copies():
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     copy = m.course_constitution(agents)
     assert "update_reminder.py --check" in " ".join(copy.split())
-    assert "Three real incidents" in agents and "Three real incidents" not in copy
+    learned = ROOT / "lib/agents/knowledge/learned/2026-07-28_names-read-and-names-printed.md"
+    assert "2026-07-28" not in copy and "2026-07-28, printing" in learned.read_text(encoding="utf-8")
 
 
 def test_the_glossary_names_the_reminder():

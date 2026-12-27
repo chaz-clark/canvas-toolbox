@@ -45,7 +45,7 @@ def test_an_audit_ends_with_one_question_about_the_course():
 def test_the_one_plan_rule_reaches_the_course_copy(own_project):
     copy = " ".join(cam.nested_copy((ROOT / "AGENTS.md").read_text(encoding="utf-8"), "9.9.9",
                                     own_project=own_project).split())
-    for part in ("one plan, one yes", "load `planning-interview`", "a changed plan needs a new yes",
+    for part in ("one plan, one yes", "Load `planning-interview`", "a changed plan needs a new yes",
                  "changes for one student", "A TA's yes waits for the instructor's"):
         assert part in copy, part
 
