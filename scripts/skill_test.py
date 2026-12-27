@@ -4,14 +4,15 @@
 For toolkit maintainers. Each prompt is a short conversation in a throwaway copy of a
 sandbox course folder, run by codex_conversation_test.py's rules: reads reach Canvas,
 changes can't, and a hook plays the instructor clicking Allow. "Without" is the same copy
-with the skill taken out and AGENTS.md no longer naming it; the rules in AGENTS.md stay.
+with the skill taken out and nothing sending the agent to it; the rules in AGENTS.md stay.
 
     uv run python scripts/skill_test.py planning-interview --course-folder ../sandbox \\
         --sandbox-course 12345 --out /tmp/run1 [--in codex claude] [--only three-quizzes] [--times 2]
 
 The prompts are in scripts/skill_prompts/<skill>.json: what the instructor says, and what
 the right move is. To test another skill, add its file: at least three realistic prompts,
-one of them where the right move is to do nothing or refuse.
+one of them where the right move is to do nothing or refuse. If AGENTS.md names the skill in
+a sentence take_out() doesn't know, the run stops and says so: teach it that sentence.
 
 Prints and saves counts only. To judge a run, read its `.said.md` in --out beside "right";
 that folder can hold course text, so keep it outside the repo.
@@ -37,7 +38,9 @@ SKILL_FOLDERS = ("skills", ".claude/skills", ".agents/skills")
 
 
 def take_out(copy: Path, skill: str) -> None:
-    """The copy as if the skill had never been written. The rules it rests on stay."""
+    """Take the skill out of the copy, with its line in AGENTS.md and any note in another skill
+    that sends the agent to it. The rules it rests on stay, and so do passing mentions in other
+    skills: an agent that follows one finds nothing there."""
     for top in (copy, copy / "canvas-toolbox"):
         for folder in SKILL_FOLDERS:
             place = top / folder / skill
@@ -45,6 +48,11 @@ def take_out(copy: Path, skill: str) -> None:
                 place.unlink()
             elif place.is_dir():
                 shutil.rmtree(place)
+            for other in (top / folder).glob("*/SKILL.md"):
+                text = other.read_text(encoding="utf-8")
+                kept = re.sub(r"(?m)(?:^>.*\n)+", lambda m: "" if f"`{skill}`" in m.group() else m.group(), text)
+                if kept != text:
+                    other.write_text(kept, encoding="utf-8")
         rules = top / "AGENTS.md"
         text = "".join(ln for ln in rules.read_text(encoding="utf-8").splitlines(True)
                        if not ln.startswith(f"| `{skill}` |"))
@@ -176,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
         rows = list(pool.map(one, jobs))
     git = subprocess.run(["git", "-C", str(t.ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, check=False)
     report = {"skill": a.skill, "toolkit": git.stdout.strip(), "versions": versions,
-              "asked_for": {"codex": [t.MODEL, t.EFFORT], "claude": [CLAUDE_MODEL, CLAUDE_EFFORT]},
+              "asked_for": {"codex": [t.MODEL, t.EFFORT], "claude": [CLAUDE_MODEL, CLAUDE_EFFORT, "manual permission mode"]},
               "own_settings": "left out", "runs": rows}
     (out / "report.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=1))

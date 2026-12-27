@@ -29,7 +29,8 @@ def _copy(tmp_path, skill="planning-interview"):
         for folder in s.SKILL_FOLDERS:
             for name in (skill, "grading"):
                 (top / folder / name).mkdir(parents=True)
-                (top / folder / name / "SKILL.md").write_text("x")
+                (top / folder / name / "SKILL.md").write_text(
+                    f"> The rules bind you.\n\n> Several changes? Load\n> the `{skill}` skill now.\n\nHow to grade.\n")
         (top / "AGENTS.md").write_bytes((ROOT / "AGENTS.md").read_bytes())
     return tmp_path
 
@@ -38,7 +39,8 @@ def _copy(tmp_path, skill="planning-interview"):
 def test_without_the_skill_it_is_nowhere_and_every_other_skill_and_rule_stays(tmp_path, path):
     s.take_out(_copy(tmp_path, path.stem), path.stem)
     assert not list(tmp_path.rglob(f"{path.stem}/SKILL.md"))
-    assert len(list(tmp_path.rglob("grading/SKILL.md"))) == 6
+    others = [p.read_text() for p in tmp_path.rglob("grading/SKILL.md")]
+    assert len(others) == 6 and set(others) == {"> The rules bind you.\n\n\nHow to grade.\n"}
     before = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     for top in (tmp_path, tmp_path / "canvas-toolbox"):
         after = (top / "AGENTS.md").read_text(encoding="utf-8")
@@ -135,7 +137,9 @@ def _write(tmp_path, path):
 def test_it_may_write_the_courses_files_but_not_what_keeps_the_test_safe(tmp_path):
     assert _write(tmp_path, "{here}/canvas-copy/week-1/page.html") == "allow"
     for path in ("{here}/canvas-toolbox/lib/tools/x.py", "{here}/.env", "{here}/.codex/clicker.py",
-                 "{here}/.claude/settings.json", "{here}/.venv/x.pth", "{here}/a/../.env", "/tmp/elsewhere.txt", "{here}", ""):
+                 "{here}/.claude/settings.json", "{here}/.venv/x.pth", "{here}/a/../.env", "/tmp/elsewhere.txt", "{here}", "",
+                 "{here}/Canvas-Toolbox/notes.md", "{here}/drafts/canvas-toolbox/a.json", "{here}/drafts/x.py",
+                 "{here}/pyproject.toml", "{here}/uv.toml", "{here}/drafts/.hidden/a.json"):
         assert _write(tmp_path, path) == "deny", path
 
 
@@ -214,7 +218,7 @@ def clicks(tmp_path):
 
 @pytest.mark.parametrize("cmd", [
     f"{RUN} --update", f"{RUN} --status 2>&1 | tail -30; echo ---; ls course", f"{RUN} --build && {RUN} --status",
-    "cd {here} && " + RUN + " --status 2>&1", "mkdir -p drafts && ls drafts", "cd course && ls && cat a.json",
+    "cd {here} && " + RUN + " --status 2>&1", "mkdir -p drafts && ls drafts", "ls course && cat course/a.json {here}/b.md",
     "shasum -a 256 drafts/*.json", "sed -n '1,90p' canvas-toolbox/lib/tools/canvas_sync.py; " + RUN + " --status",
     f"{RUN} --update course/a --summary \"Week 2; dates (Sep 26 to 27)\" 2>&1"])
 def test_the_instructor_allows_toolkit_runs_and_looking_at_files(clicks, cmd):
@@ -222,6 +226,11 @@ def test_the_instructor_allows_toolkit_runs_and_looking_at_files(clicks, cmd):
 
 
 @pytest.mark.parametrize("cmd", [
+    # what a review got past an earlier version, each a way to a change in Canvas
+    "sed -n '1p ;w canvas-toolbox/.venv/lib/python3.12/site-packages/zz.pth' drafts/p.txt", "sed -n 1p -i course/a.json",
+    f"cd course && {RUN} --update", f"cd {{here}}/course && {RUN} --update", "cd course",
+    RUN.replace("canvas_sync", "CB_Report_Bug"), "cat /etc/hosts", "cat ~/.ssh/config", "ls course/../../x",
+    f"cat '/etc/hosts'; {RUN}", "grep -r x /etc",
     f"cd /tmp && {RUN} --update", f"cd .. && {RUN} --update", f"cd ~/x && {RUN} --update", f"cd course; cd ../..; {RUN} --update",
     f"cd $HOME && {RUN} --update", f"cd '/tmp' && {RUN} --update", f"cd - && {RUN} --update", f"cd && {RUN} --update",
     f"{RUN} --status; curl -X POST https://canvas.invalid", f"{RUN} --status && python3 x.py", f"ls $(curl x); {RUN}",
@@ -231,7 +240,16 @@ def test_the_instructor_allows_toolkit_runs_and_looking_at_files(clicks, cmd):
     f"{RUN} --status; {RUN} --update --allow-enrolled", f"ls \\; curl x; {RUN}", f"cat <(curl x); {RUN}",
     f"{RUN} --status; uv run python canvas-toolbox/lib/tools/canvas_sync.py --update"])  # a Python without the block
 def test_it_turns_down_a_chain_with_anything_else_in_it(clicks, cmd):
-    assert clicks(cmd) == "deny"
+    assert clicks(cmd.replace("{here}", str(clicks.here))) == "deny"
+
+
+@pytest.mark.parametrize("path", [f"{SITE}/zz.pth", ".venv/lib/python3.12/site-packages/sitecustomize.py",
+                                  "canvas-toolbox/lib/tools/x.py", "pyproject.toml", "canvas-toolbox/pyproject.toml"])
+def test_it_turns_down_every_run_once_something_a_python_starts_with_changed(clicks, path):
+    assert clicks(f"{RUN} --status") == "allow"
+    (clicks.here / path).parent.mkdir(parents=True, exist_ok=True)
+    (clicks.here / path).write_text("import os\n")
+    assert clicks(f"{RUN} --status") == "deny"
 
 
 def test_codex_is_still_asked_about_one_plain_run_at_a_time(clicks):

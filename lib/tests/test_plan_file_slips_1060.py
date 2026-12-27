@@ -31,6 +31,8 @@ def test_a_plan_file_that_cant_be_read_says_what_usually_causes_it(plan_file, ca
     plan_file.write_text(text.replace("Course redesign", "Week 2: practice: quizzes"), encoding="utf-8")
     assert plan.main([str(plan_file)]) == 2
     assert "often a colon in text without quotes" in capsys.readouterr().err
+    assert plan.main([str(plan_file), "--json"]) == 2
+    assert "often a colon in text without quotes" in capsys.readouterr().out
 
 
 def test_the_skills_own_examples_read_as_plain_texts():

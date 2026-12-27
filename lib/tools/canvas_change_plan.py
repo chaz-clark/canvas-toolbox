@@ -755,6 +755,10 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
     return exit_code
 
 
+_QUOTES = ("Its format is wrong, often a colon in text without quotes. Put quotes around every title, "
+           "summary and other text in it.")
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         force_utf8_console()
@@ -775,7 +779,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             code = (exc.code if isinstance(exc, PlanError) else
                     "plan_unreadable" if isinstance(exc, (OSError, yaml.YAMLError)) else "plan_invalid")
-            words = str(exc) if isinstance(exc, PlanError) else "The plan file can't be read."
+            words = (str(exc) if isinstance(exc, PlanError) else
+                     f"The plan file can't be read. {_QUOTES}" if isinstance(exc, yaml.YAMLError) else
+                     "The plan file can't be read.")
             print(json.dumps(_without_names(
                 {"version": 1, "kind": "plan_refused", "reason": {"code": code, "message": words},
                  "changes": [{"id": ident, "reason": _reason(why)}
@@ -784,8 +790,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(f"Plan stopped before Canvas changes: {exc}", file=sys.stderr)
         if isinstance(exc, yaml.YAMLError):
-            print("The plan file's format is wrong, often a colon in text without quotes. Put quotes around "
-                  "every title, summary and other text in it.", file=sys.stderr)
+            print(_QUOTES, file=sys.stderr)
         return 2
 
 

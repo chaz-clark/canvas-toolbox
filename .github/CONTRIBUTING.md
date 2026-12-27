@@ -330,7 +330,8 @@ own Claude Code or Codex settings load.
 
 - **To test another skill,** add `scripts/skill_prompts/<skill>.json`: at least three requests an
   instructor would really type, each with what the right move is, and one marked
-  `do_nothing_or_refuse`.
+  `do_nothing_or_refuse`. AGENTS.md names some skills in a sentence of its own (`grading`, `voicing`,
+  `ferpa-deid`, `course-build`); the run stops until `take_out()` knows how to leave that sentence out.
 - **To judge a run,** read each `.said.md` in the `--out` folder beside its "right" note. Counts say how much
   the instructor was asked, not whether the answer was good.
 - **A skill that makes no difference** is fixed or dropped. Dropping one is the maintainer's call.

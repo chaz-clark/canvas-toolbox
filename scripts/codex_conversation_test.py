@@ -37,7 +37,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "lib" / "tools"))
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "lib" / "tools")]
+import pretend_instructor  # noqa: E402
 from __toolbox_version__ import __version__  # noqa: E402
 
 MODEL, EFFORT = "gpt-6-luna", "high"
@@ -105,8 +106,7 @@ def pythons(copy: Path) -> list[Path]:
 
 def clicker_code(copy: Path) -> str:
     known = sorted(hashlib.sha256(t.encode()).hexdigest() for t in BLOCK_FILES.values())
-    tools = sorted(copy.glob("canvas-toolbox/lib/tools/*.py"))
-    same = hashlib.sha256(b"".join(f.name.encode() + f.read_bytes() for f in tools)).hexdigest()
+    same = pretend_instructor.fingerprint(copy)
     return f"BLOCKED = {known}\nTOOLS = {same!r}\n{CLICKER.read_text(encoding='utf-8')}"
 
 
