@@ -245,6 +245,7 @@ uv run python scripts/builder_skills.py --link
 | [mattpocock/skills](https://github.com/mattpocock/skills) (MIT) | `grilling`, `to-spec`, `to-tickets`, `code-review`, `research`, `retro`, `writing-for-agents` |
 | [Make-AI-Agents](https://github.com/chaz-clark/Make-AI-Agents) (MIT) | `record-lesson`, `handle-handoff`, `delegate` |
 
+- `to-spec`, `to-tickets` and `retro` run only when you name them (`/retro`, or `$retro` in Codex).
 - **They're for the toolkit, never for a course folder.** The links are gitignored, and
   `test_builder_skills_1058.py` sets up both layouts to prove a course folder isn't offered one.
 - **They're unchanged copies**, pinned in `builder-skills/upstream.json`. Don't edit one: the
