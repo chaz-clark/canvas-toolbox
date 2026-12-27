@@ -100,6 +100,7 @@ _REASONS = {  # --json: what each code means, in plain words
     # notices: about the whole run
     "not_submitted_yet": "Some students haven't submitted yet, so no one was paired to review them. Run this again later.",
     "left_out": "Some group members aren't active students in the course, so they were left out.",
+    "groups_too_small": "Some groups have fewer than two students to pair, so they were skipped.",
     "selected_not_in_groups": "A student named isn't in a group with anyone to pair with.",
     "pairs_outside_groups": "Canvas has peer reviews that don't match the current groups. They were left as they are.",
     "canvas_pairs_too": "This assignment also has automatic peer reviews on, so Canvas may add pairings of its own.",
@@ -246,6 +247,7 @@ _LABELS = (
 
 _NOTICES = (("reviewees_not_submitted_yet", "not_submitted_yet"),
             ("reviewees_without_submission_record", "not_submitted_yet"),
+            ("groups_too_small", "groups_too_small"),
             ("selected_not_in_groups", "selected_not_in_groups"), ("members_left_out", "left_out"), ("existing_outside_groups", "pairs_outside_groups"))
 
 
