@@ -14,6 +14,7 @@ a new `version`. New codes and fields can be added, so ignore ones you don't kno
 | `canvas_sync.py` with `--update` or `--status` | 2.46.2 |
 | `module_settings_sync.py` | 2.46.4 |
 | `peer_review_assign.py` | 2.46.5 |
+| `rubric_clone_without_criterion.py` | 2.46.6 |
 
 ## Fields
 
@@ -78,3 +79,11 @@ If the options themselves are wrong, the tool prints its usual usage message and
 - Pairs already in Canvas aren't listed. Running it again adds only what's missing.
 - `done` means Canvas was read afterwards and has the pairing.
 - `--list-group-sets` has no JSON.
+
+## Copying a rubric without one criterion (`rubric_clone_without_criterion.py`)
+
+- `id` is `rubric-copy` for the copy, and `assignment-` with the Canvas ID for each assignment
+  that moves to it. `before` and `expected` are rubric titles.
+- A copy an earlier run made is used again: then only the moves are listed, with the notice
+  `copy_reused`. An assignment already on the copy isn't listed.
+- A move is `done` when Canvas was read afterwards and the assignment shows the copy.

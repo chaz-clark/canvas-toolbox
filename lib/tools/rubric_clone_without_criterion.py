@@ -99,6 +99,7 @@ except ImportError:  # pragma: no cover
     def force_utf8_console() -> None:
         pass
 
+import _json_report as _out  # noqa: E402  (--json, #1057)
 import _canvas_retry as _cr  # noqa: E402  (retry a dropped connection; never re-send an unsure create)
 from canvas_course_guard import enforce as guard_enforce  # noqa: E402
 from grader_push import _env_canvas  # noqa: E402
@@ -109,6 +110,26 @@ except ImportError:  # pragma: no cover
     __version__ = "0.0.0+unknown"
 
 _TIMEOUT = 60
+_COPY = "rubric-copy"
+_REASONS = {  # --json: what each code means, in plain words
+    "already_scored": "Students already have rubric scores on this assignment, so moving it would detach them.",
+    # warnings: about a change that is still sent, or was
+    "ratings_capped": "A rating was worth more than its criterion, so the copy caps it at the criterion's points.",
+    # notices: about the whole run
+    "copy_reused": "The copy was made in an earlier run, so it's used again.",
+    "other_assignment_differs": "An assignment that was to stay on the original rubric doesn't show it. Check it in Canvas.",
+    "others_not_checked": "An assignment that was to stay on the original rubric couldn't be checked.",
+    # why nothing was sent
+    "settings_missing": "The Canvas address, token or course isn't set up in this folder.",
+    "course_refused": "The course check refused this course.",
+    "assignments_unclear": "The assignments to move must be given as Canvas IDs.",
+    "criterion_unusable": "That criterion can't be left out of a copy. The messages say why.",
+    "not_on_rubric": "An assignment named doesn't use this rubric, or none was named.",
+}
+
+
+def _moves(aid: int) -> str:
+    return f"assignment-{aid}"
 
 
 def _get(url, headers, params=None):
@@ -204,11 +225,16 @@ def main(argv: list[str] | None = None) -> int:
     add_write_flag(ap, "--apply", action="store_true", help="make the change (else preview)")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="write to a course with students, on the instructor's explicit say-so")
+    ap.add_argument("--json", action="store_true",
+                    help="print the preview, the result or the refusal as JSON, for a program to "
+                         "read; the messages go to stderr")
     args = ap.parse_args(argv)
+    _out.start(args.json)
 
     tok, env_cid, base = _env_canvas()
     cid = args.course_id or env_cid
     if not (tok and base and cid):
+        _out.refuse("settings_missing")
         print("⛔ set CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID (or --course-id).",
               file=sys.stderr)
         return 2
@@ -217,10 +243,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         move = list(dict.fromkeys(int(x) for x in args.move.split(",") if x.strip()))
     except ValueError:
+        _out.refuse("assignments_unclear")
         print("⛔ --move takes assignment ids, e.g. 123,456. Nothing was changed.", file=sys.stderr)
         return 2
-    guard_enforce(base, headers, cid, mode="write" if args.apply else "read",
-                  allow_override=args.allow_enrolled)
+    _out.about(course_id=str(cid))
+    with _out.refusing("course_refused"):
+        guard_enforce(base, headers, cid, mode="write" if args.apply else "read",
+                      allow_override=args.allow_enrolled)
 
     rubric = read_rubric(api, headers, args.rubric_id)
     assocs = {a["association_id"]: a for a in rubric.get("associations") or []
@@ -231,6 +260,7 @@ def main(argv: list[str] | None = None) -> int:
         dropped = find_criterion(criteria, args.drop)["description"]
         new_criteria = without_criterion(criteria, args.drop)
     except ValueError as e:
+        _out.refuse("criterion_unusable")
         print(f"⛔ {e} Nothing was changed.", file=sys.stderr)
         return 2
     title = args.title or f"{rubric.get('title', 'Rubric')} (without {dropped})"
@@ -239,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
                and (_get(f"{api}/assignments/{aid}", headers).json().get("rubric_settings") or {}).get("id") == existing}
     not_on = [a for a in move if a not in assocs and a not in already]
     if not move or not_on:
+        _out.refuse("not_on_rubric")
         print(f"⛔ Not on rubric {args.rubric_id}: {not_on or 'no assignments given'}. "
               f"Its assignments: {sorted(assocs)}. Nothing was changed.", file=sys.stderr)
         return 2
@@ -256,12 +287,26 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  The copy already exists (rubric {existing}); it will be reused, not made again.")
 
     scored = {a: n for a, n in scored_counts(api, headers, rubric, todo).items() if n}
+    if existing:
+        _out.notice("copy_reused")
+    elif todo:
+        _out.change(_COPY, "make rubric copy", expected=title)
+        if CLAMPED:
+            _out.warn(_COPY, "ratings_capped")
+    for aid in todo:
+        _out.change(_moves(aid), "move to rubric copy", before=str(rubric.get("title") or args.rubric_id),
+                    expected=title, reason="already_scored" if aid in scored else None)
     if scored:
+        _out.refuse("already_scored")
         print("⛔ These assignments already have rubric scores, so moving them would detach "
               "work students were assessed on: "
               + ", ".join(f"{a} ({n} scored)" for a, n in sorted(scored.items()))
               + ". Nothing was changed.", file=sys.stderr)
         return 2
+    if args.apply:
+        _out.applying()
+    else:
+        _out.preview_ready()
     if not todo:
         print("\nNothing to move: every named assignment is already on the copy.")
         return 0
@@ -271,7 +316,14 @@ def main(argv: list[str] | None = None) -> int:
 
     new_id, rest = existing, list(todo)
     if not new_id:
-        first = rest.pop(0)
+        first = rest.pop(0)  # made on it, so one send does both
+        _out.so_far(_moves(first), _out.UNSURE, "connection_dropped")
+        _out.so_far(_COPY, _out.UNSURE, "connection_dropped")
+        before = dict(_cr.WRITES)
+
+        def answered() -> None:
+            for change in (_COPY, _moves(first)):
+                _out.so_far(change, *_out.by_writes(before, "not_confirmed"))
         try:
             made = _cr.request("POST", f"{api}/rubrics", headers=headers, timeout=_TIMEOUT,
                                data=_rubric_form(title, new_criteria, first, assocs[first], rubric),
@@ -280,15 +332,27 @@ def main(argv: list[str] | None = None) -> int:
             print(f"⚠ Unsure: {e} Running the same command again finds the copy by its title "
                   "if it was made, and doesn't make another.", file=sys.stderr)
             return 1
+        except requests.RequestException:
+            answered()
+            raise
+        answered()
         new_id = (made.json().get("rubric") or {}).get("id") if made.status_code < 400 else None
         if not new_id:
             print(f"⛔ Canvas refused the copy (HTTP {made.status_code}). Nothing was changed.",
                   file=sys.stderr)
             return 2
+        _out.ended(_COPY, _out.DONE)
+    not_sent = {}  # --json: assignment -> why Canvas took nothing for it
     for aid in rest:
         # Associating again is harmless (an assignment keeps one grading rubric, L44).
+        _out.so_far(_moves(aid), _out.UNSURE, "connection_dropped")
+        before = dict(_cr.WRITES)
         _cr.request("POST", f"{api}/rubric_associations", headers=headers, timeout=_TIMEOUT,
                     data=_assoc_form(new_id, aid, assocs[aid]), safe_to_repeat=True, client=requests)
+        how, why = _out.by_writes(before, "not_confirmed")
+        _out.so_far(_moves(aid), how, why)
+        if how == _out.NOT_DONE:
+            not_sent[aid] = why
 
     wrong, unknown = [], []
     for aid in sorted(set(assocs) | set(move)):
@@ -300,6 +364,16 @@ def main(argv: list[str] | None = None) -> int:
         want = new_id if aid in move else int(args.rubric_id)
         if shows is None or int(shows) != int(want):
             wrong.append((aid, shows, want))
+    differs = {w[0] for w in wrong}
+    for aid in todo:
+        if aid in differs:
+            _out.ended(_moves(aid), _out.NOT_DONE, not_sent.get(aid, "not_in_canvas"))
+        elif aid not in unknown:
+            _out.ended(_moves(aid), _out.DONE)
+    if differs - set(todo):
+        _out.notice("other_assignment_differs")
+    if set(unknown) - set(todo):
+        _out.notice("others_not_checked")
     moved = [a for a in move if a not in unknown and a not in {w[0] for w in wrong}]
     print(f"\nRubric {new_id} {'reused' if existing else 'made'}. On it now: {len(moved)} of "
           f"{len(move)} named assignment(s).")
@@ -316,4 +390,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with _out.running("rubric_clone_without_criterion.py", _REASONS):
+        raise SystemExit(main())

@@ -5193,6 +5193,7 @@
     "--assignment-id",
     "--course-id",
     "--drop",
+    "--json",
     "--move",
     "--rubric-id",
     "--title",

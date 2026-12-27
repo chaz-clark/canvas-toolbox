@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.46.6
+- Plus 1 behind-the-scenes change.
+
 ## 2.46.5
 - Plus 1 behind-the-scenes change.
 
