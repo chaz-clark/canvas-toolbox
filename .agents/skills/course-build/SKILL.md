@@ -299,6 +299,17 @@ defends against it, but naming the target explicitly is on you.
 > sends nothing and lists them. A yes covers what you named: in automatic mode it runs without a
 > click, so an update that sends more than you named sends it unasked.
 
+**Which file to edit.** Only a page is built from its Markdown.
+
+| Item | Edit | Then |
+|---|---|---|
+| Page | its `.md` in `course-text/` | `canvas_sync.py --build`, then update Canvas |
+| Assignment, quiz, discussion | its `.json` in `canvas-copy/` (the text is `description` or `message`) | update Canvas |
+| Syllabus | `canvas-copy/syllabus.html` | update Canvas |
+
+The `.md` beside an assignment, quiz or discussion is a reading copy: an edit there never
+reaches Canvas. (Older folders: `course_src/` and `course/`.)
+
 | Task | Tool |
 |---|---|
 | Mirror one course (pull/update/build) | `canvas_sync.py --pull` / `--update` / `--build` |

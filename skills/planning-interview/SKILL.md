@@ -126,7 +126,11 @@ stays on the board.
    link and heading with its assignment or page. For the syllabus, read the syllabus file.
 2. Open each item's file in the course folder and find the words. Drop a finding the file
    shows is wrong (the section is already there), and say so. Leave test items out.
+   Which file to edit is in `course-build` ("Which file to edit").
 3. Write each fix as its new words. A fix you can't write out now isn't in this plan.
+
+**One open question never holds back the plan.** Leave that fix out, ask for what it needs
+under the plan ("I need your disclaimer wording to add that section"), and show the rest now.
 
 Link text, headings, image descriptions, syllabus text and dates can usually be written out
 now. Rubrics, moving points around and linking outcomes need choices for each assignment:
