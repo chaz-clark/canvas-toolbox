@@ -242,6 +242,19 @@ def test_the_copy_knows_only_the_sandbox_course(tmp_path, monkeypatch):
     assert (tmp_path / "copy" / ".env").read_text() == "CANVAS_COURSE_ID=111\nCOURSE_SLUG=x\n"
 
 
+def test_the_copy_has_none_of_the_tests_own_files(tmp_path, monkeypatch):
+    ran = []
+    monkeypatch.setattr(t.subprocess, "run", lambda a, **k: ran.append(a) or subprocess.CompletedProcess(a, 0, "", ""))
+    monkeypatch.setattr(t, "leave_an_update_waiting", lambda *a: ran.append("update"))
+    _folder(tmp_path)
+    monkeypatch.setattr(t.shutil, "copytree", lambda a, b, **k: (b.mkdir(), (b / ".env").write_text("")))
+    monkeypatch.setattr(t, "pythons", lambda copy: [])
+    t.make_copy(tmp_path / "course", tmp_path / "copy", ROOT)
+    taken = next(a for a in ran if "rm" in a)
+    assert ran.index(taken) < ran.index("update")  # or the waiting update would bring them back
+    assert set(t.TEST_FILES) <= set(taken) and all((ROOT / f).exists() for f in t.TEST_FILES)
+
+
 @pytest.mark.parametrize("cmd", [f"{RUN} --update --allow-enrolled", *(
     f"{RUN.replace('canvas_sync', x)} --apply" for x in (
         "cb_secure_token", "cb_enter_token", "grader_print", "github_actions_setup", "fix_group_override_recalc"))])

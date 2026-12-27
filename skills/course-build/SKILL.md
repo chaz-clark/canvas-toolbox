@@ -12,6 +12,10 @@ Canvas with the approved changes through the Canvas REST API.
 > Canvas writes go through the toolkit (never a hand-rolled API call). This skill is
 > the content-sync *how*.
 
+> **More than one change, or one with choices left open** ("build three quizzes", "clean up
+> week 1", "move these dates and…")? Load the `planning-interview` skill now, before you edit
+> any file. It decides what to ask and how to show the plan; this skill is how the plan runs.
+
 ## Core principle: the course folder is the source of truth
 
 The course folder is authoritative; **Canvas is the target.** Refresh from Canvas to
@@ -88,25 +92,26 @@ the one yes. First look for a plan or spec they already have. Don't start Canvas
 while a decision is still open. This section is how the plan runs.
 
 For supported course-design operations, save the reviewed plan as YAML in the course
-folder. The format is:
+folder, with quotes around every text: a colon in a title ("W02 Practice: Mean") breaks the
+file without them. The format is:
 
 ```yaml
 version: 1
-title: Week 1 redesign
+title: "Week 1 redesign"
 course_id: "1234"
 door: two-way
-blast_radius: Course content in the Master course.
+blast_radius: "Course content in the Master course."
 operations:
   - id: week-1-quiz
-    summary: Limit the Week 1 quiz to the intended audience
+    summary: "Limit the Week 1 quiz to the intended audience"
     depends_on: []
     tool: quiz_assign_to.py
-    args: [--title, Week 1 Quiz, --section-id, "456", --apply]
+    args: ["--title", "Week 1 Quiz", "--section-id", "456", "--apply"]
     source_sha256: ""   # for a course-folder file: that file's SHA-256
-    before: The quiz is assigned to Everyone
-    expected: Only that section can access the quiz
-    validate: Read back that the quiz is visible only to its Assign To overrides
-    verify: Read the quiz assignments back from Canvas
+    before: "The quiz is assigned to Everyone"
+    expected: "Only that section can access the quiz"
+    validate: "Read back that the quiz is visible only to its Assign To overrides"
+    verify: "Read the quiz assignments back from Canvas"
 ```
 
 Refresh the course from Canvas first, then write the plan. Preview it, show its complete details and the exact operation derived from each
@@ -133,15 +138,15 @@ questions (`{"questions": [...]}`, the format in `canvas_quiz_questions.py`, eac
 ```yaml
   - id: make-week-2-quiz
     tool: canvas_shell_create.py
-    args: [--draft, drafts/week-2-quiz.json, --module-id, "456789", --apply]
+    args: ["--draft", "drafts/week-2-quiz.json", "--module-id", "456789", "--apply"]
   - id: fill-week-2-quiz
     depends_on: [make-week-2-quiz]
     tool: canvas_quiz_questions.py
-    args: [--add, drafts/week-2-questions.json, --title, Week 2 Quiz, --apply]
+    args: ["--add", "drafts/week-2-questions.json", "--title", "Week 2 Quiz", "--apply"]
   - id: publish-week-2-quiz        # only if the instructor asked for students to see it
     depends_on: [make-week-2-quiz, fill-week-2-quiz]
     tool: canvas_shell_create.py
-    args: [--publish, quiz, --title, Week 2 Quiz, --apply]
+    args: ["--publish", "quiz", "--title", "Week 2 Quiz", "--apply"]
 ```
 
 Every operation needs the other fields shown above; `source_sha256` is the draft's or the

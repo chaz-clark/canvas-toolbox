@@ -455,6 +455,14 @@ _Avoid_: Design review, QA (alone)
 A replay of an instructor's messages in Codex, on throwaway copies of a sandbox course folder with changes to Canvas blocked, that counts how often the instructor is asked or made to click.
 _Avoid_: Harness, eval, baseline (that's one run's counts)
 
+**Skill test**:
+The same short conversations run with a skill and with it taken out, in Claude Code and Codex, to see whether the skill makes the difference it's meant to. Each has a note saying what the right move is; one is always a request where the right move is to do nothing or refuse.
+_Avoid_: Eval, benchmark, A/B test
+
+**Pretend instructor**:
+The script that answers permission prompts in a Codex conversation test or a skill test: it allows toolkit runs, whose changes are blocked, and turns down anything that could reach Canvas another way.
+_Avoid_: Clicker, mock user, auto-approver
+
 ### Toolkit and installation
 
 **Toolkit**:

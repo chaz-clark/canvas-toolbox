@@ -115,10 +115,12 @@ def _read_plan(path: Path, expected_hash: str | None = None) -> tuple[dict[str, 
         ids.add(operation["id"])
         tool = operation["tool"]
         args = operation["args"]
-        if not isinstance(tool, str) or tool not in allowed or not isinstance(args, list) or not all(
-                isinstance(arg, str) for arg in args):
-            raise PlanError(f"Operation {operation['id']} must use a supported course-design writer "
-                             "and a list of string arguments.", "unsupported_change")
+        if not isinstance(tool, str) or tool not in allowed:
+            raise PlanError(f"Operation {operation['id']} must use a supported course-design writer, "
+                             f"not {tool!r}.", "unsupported_change")
+        if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+            raise PlanError(f"Operation {operation['id']}'s args must be a list of texts. Put quotes around each "
+                             "one that has a colon or is only a number.", "unsupported_change")
         command = shlex.join(["python", f"lib/tools/{tool}", *args])
         if not gg.canvas_write_ask(command):
             raise PlanError(f"Operation {operation['id']} does not contain a recognized write action.", "unsupported_change")
@@ -753,6 +755,10 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
     return exit_code
 
 
+_QUOTES = ("Its format is wrong, often a colon in text without quotes. Put quotes around every title, "
+           "summary and other text in it.")
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         force_utf8_console()
@@ -773,7 +779,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.json:
             code = (exc.code if isinstance(exc, PlanError) else
                     "plan_unreadable" if isinstance(exc, (OSError, yaml.YAMLError)) else "plan_invalid")
-            words = str(exc) if isinstance(exc, PlanError) else "The plan file can't be read."
+            words = (str(exc) if isinstance(exc, PlanError) else
+                     f"The plan file can't be read. {_QUOTES}" if isinstance(exc, yaml.YAMLError) else
+                     "The plan file can't be read.")
             print(json.dumps(_without_names(
                 {"version": 1, "kind": "plan_refused", "reason": {"code": code, "message": words},
                  "changes": [{"id": ident, "reason": _reason(why)}
@@ -781,6 +789,8 @@ def main(argv: list[str] | None = None) -> int:
                 _COURSE_ENV.parent if _COURSE_ENV else Path.cwd()), indent=2, ensure_ascii=False))
             return 2
         print(f"Plan stopped before Canvas changes: {exc}", file=sys.stderr)
+        if isinstance(exc, yaml.YAMLError):
+            print(_QUOTES, file=sys.stderr)
         return 2
 
 
