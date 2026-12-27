@@ -611,6 +611,7 @@ def create_shell(course_id: str, draft: dict) -> tuple[dict | None, str]:
     created, err = _post(f"/courses/{course_id}{endpoint}", _KIND_BUILDER[kind](draft))
     if not created:
         return None, err
+    _out.about(item_id=str(created.get(id_field)))  # said even if a check below fails
     # Classic Quiz's grading_type belongs to its linked Assignment resource, not
     # the Quizzes API payload. Apply it through the assignment endpoint, then read
     # it back; otherwise Canvas silently leaves the default points grading scheme.
@@ -1331,7 +1332,7 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
     existing = matches[0] if matches else None
     _out.change("create", f"create {kind.replace('_', ' ')}", expected=draft["title"],
                 reason="already_exists" if existing else None)
-    if module_eligible and not module_ids:
+    if module_eligible and not module_ids and not existing:
         _out.notice("not_in_a_module")
     if existing:
         ident = existing[id_field]
@@ -1347,6 +1348,7 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
             if not apply:
                 return _preview_placement(course_id, kind, ident, module_ids)  # #970
             _placing(module_ids)
+            _out.notice("refresh_afterwards")
             _out.applying()
             _out.ended("create", _out.NOT_DONE, "already_exists")
             # #355: hitting "already exists" used to short-circuit before ever
@@ -1380,7 +1382,6 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
         _result.say_not_landed()
         return 1
     ident = created[id_field]
-    _out.about(item_id=str(ident))
     status = "no publish state" if kind in _KINDS_WITHOUT_PUBLISH_STATE else "unpublished"
     print(f"\n  ✓ {kind} created and verified ({id_field} {ident}, {status})")
 

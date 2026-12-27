@@ -95,6 +95,7 @@ If the options themselves are wrong, the tool prints its usual usage message and
 - `item_id`, next to `course_id`, is the item's Canvas ID once there is one (for a page, its address).
 - `not_done` with the reason `already_exists`: Canvas has an item with that title, which was left as
   it is. The exit code is 0, and the item is still put in the modules named.
-- A new item is always unpublished. `done` means Canvas was read afterwards and has it.
+- A new item is always unpublished. For `create` and `publish`, `done` means Canvas was read
+  afterwards and has it. For a module, it means Canvas answered that the item was added.
 - When publishing goes through the course folder, the course's update sends it, and `publish` is
   still the only change listed.

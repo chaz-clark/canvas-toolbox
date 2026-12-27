@@ -38,6 +38,7 @@ class _Run:
         self.applying = False    # past every check: from here each change has a result
         self.current: str | None = None
         self.sent_before = 0     # what had reached Canvas, or may have, when it began
+        self.child = False       # a tool it started may have sent something, uncounted here
         self.unsent = False      # the run broke on a file, before sending any of the item
 
     def reason(self, code: str | None) -> dict[str, str] | None:
@@ -92,7 +93,7 @@ def running(tool: str, reasons: dict[str, str]) -> Iterator[None]:
             run.refused = run.refused or "canvas_unreachable"
         # A file that can't be read, and no send counted: certain that nothing was sent
         run.unsent = (isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError, FileNotFoundError))
-                      and _sent() == run.sent_before)
+                      and _sent() == run.sent_before and not run.child)
         run.notices.append("stopped_early")
         raise
     finally:
@@ -115,6 +116,8 @@ def active() -> bool:
 def child_output() -> dict[str, Any]:
     """For subprocess.run: a tool started by this one prints with the messages, not in
     the JSON. Changing sys.stdout doesn't reach another process."""
+    if _run:
+        _run.child = True
     return {"stdout": sys.stderr} if active() else {}
 
 

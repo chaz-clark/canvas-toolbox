@@ -98,6 +98,7 @@ def run(canvas, monkeypatch, capsys):
             code = e.code
         out, err = capsys.readouterr()
         return code, (json.loads(out) if "--json" in argv else out), err
+    go.out = lambda: capsys.readouterr().out
     return go
 
 
@@ -141,7 +142,7 @@ def test_a_create_that_didnt_go_through(run, canvas, answer, ended):
 def test_an_item_made_but_not_as_asked_is_unsure(run, canvas):
     canvas.on["POST /assignments"] = lambda: canvas.items[9].update(published=True)
     code, data, _err = run("--draft", "new.json", "--apply", "--json")
-    assert code == 1 and _ended(data) == {"create": ("unsure", "partly_landed")}
+    assert code == 1 and _ended(data) == {"create": ("unsure", "partly_landed")} and data["item_id"] == "9"
     assert "not_in_a_module" in [n["code"] for n in data["notices"]]
 
 
@@ -196,6 +197,27 @@ def test_publishing_through_the_course_folder(run, canvas, monkeypatch, tmp_path
     monkeypatch.setattr(sc.subprocess, "run", child)
     _code, data, _err = run(*PUBLISH, "--apply", "--json")
     assert _ended(data) == {"publish": ended} and canvas.sent == []
+
+
+def test_a_publish_that_landed_before_the_run_broke_is_unsure(run, canvas, monkeypatch, tmp_path):
+    canvas.add("Lab 3 (fake)")
+    _course_folder(tmp_path)
+
+    def child(cmd, cwd, check, stdout=None):
+        canvas.items[9]["published"] = True
+        (tmp_path / ".canvas" / "index.json").write_text("{cut")
+    monkeypatch.setattr(sc.subprocess, "run", child)
+    monkeypatch.setattr(sc, "settle_marks", lambda *a: json.loads("{cut"))
+    with pytest.raises(ValueError):
+        run(*PUBLISH, "--apply", "--json")
+    data = json.loads(run.out())
+    assert _ended(data) == {"publish": ("unsure", "no_report")}
+
+
+def test_an_item_already_there_isnt_said_to_be_in_no_module(run, canvas):
+    canvas.add("Lab 3 (fake)")
+    assert run("--draft", "new.json", "--json")[1]["notices"] == []
+    assert [n["code"] for n in run(*NEW, "--apply", "--json")[1]["notices"]] == ["refresh_afterwards"]
 
 
 @pytest.mark.parametrize("change,why", [("edit", "unsent_changes"), ("remove", "refresh_first"),
