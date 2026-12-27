@@ -17,14 +17,18 @@ from typing import Any
 
 import requests
 
+import _canvas_retry as _cr
 import _change_result as _result
 
 DONE, NOT_DONE, UNSURE = _result.DONE, _result.NOT_DONE, _result.UNSURE
 
 
+_STOPPED = {"stopped_early": "The run stopped on a problem. Changes it hadn't reached may not be listed."}
+
+
 class _Run:
     def __init__(self, tool: str, reasons: dict[str, str]):
-        self.tool, self.reasons = tool, {**_result.REASONS, **reasons}
+        self.tool, self.reasons = tool, {**_result.REASONS, **_STOPPED, **reasons}
         self.stdout: Any = None  # where the JSON goes; None without --json
         self.about: dict[str, Any] = {}
         self.changes: dict[str, dict[str, Any]] = {}
@@ -33,6 +37,8 @@ class _Run:
         self.ready = False       # a preview that got to its end
         self.applying = False    # past every check: from here each change has a result
         self.current: str | None = None
+        self.sent_before = 0     # what had reached Canvas, or may have, when it began
+        self.unsent = False      # the run broke on a file, before sending any of the item
 
     def reason(self, code: str | None) -> dict[str, str] | None:
         return {"code": code, "message": self.reasons.get(code, code)} if code else None
@@ -48,7 +54,8 @@ class _Run:
             if kind == "change_result":
                 result = one["result"]
                 if result is None and ident == self.current:  # stopped while sending it
-                    result, code = UNSURE, "no_report"
+                    result, code = ((NOT_DONE, "stopped_before_sending") if self.unsent
+                                    else (UNSURE, "no_report"))
                 elif result is None:
                     result, code = NOT_DONE, code or "not_tried"
                 row["result"] = result
@@ -67,6 +74,10 @@ class _Run:
 _run: _Run | None = None
 
 
+def _sent() -> int:
+    return _cr.WRITES["landed"] + _cr.WRITES["unsure"]
+
+
 @contextlib.contextmanager
 def running(tool: str, reasons: dict[str, str]) -> Iterator[None]:
     """Around a tool's main: prints the JSON at the end, however the run ends."""
@@ -74,8 +85,13 @@ def running(tool: str, reasons: dict[str, str]) -> Iterator[None]:
     run = _run = _Run(tool, reasons)
     try:
         yield
-    except requests.RequestException:
-        run.refused = run.refused or "canvas_unreachable"
+    except Exception as exc:
+        if isinstance(exc, requests.RequestException):
+            run.refused = run.refused or "canvas_unreachable"
+        # A file that can't be read, and no send counted: certain that nothing was sent
+        run.unsent = (isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError, FileNotFoundError))
+                      and _sent() == run.sent_before)
+        run.notices.append("stopped_early")
         raise
     finally:
         _run = None
@@ -88,6 +104,10 @@ def start(as_json: bool) -> None:
     """Once the options are read, before anything is printed."""
     if _run and as_json:
         _run.stdout, sys.stdout = sys.stdout, sys.stderr
+
+
+def active() -> bool:
+    return bool(_run and _run.stdout is not None)
 
 
 def about(**what: Any) -> None:
@@ -108,6 +128,10 @@ def change(ident: str, action: str, *, before: str | None = None, expected: str 
         _run.changes[ident] = {"id": ident, "action": action, "before": before, "expected": expected,
                                "reason": reason, "result": None, "warnings": []}
     return ident
+
+
+def planned(ident: str) -> bool:
+    return bool(_run and ident in _run.changes)
 
 
 def warn(ident: str, code: str) -> None:
@@ -149,7 +173,7 @@ def applying() -> None:
 
 def sending(ident: str) -> None:
     if _run:
-        _run.current = ident
+        _run.current, _run.sent_before = ident, _sent()
 
 
 def ended(ident: str, result: str, reason: str | None = None) -> None:

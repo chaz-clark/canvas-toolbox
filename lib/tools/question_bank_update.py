@@ -110,7 +110,7 @@ def _wait(url: str, headers: dict, done: tuple[str, ...], failed: tuple[str, ...
 
 def _export(api: str, headers: dict, what: str, obj_id: int, sleep=time.sleep) -> bytes:
     """Canvas's own export of one bank or quiz (a course file holding only it)."""
-    e = _call("POST", f"{api}/content_exports", headers, data={
+    e = _call("POST", f"{api}/content_exports", headers, safe_to_repeat=True, data={
         "export_type": "common_cartridge", "skip_notifications": "true",
         f"select[{what}][]": str(obj_id)}).json()
     got = _wait(f"{api}/content_exports/{e['id']}", headers, ("exported",), ("failed",),
