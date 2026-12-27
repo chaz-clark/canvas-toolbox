@@ -243,6 +243,9 @@ def pending_changes(index: Optional[dict] = None) -> dict:
         path = Path(filepath_str)
         if not path.exists():
             missing.append(filepath_str)
-        elif _file_hash(path) != meta.get("hash") or meta.get("publish"):  # #920
+        elif (_file_hash(path) != meta.get("hash") or meta.get("publish")  # #920
+              or (meta.get("type") == "NewQuiz" and meta.get("settings_path")
+                  and Path(meta["settings_path"]).exists()  # its content file, sent with it (#1057)
+                  and _file_hash(Path(meta["settings_path"])) != meta.get("sidecar_hash"))):
             changed.append((filepath_str, meta))
     return {"changed": changed, "missing": missing, "special": _special_file_changes(index)}

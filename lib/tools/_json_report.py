@@ -22,9 +22,12 @@ import _change_result as _result
 DONE, NOT_DONE, UNSURE = _result.DONE, _result.NOT_DONE, _result.UNSURE
 
 
+_STOPPED = {"stopped_early": "The run stopped on a problem. Changes it hadn't reached may not be listed."}
+
+
 class _Run:
     def __init__(self, tool: str, reasons: dict[str, str]):
-        self.tool, self.reasons = tool, {**_result.REASONS, **reasons}
+        self.tool, self.reasons = tool, {**_result.REASONS, **_STOPPED, **reasons}
         self.stdout: Any = None  # where the JSON goes; None without --json
         self.about: dict[str, Any] = {}
         self.changes: dict[str, dict[str, Any]] = {}
@@ -74,8 +77,10 @@ def running(tool: str, reasons: dict[str, str]) -> Iterator[None]:
     run = _run = _Run(tool, reasons)
     try:
         yield
-    except requests.RequestException:
-        run.refused = run.refused or "canvas_unreachable"
+    except Exception as exc:
+        if isinstance(exc, requests.RequestException):
+            run.refused = run.refused or "canvas_unreachable"
+        run.notices.append("stopped_early")
         raise
     finally:
         _run = None
@@ -88,6 +93,10 @@ def start(as_json: bool) -> None:
     """Once the options are read, before anything is printed."""
     if _run and as_json:
         _run.stdout, sys.stdout = sys.stdout, sys.stderr
+
+
+def active() -> bool:
+    return bool(_run and _run.stdout is not None)
 
 
 def about(**what: Any) -> None:
@@ -108,6 +117,10 @@ def change(ident: str, action: str, *, before: str | None = None, expected: str 
         _run.changes[ident] = {"id": ident, "action": action, "before": before, "expected": expected,
                                "reason": reason, "result": None, "warnings": []}
     return ident
+
+
+def planned(ident: str) -> bool:
+    return bool(_run and ident in _run.changes)
 
 
 def warn(ident: str, code: str) -> None:
