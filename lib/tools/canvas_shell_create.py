@@ -178,16 +178,6 @@ _REASONS = {  # --json: what each code means, in plain words
 
 def _in_module(module_id: str) -> str:
     return f"module-{module_id}"
-
-
-def _unlanded(before: dict[str, int]) -> tuple[str, str]:
-    """--json: how a change that didn't succeed ended, from what reached Canvas since."""
-    new = {k: _cr.WRITES[k] - before[k] for k in before}
-    if new["landed"]:
-        return _out.UNSURE, "partly_landed"
-    if new["unsure"]:
-        return _out.UNSURE, "connection_dropped"
-    return _out.NOT_DONE, "canvas_busy" if new["busy"] else "canvas_refused"
 _VALID_GRADING_TYPES = {"pass_fail", "percent", "letter_grade", "gpa_scale", "points", "not_graded"}
 _VALID_QUIZ_TYPES = {"practice_quiz", "assignment", "graded_survey", "survey"}
 _VALID_SCORING_POLICIES = {"keep_highest", "keep_latest", "keep_average"}
@@ -743,7 +733,7 @@ def place_in_modules(course_id: str, kind: str, content_id, title: str,
         _out.ended(change, *((_out.DONE, None) if status == "added" else
                              (_out.DONE, "already_in_module") if status == "already_in_module" else
                              (_out.NOT_DONE, "module_unreadable") if status == "not_tried" else
-                             _unlanded(before)))
+                             _out.by_writes(before, "partly_landed")))
         if status == "added":
             print(f"  ✓ added to module {module_id}")
         elif status == "already_in_module":
@@ -1251,10 +1241,11 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
               "above say why. The course folder's mark was taken off again, so a later "
               "update won't publish it by surprise.")
         return 1
+    before = dict(_cr.WRITES)
     outcome, detail = _put_form(endpoint, build_publish_payload(kind))
     back = _get(endpoint)
     _out.ended("publish", *((_out.DONE, None) if isinstance(back, dict) and back.get("published") else
-                            (_out.NOT_DONE, "canvas_refused") if outcome == "refused" else
+                            _out.by_writes(before, "not_confirmed") if outcome == "refused" else
                             (_out.NOT_DONE, "not_in_canvas") if isinstance(back, dict) else
                             (_out.UNSURE, "not_confirmed")))
     if isinstance(back, dict) and back.get("published"):
@@ -1376,7 +1367,7 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
     _out.sending("create")
     before = dict(_cr.WRITES)
     created, err = create_shell(course_id, draft)
-    _out.ended("create", *((_out.DONE, None) if created else _unlanded(before)))
+    _out.ended("create", *((_out.DONE, None) if created else _out.by_writes(before, "partly_landed")))
     if not created:
         print(f"\nERROR creating {kind}: {err}")
         _result.say_not_landed()

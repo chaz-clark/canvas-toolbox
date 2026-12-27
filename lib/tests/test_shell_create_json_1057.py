@@ -173,7 +173,8 @@ def test_publishing(run, canvas):
 
 
 @pytest.mark.parametrize("answer,ended", [
-    (403, ("not_done", "canvas_refused")), (DROPPED, ("not_done", "not_in_canvas")),
+    (403, ("not_done", "canvas_refused")), (429, ("not_done", "canvas_busy")),
+    (DROPPED, ("not_done", "not_in_canvas")),
     ("ignored", ("not_done", "not_in_canvas")), ("unread", ("unsure", "not_confirmed"))])
 def test_publishing_that_isnt_confirmed(run, canvas, answer, ended):
     canvas.add("Lab 3 (fake)")
