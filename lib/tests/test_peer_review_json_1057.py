@@ -103,6 +103,14 @@ def test_naming_some_students_only_says_what_is_true_of_them(run):
     assert [n["code"] for n in data["notices"]] == ["selected_not_in_groups"]
 
 
+def test_a_group_with_no_one_to_pair_says_so(run):
+    canvas = _Canvas()
+    real = canvas.get_all
+    canvas.get_all = lambda ep, p=None: real(ep, p)[:1] if ep == "/groups/30/users" else real(ep, p)
+    data = run("--json", canvas=canvas)[1]
+    assert (data["changes"], [n["code"] for n in data["notices"]]) == ([], ["groups_too_small"])
+
+
 def test_a_run_stopped_by_hand_never_says_a_sent_pairing_wasnt_tried(run):
     canvas = _Canvas()
     real = canvas.post
