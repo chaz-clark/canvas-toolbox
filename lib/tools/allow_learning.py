@@ -153,7 +153,8 @@ def offer_text(tool: str, prefix: str) -> str:
             "name): should this course remember that, so it doesn't ask again? It never "
             "changes Canvas. On a yes, run "
             f"`{prefix}allow_learning.py --remember {tool}`; on a no, run "
-            f"`{prefix}allow_learning.py --decline {tool}`. No answer means no; don't ask again.")
+            f"`{prefix}allow_learning.py --decline {tool}`. No answer means no; don't ask again, "
+            "and don't offer to allow a whole set of tools unless they ask for it.")
 
 
 def _tool(command: str, toolkit_root: Path) -> str | None:

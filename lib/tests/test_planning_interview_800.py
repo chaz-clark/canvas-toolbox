@@ -30,5 +30,5 @@ def test_workflow_answers_become_a_decided_card_straight_to_ready():
 
 def test_the_rules_table_says_it_serves_workflows_too():
     row = next(ln for ln in (ROOT / "AGENTS.md").read_text(encoding="utf-8").splitlines()
-               if ln.startswith("| **`planning-interview`**"))
+               if ln.startswith("| `planning-interview` |"))
     assert "workflow" in row.lower()

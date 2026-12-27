@@ -3,7 +3,7 @@
 Both spellings are one argparse option, read as `args.update`, so no code path
 can tell them apart: every gate sees the same value.
 `--push` keeps working, with a one-line note on stderr. It stays on 2.x: 3.0 is
-reserved for the desktop version, so the old spelling is not removed.
+the skills-first release, and old spellings keep working, so this one is not removed.
 """
 import sys
 

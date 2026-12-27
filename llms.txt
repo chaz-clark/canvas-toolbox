@@ -7,7 +7,7 @@ This file follows the `llms.txt` convention ([llmstxt.org](https://llmstxt.org))
 ## Quickstart
 
 - [README.md](README.md): What canvas-toolbox does + install + three share-back paths + tiered "Getting started" (one-liner / 3-line / agent-driven / manual).
-- [AGENTS.md](AGENTS.md): Active Context (what's where, current state, recent versions). Read this BEFORE acting on anything project-related.
+- [AGENTS.md](AGENTS.md): The rules for every session, and the skills. Read this BEFORE acting on anything project-related.
 - [CONTRIBUTING.md](.github/CONTRIBUTING.md): Three contribution shapes (bug report / share-back / PR) with pre-commit + tests requirements.
 - [CHANGELOG.md](CHANGELOG.md): Version history (hand-curated, sectioned).
 - [scripts/install.sh](scripts/install.sh): One-line curl-pipe install for macOS/Linux.

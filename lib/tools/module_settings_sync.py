@@ -753,7 +753,7 @@ def main():
     ap.add_argument("--yes", action="store_true",
                     help="apply without the interactive APPLY prompt. Only for a caller that has "
                          "ALREADY shown this exact plan to the instructor and had them confirm it "
-                         "(e.g. the desktop app's confirm sheet). Never add it on your own judgment.")
+                         "(e.g. a program's own confirm step). Never add it on your own judgment.")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="write even though the target has enrolled students or is a Blueprint "
                          "child (the course guard refuses otherwise). Instructor's explicit say-so only.")

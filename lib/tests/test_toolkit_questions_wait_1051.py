@@ -85,4 +85,4 @@ def test_every_toolkit_question_waits_for_the_work_and_stands_alone(text):
 def test_the_rule_reaches_course_folders():
     import merge_cleanup as m
     copy = m.course_constitution((ROOT / "AGENTS.md").read_text(encoding="utf-8"))
-    assert "hold it until everything the instructor asked for is done" in copy
+    assert "wait until the instructor's own work is done" in copy

@@ -142,7 +142,7 @@ def test_the_skill_table_shows_the_route(tmp_path):
      "reason not direct"),
 ])
 def test_the_schema_alone_requires_the_route(tmp_path, fields, code):
-    """Something that checks only the schema (the desktop app's copy) refuses it too."""
+    """Something that checks only the schema (another program's copy) refuses it too."""
     import jsonschema
     schema, _ = pv.load_schema(pv.PACKAGE_SCHEMA)
     tool = {"id": "t", "command": "lib/tools/t.py", "effect": "canvas_content_write",

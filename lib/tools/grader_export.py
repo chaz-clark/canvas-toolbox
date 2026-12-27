@@ -59,7 +59,7 @@ USAGE
 
 DESIGNED BY
   Parking-lot Idea B + operator decisions 2026-06-26. See
-  AGENTS.md Active Context for the four scoping decisions baked in.
+  CHANGELOG.md for the four scoping decisions baked in.
 """
 from __future__ import annotations
 

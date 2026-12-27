@@ -69,9 +69,9 @@ The preferred register — **TBP / Toyota lexicon** for execution discipline, **
 
 ---
 
-## The Ten Principles
+## The Principles
 
-Each principle leads with the plain-English action. The Toyota concept is in italic parentheses for the lineage. Stable IDs (P-001 through P-010) are defined in the JSON; this section is the prose explanation.
+Each principle leads with the plain-English action. The Toyota concept is in italic parentheses for the lineage. Stable IDs (P-001 through P-010) are defined in the JSON; P-011 is defined here; this section is the prose explanation.
 
 ### P-001 — Read Before Claiming (*Genchi Genbutsu*)
 
@@ -259,6 +259,34 @@ Two distinct failure modes; one principle.
 
 **Override**: None. The user can redirect the goal — that's a redirect, not a substitution.
 
+### P-011 — The Toyota Quality Loop (*Poka-yoke, Jidoka, Genchi Gembutsu*)
+
+Every task completes the loop: **Prevent (Poka-yoke) → Detect (Jidoka) → Verify
+(Genchi Gembutsu).** Violating it creates technical debt — Genchi Gembutsu without
+Jidoka verifies after the damage is done; Jidoka without Poka-yoke catches the same
+mistake repeatedly; Poka-yoke without Genchi Gembutsu prevents the wrong things.
+
+**Genchi Gembutsu (現地現物) — go and see.** Don't assume, verify with real data: test
+against real course data, not synthetic fixtures; when uncertain about a format,
+examine the actual file; verify in a real Canvas sandbox, don't trust docs alone; read
+the actual code before claiming to understand it.
+*Trigger: when you catch yourself saying "probably" or "should" → STOP and verify.*
+
+**Jidoka (自働化) — built-in quality, stop on defect.** Write tests with the code, not
+after; a red test blocks progress — fix it, don't defer; validation runs
+automatically, not as a manual step; an update to Canvas with errors is blocked by design, not by
+discipline. *Trigger: when you want to say "we'll fix this later" → STOP and fix now
+(aligns with P-003).*
+
+**Poka-yoke (ポカヨケ) — mistake-proofing.** Design so the mistake can't happen:
+automate validation instead of a manual step; use hooks (`grade_guardian`,
+pre-commit) to catch errors at the harness, not at review; block the operation that
+would create the defect. *Trigger: when manual verification is required → design it
+out instead.*
+
+When you find a defect: fix it (Jidoka), verify the fix with real data (Genchi
+Gembutsu), then add an automated guard so it can't recur (Poka-yoke).
+
 ---
 
 ## Non-interactive mode (cron, webhook, scheduled batch)
@@ -286,7 +314,7 @@ In narrative summary:
 
 - **Hard rule**: Before skipping any principle, the agent must state in one sentence in its response which principle is being skipped and why. Skipping silently is not allowed.
 - **Opt-out scope**: A user opt-out applies only to the specific task it was given for. "Just do it" said three turns ago about one resource does not authorize skipping principles for a bulk operation now. The opt-out resets every task.
-- **No-override principles**: P-001 (Read Before Claiming), P-003 (Stop on Defect), P-007 (Pull, Don't Push), and P-010 (Respect Intent) cannot be waived under any circumstances. They are constraints on the agent's reasoning itself, not on its workflow.
+- **No-override principles**: P-001 (Read Before Claiming), P-003 (Stop on Defect), P-007 (Pull, Don't Push), P-010 (Respect Intent), and P-011 (The Toyota Quality Loop) cannot be waived under any circumstances. They are constraints on the agent's reasoning itself, not on its workflow.
 - **Single-character fix exemption**: P-004 (Find the Root Cause) can be skipped for fixes that touch a single character — typos in displayed text, a stray comma. Anything beyond a single character requires walking the cause chain.
 
 ---

@@ -171,6 +171,9 @@ their own workflows.
   setting. Refresh it only with `canvas_sync.py --pull-reference <NAME> --destination
   <folder>` into a separate child mirror. This never changes the primary course ID;
   the course guard refuses Canvas writes from inside the reference mirror.
+  What it reads stays local, and the session's own course doesn't change.
+- **Reading another Course Section of this course:** only with IDs the instructor chose, in a
+  read-only tool that refuses a different course code (#591), such as `grader_voice_samples.py`.
 - A folder that appears to hold several courses' config: tell the instructor it is
   unsupported and that each course needs its own folder and window.
 - The Canvas token lives in the **token file**, `~/.canvas/config`, in the user
@@ -299,7 +302,9 @@ defends against it, but naming the target explicitly is on you.
 > give its path as `--status` shows it (`canvas-copy/<folder>/<file>.html` or `.json`); a
 > folder's whole name sends every changed item in it. A name that fits more than one item
 > sends nothing and lists them. A yes covers what you named: in automatic mode it runs without a
-> click, so an update that sends more than you named sends it unasked.
+> click, so an update that sends more than you named sends it unasked. If a tool says
+> automatic mode is on, tell the instructor once; "turn off automatic mode" is
+> `automatic_mode.py --off`.
 
 **Which file to edit.** Only a page is built from its Markdown.
 

@@ -99,6 +99,7 @@ In the toolkit repo, the skills marked † are **builder skills**: they come wit
 | 5. Verify | (no skill) | Genchi Gembutsu: run it on real course data or the sandbox before calling it done. |
 | 6. Review | `code-review` † | The two-question review (Standards, Spec) for anything but a small two-way door. |
 | 7. PR | `pr` | The PR body: user story, merge danger, test plan. |
+| After | (no skill) | What the instructor or TA says once they see it work is the next story: an `enhancement:` through `cb_report_bug.py`. |
 | 8. Retro | `retro` †, `record-lesson` † | HERMES and Poka-yoke: a friction hit twice becomes a lesson in `lib/agents/knowledge/learned/`, and a repeat mistake becomes a check. |
 
 **Every few days:** `improve-codebase-architecture` surveys for deep-module candidates. It produces candidates, not changes.

@@ -7,7 +7,7 @@ name: version-tag
 # minor/major for bigger shifts, unchanged for docs-only). On merge this pushes
 # the matching `vX.Y.Z` tag (tags are not branch-protected) — skipping if the tag
 # already exists (e.g. a docs-only PR that didn't bump the version).
-# See AGENTS.md -> Active Context -> Versioning policy.
+# See .github/CONTRIBUTING.md -> Git, checks and versions.
 
 on:
   pull_request:

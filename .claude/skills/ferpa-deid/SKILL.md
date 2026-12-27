@@ -15,6 +15,20 @@ locally.
 > read or displayed — verify with `wc -l`/`ls`, never `cat`/`head`/`grep`. This
 > skill runs the de-id tools; it never bypasses that rule.
 
+| Local-only file | What it holds |
+|---|---|
+| `grading/.deid_master.csv` | user ID ↔ name (the one read by mistake most often) |
+| `grading/.known_names.txt` | every student's name |
+| `grading/*/.keymap.json` | code ↔ file name and user ID |
+| `grading/**/.fetch_log.json` | what was downloaded, with names |
+| `grading/*/.review.csv` | results turned back into names |
+| `grading/*/feedback/_grader*.csv` | grading sheets with names |
+| `grading/**/submissions_raw/**` | student work as submitted; names can be anywhere in it |
+
+**Files you may read that hold names:** `grading/*/_computed_grades.csv`,
+`_gradebook_canvas.csv`, `_actual_grades.csv` and `FINAL_REVIEW_COMMENTS_*.md`. Codes only in
+what you write about them.
+
 ## AI-readable and local only
 
 ```
