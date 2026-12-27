@@ -124,7 +124,7 @@ _REASONS = {
     # why nothing was sent
     "settings_missing": "The Canvas address, token or course isn't set up in this folder.",
     "course_refused": "The course check refused this course.",
-    "canvas_unreadable": "Canvas couldn't be read, so nothing was sent.",
+    "not_confirmed_by_person": "The update wasn't confirmed.",
     "refresh_first": "The course folder doesn't have this module's settings as Canvas has them now. Refresh it from Canvas first.",
     "unsent_changes": "The course folder has changes to this module that aren't in Canvas yet. Update Canvas with them, or refresh them, first.",
 }
@@ -165,10 +165,20 @@ def _sending(ident: str) -> None:
     _ENDS[ident] = (_out.UNSURE, "connection_dropped")  # until Canvas answers
 
 
-def _answered(ident: str, status: int) -> None:
-    """Canvas's own answer; reading Canvas afterwards settles it (_settle)."""
-    _ENDS[ident] = ((_out.NOT_DONE, "canvas_refused") if 400 <= status < 500
-                    else (_out.UNSURE, "not_confirmed"))
+def _answered(ident: str, *status: int) -> None:
+    """Canvas's answer to each request of a change; reading Canvas afterwards settles it
+    (_settle)."""
+    refused = [400 <= s < 500 for s in status]
+    _ENDS[ident] = ((_out.NOT_DONE, "canvas_refused") if all(refused) else
+                    (_out.UNSURE, "partly_landed" if any(refused) else "not_confirmed"))
+
+
+def _remade(result) -> None:
+    """--json: after renames the plan is made again from Canvas, and that one is sent."""
+    if _out.active():
+        for ident, one in _changes(dict(result, renames=[])).items():
+            if not one.get("reason"):
+                _out.revise(ident, one["action"], one["before"], one["expected"])
 
 
 def _settle(verify) -> None:
@@ -182,7 +192,8 @@ def _settle(verify) -> None:
         if items is None or (item and int(item[1]) not in items):
             _ENDS[ident] = (_out.UNSURE, "module_not_found")
         elif ident in left:
-            _ENDS[ident] = (_out.NOT_DONE, code if code == "canvas_refused" else "not_kept")
+            _ENDS[ident] = ((_out.UNSURE, code) if code == "partly_landed" else
+                            (_out.NOT_DONE, code if code == "canvas_refused" else "not_kept"))
         else:
             _ENDS[ident] = (_out.DONE, None)
     if any(i not in _ENDS and not _out.planned(i) for i in left):
@@ -217,7 +228,7 @@ def _get(endpoint: str, params: dict = None):
         resp = requests.get(url, headers=_headers(), params=params, timeout=20)
         if resp.status_code >= 400:
             print(f"ERROR {resp.status_code} GET {endpoint}: {resp.text[:200]}")
-            _out.refuse("canvas_unreadable")
+            _out.refuse("canvas_unreachable")
             sys.exit(1)
         data = resp.json()
         if isinstance(data, list):
@@ -319,7 +330,7 @@ def apply_renames(renames: list, target: str) -> int:
     cid = target
     failed = 0
     for r in renames:
-        ok = True
+        ok, answers = True, []
         ident = _ident(r["module_id"], f"item-{r['item_id']}/title")
         _sending(ident)
         if r["content_id"]:
@@ -327,12 +338,13 @@ def apply_renames(renames: list, target: str) -> int:
                 f"/courses/{cid}/assignments/{r['content_id']}",
                 {"assignment[name]": r["to"]})
             ok = sc < 400
+            answers.append(sc)
             if not ok:
                 print(f"  RENAME FAIL (assignment) {r['from']!r}: {body}")
         sc, body = _put_form(
             f"/courses/{cid}/modules/{r['module_id']}/items/{r['item_id']}",
             {"module_item[title]": r["to"]})
-        _answered(ident, sc if ok else 400)
+        _answered(ident, *answers, sc)
         # module item title for content items follows the assignment; a 400
         # here is non-fatal if the assignment rename succeeded.
         failed += not ok
@@ -499,6 +511,7 @@ def apply_plan(result):
         # removal plan and correctly keep must_submit.
         result = build_plan(result["policy"], result["target"],
                             result["prefix"], result["rename_match"])
+        _remade(result)
 
     for p in result["plan"]:
         m = p["module"]
@@ -766,7 +779,7 @@ def main():
     if route and route[0] == "stop":
         print(f"⛔ {route[1]}" + (" Nothing was written or sent." if args.apply else ""))
         if args.apply:
-            _out.refuse(stopped or "refresh_first")
+            _out.refuse(route[2])
             sys.exit(2)
 
     if not args.apply:
@@ -791,6 +804,7 @@ def main():
         except (EOFError, KeyboardInterrupt):
             confirm = ""
     if confirm != "APPLY":
+        _out.refuse("not_confirmed_by_person")
         print("Aborted — no changes written.")
         return
     _out.applying()
@@ -803,6 +817,7 @@ def main():
         print("Renaming target assignments to match blueprint titles (directly in Canvas)...")
         failed += apply_renames(result["renames"], target)
         result = build_plan(result["policy"], target, result["prefix"], result["rename_match"])
+        _remade(result)
     apply_through_course_folder(result, root, args.allow_enrolled)
     print("\n" + "=" * 72)
     print("Checking Canvas...")
