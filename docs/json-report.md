@@ -1,0 +1,44 @@
+# JSON report
+
+For anyone writing a program that reads what the toolkit did. With `--json`, a tool prints
+one JSON object on stdout and nothing else; its usual messages go to stderr, unchanged.
+Exit codes, reviews and approvals are the same with or without it.
+
+Read this instead of the messages: their wording can change, and this format won't without
+a new `version`. New codes and fields can be added, so ignore ones you don't know.
+
+| Tool | Since |
+|---|---|
+| `canvas_change_plan.py` | 2.44.8 (its own kinds: `plan_preview`, `plan_result`, `plan_refused`) |
+| `grader_push.py` | 2.46.1 |
+
+## Fields
+
+- `version`: 1.
+- `kind`:
+  - `change_preview`: nothing was sent; this is what would be.
+  - `change_result`: the run got past its checks; each change has a result.
+  - `change_refused`: the run stopped before sending anything; `reason` says why.
+- `tool`, and what it was about: `course_id`, `assignment_id`.
+- `changes`: one for each change, in order.
+  - `id`: stays the same between a preview and its result.
+  - `action`, `before` and `expected`: what changes. `null` when there is no value or it isn't repeated here.
+  - `ready` (preview and refusal): whether it would be sent.
+  - `result` (result only): `done`, `not_done` or `unsure`. Unsure means look in Canvas before sending it again.
+  - `reason`: `null`, or a `code` for programs and a `message` in plain words.
+  - `warnings`: things to know about a change that is still sent, in the same form.
+- `notices`: things to know about the whole run, in the same form.
+
+If the options themselves are wrong, the tool prints its usual usage message and no JSON.
+
+## Updating grades and comments (`grader_push.py`)
+
+- `id` is the row's de-id key. With `--roster-csv` it is `roster-` and the
+  Canvas user ID; when taking a comment back, the key, a slash and the comment's ID; for a
+  test grade, `test-user`. A second row for the same student ends in `-2`.
+- There is never a name or the text of a comment. `expected` is `null` when what
+  was typed isn't a number, a letter, or a pass or fail.
+- `done` with the reason `grade_held` means the comment was sent and the grade wasn't.
+- When a group shares one grade, only the member it was graded on is listed, with the notice
+  `group_members`: Canvas gives the grade and comment to the others too.
+- Look for the notice `grades_hidden`: the grades are in Canvas, but students can't see them yet.

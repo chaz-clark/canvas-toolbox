@@ -181,6 +181,10 @@ _Avoid_: Unknown, UNSURE, maybe
 A file listing several course changes the instructor reviews together and approves with one yes; each ends as done, not done (one that was not tried counts here, with the reason) or unsure.
 _Avoid_: Batch, script, job
 
+**JSON report**:
+What a tool with `--json` prints for a program to read: each change by a stable id, ready or not, then done, not done or unsure, with a reason as a code and plain words.
+_Avoid_: Machine output, API response, scraping
+
 **Fingerprint**:
 A short code made from what Canvas holds for an item, kept to tell whether it changed since.
 _Avoid_: Hash (in prose), checksum, snapshot

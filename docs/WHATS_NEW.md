@@ -12,8 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.46.1
+- Plus 1 behind-the-scenes change.
+
 ## 2.46.0
-- Ask for several changes at once and you get a few questions at most, each with a recommended answer, then one plan. One yes starts all of it. After a course check, "use your recommendations, then go ahead and fix them" now does the work.
+- Ask for several changes at once and you get a few questions at most, each with a recommended answer, then one plan. One yes starts all of it. After a course check, ask it to go ahead and it offers a plan for the fixes; it may still stop to ask more first.
 
 ## 2.45.0
 - One yes can now build several quizzes with their questions. The plan shows you every question and its correct answer first. New quizzes stay unpublished; publishing is a separate line you can leave out.

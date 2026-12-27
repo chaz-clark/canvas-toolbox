@@ -152,6 +152,7 @@ import requests
 from typing import Any, cast
 
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
+import _json_report as _out  # --json: one JSON answer for programs (#1057)
 import _canvas_retry as _cr  # retry through a dropped connection; never send a comment twice (#445, #605)
 from _rubric_match import (  # by criterion name (#665)
     rubric_md_mismatches, rubric_grading_gaps, rubric_ratings, RUBRIC_GAPS_HEAD, RUBRIC_GAPS_FIX)
@@ -172,6 +173,60 @@ try:
     load_env()
 except ImportError:
     pass
+
+# --json: what a program is told, beyond the reasons every tool shares (#1057).
+_REASONS = {
+    "already_sent": "This was sent in an earlier run, so nothing was sent now.",
+    "already_graded": "Canvas already has a grade for this submission, so it was left alone.",
+    "no_match": "No current student's submission in Canvas matches this row.",
+    "no_grade": "The review sheet has no grade for this row.",
+    "no_comment": "There is no comment to send.",
+    "comment_unclosed": "A code block in the comment isn't closed.",
+    "student_replied": "The latest comment is from the student, so this was left out.",
+    "grade_held": "The grade is on hold: only the comment is sent.",
+    "not_a_grade": "The review sheet has a placeholder, not a grade.",
+    "grade_invalid": "The grade doesn't fit how the assignment is graded in Canvas.",
+    "assignment_not_graded": "This assignment isn't graded in Canvas.",
+    "outside_points": "The grade is outside the assignment's points in Canvas.",
+    "would_lower": "This would lower the grade in Canvas.",
+    "grade_cannot_compare": "The grade in Canvas and the new one can't be compared, so it was left alone.",
+    "marks_not_confirmed": "The grade went in, but the rubric marks couldn't be confirmed. Check the rubric in SpeedGrader.",
+    "marks_differ": "The grade was sent, but the grade or rubric marks in Canvas aren't the ones sent. Check it in SpeedGrader.",
+    # warnings: about a change that is still sent
+    "recent_comment": "Someone else commented on this submission recently.",
+    "locked_resubmit": "The comment asks for a resubmission, but the assignment is locked.",
+    "already_posted": "This submission is already posted, so the student sees the change at once.",
+    "earlier_comment_removed": "The toolkit's earlier comment was deleted, to be replaced by this one.",
+    "earlier_comment_unsure": "The toolkit's earlier comment may have been deleted. Check it in SpeedGrader.",
+    # notices: about the whole run
+    "group_members": "The group shares one grade: Canvas gives it, and the comment, to every member. Only the member the group was graded on is listed.",
+    "grades_hidden": "The grades are in Canvas but not posted, so students can't see them yet.",
+    "posting_unknown": "Canvas couldn't be read to tell whether students can see the grades.",
+    "not_posted": "Posting the grades to students couldn't be confirmed. Check the Gradebook.",
+    "still_submitted": "Canvas still shows some of these submissions as needing grading.",
+    "still_manual": "No grade or comment was sent, but the assignment was left on manual posting.",
+    # why nothing was sent
+    "options_conflict": "Two of the options can't be used together.",
+    "folder_not_found": "The grading folder wasn't found.",
+    "prefix_unclear": "It isn't clear which comment files belong to this assignment.",
+    "settings_missing": "The Canvas address, token or course isn't set up in this folder.",
+    "assignment_missing": "No assignment was named.",
+    "course_refused": "The course check refused this course.",
+    "hold_failed": "The grades couldn't be held for review.",
+    "review_sheet_missing": "The review sheet wasn't found.",
+    "comments_file_unusable": "The file of comments wasn't found or has no usable rows.",
+    "group_member_grade": "The group shares one grade, but a member has their own in the review sheet.",
+    "group_setting_changed": "How this assignment grades groups changed in Canvas since the submissions were brought in.",
+    "points_differ": "The points in the course folder and in Canvas don't match.",
+    "rubric_incomplete": "The rubric in the grading folder can't be used for these grades.",
+    "rubric_marks_differ": "Some rubric marks are missing or don't fit the grades.",
+    "no_submission_column": "This assignment takes no submissions, so another tool updates its grades.",
+    "nothing_ready": "No row is ready to send.",
+    "review_needed": "The grades and comments need the instructor's review first.",
+    "old_disclosure_tag": "A comment carries an outdated AI disclosure line.",
+    "warnings_not_accepted": "The warnings weren't accepted, so the run stopped.",
+    "not_confirmed_by_person": "The update wasn't confirmed.",
+}
 
 NUM_RE = re.compile(r"\d+")
 _TIMEOUT = 30
@@ -1420,10 +1475,12 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
     is skipped unless --force, so re-runs don't stack a second comment."""
     path = Path(args.roster_csv)
     if not path.is_file():
+        _out.refuse("comments_file_unusable")
         print(f"⛔ --roster-csv not found: {path}", file=sys.stderr)
         return 1
     pairs = load_roster_comments(path, challenge)
     if not pairs:
+        _out.refuse("comments_file_unusable")
         print(f"⛔ no (user_id, comment) rows in {path} — need a `user_id` column and a "
               "`comment` or `comment_file` column.", file=sys.stderr)
         return 1
@@ -1439,7 +1496,15 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
           f"{len(todo)} to post{tail}.")
     for uid, comment in todo:
         print(f"  [OK] user_id={uid}  comment=\"{truncate_comment_preview(comment)}\"")
+    ids = {}  # --json: a student can be in the file twice, once for each comment
+    for number, (uid, _comment) in enumerate(pairs):
+        # The column is typed: anything but a number could be a name, so it isn't repeated
+        name = f"roster-{uid}" if str(uid).isdecimal() else f"row-{number + 1}"
+        ids[number] = _out.change(name, "comment",
+                                  reason="already_sent" if uid in already else None)
+    todo_ids = [ids[n] for n, (u, _) in enumerate(pairs) if u not in already]
     if not todo:
+        _out.preview_ready()
         print("Nothing to post.")
         return 0
     # #603: under the review hold, name the students who'll see this at once anyway
@@ -1452,6 +1517,9 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
                       fetch_submissions(base, cid, headers, args.assignment_id)}
             posted_uids = set(posted_ids((u, by_uid.get(str(u))) for u, _ in todo))
             note_already_posted([f"user_id={u}" for u in sorted(posted_uids)], sent=False)
+            for ident, (u, _) in zip(todo_ids, todo):
+                if u in posted_uids:
+                    _out.warn(ident, "already_posted")
         except requests.RequestException:
             unread = True
             print(_CANT_TELL_POSTED)
@@ -1459,12 +1527,15 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
           f"(--disclosure {disclosure_kind}). For an instructor-written note to a "
           "non-submitter, pass --disclosure script.")
     if not args.update:
+        _out.preview_ready()
         print("\nDry run — nothing written. Add --update to post.")
         return 0
     if not args.yes and not require_typed_confirmation(
             f"\nType 'update canvas' to send {len(todo)} comment(s) to LIVE course {cid}: ", "update canvas"):
+        _out.refuse("not_confirmed_by_person")
         print("Aborted.")
         return 1
+    _out.applying()
     posted = 0
     sent_uids: list = []
     outcomes = RunOutcomes()  # #605
@@ -1479,7 +1550,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
               "whose reply is lost will be reported as Unsure, not sent again.")
     refused_stop = False
     with log.open("a", encoding="utf-8") as lg:
-        for uid, comment in todo:
+        for ident, (uid, comment) in zip(todo_ids, todo):
             if refused_stop or outcomes.stopped:
                 outcomes.not_tried.append(f"user_id={uid}")
                 continue
@@ -1487,8 +1558,10 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
             before = copies_before(comments_before, str(uid), body["comment[text_comment]"])
             was_sent = _HOLD.get("sent", False)
             _HOLD["sent"] = True  # from here a write may have landed: keep the review hold (#604)
+            _out.sending(ident)
             outcome, info, answered = send_once(base, cid, headers, args.assignment_id, uid,
                                                 body, before=before)
+            _json_outcome(ident, outcome, answered)
             if outcome in ("refused", "busy", "no answer"):
                 _HOLD["sent"] = was_sent  # Canvas didn't take it: nothing landed
             resp = (cast(requests.Response, info)
@@ -1600,6 +1673,7 @@ def _retract_main(base: str, cid: str, headers: dict, args,
         wanted = {k.strip() for k in args.retract_keys.split(",") if k.strip()}
         ledger = [(k, c) for (k, c) in ledger if k in wanted]
     if not ledger:
+        _out.preview_ready()
         print(f"Nothing to retract for assignment {args.assignment_id}"
               f"{' (no matching keys in --retract-keys)' if args.retract_keys else ''}.")
         return 0
@@ -1620,14 +1694,16 @@ def _retract_main(base: str, cid: str, headers: dict, args,
 
     # canvas_course_guard: retract IS a write — gate it.
     if args.update:
-        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
-                      grading=True)
+        with _out.refusing("course_refused"):
+            guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
+                          grading=True)
 
     print(f"Retract plan for assignment {args.assignment_id} "
           f"({len(ledger)} comment(s) recorded):")
     rows_to_delete: list[tuple[str, int, int]] = []  # (key, uid, comment_id)
     for key, comment_id in ledger:
         uid = key_to_uid.get(key)
+        _out.change(f"{key}/{comment_id}", "take back a comment", reason="no_match" if uid is None else None)
         if uid is None:
             print(f"  [SKIP] {key} comment={comment_id}  (uid not resolvable from .keymap.json)")
             continue
@@ -1635,22 +1711,28 @@ def _retract_main(base: str, cid: str, headers: dict, args,
         print(f"  [OK]   {key} comment={comment_id} → DELETE /submissions/{uid}/comments/{comment_id}")
 
     if not args.update:
+        _out.preview_ready()
         print(f"\nDry run — nothing deleted. Re-run with --update to actually retract.")
         return 0
     if not rows_to_delete:
+        _out.refuse("nothing_ready")
         print("\nNothing to delete after resolution.")
         return 1
     if not args.yes:
         if not require_typed_confirmation(
                 f"\nType 'retract' to delete {len(rows_to_delete)} comment(s) on LIVE course {cid}: ",
                 "retract"):
+            _out.refuse("not_confirmed_by_person")
             print("Aborted.")
             return 1
 
+    _out.applying()
     retracted = 0
     failed: list[str] = []
     with log.open("a", encoding="utf-8") as lg:
         for key, uid, comment_id in rows_to_delete:
+            _out.sending(f"{key}/{comment_id}")
+            unsure_before = _cr.WRITES["unsure"]
             try:
                 resp = _req("DELETE",
                     f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}"
@@ -1660,6 +1742,7 @@ def _retract_main(base: str, cid: str, headers: dict, args,
             except requests.RequestException as e:  # no answer, after the retries (#605)
                 say_outcome(f"{key} comment={comment_id}", "no answer", type(e).__name__)
                 failed.append(f"{key}/{comment_id}")
+                _out.ended(f"{key}/{comment_id}", _out.UNSURE, "connection_dropped")
                 continue
             # A delete that landed before its reply was lost comes back "not found" when
             # it's retried: the comment is gone, so that counts as taken back (#605).
@@ -1669,7 +1752,14 @@ def _retract_main(base: str, cid: str, headers: dict, args,
                 lg.write(f"- {key}: comment {comment_id} retracted from assignment "
                          f"{args.assignment_id}\n")
                 retracted += 1
+                _out.ended(f"{key}/{comment_id}", _out.DONE)
             else:
+                code = resp.status_code
+                _out.ended(f"{key}/{comment_id}", *(
+                    # an earlier try got no answer, so it may have landed
+                    (_out.UNSURE, "connection_dropped") if _cr.WRITES["unsure"] > unsure_before else
+                    (_out.NOT_DONE, "canvas_busy") if code in (429, 503) else
+                    (_out.NOT_DONE, "canvas_refused") if code < 500 else (_out.UNSURE, "not_confirmed")))
                 print(f"  ERROR {key} comment={comment_id}: {resp.status_code} {resp.text[:120]}")
                 failed.append(f"{key}/{comment_id}")
                 if 400 <= resp.status_code < 500:
@@ -1889,10 +1979,12 @@ def assignment_posts_manually(base: str, cid: str, headers: dict, assignment_id)
 def report_posting(manual: bool | None, *, updated: int, aid) -> None:
     """After an update, tell the instructor whether students can see what was sent."""
     if manual is None:
+        _out.notice("posting_unknown")
         print(f"\n⚠️  Couldn't read the assignment's posting policy from Canvas, so I can't "
               f"tell whether students can see the {updated} grade(s) just updated. Check the "
               "assignment in SpeedGrader or the Gradebook.")
     elif manual:
+        _out.notice("grades_hidden")
         print(f"\n📝 {updated} grade(s) are ENTERED but NOT posted — students can't see them "
               "yet. Review in SpeedGrader, then post grades: "
               f"grader_post_policy.py --assignment-id {aid} --release --apply "
@@ -1929,6 +2021,7 @@ def post_after_update(base: str, cid: str, headers: dict, aid) -> bool:
     posted weren't: the policy couldn't be read, or Canvas didn't post them."""
     manual = assignment_posts_manually(base, cid, headers, aid)
     if manual is None:
+        _out.notice("not_posted")
         print("⚠️  Couldn't read the assignment's posting policy from Canvas, so grades "
               "weren't posted. The grades that went through were updated; check the "
               "assignment in the Gradebook, and post them there if they're still held.",
@@ -1940,6 +2033,7 @@ def post_after_update(base: str, cid: str, headers: dict, aid) -> bool:
     if ok:
         print(f"  posted grades: {detail}")
     else:
+        _out.notice("not_posted")
         print(f"⛔ Canvas didn't post grades ({detail}). The grades are updated but still "
               "held; post them in the Gradebook.", file=sys.stderr)
     return ok
@@ -1966,10 +2060,45 @@ _HOLD: dict = {}
 
 def main() -> int:
     _HOLD.clear()
-    try:
-        return _main()
-    finally:
-        _drop_unused_review_hold()
+    with _out.running("grader_push.py", _REASONS):
+        try:
+            return _main()
+        finally:
+            _drop_unused_review_hold()
+
+
+_RESULTS = {"sent": (_out.DONE, None), "confirmed": (_out.DONE, "found_in_canvas"),
+            "refused": (_out.NOT_DONE, "canvas_refused"), "busy": (_out.NOT_DONE, "canvas_busy"),
+            "no answer": (_out.NOT_DONE, "canvas_busy")}
+
+
+def _json_outcome(ident: str, outcome: str, answered: bool, reason: str | None = None) -> None:
+    """--json: how one send_once ended."""
+    result, code = _RESULTS.get(outcome) or (
+        _out.UNSURE, "not_confirmed" if answered else "connection_dropped")
+    _out.ended(ident, result, (reason or code) if result == _out.DONE else code)
+
+
+def _json_grade(grade: str) -> str | None:
+    """--json: a grade, or None for anything else typed there, which could hold a name."""
+    return grade if normalize_grade(grade)[0] not in ("unknown", "empty") else None
+
+
+def grade_problem(grade: str, existing: dict, grading_type: str, points_possible,
+                  allow_lower: bool) -> str | None:
+    """--json: the reason the sending loop won't send this grade, in its order; None when
+    it will."""
+    status, _ = validate_grade_for_grading_type(grade, grading_type)
+    refused = {"sentinel": "not_a_grade", "invalid": "grade_invalid", "not_graded": "assignment_not_graded"}
+    if status in refused:
+        return refused[status]
+    if points_problem(grade, grading_type, points_possible):
+        return "outside_points"
+    verdict, _ = direction_check(existing.get("grade"), existing.get("score"), grade,
+                                 existing.get("entered_score"))
+    if verdict == "regression":
+        return None if allow_lower else "would_lower"
+    return "grade_cannot_compare" if verdict in ("mismatch", "unknown") else None
 
 
 def _drop_unused_review_hold() -> None:
@@ -1992,6 +2121,7 @@ def _drop_unused_review_hold() -> None:
         print("✓ No grade or comment was sent to Canvas, so the assignment is back to "
               "posting grades automatically, as it was before this run.")
     else:
+        _out.notice("still_manual")
         print(f"⚠️  No grade or comment was sent to Canvas, but switching the assignment back to "
               f"automatic posting didn't work ({msg}). It's still on manual posting: "
               f"grader_post_policy.py --assignment-id {h['aid']} --restore --apply "
@@ -2154,21 +2284,31 @@ def _main() -> int:
                          "an empty grade is unaffected. Pass this flag when a re-grade legitimately "
                          "needs to lower (e.g. an academic-integrity reversal). The bypass is "
                          "logged per row so the audit trail shows the intentional regrade.")
+    ap.add_argument("--json", action="store_true",
+                    help="Print the preview, the result or the refusal as JSON, for a program to "
+                         "read; the messages go to stderr. Rows by code, no comment text.")
     args = ap.parse_args()
     note_old_flag()
+    if args.json and args.mark_reviewed:
+        ap.error("--json is for a preview or an update, not --mark-reviewed")
+    _out.start(args.json)
+    _out.about(assignment_id=args.assignment_id)
     if args.comments_only and args.grade_only:
+        _out.refuse("options_conflict")
         print("⛔ --comments-only and --grade-only are opposites — pick one.", file=sys.stderr)
         return 1
     disclosure_kind = resolve_disclosure_kind(args.disclosure)
 
     challenge = resolve_challenge_dir(args.challenge_dir, verb="updating grades in Canvas from")
     if not challenge.is_dir():
+        _out.refuse("folder_not_found")
         print(f"--challenge-dir {challenge} does not exist.", file=sys.stderr)
         return 1
     fbdir = challenge / "feedback"
     # #589: the retract and class-list comment paths don't read comment files.
     prefix, prefix_msg, prefix_stop = resolve_prefix(args.prefix, challenge.name, fbdir)
     if prefix_stop and not (args.retract or args.roster_csv):
+        _out.refuse("prefix_unclear")
         print(prefix_msg, file=sys.stderr)
         return 1
     if prefix_msg and not prefix_stop:
@@ -2272,18 +2412,22 @@ def _main() -> int:
     tok, cid, base = _env_canvas()
     for var, val in (("CANVAS_API_TOKEN", tok), ("CANVAS_BASE_URL", base), ("CANVAS_COURSE_ID", cid)):
         if not val:
+            _out.refuse("settings_missing")
             print(f"Missing {var} in .env", file=sys.stderr)
             return 1
     headers = {"Authorization": f"Bearer {tok}"}
+    _out.about(course_id=cid)
 
     if not args.assignment_id:
+        _out.refuse("assignment_missing")
         print("--assignment-id is required to update Canvas, dry-run or test.", file=sys.stderr)
         return 1
 
     # canvas_course_guard: a course with students is expected for grades (#967)
     if args.update or args.test_user is not None:
-        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
-                      grading=True)
+        with _out.refusing("course_refused"):
+            guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
+                          grading=True)
 
     # Review-first draft is the default: hold the assignment on MANUAL posting so what
     # we write is visible in SpeedGrader but hidden from students until released
@@ -2295,6 +2439,7 @@ def _main() -> int:
             _HOLD.update(switched=True, base=base, cid=cid, headers=headers,
                          aid=args.assignment_id, state_dir=".canvas")
         if not held_ok:
+            _out.refuse("hold_failed")
             print(f"⛔ Could not hold grades for review: {held_msg}. Nothing was written. "
                   "Fix the cause, or re-run with --publish-now to post straight to students.",
                   file=sys.stderr)
@@ -2313,6 +2458,7 @@ def _main() -> int:
         try:
             tmeta = fetch_assignment_lock_state(base, cid, headers, args.assignment_id)
         except requests.RequestException:
+            _out.refuse("canvas_unreachable")
             print("⛔ Couldn't read the assignment from Canvas, so its points can't be "
                   "checked. Nothing was sent.", file=sys.stderr)
             return 2
@@ -2321,6 +2467,7 @@ def _main() -> int:
         bad = points_problem(grade, tmeta.get("grading_type"), pp) if grade else \
             "the assignment has no points set in Canvas"
         if bad:
+            _out.refuse("outside_points")
             print(f"⛔ Test grade not sent: {bad}.", file=sys.stderr)
             return 2
         comment = "" if args.grade_only else (
@@ -2329,13 +2476,16 @@ def _main() -> int:
         print(f"TEST update → course {cid}, assignment {args.assignment_id}, user {args.test_user}")
         print(f"  grade={grade}")
         print(f'  comment={chr(34)+comment+chr(34) if comment else "(none — grade only)"}')
+        _out.change("test-user", "grade" if args.grade_only else "grade and comment", expected=_json_grade(grade))
         if not args.update:
+            _out.preview_ready()
             print("\nDry run — nothing written. Add --update to actually send.")
             return 0
         if not args.yes:
             if not require_typed_confirmation(
                     f"\nType 'update canvas' to write to user {args.test_user} on LIVE course {cid}: ",
                     "update canvas"):
+                _out.refuse("not_confirmed_by_person")
                 print("Aborted.")
                 return 1
         data: dict[str, str] = {"submission[posted_grade]": grade}
@@ -2343,9 +2493,12 @@ def _main() -> int:
             data["comment[text_comment]"] = comment
         # Sent once, like every grade-and-comment write (#605): no before-count here,
         # so a lost reply is Unsure rather than sent again.
+        _out.applying()
+        _out.sending("test-user")
         outcome, info, _answered = send_once(base, cid, headers, args.assignment_id,
                                              args.test_user, data,
                                              before=None if comment else 0)
+        _json_outcome("test-user", outcome, _answered)
         if outcome == "sent":
             sent = cast(requests.Response, info)
             j = sent.json()
@@ -2361,6 +2514,7 @@ def _main() -> int:
 
     review = challenge / args.review
     if not review.exists():
+        _out.refuse("review_sheet_missing")
         print(f"No {review} — run grader_reidentify.py first, then set final_grade column.",
               file=sys.stderr)
         return 1
@@ -2401,6 +2555,7 @@ def _main() -> int:
     if is_shared_group_mode:
         rows, dropped_mirror_rows = filter_group_mirror_rows(rows, group_context)
         if dropped_mirror_rows:
+            _out.notice("group_members")
             print(f"Issue #100: {len(dropped_mirror_rows)} mirrored group-member "
                   f"row(s) dropped from the plan (shared-grade mode — Canvas "
                   f"distributes the representative's grade + comment to them).")
@@ -2409,6 +2564,7 @@ def _main() -> int:
         # individually), so a member's own grade would regrade the group. Refused.
         own = [r for r in rows if is_group_mirror_row(r) and (r.get("final_grade") or "").strip()]
         if own and not args.comments_only:
+            _out.refuse("group_member_grade")
             print("\n⛔ On this assignment the group shares one grade, and Canvas gives a grade "
                   "sent for any member to the whole group. These members have their own grade "
                   "in the review sheet, so nothing was sent:", file=sys.stderr)
@@ -2503,6 +2659,7 @@ def _main() -> int:
                 hold_by_key[r.get("key", "")] = hold_tok
 
     plan = []
+    why_not: dict[str, str] = {}  # --json: why a row won't be sent
     regrade_skipped = 0
     for r in rows:
         key = r.get("key", "")
@@ -2532,11 +2689,14 @@ def _main() -> int:
         fence_note = "" if args.grade_only else unclosed_fence_note(feedback_file)
         if done:
             mark, why = "done", "  (already sent)"
+            why_not[key] = "already_sent"
         elif fence_note:
             mark, why = "SKIP", "  (a code block in the comment isn't closed)"
+            why_not[key] = "comment_unclosed"
         elif not gate_ok and not args.comments_only:
             regrade_skipped += 1
             mark, why = "SKIP", f"  ({gate_reason})"
+            why_not[key] = "already_graded"
         elif hold:
             mark, why = "HOLD", f"  ({hold} — comment will be sent; grade withheld)"
         elif ok:
@@ -2547,6 +2707,7 @@ def _main() -> int:
             else:
                 reason = "no match" if not uid else "no grade" if not grade else "no comment"
             mark, why = "SKIP", f"  ({reason})"
+            why_not[key] = reason.replace(" ", "_")
         # FERPA-safe console: key, grade, matched?, comment preview — NO names
         print(f"  [{mark}] {key}: grade={grade or '—'}  matched={'yes' if uid else 'NO'}  "
               f"comment=\"{comment[:50].replace(chr(10), ' ')}…\"{why}")
@@ -2583,6 +2744,7 @@ def _main() -> int:
         why = _cr.why_unread(e)
         if not args.comments_only:
             # Points come from the assignment in Canvas; without it no grade can be checked.
+            _out.refuse("canvas_unreachable")
             print(f"⛔ Couldn't read assignment {args.assignment_id} from Canvas ({why}), so "
                   "its points can't be checked. Nothing was sent. Try again in a few minutes.",
                   file=sys.stderr)
@@ -2599,6 +2761,7 @@ def _main() -> int:
         if shared_now != is_shared_group_mode:
             now = ("gives each group one grade" if shared_now
                    else "grades each student on their own")
+            _out.refuse("group_setting_changed")
             print(f"⛔ In Canvas this assignment now {now}, which isn't how it was when the "
                   "submissions were brought in. Nothing was sent. Bring the submissions in "
                   "again from Canvas so the grading folder matches, then run this again.",
@@ -2613,6 +2776,7 @@ def _main() -> int:
             problems.append(why)
         problems += rubric_md_mismatches(challenge / "RUBRIC.md", lock_state.get("rubric") or [])
         if problems:
+            _out.refuse("points_differ")
             print("\n⛔ Points come from the assignment and its rubric in Canvas, and these "
                   "don't match. Nothing was sent:", file=sys.stderr)
             for p in problems:
@@ -2622,6 +2786,7 @@ def _main() -> int:
             return 2
         gaps = rubric_gaps_before_sending(challenge, lock_state)
         if gaps:
+            _out.refuse("rubric_incomplete")
             print(RUBRIC_GAPS_HEAD.format(done="Nothing was sent"), file=sys.stderr)
             for g in gaps:
                 print(f"   - {g}", file=sys.stderr)
@@ -2646,6 +2811,7 @@ def _main() -> int:
                 marks_by_key, marks_problems = rmarks.canvas_marks(
                     {k: m for k, m in marks.items() if k in sending}, lock_state.get("rubric") or [])
             if marks_problems:
+                _out.refuse("rubric_marks_differ")
                 print("\n⛔ This assignment grades from its rubric in Canvas, so each grade is the "
                       "sum of the student's rubric marks, and these don't fit. Nothing was sent:",
                       file=sys.stderr)
@@ -2672,6 +2838,7 @@ def _main() -> int:
     # Comments CAN attach to any submission object, so --comments-only is still allowed.
     if not args.comments_only and is_no_submission_assignment(lock_state.get("submission_types")):
         st = lock_state.get("submission_types")
+        _out.refuse("no_submission_column")
         print(f"\n⛔ Assignment {args.assignment_id} is a No-Submission column "
               f"(submission_types={st}). grader_push is for submission-based work; value "
               "grades on a No-Submission / 'Your Grade' column belong in grader_standing "
@@ -2790,12 +2957,34 @@ def _main() -> int:
     pushable = [p for p in plan if p[4]]
     extra2 = (f" ({_skip_n} already done, skipped)" if _skip_n else "")
     print(f"\n{len(pushable)}/{len(plan)} ready to send to Canvas{extra2}.")
+    for key, uid, grade, comment, ok in plan:  # --json: every row, by code
+        comment_only = args.comments_only or key in hold_by_key
+        in_canvas = (existing_by_uid.get(int(uid)) or {}) if uid else {}
+        problem = None if comment_only else grade_problem(
+            grade, in_canvas, grading_type, lock_state.get("points_possible"), args.allow_lower)
+        code = None if ok else why_not.get(key) or (
+            "student_replied" if key in student_replied_latest else "no_match" if not uid
+            else "no_comment" if not comment else "no_grade")
+        now_grade = in_canvas.get("grade")
+        _out.change(
+            key, "comment" if comment_only else "grade and comment" if comment else "grade",
+            before=None if now_grade in (None, "") else str(now_grade),
+            expected=None if comment_only else _json_grade(grade),
+            reason=code or problem or (None if comment or not comment_only else "no_comment"))
+        if ok and key in hold_by_key:
+            _out.warn(key, "grade_held")
+        if ok and key in collisions:
+            _out.warn(key, "recent_comment")
+    for key, _comment in locked_resubmit_keys:
+        _out.warn(key, "locked_resubmit")
     # #603: under the review hold, name the students who'll see this at once anyway.
     holding = grades_held(args, base, cid, headers, args.assignment_id)
     posted_keys = set(posted_ids(
         (p[0], existing_by_uid.get(int(p[1]))) for p in pushable if p[1] is not None)) \
         if holding else set()
     note_already_posted(sorted(posted_keys), sent=False)
+    for key in posted_keys:
+        _out.warn(key, "already_posted")
     if hold_by_key:
         by_tok: dict[str, int] = {}
         for tok in hold_by_key.values():
@@ -2803,9 +2992,11 @@ def _main() -> int:
         print(f"  {sum(by_tok.values())} held (issue #72; comment sent, grade withheld): "
               f"{', '.join(f'{k}={v}' for k, v in sorted(by_tok.items()))}")
     if not args.update:
+        _out.preview_ready()
         print("Dry run — nothing written. Re-run with --update to send to Canvas.")
         return 0
     if not pushable:
+        _out.refuse("nothing_ready")
         print("Nothing to send to Canvas.")
         return 1
 
@@ -2819,6 +3010,7 @@ def _main() -> int:
     for w in pc_warnings:
         print(f"  ⚠  {w}")
     if pc_blockers:
+        _out.refuse("review_needed")
         for b in pc_blockers:
             print(b)
         return 1
@@ -2837,6 +3029,7 @@ def _main() -> int:
     # tag would get the canonical DISCLOSURE_TAG stacked on top of it at send-time.
     tag_violations = find_deprecated_disclosure_tags(ai_comment_files)
     if tag_violations and not args.allow_bad_disclosure_tags:
+        _out.refuse("old_disclosure_tag")
         print(f"\n⛔ {len(tag_violations)} feedback file(s) carry a deprecated disclosure "
               f"tag (issue #207).", file=sys.stderr)
         for fname, dep in tag_violations:
@@ -2855,6 +3048,7 @@ def _main() -> int:
             print(f"\n⚠️  {len(affected)} row(s) to send ask the student to resubmit/redo while "
                   f"the assignment is locked ({lock_state.get('reason', 'unknown')}).")
             if typed_answer("Type 'locked' to acknowledge + continue: ").strip().lower() != "locked":
+                _out.refuse("warnings_not_accepted")
                 print("Aborted (lock guard).")
                 return 1
 
@@ -2864,6 +3058,7 @@ def _main() -> int:
             print(f"\n⚠️  {len(pushable_with_collisions)} row(s) to send have a comment collision "
                   f"(see warnings above). Re-read those before continuing.")
             if typed_answer("Type 'collisions' to acknowledge + continue: ").strip().lower() != "collisions":
+                _out.refuse("warnings_not_accepted")
                 print("Aborted (collision guard).")
                 return 1
 
@@ -2881,9 +3076,11 @@ def _main() -> int:
             print(f"Disclosure tag on comments: {DISCLOSURE_TAGS[disclosure_kind]!r} "
                   f"(--disclosure {disclosure_kind}).")
         if not require_typed_confirmation("Type 'update canvas' to confirm: ", "update canvas"):
+            _out.refuse("not_confirmed_by_person")
             print("Aborted.")
             return 1
 
+    _out.applying()
     # Replace a comment: delete our own earlier logged comment for the rows we're about
     # to send again, when it's on the same attempt the new one goes on, so comments
     # never stack on one attempt. A comment on an earlier attempt is kept (#654): a
@@ -2920,21 +3117,26 @@ def _main() -> int:
                     s_uid = uid_by_key.get(s_key)
                     if s_uid is None:
                         continue
+                    unsure_before = _cr.WRITES["unsure"]
                     try:
                         resp = _req("DELETE",
                             f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}"
                             f"/submissions/{s_uid}/comments/{s_comment_id}",
                             headers=headers, timeout=_TIMEOUT)
                     except requests.RequestException as e:  # no answer, after the retries
+                        _out.warn(s_key, "earlier_comment_unsure")
                         print(f"  (replace note: {s_key} comment {s_comment_id} not deleted — "
                               f"Canvas didn't answer ({type(e).__name__}); the new one will "
                               "still be sent)")
                         continue
                     if resp.status_code < 400 or resp.status_code == 404:
+                        _out.warn(s_key, "earlier_comment_removed")
                         print(f"  Replaced {s_key}'s earlier comment ({s_comment_id}).")
                         lg.write(f"- {s_key}: comment {s_comment_id} superseded (regrade) on "
                                  f"assignment {args.assignment_id}\n")
                     else:
+                        if resp.status_code >= 500 or _cr.WRITES["unsure"] > unsure_before:
+                            _out.warn(s_key, "earlier_comment_unsure")
                         print(f"  Couldn't delete {s_key}'s earlier comment, so the new one "
                               f"goes beside it (comment {s_comment_id}, Canvas answered "
                               f"{resp.status_code}).")
@@ -3061,6 +3263,7 @@ def _main() -> int:
                     # point is the qualitative note. Skip rather than
                     # silently posting nothing.
                     label = f"HOLD {hold_token}" if hold_token else "comments-only"
+                    _out.ended(key, _out.NOT_DONE, "no_comment")
                     print(f"  SKIP {key}: {label} but no comment to send")
                     continue
                 data["comment[text_comment]"] = comment
@@ -3097,8 +3300,10 @@ def _main() -> int:
             assert uid is not None  # pushable rows need a uid (`ok` in the plan)
             before = (0 if text is None else None if is_shared_group_mode
                       else copies_before(comments_before, int(uid), text))
+            _out.sending(key)
             outcome, info, answered = send_once(base, cid, headers, args.assignment_id, uid,
                                                 data, before=before)
+            _json_outcome(key, outcome, answered, "grade_held" if hold_token else None)
             if outcome in ("refused", "busy", "no answer"):
                 _HOLD["sent"] = was_sent  # Canvas didn't take it: nothing landed
             resp = (cast(requests.Response, info)
@@ -3147,10 +3352,12 @@ def _main() -> int:
                             off, unread = None, type(e).__name__
                         if unread:
                             marks_unconfirmed.append(key)
+                            _out.ended(key, _out.UNSURE, "marks_not_confirmed")
                             print(f"  Unsure {key}: the grade went in, but the rubric marks "
                                   f"couldn't be read back from Canvas ({unread}).")
                         elif off:
                             marks_unconfirmed.append(key)
+                            _out.ended(key, _out.UNSURE, "marks_differ")
                             print(f"  Not done {key}: the grade went in, but the rubric marks "
                                   f"in Canvas aren't the ones sent: {'; '.join(off)}.")
                         else:
@@ -3220,6 +3427,7 @@ def _main() -> int:
             fresh = fetch_submissions(base, cid, headers, args.assignment_id)
             stuck = [s for s in find_stuck_submissions(fresh)
                      if s.get("user_id") is not None and int(s["user_id"]) in pushed_uids]
+            fixed = 0
             if stuck:
                 print(f"\n⚠️  #226: {len(stuck)} grade(s) just sent are still "
                       "workflow_state 'submitted' (Canvas didn't transition — common after a "
@@ -3228,7 +3436,6 @@ def _main() -> int:
                     # #627: only on-time ones here; a late one is checked against the
                     # current late policy by grader_audit_workflow before anything is sent.
                     on_time = [s for s in stuck if not s.get("late") and grade_to_resend(s)]
-                    fixed = 0
                     for s in on_time:
                         resend = grade_to_resend(s)  # never None: on_time filtered on it
                         if resend is not None and repost_grade(base, cid, headers,
@@ -3245,6 +3452,8 @@ def _main() -> int:
                     print("   Fix: uv run python lib/tools/grader_audit_workflow.py "
                           f"--assignment-id {args.assignment_id} --fix --allow-enrolled "
                           "(or re-run with --auto-fix-workflow).")
+            if fixed < len(stuck):
+                _out.notice("still_submitted")
         except Exception as e:  # noqa: BLE001 — verification is advisory; must never fail the push itself (reported)
             print(f"\n(note: #226 workflow-state verify skipped — {e})")
 
