@@ -15,6 +15,7 @@ a new `version`. New codes and fields can be added, so ignore ones you don't kno
 | `module_settings_sync.py` | 2.46.4 |
 | `peer_review_assign.py` | 2.46.5 |
 | `rubric_clone_without_criterion.py` | 2.46.6 |
+| `canvas_shell_create.py` | 2.46.7 |
 
 ## Fields
 
@@ -87,3 +88,14 @@ If the options themselves are wrong, the tool prints its usual usage message and
 - A copy an earlier run made is used again: then only the moves are listed, with the notice
   `copy_reused`. An assignment already on the copy isn't listed.
 - A move is `done` when Canvas was read afterwards and the assignment shows the copy.
+
+## Creating, placing or publishing an item (`canvas_shell_create.py`)
+
+- `id` is `create`, `publish`, or `module-` with the Canvas ID of each module the item goes into.
+- `item_id`, next to `course_id`, is the item's Canvas ID once there is one (for a page, its address).
+- `not_done` with the reason `already_exists`: Canvas has an item with that title, which was left as
+  it is. The exit code is 0, and the item is still put in the modules named.
+- A new item is always unpublished. For `create` and `publish`, `done` means Canvas was read
+  afterwards and has it. For a module, it means Canvas answered that the item was added.
+- When publishing goes through the course folder, the course's update sends it, and `publish` is
+  still the only change listed.
