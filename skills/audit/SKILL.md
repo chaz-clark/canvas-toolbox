@@ -18,9 +18,15 @@ forgotten. An audit's real output is a prioritized set of cards.
 
 **Then ask before changing anything.** Once the cards are logged (in the Backlog), offer:
 "Before I change anything, a few planning questions about what the audit found. Now,
-or later?" On a yes, load the `planning-interview` skill; later leaves the cards in the
+or later?" On a yes, load the `planning-interview` skill; it also covers "go ahead and
+fix them", which leads to one plan for those fixes. Later leaves the cards in the
 Backlog for the next time the board comes up. Don't make a change on a card the
 instructor hasn't decided.
+
+**Findings already decided on the board need no questions.** Offer the plan instead: "You've
+already decided these. Shall I write out the fixes I can make now, for you to approve?"
+Either offer is the only question an audit ends with. A question about the toolkit (an
+update, say) waits until the fixes are done or they say later, so their yes answers this one.
 
 ## Structural + quality audits
 

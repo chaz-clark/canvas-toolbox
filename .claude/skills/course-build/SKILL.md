@@ -82,18 +82,10 @@ updates Canvas itself: a yes runs the update the usual way.
 
 ## One approval for a reviewed course redesign plan
 
-When an instructor asks for several related course-content changes, first look for a
-plan or spec they already have. If they only have an idea, guide a short planning
-interview: ask what course and objects are in scope, what should change, what must stay
-the same, which changes depend on others, and how each result will be checked. Offer a
-recommendation with each question where one is useful. Do not start Canvas changes while
-these decisions are still open.
-
-Before execution, show one complete plan in plain language. It names the course,
-affected objects, exact operation and target for each step, expected result, order,
-validation and read-back check, plus the door and blast radius. Ask the instructor to
-approve that plan once. If they change its scope, target, or operation, show the revised
-plan and get approval again.
+When an instructor asks for several related course-content changes, load the
+`planning-interview` skill: it says what to ask, how to show the plan, and what counts as
+the one yes. First look for a plan or spec they already have. Don't start Canvas changes
+while a decision is still open. This section is how the plan runs.
 
 For supported course-design operations, save the reviewed plan as YAML in the course
 folder. The format is:
@@ -119,6 +111,8 @@ operations:
 
 Refresh the course from Canvas first, then write the plan. Preview it, show its complete details and the exact operation derived from each
 writer's arguments, then after the instructor's yes run it with the previewed SHA-256.
+If they already said yes to these same changes written out in full (`planning-interview`),
+preview, check it shows exactly those, and run it without asking again.
 Each dependency must refer to an earlier operation. A plan supports updates to exact
 course-folder files, quiz assignments to Canvas Sections (not individual students), and new
 Classic Quizzes (below). Each file's hash is part of the plan, so changing a file after review needs
@@ -277,7 +271,7 @@ folder made before 2.38 uses the old folder names (`course/`, `course_src/`,
 
 | Term | What | `.env` id | Local copy |
 |---|---|---|---|
-| **Master** | Template course where authoring happens | `MASTER_COURSE_ID` | `canvas-copy/` (Canvas's copy, don't edit) and `course-text/` (the Markdown you edit), for the course `CANVAS_COURSE_ID` names |
+| **Master** | Template course where authoring happens | `MASTER_COURSE_ID` | `canvas-copy/` (Canvas's copy) and `course-text/` (pages as Markdown); which to edit: "Which file to edit" below, for the course `CANVAS_COURSE_ID` names |
 | **Blueprint** | The Canvas Blueprint the Course Sections are updated from (online programs) | `BLUEPRINT_COURSE_ID` | `blueprint-copy/`, written by the Blueprint update |
 | **Course Section** | Live per-semester course (S1, S2…) | `S1_COURSE_ID`, … | none: updated from the Blueprint in Canvas |
 
@@ -306,6 +300,19 @@ defends against it, but naming the target explicitly is on you.
 > folder's whole name sends every changed item in it. A name that fits more than one item
 > sends nothing and lists them. A yes covers what you named: in automatic mode it runs without a
 > click, so an update that sends more than you named sends it unasked.
+
+**Which file to edit.** Only a page is built from its Markdown.
+
+| Item | Edit | Then |
+|---|---|---|
+| Page | its `.md` in `course-text/` | `canvas_sync.py --build`, then update Canvas |
+| Assignment, Classic Quiz, discussion | its `.json` in `canvas-copy/` (the text is `description` or `message`) | update Canvas |
+| A Classic Quiz's questions | its `.questions.json` in `canvas-copy/` | update Canvas |
+| New Quiz | its `.newquiz.json` in `canvas-copy/` (the text is `instructions`); its dates are in the `.json` | update Canvas |
+| Syllabus | `canvas-copy/syllabus.html` | update Canvas |
+
+The `.md` beside an assignment, quiz or discussion is a reading copy: an edit there never
+reaches Canvas.
 
 | Task | Tool |
 |---|---|

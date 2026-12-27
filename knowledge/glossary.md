@@ -114,7 +114,7 @@ What a tool that changes Canvas does unless told to make the change: it shows wh
 _Avoid_: Dry run
 
 **Approved course-content plan**:
-One complete list of related course-content changes the instructor has reviewed and approved together. It names affected objects, exact actions and targets, dependencies, expected before/after state, validation, and read-back checks. Approval applies only to that unchanged plan; changing an action or target requires a new review and approval.
+One complete list of related course-content changes the instructor has reviewed and approved together. It names affected objects, exact actions and targets, dependencies, expected before/after state, validation, and read-back checks. Approval applies only to that unchanged plan; changing an action or target requires a new review and approval; leaving out a change nothing else depends on doesn't.
 _Avoid_: Bulk approval, blanket approval
 
 **Course check**:
@@ -474,7 +474,7 @@ One course's own folder (a git repository underneath): one course, one folder, o
 _Avoid_: Course repo, consumer repo, consumer
 
 **Canvas copy**:
-Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. Don't edit it; edit the course text. Its `question_banks/` folder is the exception: `question_bank_find --save` writes it, a refresh leaves it, and an update never sends it (#888). Its `homepage.html` may also be written by the home page builder (`course_homepage_build`), from the schedule; an update sends it like a refreshed one, making it the front page if Canvas has none, and a refresh keeps it until then (#912). A course folder uses the new folder names or the old ones, never both (#824).
+Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. For a page, don't edit it; edit the course text. An assignment, quiz, discussion or the syllabus is edited here. Its `question_banks/` folder is the exception: `question_bank_find --save` writes it, a refresh leaves it, and an update never sends it (#888). Its `homepage.html` may also be written by the home page builder (`course_homepage_build`), from the schedule; an update sends it like a refreshed one, making it the front page if Canvas has none, and a refresh keeps it until then (#912). A course folder uses the new folder names or the old ones, never both (#824).
 _Avoid_: `course/` (the old name), course mirror
 
 **Course text**:
@@ -889,7 +889,7 @@ Something an audit observed; it becomes an improvement when logged.
 _Avoid_: Issue, defect
 
 **Planning interview**:
-The AI's questions to the instructor before it changes the course, in rounds, each with its recommended answer, so "yes" accepts it. The answers go on the improvement's card.
+The AI's questions to the instructor before it changes the course, in rounds, each with its recommended answer, so "yes" accepts it; then one plan they approve with one yes. After an audit, the answers go on the improvement's card.
 _Avoid_: Grill, grilling (the maintainers' word for changing the toolkit), interview (alone), survey
 
 **Round**:
