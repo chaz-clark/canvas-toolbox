@@ -20,6 +20,8 @@ session doesn't have to ask again.
 2. **Questions, only if an answer would change the result.** A clear request goes straight
    to the plan. "Use your recommendations for everything else" settles every open choice:
    don't ask about them, list them in the plan as what you chose.
+   So do findings already decided on the board, even when they said "ask me the questions":
+   say they're decided and show the plan in that reply.
 3. **One plan**, in the same reply as the last thing it needed. Never end a reply with
    "shall I make a plan?".
 4. **One yes**, then run all of it.

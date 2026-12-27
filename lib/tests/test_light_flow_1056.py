@@ -30,6 +30,12 @@ def test_the_skill_says_what_the_ticket_settled(settled):
     assert settled in SKILL
 
 
+def test_an_audit_ends_with_one_question_about_the_course():
+    audit = " ".join((ROOT / "skills" / "audit" / "SKILL.md").read_text(encoding="utf-8").split())
+    assert "Findings already decided on the board need no questions" in audit
+    assert "the only question an audit ends with" in audit
+
+
 @pytest.mark.parametrize("own_project", [False, True])
 def test_the_one_plan_rule_reaches_the_course_copy(own_project):
     copy = " ".join(cam.nested_copy((ROOT / "AGENTS.md").read_text(encoding="utf-8"), "9.9.9",
