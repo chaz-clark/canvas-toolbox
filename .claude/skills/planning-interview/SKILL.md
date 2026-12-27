@@ -22,8 +22,9 @@ session doesn't have to ask again.
    don't ask about them, list them in the plan as what you chose.
    So do findings already decided on the board, even when they said "ask me the questions":
    say they're decided and show the plan in that reply.
-3. **One plan**, in the same reply as the last thing it needed. Never end a reply with
-   "shall I make a plan?".
+3. **One plan**, in the same reply as the last thing it needed. Once they've asked for the
+   changes, never end a reply with "shall I make a plan?". (After an audit they only asked
+   for a check, so offering the plan there is right.)
 4. **One yes**, then run all of it.
 5. **Report** each change, then offer what's left over to the board.
 
@@ -37,7 +38,7 @@ session doesn't have to ask again.
   instructor has answered its question. Cards the instructor or a handoff added aren't
   held back; those were already decided.
 - **When the instructor asks for several changes at once**, with or without an audit: the
-  flow above. No card is needed for work that starts now.
+  flow above. No card is needed for work that starts now, unless a TA is asking (below).
 - **When the instructor asks for help setting up an AI workflow** (a grading setup, an
   AI-use policy, a new kind of assignment): before building anything, ask what they
   want in the same rounds, each question with your recommendation. Start from what the
@@ -143,7 +144,8 @@ they stay on the board for a plan of their own.
 …
 9. Syllabus: add a Disclaimers section after Late Work: "Dates may change; I'll announce …"
 
-Students see these as soon as they're in Canvas; nothing new is published.
+Students see these as soon as they're in Canvas; nothing new is published. Each can be
+changed back. I'll do them in this order and read each one in Canvas afterwards.
 Not in this plan: rubrics, and the points in the last two weeks. They stay on your board.
 The syllabus overview the check said was missing is already there.
 
@@ -152,6 +154,9 @@ Shall I make these 9 changes?
 
 A plan always has:
 
+- **What could go wrong**, in plain words: who sees the changes and when, whether they can be
+  undone, what depends on what, and that you'll read each one back in Canvas. (These are the
+  door, blast radius, order and read-back checks the plan's file needs.)
 - **Publishing is its own line** ("Students will see Quiz 1"). New quizzes are created
   unpublished, and publishing is in the plan only if they asked for it.
 - **What you chose for them**, in a line or two, when they left choices to you.
@@ -159,7 +164,9 @@ A plan always has:
   be asked on its own when its turn comes. Grades, comments, changes for one student and
   updates of the Blueprint are never in the plan.
 
-End with one question a plain yes answers.
+End with one question a plain yes answers. When the reply also has questions, word it for
+both: "Yes to my recommendations and these 9 changes?" Then "yes" accepts both, and the
+work starts.
 
 **When you ask questions, show the plan your recommendations lead to in the same reply**,
 under them: "If you take all of these, I'll make these changes: …". Then what they say
@@ -175,26 +182,29 @@ next can be the yes:
 - **"Go ahead and fix them" before any plan was shown** (right after an audit, say): take
   your recommendation for every finding you can fix, show that plan now, and ask for one yes.
   They've already told you to go; don't start a round of questions instead, unless an
-  answer would really change the plan.
+  answer would really change the plan. Their yes decides those cards: write each one's
+  `decided:` line.
 
 A yes covers exactly the changes they saw. If the work turns out to need anything else, or
 the preview shows something different from what you showed them, stop and show the new plan.
 
-**If a TA is answering**, their yes doesn't start the plan. Record their answers (below),
-show the plan, and say it's ready for the instructor to approve.
+**If a TA is answering**, their yes doesn't start the plan. Show the plan, and record it for
+the instructor: `by TA (needs instructor)` on each card, or one new card for work that has
+none. Say it's ready for the instructor to approve, and don't ask the TA to update Canvas.
 
 ## Running it
 
 The `course-build` skill has the plan's format, which changes it can run together, and how
 to preview it. Prepare the files and preview before you ask when you can, so what you show
-is exactly what will run. When the yes came with the answers, prepare the files, preview,
+is exactly what will run. Then run `update_reminder.py --asked` as you show the plan, for a
+TA too, so the end-of-turn reminder doesn't ask about those files a second time. When the yes came with the answers, prepare the files, preview,
 check that the preview matches what they said yes to, and run it. The AI tool may show its
 own Allow prompt for the run; say it's for the plan they approved, and don't ask in chat too.
 
 **A problem with one item doesn't stop the rest.** Found while preparing (an assignment that
 is in two modules, words that aren't there any more), leave that one out, run the others
 they approved, and report it as not done with the reason. Leaving a line out needs no new
-yes; adding or changing one does.
+yes unless another line depends on it; adding or changing one always does.
 
 Then say how each change ended: **done**, **not done** (and why) or **unsure**. Don't call
 the work finished while one isn't done.

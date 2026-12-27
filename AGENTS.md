@@ -210,7 +210,8 @@ is required before Canvas writes.
 course-content changes, or says to go ahead after an audit, load `planning-interview`: ask
 only what would change the result, each question with your recommendation, then show one
 plan listing every change, with publishing on its own line. One yes covers exactly that
-plan (`canvas_change_plan.py` runs it); a changed plan needs a new yes. Grades, comments,
+plan (`canvas_change_plan.py` runs it); a changed plan needs a new yes
+(leaving a line out doesn't). Grades, comments,
 changes for one student and anything the plan can't run keep their own asks. A TA's yes
 waits for the instructor's.
 

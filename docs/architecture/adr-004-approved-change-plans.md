@@ -23,7 +23,8 @@ non-quiz course-content operations.
   approved and the same hash is supplied.
 - The yes may come before the plan's file is written (#1056): when the instructor saw every
   change in full and said to go ahead, the agent writes the file, previews it, and applies
-  it only if the preview shows those same changes. Anything different needs a new yes.
+  it only if the preview shows those same changes. Anything different needs a new yes,
+  except leaving out a change nothing else depends on, which is reported as not done.
 - The first release renders exact operations for updates to one course-folder file and
   quiz assignments to Canvas Sections. Course-file hashes bind content changes to the
   reviewed plan. Quiz assignments to individual students, Blueprint-wide updates,

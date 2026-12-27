@@ -26,6 +26,9 @@ SKILL = " ".join((ROOT / "skills" / "planning-interview" / "SKILL.md").read_text
     "A yes covers exactly the changes they saw",
     "A problem with one item doesn't stop the rest",
     "If a TA is answering**, their yes doesn't start the plan",
+    "don't ask the TA to update Canvas",
+    "Yes to my recommendations and these 9 changes?",
+    "`update_reminder.py --asked` as you show the plan",
     "What's left over goes to the board, if they want it",
 ])
 def test_the_skill_says_what_the_ticket_settled(settled):
