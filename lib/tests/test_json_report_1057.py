@@ -119,6 +119,37 @@ def test_no_name_comment_or_typed_placeholder_is_in_it(run):
         assert "Zoe" not in out and "Nice work" not in out and "held for" not in out
 
 
+@pytest.mark.parametrize("grading_type", ["pass_fail", "", "something_new"])
+def test_a_typed_test_grade_or_user_id_that_isnt_one_isnt_repeated(run, monkeypatch, grading_type):
+    monkeypatch.setitem(ASSIGNMENT, "grading_type", grading_type)
+    path = run.folder / "notes.csv"
+    path.write_text("user_id,comment\nZoe Fake,Hello (fake)\n")
+    for options in (("--test-user", "900001", "--grade", "ask Zoe Fake"), ("--roster-csv", str(path)), ()):
+        assert "Zoe" not in run("--json", *options)[1]
+
+
+def test_a_test_grade(run):
+    _code, out, _err, sent = run("--json", "--test-user", "900001", "--update", "--yes")
+    _data, rows = _by_id(out)
+    assert sent == ["900001"] and rows["test-user"]["result"] == "done"
+    assert rows["test-user"]["expected"] == "10"
+
+
+def test_a_held_grade_is_a_comment_with_a_reason(run):
+    (run.folder / "feedback" / "FK-000001.md").write_text(
+        "# FK-000001 · 8 · HOLD_HOURS\n\n## Comment to student\n\nNice work (fake).\n")
+    _data, rows = _by_id(run("--json", "--update", "--yes")[1])
+    one = rows["FK-000001"]
+    assert (one["action"], one["expected"], one["result"], one["reason"]["code"]) == (
+        "comment", None, "done", "grade_held")
+
+
+def test_an_assignment_that_isnt_graded_has_its_own_reason(run, monkeypatch):
+    monkeypatch.setitem(ASSIGNMENT, "grading_type", "not_graded")
+    _data, rows = _by_id(run("--json")[1])
+    assert rows["FK-000001"]["reason"]["code"] == "assignment_not_graded"
+
+
 def test_the_messages_and_what_is_sent_are_the_same_with_json(run):
     for options in ((), ("--update", "--yes")):
         plain, asked = run(*options), run(*options, "--json")
@@ -186,6 +217,67 @@ def test_comments_by_user_id(run):
     assert "Zoe" not in out
 
 
+def test_a_student_twice_in_the_file_is_two_changes(run):
+    path = run.folder / "notes.csv"
+    path.write_text("user_id,comment\n900001,One (fake)\n900001,Two (fake)\n")
+    _code, out, _err, _sent = run("--json", "--update", "--yes", "--roster-csv", str(path),
+                                  answers=[200, 403])
+    _data, rows = _by_id(out)
+    assert {k: r["result"] for k, r in rows.items()} == {
+        "roster-900001": "done", "roster-900001-2": "not_done"}
+
+
+@pytest.fixture
+def deletes(run, monkeypatch):
+    """One comment already sent for FK-000001; the answers each delete gets."""
+    (run.folder / ".keymap.json").write_text(json.dumps({"map": {"FK-000001": "fake_900001_1_lab.txt"}}))
+    monkeypatch.setattr(gp, "_read_comment_ledger", lambda *a: [("FK-000001", 55)])
+    monkeypatch.setattr(gp, "split_by_attempt", lambda old, *a: (old, []))
+
+    def answer(*answers):
+        waiting = list(answers)
+
+        def delete(*a, **k):
+            one = waiting.pop(0)
+            if isinstance(one, Exception):
+                raise one
+            return _R(one)
+        monkeypatch.setattr(gp.requests, "delete", delete)
+    return answer
+
+
+@pytest.mark.parametrize("answers,result", [
+    ([200], ("done", None)), ([404], ("done", None)), ([403], ("not_done", "canvas_refused")),
+    ([503] * 4, ("not_done", "canvas_busy")), ([500], ("unsure", "not_confirmed")),
+    ([requests.ReadTimeout("lost"), 503, 503, 503], ("unsure", "connection_dropped")),
+    ([requests.ReadTimeout("lost")] * 4, ("unsure", "connection_dropped"))])
+def test_taking_a_comment_back(run, deletes, answers, result):
+    deletes(*answers)
+    _code, out, _err, _sent = run("--json", "--retract", "--update", "--yes")
+    _data, rows = _by_id(out)
+    one = rows["FK-000001/55"]
+    assert (one["result"], one["reason"] and one["reason"]["code"]) == result
+
+
+@pytest.mark.parametrize("answers,warning", [
+    ([200], "earlier_comment_removed"), ([requests.ReadTimeout("lost")] * 4, "earlier_comment_unsure"),
+    ([403], None)])
+def test_replacing_a_comment_says_what_happened_to_the_old_one(run, deletes, answers, warning):
+    deletes(*answers)
+    _code, out, _err, _sent = run("--json", "--comments-only", "--update", "--yes", answers=[403])
+    _data, rows = _by_id(out)
+    assert rows["FK-000001"]["result"] == "not_done"
+    assert [w["code"] for w in rows["FK-000001"]["warnings"]] == ([warning] if warning else [])
+
+
+def test_one_id_sent_twice_is_unsure_when_only_one_landed():
+    with jr.running("x.py", {}):
+        jr.change("A", "grade")
+        jr.ended("A", jr.DONE)
+        jr.ended("A", jr.NOT_DONE, "canvas_refused")
+        assert jr._run.changes["A"]["result"] == jr.UNSURE
+
+
 def test_json_with_mark_reviewed_is_refused(run):
     with pytest.raises(SystemExit):
         run("--json", "--mark-reviewed")
@@ -198,5 +290,6 @@ def test_every_reason_the_tool_gives_has_words():
     known = {**jr._result.REASONS, **gp._REASONS}
     used = set(re.findall(r'_out\.(?:refuse|refusing|notice)\("(\w+)"', source))
     used |= set(re.findall(r'_out\.warn\([^\n]*?"(\w+)"\)', source))
+    used |= set(re.findall(r'_out\.ended\([^\n]*?"(\w+)"\)', source))
     used |= set(re.findall(r'why_not\[key\] = "(\w+)"', source)) | {"no_match", "no_grade", "no_comment"}
     assert len(used) > 25 and used <= set(known)

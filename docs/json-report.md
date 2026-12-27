@@ -33,9 +33,12 @@ If the options themselves are wrong, the tool prints its usual usage message and
 
 ## Updating grades and comments (`grader_push.py`)
 
-- `id` is the student's code for this assignment. With `--roster-csv` it is `roster-` and the
-  Canvas user ID; when taking a comment back, the code, a slash and the comment's ID.
-- There is never a name or the text of a comment. A placeholder typed in the review sheet
-  instead of a grade shows as `not_a_grade`, without its text.
+- `id` is the row's de-id key. With `--roster-csv` it is `roster-` and the
+  Canvas user ID; when taking a comment back, the key, a slash and the comment's ID; for a
+  test grade, `test-user`. A second row for the same student ends in `-2`.
+- There is never a name or the text of a comment. `expected` is `null` when what
+  was typed isn't a number, a letter, or a pass or fail.
 - `done` with the reason `grade_held` means the comment was sent and the grade wasn't.
+- When a group shares one grade, only the member it was graded on is listed, with the notice
+  `group_members`: Canvas gives the grade and comment to the others too.
 - Look for the notice `grades_hidden`: the grades are in Canvas, but students can't see them yet.

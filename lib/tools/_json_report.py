@@ -97,11 +97,17 @@ def about(**what: Any) -> None:
 
 
 def change(ident: str, action: str, *, before: str | None = None, expected: str | None = None,
-           reason: str | None = None) -> None:
-    """One planned change; with a reason, it won't be sent."""
+           reason: str | None = None) -> str:
+    """One planned change; with a reason, it won't be sent. Returns its id: a second change
+    with the same id gets -2, and so on."""
     if _run:
+        base, number = ident, 1
+        while ident in _run.changes:
+            number += 1
+            ident = f"{base}-{number}"
         _run.changes[ident] = {"id": ident, "action": action, "before": before, "expected": expected,
                                "reason": reason, "result": None, "warnings": []}
+    return ident
 
 
 def warn(ident: str, code: str) -> None:
@@ -148,5 +154,8 @@ def sending(ident: str) -> None:
 
 def ended(ident: str, result: str, reason: str | None = None) -> None:
     if _run and ident in _run.changes:
-        _run.changes[ident].update(result=result, reason=reason)
+        one = _run.changes[ident]
+        if one["result"] in (DONE, UNSURE) and result == NOT_DONE:  # sent twice, one landed
+            result, reason = UNSURE, "partly_landed"
+        one.update(result=result, reason=reason)
         _run.current = None
