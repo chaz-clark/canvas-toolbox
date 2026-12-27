@@ -24,6 +24,9 @@ counted, not listed. The full record is CHANGELOG.md.
 ## 2.46.4
 - Plus 1 behind-the-scenes change.
 
+## 2.46.3
+- In Claude Code, three kinds of grade change now ask you first, as every other change to Canvas does: sending grades without comments, taking back comments already sent, and sending a test grade or test comment.
+
 ## 2.46.2
 - The list of course changes waiting to go to Canvas now includes a New Quiz whose questions or settings you edited in the course folder. An update already sent them; the list left them out. It also includes a quiz whose new questions students don't have yet.
 

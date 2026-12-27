@@ -442,14 +442,73 @@ def test_no_ask_on_dry_run():
         assert ask_reason("Bash", {"command": cmd}) is None, cmd
 
 
-def test_no_ask_on_value_only_and_test_and_retract():
-    """Value-only (--grade-only), test-student (--test-user), and retract (--retract)
-    are not AI-drafted-comment checkpoints — they keep the frictionless --yes path,
-    at both --push and --mark-reviewed."""
-    for verb in ("--push", "--mark-reviewed"):
-        base = f"python lib/tools/grader_push.py --challenge-dir grading/kc3 {verb}"
-        for extra in ("--grade-only", "--test-user 1234", "--retract"):
-            assert ask_reason("Bash", {"command": f"{base} {extra}"}) is None, f"{verb} {extra}"
+_NO_COMMENTS = (("--grade-only", "Send grades to"), ("--test-user 1234", "Send a test grade"),
+                ("--retract --retract-keys A-1", "Take back comments"))
+
+
+@pytest.mark.parametrize("extra,words", _NO_COMMENTS)
+def test_grades_alone_a_test_grade_and_taking_back_comments_ask_too(extra, words):
+    """#1074: every run that changes Canvas asks (#413), in words that say what it does."""
+    base = f"python lib/tools/grader_push.py --challenge-dir grading/kc3 --assignment-id 5 {extra}"
+    for verb in ("--push", "--update --yes"):
+        asked = ask_reason("Bash", {"command": f"{base} {verb}"})
+        assert asked and asked.startswith(words) and "Allow" in asked and "Deny" in asked
+    for verb in ("", "--mark-reviewed"):     # nothing is sent
+        assert ask_reason("Bash", {"command": f"{base} {verb}"}) is None
+
+
+def test_a_test_grade_prompt_names_the_comment_and_who_could_see_it():
+    base = "python lib/tools/grader_push.py --challenge-dir g --test-user 5 --assignment-id 5 --update"
+    assert "test comment" in ask_reason("Bash", {"command": base})
+    alone = ask_reason("Bash", {"command": base + " --grade-only"})
+    assert "comment" not in alone and "real student" in alone
+
+
+def test_comments_by_user_id_ask_as_comments_whatever_else_is_there():
+    """grader_push takes --roster-csv first, so the prompt does too."""
+    cmd = ("python lib/tools/grader_push.py --challenge-dir g --roster-csv n.csv --grade-only "
+           "--assignment-id 5 --update")
+    assert _grader_push_checkpoint(cmd) == "push"
+    assert ask_reason("Bash", {"command": cmd}).startswith("Send comments to")
+
+
+def test_each_command_in_a_chain_asks_in_its_own_words():
+    gp = "uv run python lib/tools/grader_push.py --challenge-dir g --assignment-id 5"
+    asked = ask_reason("Bash", {"command": f"{gp} --test-user 9 && {gp} --update --yes"})
+    assert asked.startswith("Send grades and comments")          # the first is a preview
+    asked = ask_reason("Bash", {"command": f"{gp} --retract --update; {gp} --grade-only --update"})
+    assert "Take back comments" in asked and "Send grades to" in asked
+    standing = "uv run python lib/tools/grader_standing.py --challenge-dir g --assignment-id 6 --update --yes"
+    alone = ask_reason("Bash", {"command": standing})
+    assert alone and ask_reason("Bash", {"command": f"{standing} && {gp} --grade-only"}) == alone
+    both = ask_reason("Bash", {"command": f"{standing} && {gp} --grade-only --update"})
+    assert alone in both and "Send grades to" in both
+
+
+@pytest.mark.parametrize("cmd", [
+    "F=--update; {gp} $F", "echo --update | xargs {gp}", "bash -c '{gp}; true --update'",
+    "for f in --update; do {gp} $f; done", "{gp} \\\n  --update && echo done",
+    "uv run python lib/tools/grader_standing.py --update; F=--update; {gp} $F"])
+def test_a_command_the_shell_builds_still_asks(cmd):
+    gp = "uv run python lib/tools/grader_push.py --challenge-dir g --assignment-id 5"
+    assert "Send grades and comments" in ask_reason("Bash", {"command": cmd.format(gp=gp)})
+
+
+def test_grades_alone_can_still_follow_their_confirm_in_one_turn():
+    """The rule against confirming and sending in one turn is about reading AI-drafted
+    comments; grades alone have none."""
+    import grade_guardian as gg
+    confirm = "python lib/tools/grader_push.py --challenge-dir g --mark-reviewed --yes"
+    calls = [("Bash", {"command": confirm})]
+    assert gg._refusal_for("python lib/tools/grader_push.py --challenge-dir g --grade-only --update", calls) is None
+    assert gg._refusal_for("python lib/tools/grader_push.py --challenge-dir g --update", calls)
+
+
+@pytest.mark.parametrize("extra,_words", _NO_COMMENTS)
+def test_automatic_mode_never_covers_them(extra, _words):
+    import grade_guardian as gg
+    cmd = f"python lib/tools/grader_push.py --challenge-dir g --assignment-id 5 {extra} --update"
+    assert gg._canvas_changes(cmd) == 1 and "grader_push.py" in gg._NEVER_AUTOMATIC
 
 
 def test_no_ask_on_non_grader_push_or_other_tools():

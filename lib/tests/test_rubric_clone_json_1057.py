@@ -91,6 +91,25 @@ def test_a_move_canvas_accepted_but_doesnt_show(run, canvas, monkeypatch):  # no
     assert code == 1 and _ended(data)[B] == ("not_done", "not_in_canvas")
 
 
+def test_a_lost_first_try_isnt_a_refusal(run, canvas, monkeypatch):  # noqa: F811
+    real, tries = rc.requests.post, []
+
+    def lands_then_busy(url, **k):
+        if not url.endswith("/rubric_associations"):
+            return real(url, **k)
+        tries.append(url)
+        if len(tries) == 1:
+            real(url, **k)
+            raise rc.requests.exceptions.ReadTimeout("dropped")
+        busy = _R(429, {})
+        busy.headers = {}
+        return busy
+    monkeypatch.setattr(rc.requests, "post", lands_then_busy)
+    monkeypatch.setattr(rc._cr.time, "sleep", lambda s: None)
+    _fail_checks(monkeypatch, "103")
+    assert _ended(run("--apply", "--json")[1])[B] == ("unsure", "connection_dropped")
+
+
 def test_what_cant_be_checked_is_unsure(run, monkeypatch):
     _fail_checks(monkeypatch, "103", "101")
     code, data, _err = run("--apply", "--json")

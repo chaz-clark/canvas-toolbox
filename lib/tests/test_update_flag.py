@@ -103,9 +103,9 @@ def test_guardian_asks_on_both_spellings(flag):
 
 
 @pytest.mark.parametrize("flag", ["--update", "--push"])
-def test_guardian_skips_the_same_non_ai_paths_on_both_spellings(flag):
-    for extra in ("--grade-only", "--test-user 1234", "--retract"):
-        assert ask_reason("Bash", {"command": f"{GP} {flag} {extra}"}) is None, extra
+def test_guardian_asks_with_no_comments_to_review_on_both_spellings(flag):
+    for extra in ("--grade-only", "--test-user 1234", "--retract"):  # #1074
+        assert ask_reason("Bash", {"command": f"{GP} {flag} {extra}"}), extra
     assert _grader_push_checkpoint("uv run python lib/tools/grader_correct.py") is None
 
 

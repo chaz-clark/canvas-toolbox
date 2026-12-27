@@ -100,6 +100,7 @@ _REASONS = {  # --json: what each code means, in plain words
     # notices: about the whole run
     "not_submitted_yet": "Some students haven't submitted yet, so no one was paired to review them. Run this again later.",
     "left_out": "Some group members aren't active students in the course, so they were left out.",
+    "selected_not_in_groups": "A student named isn't in a group with anyone to pair with.",
     "pairs_outside_groups": "Canvas has peer reviews that don't match the current groups. They were left as they are.",
     "canvas_pairs_too": "This assignment also has automatic peer reviews on, so Canvas may add pairings of its own.",
     # why nothing was sent
@@ -245,7 +246,12 @@ _LABELS = (
 
 _NOTICES = (("reviewees_not_submitted_yet", "not_submitted_yet"),
             ("reviewees_without_submission_record", "not_submitted_yet"),
-            ("members_left_out", "left_out"), ("existing_outside_groups", "pairs_outside_groups"))
+            ("selected_not_in_groups", "selected_not_in_groups"), ("members_left_out", "left_out"), ("existing_outside_groups", "pairs_outside_groups"))
+
+
+def _refused(why: str) -> bool:
+    """A 4xx. A 5xx may have landed."""
+    return why.startswith("HTTP 4")
 
 
 def _ident(reviewer: int, reviewee: int) -> str:
@@ -438,7 +444,8 @@ def main() -> int:
     for reviewer, reviewee, _sid in plan["create"]:
         _out.change(_ident(reviewer, reviewee), "add peer review")
     for key, code in _NOTICES:
-        if counts.get(key):
+        # With --only-user-ids that count is against the selected students' pairs only
+        if counts.get(key) and not (only_users and key == "existing_outside_groups"):
             _out.notice(code)
     if assignment.get("automatic_peer_reviews"):
         _out.notice("canvas_pairs_too")
@@ -464,9 +471,8 @@ def main() -> int:
         ok, why = _post(f"/courses/{course_id}/assignments/{aid}/submissions/{sid}"
                         f"/peer_reviews", {"user_id": str(reviewer)})
         sent.append((reviewer, reviewee, "" if ok else why))
-        refused = not ok and not why.startswith(NO_ANSWER)
-        _out.so_far(ident, _out.NOT_DONE if refused else _out.UNSURE,
-                    "canvas_refused" if refused else "not_confirmed" if ok else "connection_dropped")
+        _out.so_far(ident, _out.NOT_DONE if _refused(why) else _out.UNSURE,
+                    "canvas_refused" if _refused(why) else "not_confirmed" if ok else "connection_dropped")
         no_answer_in_a_row = no_answer_in_a_row + 1 if why.startswith(NO_ANSWER) else 0
     not_tried = len(plan["create"]) - len(sent)
     stopped = (f"  not tried: {not_tried} (Canvas didn't answer {_NO_ANSWER_LIMIT} pairings "
@@ -488,7 +494,7 @@ def main() -> int:
             _out.ended(_ident(reviewer, reviewee), _out.DONE, "found_in_canvas" if why else None)
         else:
             _out.ended(_ident(reviewer, reviewee), _out.NOT_DONE,
-                       "canvas_refused" if why and not why.startswith(NO_ANSWER) else "not_in_canvas")
+                       "canvas_refused" if _refused(why) else "not_in_canvas")
     not_done = Counter(why or "Canvas accepted it, but it did not read back"
                        for r, e, why in sent if (r, e) not in have)
     print(f"\n  ✓ {len(sent) - sum(not_done.values())} of {len(plan['create'])} pairing(s) "

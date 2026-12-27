@@ -141,6 +141,14 @@ def change(ident: str, action: str, *, before: str | None = None, expected: str 
     return ident
 
 
+def revise(ident: str, action: str, before: str | None, expected: str | None) -> None:
+    """A change as it will really be sent, when the list was made again during the run."""
+    if planned(ident) and _run:
+        _run.changes[ident].update(action=action, before=before, expected=expected)
+    else:
+        change(ident, action, before=before, expected=expected)
+
+
 def planned(ident: str) -> bool:
     return bool(_run and ident in _run.changes)
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import pytest
 import requests
@@ -123,7 +124,26 @@ def test_a_course_folder_behind_canvas_refuses(run, tool):  # noqa: F811
 def test_no_one_said_yes(run, tool, monkeypatch):  # noqa: F811
     monkeypatch.setattr(mss, "typed_answer", lambda q: "")
     code, data, _err = run("--apply", "--json")
-    assert (code, data["kind"]) == (0, "change_refused") and tool.sent == []
+    assert (code, data["kind"], data["reason"]["code"]) == (0, "change_refused", "not_confirmed_by_person")
+    assert tool.sent == []
+
+
+def test_a_course_folder_with_unsent_changes_refuses(run, tool):  # noqa: F811
+    path = Path("canvas-copy/week-2-fake/_module.json")
+    path.write_text(json.dumps({**json.loads(path.read_text()), "require_sequential_progress": True}))
+    code, data, _err = run("--apply", "--yes", "--json")
+    assert (code, data["reason"]["code"]) == (2, "unsent_changes") and tool.sent == []
+
+
+def test_a_change_made_in_canvas_meanwhile_is_a_notice(run, tool, monkeypatch):  # noqa: F811
+    put = mss._put_form
+
+    def and_someone_edits(ep, d):
+        tool.mods[26]["prerequisite_module_ids"] = [27]
+        return put(ep, d)
+    monkeypatch.setattr(mss, "_put_form", and_someone_edits)
+    code, data, _err = run("--apply", "--yes", "--json", direct=True)
+    assert code == 1 and [n["code"] for n in data["notices"]] == ["more_to_change"]
 
 
 def test_a_course_the_check_refuses(run, monkeypatch):
@@ -138,23 +158,77 @@ def test_the_messages_are_the_same_on_stderr(run):
     assert err == plain
 
 
-def test_a_renamed_item(run, monkeypatch):
-    names = {"title": "Old (fake)"}
-    module = {"id": 26, "name": "Week 1 (fake)", "position": 1,
-              "_items": [{"id": 50, "type": "Assignment", "content_id": 7}]}
+RENAME, OTHER = "module-26/item-50/title", "module-26/item-49"
 
-    def plan(*a):
-        items = [dict(module["_items"][0], **names)]
-        renames = [] if names["title"] == "New (fake)" else [{
-            "module": module["name"], "module_id": 26, "item_id": 50, "content_id": 7,
-            "from": names["title"], "to": "New (fake)"}]
-        return {"renames": renames, "policy": "graded-work-only", "target": "29", "prefix": "week-",
-                "rename_match": "x", "ms_mods": [dict(module, _items=items)], "bp_mods": [],
-                "plan": [{"module": dict(module, _items=items), "prereq": (False, [], [], None),
-                          "req_count": False, "req_manual": False, "items": [], "roster_found": True}]}
-    monkeypatch.setattr(mss, "build_plan", plan)
-    monkeypatch.setattr(mss, "_check_env", lambda *a: None)
-    monkeypatch.setattr(mss, "_put_form", lambda ep, d: (names.update(title="New (fake)"), (200, ""))[1])
-    _code, data, _err = run("--apply", "--yes", "--json", "--policy", "graded-work-only", direct=True)
-    assert _ended(data) == {"module-26/item-50/title": ("done", None)}
-    assert data["changes"][0]["before"] == "Old (fake)"
+
+@pytest.fixture
+def rename(run, monkeypatch):
+    """One item to rename in a course with no Blueprint match. `answers`: Canvas's to the
+    assignment's change and to the module item's; `lands`: whether the new title is there."""
+    def go(*answers, lands=True, read_after=True, extra_later=False):
+        state = {"title": "Old (fake)", "sent": 0, "extra": False}
+        module = {"id": 26, "name": "Week 1 (fake)", "position": 1}
+
+        def plan(*a):
+            items = [{"id": 50, "type": "Assignment", "content_id": 7, "title": state["title"]},
+                     {"id": 49, "type": "Page", "title": "Read (fake)"}]
+            here = dict(module, _items=items)
+            renames = [] if state["title"] == "New (fake)" else [{
+                "module": module["name"], "module_id": 26, "item_id": 50, "content_id": 7,
+                "from": state["title"], "to": "New (fake)"}]
+            more = [{"item_id": 49, "title": "Read (fake)", "type": "Page", "cur": "must_view",
+                     "want": None, "action": "REMOVE requirement"}] if state["extra"] else []
+            return {"renames": renames, "policy": "graded-work-only", "target": "29", "prefix": "week-",
+                    "rename_match": "x", "ms_mods": [here], "bp_mods": [],
+                    "plan": [{"module": here, "prereq": (False, [], [], None), "req_count": False,
+                              "req_manual": False, "items": more, "roster_found": False}]}
+
+        def put(ep, d):
+            if ep.endswith("/items/49"):
+                state["extra"] = False
+                return 200, ""
+            state["sent"] += 1
+            if lands:
+                state["title"] = "New (fake)"
+            state["extra"] = state["extra"] or extra_later
+            return answers[state["sent"] - 1], ""
+        monkeypatch.setattr(mss, "build_plan", plan)
+        monkeypatch.setattr(mss, "_check_env", lambda *a: None)
+        monkeypatch.setattr(mss, "_put_form", put)
+        if not read_after:
+            monkeypatch.setattr(mss, "verify_plan", lambda *a: sys.exit(1))
+        return run("--apply", "--yes", "--json", "--policy", "graded-work-only", direct=True)[1]
+    return go
+
+
+def test_a_renamed_item(rename):
+    data = rename(200, 200)
+    assert _ended(data) == {RENAME: ("done", None)} and data["changes"][0]["before"] == "Old (fake)"
+    assert [n["code"] for n in data["notices"]] == ["no_blueprint_match"]
+
+
+@pytest.mark.parametrize("answers,lands,read_after,ended", [
+    ((200, 400), True, True, ("done", None)),            # the item's title follows the assignment's
+    ((200, 400), True, False, ("unsure", "partly_landed")),
+    ((502, 400), True, False, ("unsure", "partly_landed")),
+    ((502, 502), False, True, ("not_done", "not_kept")),
+    ((403, 403), False, False, ("not_done", "canvas_refused"))])
+def test_a_rename_is_two_requests(rename, answers, lands, read_after, ended):
+    assert _ended(rename(*answers, lands=lands, read_after=read_after)) == {RENAME: ended}
+
+
+def test_a_change_found_after_a_rename_is_listed_when_its_sent(rename):
+    assert _ended(rename(200, 200, extra_later=True)) == {RENAME: ("done", None), OTHER: ("done", None)}
+
+
+def test_renames_say_to_refresh_afterwards(tool, monkeypatch):  # noqa: F811
+    seen = []
+    real = mss.build_plan
+    monkeypatch.setattr(mss, "build_plan", lambda *a: dict(real(*a), renames=[{
+        "module": "Week 1 (fake)", "module_id": 26, "item_id": 50, "content_id": 7,
+        "from": "Old (fake)", "to": "New (fake)"}]))
+    monkeypatch.setattr(mss._out, "notice", seen.append)
+    monkeypatch.setattr(mss._out, "active", lambda: True)
+    monkeypatch.setattr(sys, "argv", ["module_settings_sync.py", "--target", "29", "--module-prefix", "week-"])
+    mss.main()
+    assert seen == ["refresh_afterwards"]

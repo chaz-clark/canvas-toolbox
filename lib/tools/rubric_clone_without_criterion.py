@@ -344,8 +344,11 @@ def main(argv: list[str] | None = None) -> int:
     for aid in rest:
         # Associating again is harmless (an assignment keeps one grading rubric, L44).
         _out.so_far(_moves(aid), _out.UNSURE, "connection_dropped")
+        lost = _cr.WRITES["unsure"]
         got = _cr.request("POST", f"{api}/rubric_associations", headers=headers, timeout=_TIMEOUT,
                           data=_assoc_form(new_id, aid, assocs[aid]), safe_to_repeat=True, client=requests)
+        if _cr.WRITES["unsure"] > lost:
+            continue  # an earlier try had no answer, and may have landed whatever the last one says
         _out.so_far(_moves(aid), *_answer(got.status_code))
         if 400 <= got.status_code < 500:
             refused.add(aid)
