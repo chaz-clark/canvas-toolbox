@@ -236,7 +236,33 @@ def test_after_a_rename_only_what_was_shown_is_kept(capsys, monkeypatch):
     p = kept["plan"][0]
     assert p["prereq"][0] is False and p["req_count"] and [a["item_id"] for a in p["items"]] == [1]
     assert "3 change(s) weren't in the list above" in capsys.readouterr().out
-    assert mss._ENDS == {"module-26/item-4": ("done", "already_in_canvas")}
+    assert set(mss._ENDS.values()) == {("not_done", "changed_meanwhile")}
+
+
+@pytest.mark.parametrize("now,ended", [
+    ({"prerequisite_module_ids": [25], "_items": [{"id": 4, "completion_requirement": {"type": "must_view"}}]},
+     ("done", "already_in_canvas")),                                        # someone else made them
+    ({"prerequisite_module_ids": [24], "_items": []}, ("not_done", "changed_meanwhile"))])
+def test_a_shown_change_not_needed_any_more_is_done_only_if_canvas_has_it(monkeypatch, now, ended):
+    monkeypatch.setattr(mss, "_ENDS", {})
+    module = {"id": 26, "name": "B"}
+    before = {"renames": [], "ms_mods": [{"id": 25, "name": "A"}, module], "plan": [{
+        "module": module, "prereq": (True, [], [25], "A"), "req_count": False,
+        "items": [{"item_id": 4, "cur": None, "want": "must_view"}]}]}
+    mss._only_shown({"renames": [], "ms_mods": [{**module, **now}], "plan": []}, mss._changes(before))
+    assert set(mss._ENDS.values()) == {ended} and len(mss._ENDS) == 2
+
+
+def test_a_module_with_the_same_title_isnt_the_one_shown(monkeypatch):
+    monkeypatch.setattr(mss, "_ENDS", {})
+
+    def plan(prior):
+        return {"renames": [], "ms_mods": [{"id": 25, "name": "Week 1"}, {"id": 30, "name": "Week 1"},
+                                           {"id": 26, "name": "Week 2"}],
+                "plan": [{"module": {"id": 26}, "prereq": (True, [], [prior], "Week 1"), "req_count": False,
+                          "items": []}]}
+    assert mss._only_shown(plan(30), mss._changes(plan(25)))["plan"][0]["prereq"][0] is False
+    assert mss._only_shown(plan(25), mss._changes(plan(25)))["plan"][0]["prereq"][0] is True
 
 
 def test_renames_say_to_refresh_afterwards(tool, monkeypatch):  # noqa: F811

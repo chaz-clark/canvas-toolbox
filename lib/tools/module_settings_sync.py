@@ -47,6 +47,8 @@ module shares, can't be kept in the folder: then the run writes directly, as bef
 and says why. A module whose update didn't fully land gets Canvas's settings back in
 its file, so the plan isn't left waiting there. For another course (the Blueprint, a
 Course Section) it writes directly. Renaming items (--rename-match) is always direct;
+after the renames, only changes that were in the list shown are sent, and anything new waits
+for the next run (#1078);
 refresh afterwards so the course folder has the new titles.
 
 "Complete one" -> "complete all" (#958): Canvas's API takes requirement_count only in
@@ -116,6 +118,7 @@ CHAIN_COMPLETE_REQ = {
 _REASONS = {
     "canvas_only": "Canvas only lets this be changed on its own page: set the module to \"complete all\" in its settings there.",
     "not_kept": "Canvas was read afterwards and doesn't have this change. The messages say why, if Canvas gave a reason.",
+    "changed_meanwhile": "Someone changed this in Canvas during the run, so it wasn't sent. Run a new preview.",
     "module_not_found": "The module or item wasn't found when Canvas was read afterwards. Check Canvas first.",
     # notices: about the whole run
     "refresh_afterwards": "The change goes directly to Canvas. Refresh the course from Canvas afterwards, so the course folder has it.",
@@ -145,7 +148,7 @@ def _changes(result) -> dict[str, dict]:
             out[_ident(mid, "prerequisites")] = {
                 "action": "set module prerequisites",
                 "before": ", ".join(str(names.get(i, i)) for i in cur) or None,
-                "expected": ", ".join(str(names.get(i, i)) for i in want) or None}
+                "expected": ", ".join(str(names.get(i, i)) for i in want) or None, "want": want}
         if p["req_count"] or p.get("req_manual"):
             out[_ident(mid, "requirement-mode")] = {
                 "action": "set requirement mode", "before": "one", "expected": "all",
@@ -173,17 +176,28 @@ def _answered(ident: str, *status: int) -> None:
                     (_out.UNSURE, "partly_landed" if any(refused) else "not_confirmed"))
 
 
+def _wanted(one: dict):
+    """A change's new value: module ids for prerequisites, since titles can be shared."""
+    return one.get("want", one["expected"])
+
+
 def _only_shown(result, shown: dict[str, dict]) -> dict:
     """After renames the plan is made again from Canvas. Only what was in the list the
     instructor saw is sent (#1078); the rest shows in the check at the end."""
     now = _changes(dict(result, renames=[]))
-    ok = {i for i, one in now.items() if i in shown and one["expected"] == shown[i]["expected"]}
+    ok = {i for i, one in now.items() if i in shown and _wanted(one) == _wanted(shown[i])}
     if set(now) - ok:
         print(f"{len(set(now) - ok)} change(s) weren't in the list above: a module was changed in "
               "Canvas in the meantime. They aren't sent.")
-    for ident in set(shown) - set(now):
+    has = {}  # what Canvas has now for each thing a plan can change
+    for m in result["ms_mods"]:
+        has[_ident(m["id"], "prerequisites")] = sorted(m.get("prerequisite_module_ids") or [])
+        has.update({_ident(m["id"], f"item-{i['id']}"): _req_type(i) for i in m.get("_items") or []})
+    for ident in set(shown) - ok:
         if not ident.endswith("/title") and not shown[ident].get("reason"):
-            _ENDS[ident] = (_out.DONE, "already_in_canvas")  # someone else made it
+            _ENDS[ident] = ((_out.DONE, "already_in_canvas")  # someone else made it
+                            if ident in has and has[ident] == _wanted(shown[ident])
+                            else (_out.NOT_DONE, "changed_meanwhile"))
     plan = []
     for p in result["plan"]:
         mid = p["module"]["id"]
@@ -202,8 +216,8 @@ def _settle(verify) -> None:
         module, _, what = ident.partition("/")
         items = there.get(int(module.removeprefix("module-")))
         item = re.match(r"item-(\d+)", what)
-        if code == "already_in_canvas" and ident not in left:
-            continue
+        if code in ("already_in_canvas", "changed_meanwhile"):
+            continue  # nothing was sent for it
         if items is None or (item and int(item[1]) not in items):
             _ENDS[ident] = (_out.UNSURE, "module_not_found")
         elif ident in left:
@@ -211,7 +225,7 @@ def _settle(verify) -> None:
                             (_out.NOT_DONE, code if code == "canvas_refused" else "not_kept"))
         else:
             _ENDS[ident] = (_out.DONE, None)
-    if any(i not in _ENDS and not _out.planned(i) for i in left):
+    if any(_ENDS[i][1] == "changed_meanwhile" if i in _ENDS else not _out.planned(i) for i in left):
         _out.notice("more_to_change")
 
 
