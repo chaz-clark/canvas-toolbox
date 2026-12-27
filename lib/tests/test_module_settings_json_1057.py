@@ -158,7 +158,7 @@ def test_the_messages_are_the_same_on_stderr(run):
     assert err == plain
 
 
-RENAME, OTHER = "module-26/item-50/title", "module-26/item-49"
+RENAME = "module-26/item-50/title"
 
 
 @pytest.fixture
@@ -217,8 +217,52 @@ def test_a_rename_is_two_requests(rename, answers, lands, read_after, ended):
     assert _ended(rename(*answers, lands=lands, read_after=read_after)) == {RENAME: ended}
 
 
-def test_a_change_found_after_a_rename_is_listed_when_its_sent(rename):
-    assert _ended(rename(200, 200, extra_later=True)) == {RENAME: ("done", None), OTHER: ("done", None)}
+def test_a_change_found_after_a_rename_isnt_sent(rename):
+    """#1078: the instructor said yes to the list they saw, and this wasn't in it."""
+    data = rename(200, 200, extra_later=True)              # its fake Canvas would take it
+    assert _ended(data) == {RENAME: ("done", None)}
+    assert "more_to_change" in [n["code"] for n in data["notices"]]
+
+
+def test_after_a_rename_only_what_was_shown_is_kept(capsys, monkeypatch):
+    monkeypatch.setattr(mss, "_ENDS", {})
+
+    def plan(prereq, *items):
+        return {"renames": [], "ms_mods": [{"id": 25, "name": "A"}, {"id": 26, "name": "B"}, {"id": 24, "name": "C"}],
+                "plan": [{"module": {"id": 26}, "prereq": prereq, "req_count": True,
+                          "items": [{"item_id": i, "cur": None, "want": w} for i, w in items]}]}
+    shown = mss._changes(plan((True, [], [25], "A"), (1, "must_view"), (2, "must_view"), (4, "must_view")))
+    kept = mss._only_shown(plan((True, [], [24], "C"), (1, "must_view"), (2, "must_submit"), (3, None)), shown)
+    p = kept["plan"][0]
+    assert p["prereq"][0] is False and p["req_count"] and [a["item_id"] for a in p["items"]] == [1]
+    assert "3 change(s) weren't in the list above" in capsys.readouterr().out
+    assert set(mss._ENDS.values()) == {("not_done", "changed_meanwhile")}
+
+
+@pytest.mark.parametrize("now,ended", [
+    ({"prerequisite_module_ids": [25], "_items": [{"id": 4, "completion_requirement": {"type": "must_view"}}]},
+     ("done", "already_in_canvas")),                                        # someone else made them
+    ({"prerequisite_module_ids": [24], "_items": []}, ("not_done", "changed_meanwhile"))])
+def test_a_shown_change_not_needed_any_more_is_done_only_if_canvas_has_it(monkeypatch, now, ended):
+    monkeypatch.setattr(mss, "_ENDS", {})
+    module = {"id": 26, "name": "B"}
+    before = {"renames": [], "ms_mods": [{"id": 25, "name": "A"}, module], "plan": [{
+        "module": module, "prereq": (True, [], [25], "A"), "req_count": False,
+        "items": [{"item_id": 4, "cur": None, "want": "must_view"}]}]}
+    mss._only_shown({"renames": [], "ms_mods": [{**module, **now}], "plan": []}, mss._changes(before))
+    assert set(mss._ENDS.values()) == {ended} and len(mss._ENDS) == 2
+
+
+def test_a_module_with_the_same_title_isnt_the_one_shown(monkeypatch):
+    monkeypatch.setattr(mss, "_ENDS", {})
+
+    def plan(prior):
+        return {"renames": [], "ms_mods": [{"id": 25, "name": "Week 1"}, {"id": 30, "name": "Week 1"},
+                                           {"id": 26, "name": "Week 2"}],
+                "plan": [{"module": {"id": 26}, "prereq": (True, [], [prior], "Week 1"), "req_count": False,
+                          "items": []}]}
+    assert mss._only_shown(plan(30), mss._changes(plan(25)))["plan"][0]["prereq"][0] is False
+    assert mss._only_shown(plan(25), mss._changes(plan(25)))["plan"][0]["prereq"][0] is True
 
 
 def test_renames_say_to_refresh_afterwards(tool, monkeypatch):  # noqa: F811

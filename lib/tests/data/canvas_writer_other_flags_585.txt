@@ -34,6 +34,7 @@ canvas_quiz_questions.py --mode
 canvas_shell_create.py --allow-enrolled
 canvas_shell_create.py --course-id
 canvas_shell_create.py --draft
+canvas_shell_create.py --json
 canvas_shell_create.py --module-id
 canvas_shell_create.py --place
 canvas_shell_create.py --publish
@@ -205,6 +206,7 @@ peer_review_assign.py --assignment-id
 peer_review_assign.py --course-id
 peer_review_assign.py --group-set-id
 peer_review_assign.py --include-unsubmitted
+peer_review_assign.py --json
 peer_review_assign.py --list-group-sets
 peer_review_assign.py --only-user-ids
 peer_review_assign.py --target
@@ -236,6 +238,7 @@ question_bank_update.py --version
 rubric_clone_without_criterion.py --allow-enrolled
 rubric_clone_without_criterion.py --course-id
 rubric_clone_without_criterion.py --drop
+rubric_clone_without_criterion.py --json
 rubric_clone_without_criterion.py --move
 rubric_clone_without_criterion.py --rubric-id
 rubric_clone_without_criterion.py --title
