@@ -37,11 +37,11 @@ def toolkit_runs(cmd: str, chains: bool) -> list | None:
     runs = []
     for part in (m.group().strip() for m in re.finditer(PART, cmd)):
         plain = re.sub(r" *2>(?:&1|/dev/null)", "", part).strip()
-        went = re.fullmatch(r"cd (/[\w./-]+)", plain)
+        went = re.fullmatch(r"cd (['\"]?)(/[\w./-]+)\1", plain)
         if one := re.fullmatch(RUN, part):
             runs.append(one)
         elif went:  # only to this course folder: a toolkit anywhere else isn't blocked
-            if pathlib.Path(went.group(1)).resolve() != HERE:
+            if pathlib.Path(went.group(2)).resolve() != HERE:
                 return None
         elif not re.fullmatch(LOOK, plain) or looks_elsewhere(plain):
             return None

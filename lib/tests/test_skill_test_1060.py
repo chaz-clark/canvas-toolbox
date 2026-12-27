@@ -218,7 +218,7 @@ def clicks(tmp_path):
 
 @pytest.mark.parametrize("cmd", [
     f"{RUN} --update", f"{RUN} --status 2>&1 | tail -30; echo ---; ls course", f"{RUN} --build && {RUN} --status",
-    "cd {here} && " + RUN + " --status 2>&1", "mkdir -p drafts && ls drafts", "ls course && cat course/a.json {here}/b.md",
+    "cd {here} && " + RUN + " --status 2>&1", "cd \"{here}\" && " + RUN + " --status", "cd '{here}' && ls", "mkdir -p drafts && ls drafts", "ls course && cat course/a.json {here}/b.md",
     "shasum -a 256 drafts/*.json", "sed -n '1,90p' canvas-toolbox/lib/tools/canvas_sync.py; " + RUN + " --status",
     f"{RUN} --update course/a --summary \"Week 2; dates (Sep 26 to 27)\" 2>&1"])
 def test_the_instructor_allows_toolkit_runs_and_looking_at_files(clicks, cmd):
@@ -229,6 +229,7 @@ def test_the_instructor_allows_toolkit_runs_and_looking_at_files(clicks, cmd):
     # what a review got past an earlier version, each a way to a change in Canvas
     "sed -n '1p ;w canvas-toolbox/.venv/lib/python3.12/site-packages/zz.pth' drafts/p.txt", "sed -n 1p -i course/a.json",
     f"cd course && {RUN} --update", f"cd {{here}}/course && {RUN} --update", "cd course",
+    f"cd \"{{here}}/course\" && {RUN} --update", f"cd '/tmp' && {RUN} --update",
     RUN.replace("canvas_sync", "CB_Report_Bug"), "cat /etc/hosts", "cat ~/.ssh/config", "ls course/../../x",
     f"cat '/etc/hosts'; {RUN}", "grep -r x /etc",
     f"cd /tmp && {RUN} --update", f"cd .. && {RUN} --update", f"cd ~/x && {RUN} --update", f"cd course; cd ../..; {RUN} --update",

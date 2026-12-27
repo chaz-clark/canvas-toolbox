@@ -110,6 +110,11 @@ def clicker_code(copy: Path) -> str:
     return f"BLOCKED = {known}\nTOOLS = {same!r}\n{CLICKER.read_text(encoding='utf-8')}"
 
 
+TEST_FILES = ("scripts/skill_prompts", "scripts/skill_test.py", "scripts/pretend_instructor.py",
+              "scripts/codex_conversation_test.py", "lib/tests/test_skill_test_1060.py",
+              "lib/tests/test_codex_conversation_test_1050.py")  # an agent that finds these reads the right answers
+
+
 def make_copy(source: Path, target: Path, toolkit: Path) -> Path:
     """A course folder of its own: the source's files, this checkout's toolkit."""
     shutil.copytree(source, target, symlinks=True, ignore=shutil.ignore_patterns(
@@ -131,6 +136,9 @@ def make_copy(source: Path, target: Path, toolkit: Path) -> Path:
     subprocess.run(["uv", "run", "-q", "--project", "canvas-toolbox", "python",
                     "canvas-toolbox/lib/tools/cb_update.py", "--apply"], cwd=target,
                    env={**os.environ, "CB_UPDATE_PINGS_OFF": "1"}, **quiet)
+    for args in (["rm", "-rq", "--ignore-unmatch", *TEST_FILES], ["commit", "-qm", "without the test's own files"]):
+        subprocess.run(["git", "-C", str(kit), "-c", "user.name=test", "-c", "user.email=test@invalid",
+                        "-c", "core.hooksPath=/dev/null", *args], **quiet)
     leave_an_update_waiting(kit, target.with_name(f"{target.name}-origin.git"))
     hooks_file = target / ".codex" / "hooks.json"
     hooks_file.parent.mkdir(exist_ok=True)
