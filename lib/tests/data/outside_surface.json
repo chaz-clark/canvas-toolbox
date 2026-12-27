@@ -4990,6 +4990,7 @@
     "--allow-enrolled",
     "--assignment-id",
     "--course-id",
+    "--json",
     "--module-prefix",
     "--policy",
     "--rename-match",

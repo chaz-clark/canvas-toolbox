@@ -110,6 +110,12 @@ def active() -> bool:
     return bool(_run and _run.stdout is not None)
 
 
+def child_output() -> dict[str, Any]:
+    """For subprocess.run: a tool started by this one prints with the messages, not in
+    the JSON. Changing sys.stdout doesn't reach another process."""
+    return {"stdout": sys.stderr} if active() else {}
+
+
 def about(**what: Any) -> None:
     """What is being changed: the course, the assignment."""
     if _run:
@@ -128,6 +134,14 @@ def change(ident: str, action: str, *, before: str | None = None, expected: str 
         _run.changes[ident] = {"id": ident, "action": action, "before": before, "expected": expected,
                                "reason": reason, "result": None, "warnings": []}
     return ident
+
+
+def revise(ident: str, action: str, before: str | None, expected: str | None) -> None:
+    """A change as it will really be sent, when the list was made again during the run."""
+    if planned(ident) and _run:
+        _run.changes[ident].update(action=action, before=before, expected=expected)
+    else:
+        change(ident, action, before=before, expected=expected)
 
 
 def planned(ident: str) -> bool:

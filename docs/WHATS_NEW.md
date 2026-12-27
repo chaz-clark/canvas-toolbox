@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.46.4
+- Plus 1 behind-the-scenes change.
+
 ## 2.46.3
 - In Claude Code, three kinds of grade change now ask you first, as every other change to Canvas does: sending grades without comments, taking back comments already sent, and sending a test grade or test comment.
 
