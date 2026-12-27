@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.46.4
+- Plus 1 behind-the-scenes change.
+
 ## 2.46.2
 - The list of course changes waiting to go to Canvas now includes a New Quiz whose questions or settings you edited in the course folder. An update already sent them; the list left them out. It also includes a quiz whose new questions students don't have yet.
 

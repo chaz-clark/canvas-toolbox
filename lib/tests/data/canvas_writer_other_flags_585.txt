@@ -191,6 +191,7 @@ grading_scheme_setup.py --tiers
 grading_scheme_setup.py --title
 grading_scheme_setup.py --version
 module_settings_sync.py --allow-enrolled
+module_settings_sync.py --json
 module_settings_sync.py --module-prefix
 module_settings_sync.py --policy
 module_settings_sync.py --rename-match

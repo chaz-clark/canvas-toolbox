@@ -12,6 +12,7 @@ a new `version`. New codes and fields can be added, so ignore ones you don't kno
 | `canvas_change_plan.py` | 2.44.8 (its own kinds: `plan_preview`, `plan_result`, `plan_refused`) |
 | `grader_push.py` | 2.46.1 |
 | `canvas_sync.py` with `--update` or `--status` | 2.46.2 |
+| `module_settings_sync.py` | 2.46.4 |
 
 ## Fields
 
@@ -58,3 +59,14 @@ If the options themselves are wrong, the tool prints its usual usage message and
 - `partly_landed` and `connection_dropped` are `unsure`: look in Canvas first.
 - Look for `needs_save`, as a reason or a warning (students get the new questions once the quiz is saved in Canvas) and
   the notice `quiz_unpublished`.
+
+## Module settings (`module_settings_sync.py`)
+
+- `id` is made of Canvas's own IDs: `module-26/prerequisites`, `module-26/requirement-mode`,
+  `module-26/item-50` for an item's completion requirement and `module-26/item-50/title` for a
+  renamed item.
+- `before` and `expected` are the module titles, the requirement (such as `must_submit`) or the
+  title. `null` means none.
+- `done` means Canvas was read afterwards and has it.
+- `canvas_only` is never sent: someone has to change it in Canvas. The exit code can still be 0.
+- With the notice `refresh_afterwards`, refresh the course from Canvas before editing the course folder.
