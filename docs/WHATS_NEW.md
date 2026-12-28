@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.48.7
+- When you give a student's name and don't know their Canvas ID, the AI now offers to open the student list on your own screen, and says where the ID is in Canvas.
+
 ## 2.48.6
 - Asking to print student work now means paper. The AI shows how many files and which printer, and waits for your yes.
 

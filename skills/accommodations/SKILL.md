@@ -5,6 +5,9 @@ description: Use for per-student interventions in Canvas — SAS/disability acco
 
 # Accommodations & student interventions
 
+**Goal:** the student gets exactly what the instructor decided, on their own dates, and nobody
+else's dates or grades change.
+
 Per-student operational actions an instructor directs: accommodations, extensions,
 grace, overrides, exemptions. These write to Canvas and are always **instructor-
 initiated for a specific student**.
@@ -18,7 +21,9 @@ initiated for a specific student**.
 Every tool here accepts `--deid-code <S-XXXXXX>` or `--user-id <n>` directly. You do
 **not** read `.deid_master.csv` to "look up" the student: it's local only, and reading it
 is a FERPA violation. If the instructor says "give Ada (fake name) a time extension," ask
-them for Ada's deid_code or user_id; you never resolve the name yourself.
+them for Ada's deid_code or user_id; you never resolve the name yourself. If they don't know it,
+offer to open the student list on their own screen (`deid_master_view.py`, in the background) so
+they can copy it to you; in Canvas, it's the number after `/users/` on the student's page.
 
 Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…for Ada."
 
