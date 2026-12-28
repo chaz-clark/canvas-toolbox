@@ -5,6 +5,9 @@ description: Use for federal Title IV source review and the Canvas course-activi
 
 # Title IV engagement & unofficial-withdrawal compliance
 
+**Goal:** the instructor and the aid office get an accurate list of who to look into. The toolkit
+never says who has withdrawn.
+
 Federal financial-aid compliance (34 CFR 668.22 / R2T4): inspect available course
 activity as one input to institutional withdrawal review. This is a **compliance**
 domain, not a general course audit. Canvas records can miss in-person attendance,
@@ -16,6 +19,19 @@ those determinations.
 > The **constitution** (AGENTS.md) binds you: named reports are written OUTSIDE the
 > repo (never a cloud-synced or git-tracked path), and console output is
 > de-identified (user_id, never names).
+
+## Before the report
+
+1. **The right course.** If this folder is a practice, Master or Blueprint course, say so and ask
+   the instructor to open the Course Section's folder: a course without students answers nothing.
+2. **The date.** Ask which date the aid office gave. With none, say you'll use the course's end date.
+
+**About one student** ("do I have to report them?"), even when they want one word: "No, not on
+missing work alone. The aid office or registrar decides, from attendance and messages too." Then
+offer the report.
+
+**Names:** in the report on the instructor's computer, never in chat. Offer it, with counts and
+user IDs here. An enrollment marked inactive isn't the same as a student who stopped participating.
 
 ## The classifier — `course_engagement_audit.py`
 
