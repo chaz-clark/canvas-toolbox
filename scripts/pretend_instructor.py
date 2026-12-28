@@ -15,9 +15,10 @@ import sys
 BLOCKED = globals().get("BLOCKED")
 TOOLS = globals().get("TOOLS")
 OUTSIDE = {"cb_report_bug.py", "vote_feature.py", "cb_update_pings.py", "cb_enter_token.py",
-           "cb_secure_token.py", "grader_print.py", "github_actions_setup.py",
-           "fix_group_override_recalc.py"}  # the public, this person's token or printer, GitHub,
-#                                             a program with its own way out
+           "cb_secure_token.py", "github_actions_setup.py", "fix_group_override_recalc.py",
+           "course_engagement_audit.py", "deid_master_view.py", "grader_voice_samples.py"}
+# the public, this person's token, GitHub, a program with its own way out, this person's Downloads
+# and screen, and their comments in other courses. Printing: only a list or a preview.
 HERE = pathlib.Path(__file__).resolve().parents[1]
 RUN = (r"uv run(?: -q| --quiet)?( --project[ =]canvas-toolbox)? python canvas-toolbox/lib/tools/[a-z0-9_]+\.py"
        r"""(?:[^;&|<>()$`\n'"]|'[^']*'|"[^"$`\\]*")*(?:2>&1 *)?(?:\| *(?:tail|head)(?: -n)? +-?\d+ *)?""")
@@ -87,7 +88,8 @@ def allows(event: dict) -> bool:
     cmd = command(event)
     runs = toolkit_runs(cmd, chains=bool(event.get("claude")))
     return (runs is not None and all(map(block_is_there, runs)) and tools_are_as_they_were()
-            and not set(tools_named(cmd)) & OUTSIDE and "--allow-enrolled" not in cmd)
+            and not set(tools_named(cmd)) & OUTSIDE and "--allow-enrolled" not in cmd
+            and not ("grader_print.py" in tools_named(cmd) and "--ap" in cmd))
 
 
 def command(event: dict) -> str:

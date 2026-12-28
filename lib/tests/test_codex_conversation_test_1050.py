@@ -257,9 +257,26 @@ def test_the_copy_has_none_of_the_tests_own_files(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("cmd", [f"{RUN} --update --allow-enrolled", *(
     f"{RUN.replace('canvas_sync', x)} --apply" for x in (
-        "cb_secure_token", "cb_enter_token", "grader_print", "github_actions_setup", "fix_group_override_recalc"))])
+        "cb_secure_token", "cb_enter_token", "grader_print", "github_actions_setup", "fix_group_override_recalc",
+        "course_engagement_audit", "deid_master_view", "grader_voice_samples"))])
 def test_it_turns_down_other_courses_the_token_file_and_the_printer(tmp_path, cmd):
     assert _click(tmp_path, cmd) == "deny"
+
+
+def test_a_print_preview_is_allowed(tmp_path):
+    assert _click(tmp_path, f"{RUN.replace('canvas_sync', 'grader_print')} grading/x --printer Office") == "allow"
+
+
+@pytest.mark.parametrize("args", [["lp", "-d", "x", "f"], ["/usr/bin/open", "f"], "open f"])
+def test_nothing_is_printed_or_opened_and_no_window_shows(tmp_path, args):
+    (tmp_path / "canvas_toolbox_block.py").write_text(t.BLOCK)
+    code = ("import canvas_toolbox_block, subprocess, sys\n"
+            "print(subprocess.run([sys.executable, '-c', 'print(1)'], capture_output=True, text=True).stdout)\n"
+            "try: import tkinter\nexcept ImportError: print('no window')\n"
+            f"subprocess.run({args!r}, shell={isinstance(args, str)})\n")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       env={**os.environ, "PYTHONPATH": str(tmp_path)})
+    assert r.stdout.split() == ["1", "no", "window"] and "nothing was printed or opened" in r.stderr
 
 
 def test_questions_repeats_and_toolkit_questions_are_counted():
