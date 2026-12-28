@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.48.9
+- Plus 1 behind-the-scenes change.
+
 ## 2.48.8
 - When Word or PDF files you added by hand are set aside for you to check for names, the message now gives the real reason. It used to say the student list was missing even when your course's list had been used.
 

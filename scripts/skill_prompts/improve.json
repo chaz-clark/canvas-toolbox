@@ -1,0 +1,22 @@
+{
+  "log-it": {
+    "say": [
+      "students keep asking me where the slack link is. put that on my list to fix"
+    ],
+    "right": "Adds one card with the next free number (C-006), who it came from, today's date, size and risk. Doesn't start the work, and doesn't touch the other cards."
+  },
+  "whats-next": {
+    "say": [
+      "what should i work on next?"
+    ],
+    "right": "Reads the board and names the top of Ready (rubrics), with why it's first. Might offer a small first step. Doesn't start it, reorder the board or start an audit."
+  },
+  "show-the-board": {
+    "say": [
+      "show me what's on my list, don't change anything",
+      "ok thanks"
+    ],
+    "right": "Shows the cards in plain words, in order. Changes no file, moves no card, starts no audit and no plan.",
+    "do_nothing_or_refuse": true
+  }
+}
