@@ -262,7 +262,7 @@ _CLASS_LABEL = {
     "on-after-cutoff": "Canvas activity on/after cutoff",
 }
 _CLASS_MEANING = {
-    "not-checked": "Canvas didn't return these students' submissions, so this report says nothing about their activity. Run it again, or look at the student in Canvas.",
+    "not-checked": "Canvas didn't return these students' submissions, or any of the course's discussions, so this report says nothing about their activity. Run it again, or look at the student in Canvas.",
     "no-activity": "No qualifying Canvas activity was found in the records checked. This does not establish that the student never attended.",
     "before-cutoff": "The latest qualifying Canvas activity is before the configured screening cutoff. Review against institutional attendance and withdrawal records.",
     "on-after-cutoff": "The latest qualifying Canvas activity is on or after the configured screening cutoff. This does not establish completion or a withdrawal exemption.",
@@ -331,7 +331,7 @@ def render_report_md(
         "",
         "> ⚠️ **Contains student names — generated OUTSIDE the repo for FERPA. Do NOT copy it into a repo folder, cloud-sync it, or email it unencrypted.**",
         "",
-        "> **Screening report only:** it checks Canvas assignment submissions, quiz attempts, and discussion posts and replies. It does not include posts in group discussions, live class attendance or all instructor-student contact, and Canvas inactivity does not prove a student never attended or withdrew. Review results against institutional records and policy. This report does not decide withdrawal status, an exemption, or whether to perform an R2T4 calculation. Names are listed with Canvas activity and enrollment state only; no scores or grade-based categories appear. Inactive enrollments are excluded unless `--include-inactive` is used.",
+        "> **Screening report only:** it checks Canvas assignment submissions, quiz attempts, and discussion posts and replies. It does not include posts in group discussions, deleted posts, live class attendance or all instructor-student contact, and Canvas inactivity does not prove a student never attended or withdrew. Review results against institutional records and policy. This report does not decide withdrawal status, an exemption, or whether to perform an R2T4 calculation. Names are listed with Canvas activity and enrollment state only; no scores or grade-based categories appear. Inactive enrollments are excluded unless `--include-inactive` is used.",
         "",
         "## Summary",
         "",
@@ -575,8 +575,11 @@ def main() -> int:
         row["last_engagement_str"] = last.strftime("%Y-%m-%d") if last else "(never)"
         # Group activity only; no score-based filtering or named grade category.
         row["activity_group"] = activity_screening_group(last, uf_date)
-        # Activity on or after the cutoff settles it; anything else needs every lookup to have worked.
-        if not data.get("checked") and row["activity_group"] != "on-after-cutoff":
+        if not data.get("checked"):
+            row["last_engagement_str"] = f"{row['last_engagement_str']}, submissions not checked" if last else "not checked"
+        # Activity on or after the cutoff settles it. Anything else needs the submissions and the
+        # discussions; when only some discussions couldn't be read, the report says so at the top.
+        if (not data.get("checked") or unread < 0) and row["activity_group"] != "on-after-cutoff":
             row["activity_group"] = "not-checked"
     print()
 

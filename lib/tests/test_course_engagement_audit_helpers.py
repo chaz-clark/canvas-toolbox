@@ -506,3 +506,23 @@ def test_the_report_says_when_discussions_are_missing():
 def test_no_report_when_canvas_returned_nobodys_submissions(monkeypatch, capsys):
     gone = {"user_id": 1, "checked": False, "submission_timestamps": [], "discussion_timestamps": []}
     assert "grouped" not in _screen(monkeypatch, capsys, [gone], 0, exits=2)
+
+
+def test_an_unchecked_student_never_reads_never(monkeypatch, capsys, tmp_path):
+    seen = []
+    monkeypatch.setattr(_CEA, "render_report_md", lambda rows, *a: seen.extend(rows) or "x")
+    monkeypatch.setattr(_CEA, "render_named_report_pdf", lambda *a: False)
+    none = {"submission_timestamps": [], "discussion_timestamps": []}
+    late = {"submission_timestamps": [], "discussion_timestamps": ["2026-12-05T00:00:00Z"]}
+    rows = [{"user_id": 1, "checked": False, **none}, {"user_id": 2, "checked": False, **late}, {"user_id": 3, "checked": True, **none}]
+    _screen(monkeypatch, capsys, rows, 0)  # counts only
+    monkeypatch.setattr(sys, "argv", ["x"])
+    monkeypatch.setattr(_CEA, "downloads_dir", lambda: tmp_path)
+    _CEA.main()
+    assert [r["last_engagement_str"] for r in seen] == ["not checked", "2026-12-05, submissions not checked", "(never)"]
+
+
+def test_without_any_discussions_nobody_is_called_inactive(monkeypatch, capsys):
+    row = {"user_id": 1, "checked": True, "submission_timestamps": [], "discussion_timestamps": []}
+    out = _screen(monkeypatch, capsys, [row], -1)
+    assert any(ln.split() == ["not-checked", "1"] for ln in out.splitlines())

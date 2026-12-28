@@ -64,7 +64,8 @@ def fetch_discussion_activity(base: str, cid: str, headers: dict) -> tuple[dict[
     many discussions couldn't be read. `/entries` leaves replies out; `/view` has them all."""
     activity: dict[str, list[str]] = {}
     unread = 0
-    for topic in _paged_get(base, headers, f"/api/v1/courses/{cid}/discussion_topics", {}):
+    topics = f"/api/v1/courses/{cid}/discussion_topics"  # Canvas leaves announcements out unless asked
+    for topic in _paged_get(base, headers, topics, {}) + _paged_get(base, headers, topics, {"only_announcements": "true"}):
         if not topic.get("id"):
             continue
         view = None
@@ -78,7 +79,10 @@ def fetch_discussion_activity(base: str, cid: str, headers: dict) -> tuple[dict[
             if r.status_code == 503:
                 continue
             if r.status_code < 400:
-                view = r.json() or {}
+                try:
+                    view = r.json() or {}
+                except ValueError:  # counted as unread; the other discussions still count
+                    pass
             break
         if view is None:
             unread += 1

@@ -60,7 +60,8 @@ def _canvas(monkeypatch, views, topics=({"id": 1},), subs=lambda uid: []):
 
     def get(url, headers=None, params=None, timeout=None):
         if url.endswith("/discussion_topics"):
-            return _Resp(list(topics))
+            return _Resp([{"id": 99}] if 99 in views and params.get("only_announcements") else
+                         [] if params.get("only_announcements") else list(topics))
         if url.endswith("/students/submissions"):
             got = subs(params["student_ids[]"])
             return got if isinstance(got, _Resp) else _Resp(got)
@@ -123,3 +124,19 @@ def test_it_signs_in_with_the_token(monkeypatch):
     monkeypatch.setattr(ea.requests, "get", lambda url, headers=None, **k: seen.append(headers) or _Resp([]))
     _run([1])
     assert seen and all(h == {"Authorization": "Bearer t"} for h in seen)
+
+
+def test_a_reply_to_an_announcement_counts(monkeypatch):
+    _canvas(monkeypatch, {99: [{"view": [{"user_id": 1, "replies": [{"user_id": 7, "created_at": "c"}]}]}]}, topics=())
+    assert _run([7])[0][0]["discussion_timestamps"] == ["c"]
+
+
+def test_one_garbled_discussion_doesnt_lose_the_others(monkeypatch):
+    class Garbled(_Resp):
+        def json(self):
+            raise ValueError
+    _canvas(monkeypatch, {1: [{"view": [{"user_id": 7, "created_at": "c"}]}], 2: [None]}, [{"id": 1}, {"id": 2}])
+    real = ea.requests.get
+    monkeypatch.setattr(ea.requests, "get", lambda url, **k: Garbled(None) if "/2/view" in url else real(url, **k))
+    rows, unread = _run([7])
+    assert rows[0]["discussion_timestamps"] == ["c"] and unread == 1
