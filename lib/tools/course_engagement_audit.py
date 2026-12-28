@@ -74,7 +74,6 @@ TITLE IV SOURCES — VERIFIED 2026-12-22
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 import subprocess
 import tempfile
@@ -255,13 +254,15 @@ def slugify_course(name: str, maxlen: int = 40) -> str:
     return s[:maxlen].strip("-") or "course"
 
 
-_CLASS_ORDER = ["no-activity", "before-cutoff", "on-after-cutoff"]
+_CLASS_ORDER = ["not-checked", "no-activity", "before-cutoff", "on-after-cutoff"]
 _CLASS_LABEL = {
+    "not-checked": "Could not be checked",
     "no-activity": "No qualifying Canvas activity found",
     "before-cutoff": "Canvas activity before cutoff",
     "on-after-cutoff": "Canvas activity on/after cutoff",
 }
 _CLASS_MEANING = {
+    "not-checked": "Canvas didn't return these students' submissions, or any of the course's discussions, so this report says nothing about their activity. Run it again, or look at the student in Canvas.",
     "no-activity": "No qualifying Canvas activity was found in the records checked. This does not establish that the student never attended.",
     "before-cutoff": "The latest qualifying Canvas activity is before the configured screening cutoff. Review against institutional attendance and withdrawal records.",
     "on-after-cutoff": "The latest qualifying Canvas activity is on or after the configured screening cutoff. This does not establish completion or a withdrawal exemption.",
@@ -275,6 +276,15 @@ def activity_screening_group(last_activity, screening_cutoff) -> str:
     if screening_cutoff is not None and last_activity < screening_cutoff:
         return "before-cutoff"
     return "on-after-cutoff"
+
+
+def unread_note(unread: int) -> str:
+    """What to say when some discussions couldn't be read (-1: none could), or nothing."""
+    if not unread:
+        return ""
+    which = "The course's discussions" if unread < 0 else f"{unread} of the course's discussions"
+    return (f"{which} could not be read, so posts and replies there are missing from this report. "
+            "Check them in Canvas before acting on a student's date.")
 
 
 def keyed_enrollment_row(enrollment: dict) -> dict | None:
@@ -298,6 +308,7 @@ def render_report_md(
     course_id: str,
     screening_cutoff_str: str,
     generated_at: str,
+    unread_discussions: int = 0,
 ) -> str:
     """Render a named activity-only report, with no score data or grade-based filter.
 
@@ -320,17 +331,20 @@ def render_report_md(
         "",
         "> ⚠️ **Contains student names — generated OUTSIDE the repo for FERPA. Do NOT copy it into a repo folder, cloud-sync it, or email it unencrypted.**",
         "",
-        "> **Screening report only:** it checks Canvas assignment submissions, quiz attempts, and discussion activity. It does not include live class attendance or all instructor-student contact, and Canvas inactivity does not prove a student never attended or withdrew. Review results against institutional records and policy. This report does not decide withdrawal status, an exemption, or whether to perform an R2T4 calculation. Names are listed with Canvas activity and enrollment state only; no scores or grade-based categories appear. Inactive enrollments are excluded unless `--include-inactive` is used.",
+        "> **Screening report only:** it checks Canvas assignment submissions, quiz attempts, and discussion posts and replies. It does not include posts in group discussions, deleted posts, live class attendance or all instructor-student contact, and Canvas inactivity does not prove a student never attended or withdrew. Review results against institutional records and policy. This report does not decide withdrawal status, an exemption, or whether to perform an R2T4 calculation. Names are listed with Canvas activity and enrollment state only; no scores or grade-based categories appear. Inactive enrollments are excluded unless `--include-inactive` is used.",
         "",
         "## Summary",
         "",
-        f"- **{counts['no-activity']}** no Canvas activity · "
+        f"- **{counts['not-checked']}** could not be checked · "
+        f"**{counts['no-activity']}** no Canvas activity · "
         f"**{counts['before-cutoff']}** activity before cutoff · "
         f"**{counts['on-after-cutoff']}** activity on/after cutoff · **{total}** enrollments listed",
         "",
         "Federal reference: 34 CFR 668.22 + 2026-2027 FSA Handbook, Vol 5 Ch 1. The 2026-2027 guidance includes withdrawal exemptions and updated attendance-related requirements; institutional review is required.",
         "",
     ]
+    if note := unread_note(unread_discussions):
+        out += [f"> ⚠️ **{note}**", ""]
     for cls in _CLASS_ORDER:
         bucket = by_class[cls]
         out += [f"## {_CLASS_LABEL[cls]} ({len(bucket)})", "",
@@ -411,83 +425,6 @@ def fetch_enrollments(
     return out
 
 
-def fetch_student_submissions(
-    base: str, cid: str, headers: dict, user_id: int | str,
-) -> list[dict]:
-    """All assignment + quiz submissions for one student. Submissions
-    include `submitted_at` (None for not-yet-submitted) which is the
-    Title IV engagement timestamp. Follows `Link: rel="next"` — blind `page += 1`
-    hit page 2 on a single-page result, which `/students/submissions?student_ids[]`
-    answers with HTTP 400, so every student looked 'never participated' (issue #67).
-    """
-    out: list[dict] = []
-    url: str | None = f"{base}/api/v1/courses/{cid}/students/submissions"
-    params: list | None = [("student_ids[]", str(user_id)), ("per_page", 100)]
-    while url:
-        r = requests.get(url, headers=headers,
-                         params=params if "?" not in url else None, timeout=_TIMEOUT)
-        r.raise_for_status()
-        out += r.json() or []
-        m = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link", ""))
-        url = m.group(1) if m else None
-        params = None
-    return out
-
-
-def fetch_discussion_entries(
-    base: str, cid: str, headers: dict, user_id: int | str,
-) -> list[str]:
-    """ISO timestamps of all discussion entries by one student in the
-    course. Walks /courses/:cid/discussion_topics?per_page=100, then
-    /discussion_topics/:tid/entries for each topic, filtering by user_id.
-
-    NOTE: this is a per-topic walk; for large courses with many graded
-    discussions it can be slow. For most BYUI courses (<10 discussion
-    topics), it's fine. Future optimization: parallelize or use
-    /courses/:cid/full?include[]=discussion_topics.
-    """
-    timestamps: list[str] = []
-    # Get topic IDs
-    page = 1
-    topic_ids: list[str] = []
-    while True:
-        r = requests.get(
-            f"{base}/api/v1/courses/{cid}/discussion_topics",
-            headers=headers,
-            params={"per_page": 100, "page": page},
-            timeout=_TIMEOUT,
-        )
-        r.raise_for_status()
-        batch = r.json() or []
-        if not batch:
-            break
-        topic_ids += [str(t.get("id")) for t in batch if t.get("id")]
-        page += 1
-    uid_str = str(user_id)
-    for tid in topic_ids:
-        entry_page = 1
-        while True:
-            r = requests.get(
-                f"{base}/api/v1/courses/{cid}/discussion_topics/{tid}/entries",
-                headers=headers,
-                params={"per_page": 100, "page": entry_page},
-                timeout=_TIMEOUT,
-            )
-            if r.status_code >= 400:
-                break  # some topics return 404; skip silently
-            batch = r.json() or []
-            if not batch:
-                break
-            for entry in batch:
-                if str(entry.get("user_id")) == uid_str:
-                    for k in ("updated_at", "created_at"):
-                        v = entry.get(k)
-                        if v:
-                            timestamps.append(v)
-            entry_page += 1
-    return timestamps
-
-
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -523,10 +460,7 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true",
                     help="Print activity-group counts only; no file written.")
     ap.add_argument("--rust", action="store_true",
-                    help="Use the fast concurrent Rust engine instead of the trusted "
-                         "Python default. ONLY after rebuilding the Rust binary from "
-                         "current source — an older binary mis-reports engagement "
-                         "(every student 'never participated').")
+                    help="Accepted but not used: that engine misses discussion replies.")
     args = ap.parse_args()
 
     tok, base, cid = _env_canvas(args.course_id)
@@ -616,75 +550,18 @@ def main() -> int:
           "Fetching engagement events...")
 
     # Step 2: Per-student engagement events (KEYED — operates on user_id).
-    # Engine: the PYTHON implementation is the trusted default. The Rust binary is
-    # opt-in (--rust) and, until rebuilt from current source, carries the SAME
-    # blind-pagination bug the Python path fixed in 1.8.6 — a compiled Rust binary in
-    # the field zeroed out engagement and reported every student as "never
-    # participated". A wrong Title IV report is worse than a slow one, so Rust is no
-    # longer used unless explicitly requested AND freshly rebuilt.
-    script_dir = Path(__file__).parent
-    rust_bin = script_dir / "engagement_audit_rs" / "target" / "release" / "engagement-audit"
-    if not args.rust:
-        rust_bin = None  # trusted Python default
-
-    user_ids = [row["user_id"] for row in keyed_rows]
-    engagement_data = {}  # user_id -> {submission_timestamps, discussion_timestamps}
-
-    if rust_bin and rust_bin.exists():
-        # Rust path - concurrent fetching (opt-in; must be rebuilt from current source)
-        print("  Using Rust implementation (--rust). Ensure it was rebuilt from "
-              "current source (older binaries mis-report engagement).", file=sys.stderr)
-        try:
-            user_ids_csv = ",".join(str(uid) for uid in user_ids)
-            result = subprocess.run(
-                [
-                    str(rust_bin),
-                    "--course-id", cid,
-                    "--base-url", base,
-                    "--token", tok,
-                    "--user-ids", user_ids_csv,
-                    "--quiet",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=300,
-                check=False,
-            )
-            if result.returncode == 0:
-                engagement_results = json.loads(result.stdout)
-                for item in engagement_results:
-                    engagement_data[item["user_id"]] = item
-            else:
-                print(f"  ⚠ Rust binary failed (exit {result.returncode}), falling back to Python", file=sys.stderr)
-                if result.stderr:
-                    print(f"  Error: {result.stderr[:200]}", file=sys.stderr)
-                # Fall through to Python fallback
-                rust_bin = None  # Force Python fallback
-        except Exception as e:
-            print(f"  ⚠ Rust binary error: {e}, falling back to Python", file=sys.stderr)
-            rust_bin = None  # Force Python fallback
-
-    if not rust_bin or not rust_bin.exists():
-        # Python — the trusted default engine (correct pagination; #67).
-        print("  Fetching engagement (Python engine — the trusted default).",
-              file=sys.stderr)
-        print("  Sequential, so slow for large courses (~5-10 min for 100+ students). "
-              "For speed, rebuild the Rust binary from current source and pass --rust.",
-              file=sys.stderr)
-
-        try:
-            from _course_engagement_audit_python import run_python_fallback
-            engagement_results = run_python_fallback(
-                base_url=base,
-                course_id=cid,
-                token=tok,
-                user_ids=user_ids,
-            )
-            for item in engagement_results:
-                engagement_data[item["user_id"]] = item
-        except ImportError as e:
-            print(f"  ERROR: Failed to import Python fallback: {e}", file=sys.stderr)
-            sys.exit(2)
+    # --rust is accepted but not used: that engine misses replies and reports a failed
+    # lookup as no activity. A wrong Title IV report is worse than a slow one.
+    if args.rust:
+        print("  --rust isn't used: that engine misses discussion replies.", file=sys.stderr)
+    from _course_engagement_audit_python import fetch_engagement
+    results, unread = fetch_engagement(base_url=base, course_id=cid, token=tok,
+                                       user_ids=[row["user_id"] for row in keyed_rows])
+    if not any(item["checked"] for item in results):
+        print("ERROR: Canvas didn't return anyone's submissions, so no report was written. "
+              "Try again in a few minutes.", file=sys.stderr)
+        return 2
+    engagement_data = {item["user_id"]: item for item in results}
 
     # Apply engagement data to rows and classify
     for row in keyed_rows:
@@ -698,6 +575,12 @@ def main() -> int:
         row["last_engagement_str"] = last.strftime("%Y-%m-%d") if last else "(never)"
         # Group activity only; no score-based filtering or named grade category.
         row["activity_group"] = activity_screening_group(last, uf_date)
+        if not data.get("checked"):
+            row["last_engagement_str"] = f"{row['last_engagement_str']}, submissions not checked" if last else "not checked"
+        # Activity on or after the cutoff settles it. Anything else needs the submissions and the
+        # discussions; when only some discussions couldn't be read, the report says so at the top.
+        if (not data.get("checked") or unread < 0) and row["activity_group"] != "on-after-cutoff":
+            row["activity_group"] = "not-checked"
     print()
 
     print(f"Activity records grouped for {len(keyed_rows)} enrollments:")
@@ -707,6 +590,9 @@ def main() -> int:
     for k in _CLASS_ORDER:
         print(f"  {k:12} {counts.get(k, 0):3d}")
     print()
+
+    if note := unread_note(unread):
+        print(f"⚠ {note}\n")
 
     if args.dry_run:
         print("Dry run — no file written.")
@@ -723,7 +609,7 @@ def main() -> int:
     # Step 5: Render report
     generated_at = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     md_content = render_report_md(
-        named_rows, course_title, cid, uf_date_str, generated_at,
+        named_rows, course_title, cid, uf_date_str, generated_at, unread,
     )
 
     # Step 6: Write the rendered PDF to ~/Downloads/ — NEVER the repo

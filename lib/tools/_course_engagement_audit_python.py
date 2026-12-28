@@ -1,25 +1,17 @@
 #!/usr/bin/env python3
 """
-_course_engagement_audit_python.py — Python fallback for engagement data fetching
-(when Rust binary not available).
+_course_engagement_audit_python.py: reads each student's Canvas activity for
+course_engagement_audit.py. Discussions are read once for the course, submissions
+one student at a time.
 
-This is the SEQUENTIAL Python implementation. It works correctly but is slower
-than the Rust version (5-10 minutes vs 30-60 seconds for 100+ students) because
-it processes students one at a time instead of concurrently.
-
-Called by course_engagement_audit.py when Rust binary is not found.
 Not intended to be run directly - use the main tool instead.
-
-For performance comparison:
-- Python (this file): Sequential per-student HTTP requests
-- Rust (engagement_audit_rs): Concurrent per-student requests
-
-See docs/proposals/rust-high-priority-roadmap.md for details.
 """
 from __future__ import annotations
 
 import re
 import sys
+import time
+from collections.abc import Iterator
 from typing import Any
 
 try:
@@ -33,23 +25,17 @@ except ImportError:
 _TIMEOUT = 30
 
 
-def _paged_get(base: str, headers: dict, path: str, params: dict,
-               tolerate_errors: bool = False) -> list:
+def _paged_get(base: str, headers: dict, path: str, params: dict) -> list:
     """GET a Canvas collection, following the `Link: rel="next"` header instead of
-    blindly incrementing `page`. Several endpoints — including
-    `/students/submissions?student_ids[]` — return HTTP 400 (NOT an empty page) when
-    asked for a page past the last. Blind `page += 1` therefore hit page 2 on a
-    single-page result, got a 400, and crashed the fetch — so EVERY student looked
-    'never participated' even with grades (issue #67). `tolerate_errors` lets a
-    first-request 4xx return [] (some discussion topics 404)."""
+    blindly incrementing `page`. Several endpoints, including
+    `/students/submissions?student_ids[]`, return HTTP 400 (NOT an empty page) when
+    asked for a page past the last (issue #67)."""
     out: list = []
     url: str | None = f"{base}{path}"
     p: dict | None = {**params, "per_page": 100}
     while url:
         r = requests.get(url, headers=headers,
                          params=p if "?" not in url else None, timeout=_TIMEOUT)
-        if tolerate_errors and r.status_code >= 400:
-            break
         r.raise_for_status()
         out += r.json() or []
         m = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link", ""))
@@ -66,74 +52,84 @@ def fetch_student_submissions(
                       {"student_ids[]": str(user_id)})
 
 
-def fetch_discussion_entries(
-    base: str, cid: str, headers: dict, user_id: int | str,
-) -> list[str]:
-    """ISO timestamps of all discussion entries by one student (Link-paginated)."""
-    topics = _paged_get(base, headers, f"/api/v1/courses/{cid}/discussion_topics", {})
-    uid_str = str(user_id)
-    timestamps: list[str] = []
-    for tid in (str(t.get("id")) for t in topics if t.get("id")):
-        entries = _paged_get(
-            base, headers, f"/api/v1/courses/{cid}/discussion_topics/{tid}/entries",
-            {}, tolerate_errors=True)  # some topics 404 — skip
-        for entry in entries:
-            if str(entry.get("user_id")) == uid_str:
-                for k in ("updated_at", "created_at"):
-                    v = entry.get(k)
-                    if v:
-                        timestamps.append(v)
-    return timestamps
+def _posts(entries: list) -> Iterator[dict]:
+    """Every post in a discussion, replies at any depth included."""
+    for entry in entries or []:
+        yield entry
+        yield from _posts(entry.get("replies") or [])
 
 
-def run_python_fallback(
+def fetch_discussion_activity(base: str, cid: str, headers: dict) -> tuple[dict[str, list[str]], int]:
+    """When each student posted or replied in the course's discussions, by user ID, and how
+    many discussions couldn't be read. `/entries` leaves replies out; `/view` has them all."""
+    activity: dict[str, list[str]] = {}
+    unread = 0
+    topics = f"/api/v1/courses/{cid}/discussion_topics"  # Canvas leaves announcements out unless asked
+    for topic in _paged_get(base, headers, topics, {}) + _paged_get(base, headers, topics, {"only_announcements": "true"}):
+        if not topic.get("id"):
+            continue
+        view = None
+        for wait in (0, 2, 5):  # 503: Canvas is still putting the discussion together
+            time.sleep(wait)
+            try:
+                r = requests.get(f"{base}/api/v1/courses/{cid}/discussion_topics/{topic['id']}/view",
+                                 headers=headers, params={"include_new_entries": 1}, timeout=_TIMEOUT)
+            except requests.RequestException:
+                continue
+            if r.status_code == 503:
+                continue
+            if r.status_code < 400:
+                try:
+                    view = r.json() or {}
+                except ValueError:  # counted as unread; the other discussions still count
+                    pass
+            break
+        if view is None:
+            unread += 1
+            continue
+        for post in [*_posts(view.get("view") or []), *_posts(view.get("new_entries") or [])]:
+            who = str(post.get("user_id"))
+            stamps = [post.get("created_at")]
+            if str(post.get("editor_id") or who) == who:  # someone else's edit isn't their activity
+                stamps.append(post.get("updated_at"))
+            activity.setdefault(who, []).extend(t for t in stamps if t)
+    return activity, unread
+
+
+def fetch_engagement(
     *,
     base_url: str,
     course_id: str,
     token: str,
     user_ids: list[int],
-) -> list[dict[str, Any]]:
-    """
-    Python fallback for fetching engagement data.
+) -> tuple[list[dict[str, Any]], int]:
+    """What each student did, and how many discussions couldn't be read (-1: none could).
 
-    Returns list of dicts matching Rust output format:
-    [
-        {
-            "user_id": 123,
-            "submission_timestamps": ["2026-01-15T12:00:00Z", ...],
-            "discussion_timestamps": ["2026-01-14T10:30:00Z", ...]
-        },
-        ...
-    ]
+    A student Canvas didn't answer for has `"checked": False`, never an empty record that
+    looks like no activity.
     """
     headers = {"Authorization": f"Bearer {token}"}
     results = []
+    try:
+        activity, unread = fetch_discussion_activity(base_url, course_id, headers)
+    except requests.RequestException as e:
+        print(f"  [WARN] Couldn't read the course's discussions: {type(e).__name__}", file=sys.stderr)
+        activity, unread = {}, -1
 
     for i, uid in enumerate(user_ids, 1):
         try:
-            # Fetch submissions
             subs = fetch_student_submissions(base_url, course_id, headers, uid)
-            sub_timestamps = [s.get("submitted_at") for s in subs if s.get("submitted_at")]
+            checked = True
+        except requests.RequestException as e:
+            print(f"  [WARN] Failed to fetch student {uid}: {type(e).__name__}", file=sys.stderr)
+            subs, checked = [], False
+        results.append({
+            "user_id": uid,
+            "checked": checked,
+            "submission_timestamps": [s["submitted_at"] for s in subs if s.get("submitted_at")],
+            "discussion_timestamps": activity.get(str(uid), []),
+        })
+        if i % 10 == 0:
+            print(f"  ...processed {i}/{len(user_ids)}", file=sys.stderr)
 
-            # Fetch discussion entries
-            disc_timestamps = fetch_discussion_entries(base_url, course_id, headers, uid)
-
-            results.append({
-                "user_id": uid,
-                "submission_timestamps": sub_timestamps,
-                "discussion_timestamps": disc_timestamps,
-            })
-
-            if i % 10 == 0:
-                print(f"  ...processed {i}/{len(user_ids)} (Python sequential)", file=sys.stderr)
-
-        except (requests.HTTPError, requests.RequestException) as e:
-            print(f"  [WARN] Failed to fetch student {uid}: {e}", file=sys.stderr)
-            results.append({
-                "user_id": uid,
-                "submission_timestamps": [],
-                "discussion_timestamps": [],
-            })
-
-    print(f"  ...processed {len(user_ids)}/{len(user_ids)} (Python sequential)", file=sys.stderr)
-    return results
+    return results, unread
