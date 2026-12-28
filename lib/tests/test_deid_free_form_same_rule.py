@@ -103,3 +103,13 @@ def test_a_real_word_file_follows_the_rule(monkeypatch, tmp_path):
 def test_a_list_with_only_a_hand_added_nickname_counts(monkeypatch, tmp_path, adapter):
     rc, out, review = _run(monkeypatch, tmp_path, adapter, FREE_FORM, ["Fakey"])
     assert rc == 0 and review == [] and all("Fakey" not in f.read_text() for f in out)
+
+
+@BOTH
+def test_with_the_courses_list_nobody_is_told_to_make_another(monkeypatch, tmp_path, adapter, capsys):
+    (tmp_path / "grading").mkdir()
+    (tmp_path / "grading" / ".known_names.txt").write_text("Fakey Fakerson\n")
+    rc, _, review = _run(monkeypatch, tmp_path, adapter, FREE_FORM, None)
+    said = capsys.readouterr().err
+    assert rc == 2 and len(review) == 2 and all("Fakerson" not in f.read_text() for f in review)
+    assert "the course's was used" in said and "empty or missing" not in said and "fill " not in said

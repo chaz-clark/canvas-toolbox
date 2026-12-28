@@ -5,6 +5,9 @@ description: Use for the de-identification / re-identification WORKFLOW — buil
 
 # FERPA de-identification / re-identification
 
+**Goal:** student work can be read by AI without anyone's name in it, and every result gets back
+to the right student.
+
 The machinery that lets student work be processed by an LLM without a name ever
 reaching cloud context: strip identity → opaque keys → process → map keys back
 locally.
@@ -54,7 +57,10 @@ consumes.
 missing or empty, the nearest one up to the course's `grading/.known_names.txt`
 (`build_deid_master` writes it). The text, notebook, spreadsheet and Databricks tools
 stop when there's none; Word and PDF set free-form files aside when the assignment has
-no list of its own (#538). So for files copied in by hand, build the master first. The
+no list of its own (#538). For files copied in by hand, the course's list does the job: build the
+master first only when there isn't one (`wc -l grading/.deid_master.csv`), and never a second one in
+the assignment's folder. Word and PDF copies with no "Name:" line then wait in the set-aside folder:
+the instructor opens each on their own computer, and you move it for grading once they say it's clean. The
 text tool also blanks the author (YAML front matter, a page's author) whether or not the
 name is listed, and removes that name everywhere else in the file.
 
