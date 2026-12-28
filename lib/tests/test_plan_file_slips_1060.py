@@ -12,7 +12,8 @@ sys.path.insert(0, str(ROOT / "lib" / "tools"))
 import canvas_change_plan as plan  # noqa: E402
 from test_canvas_change_plan_1027 import plan_file  # noqa: E402,F401
 
-SKILL = (ROOT / "skills" / "course-build" / "references" / "plans.md").read_text(encoding="utf-8")
+SKILL = (ROOT / "skills" / "course-build" / "SKILL.md").read_text(encoding="utf-8")
+PLANS = (ROOT / "skills" / "course-build" / "references" / "plans.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("arg", ["Practice: Mean", "456"])
@@ -36,12 +37,12 @@ def test_a_plan_file_that_cant_be_read_says_what_usually_causes_it(plan_file, ca
 
 
 def test_the_skills_own_examples_read_as_plain_texts():
-    blocks = re.findall(r"```yaml\n(.*?)```", SKILL, re.S)
+    blocks = re.findall(r"```yaml\n(.*?)```", PLANS, re.S)
     ops = [op for b in blocks for op in (lambda d: d["operations"] if isinstance(d, dict) else d)(yaml.safe_load(b))]
     assert len(ops) == 4
     assert all(isinstance(a, str) for op in ops for a in op["args"])
-    assert not re.search(r"^\s+args: \[[^\"]", SKILL, re.M)
-    assert "with quotes around every text" in SKILL
+    assert not re.search(r"^\s+args: \[[^\"]", PLANS, re.M)
+    assert "with quotes around every text" in PLANS
 
 
 def test_course_build_sends_several_changes_to_the_planning_skill_before_any_edit():
