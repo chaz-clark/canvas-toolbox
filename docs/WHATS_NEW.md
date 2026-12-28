@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.48.2
+- When you grade, the AI starts with a shorter set of grading instructions and opens the rest only when your request needs it, such as a Canvas rubric or final letters. The review steps and safeguards are the same.
+
 ## 2.48.1
 - When you ask for several changes at once, the AI is told to plan them with you before it edits any file.
 
