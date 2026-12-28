@@ -5,6 +5,9 @@ description: Use for READ-MOSTLY analysis of a Canvas course's design quality â€
 
 # Audit
 
+**Goal:** the instructor knows what is worth fixing in the course, most important first, and
+decides what happens to each finding. Nothing in the course changes during an audit.
+
 Analyze course structure, instructional-design quality, and Title IV engagement.
 These tools mostly **read**; they surface problems, they don't apply fixes.
 
