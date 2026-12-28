@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "lib" / "tools"))
 import canvas_change_plan as plan  # noqa: E402
 from test_canvas_change_plan_1027 import plan_file  # noqa: E402,F401
 
-SKILL = (ROOT / "skills" / "course-build" / "SKILL.md").read_text(encoding="utf-8")
+SKILL = (ROOT / "skills" / "course-build" / "references" / "plans.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("arg", ["Practice: Mean", "456"])
