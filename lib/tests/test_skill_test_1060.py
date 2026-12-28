@@ -27,7 +27,7 @@ def test_each_skill_has_three_prompts_and_one_where_doing_nothing_or_refusing_is
 def _copy(tmp_path, skill="planning-interview"):
     for top in (tmp_path, tmp_path / "canvas-toolbox"):
         for folder in s.SKILL_FOLDERS:
-            for name in (skill, "grading"):
+            for name in (skill, "another"):
                 (top / folder / name).mkdir(parents=True)
                 (top / folder / name / "SKILL.md").write_text(
                     f"> The rules bind you.\n\n> Several changes? Load\n> the `{skill}` skill now.\n\nHow to grade (v. 2.1).\n"
@@ -41,14 +41,14 @@ def _copy(tmp_path, skill="planning-interview"):
 def test_without_the_skill_it_is_nowhere_and_every_other_skill_and_rule_stays(tmp_path, path):
     s.take_out(_copy(tmp_path, path.stem), path.stem)
     assert not list(tmp_path.rglob(f"{path.stem}/SKILL.md"))
-    others = [p.read_text() for p in tmp_path.rglob("grading/SKILL.md")]
+    others = [p.read_text() for p in tmp_path.rglob("another/SKILL.md")]
     assert len(others) == 6 and set(others) == {
         "> The rules bind you.\n\n\nHow to grade (v. 2.1).\nThen preview.\n\n- **Ask**: say \"Now?\" "
         "\n- Keep `grades.md`.\n"}
     before = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     for top in (tmp_path, tmp_path / "canvas-toolbox"):
         after = (top / "AGENTS.md").read_text(encoding="utf-8")
-        assert path.stem not in after
+        assert f"`{path.stem}`" not in after
         assert "a changed plan needs a new yes" in after
         assert len(before.splitlines()) - len(after.splitlines()) == 1  # its line in the skills index
 
