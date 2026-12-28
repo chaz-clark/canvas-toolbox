@@ -24,7 +24,7 @@ advice differs from `canvas_sync`'s: **both lists are safe to run again** as the
 Its only creates are a new page and its link into a module. When a reply to one is
 cut, it looks for it (the page by title, the link in its module) after 5 and 20 seconds
 instead of sending it again, and the next run looks first too, so nothing is made
-twice. It follows the stop rule above, and lists what it didn't try.
+twice. It follows the skill's stop rule, and lists what it didn't try.
 
 Since 2.21.2, the peer review tools do the same. `peer_review_setup` looks for a
 create whose reply was cut (the assignment by title, the rubric on the assignment)

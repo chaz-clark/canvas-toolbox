@@ -15,7 +15,7 @@ is lost. Work on the course folder, then update Canvas with the approved changes
 | **Several changes in one plan**, or new Classic Quizzes: writing, previewing, running or resuming the plan | [plans.md](references/plans.md) |
 | **Module** prerequisites, completion settings or a module's name | [modules.md](references/modules.md) |
 | **Creating, placing, publishing, hiding or moving** an item, or choosing who sees a quiz | [new-and-moved-items.md](references/new-and-moved-items.md) |
-| A run ended **Not done** or **Unsure**, or Canvas stopped answering | [after-a-dropped-connection.md](references/after-a-dropped-connection.md) |
+| A run that **isn't a plan** ended **Not done** or **Unsure**, or Canvas stopped answering | [after-a-dropped-connection.md](references/after-a-dropped-connection.md) |
 | **Quiz points, New Quizzes, external tools, the late policy**, or updating Course Sections from the Blueprint **again** | [canvas-limits.md](references/canvas-limits.md) |
 | The course comes as an **`.imscc` file**, with no connection to Canvas | [offline.md](references/offline.md) |
 
@@ -110,6 +110,8 @@ write one. These hold whichever tool you use:
 - New quizzes are created **unpublished**. Publishing is its own line, only if asked for.
 - Tell the instructor how each change ended: **done**, **not done** (and why), or
   **unsure**. Never send an unsure change again to find out.
+- **If a plan stops partway, ask again.** Say what's done and what isn't, fix the cause, and
+  get a yes before you run the same plan again.
 - Grades, comments and changes for one student never go in a plan.
 
 ## One course per session
@@ -270,6 +272,9 @@ New items are created **unpublished** and matched by **title**, never by ID: che
 has that title first. Publish only after the instructor has checked it. After moving an
 item, refresh from Canvas. The steps are in
 [new-and-moved-items.md](references/new-and-moved-items.md).
+
+Assigning a quiz to some sections or students **adds** to who has it now: anyone assigned
+before still is. Check the preview's list before the yes.
 
 Adding content is a **two-step** operation (course item + module item) — a page/
 assignment isn't visible to students until it's also a module item.

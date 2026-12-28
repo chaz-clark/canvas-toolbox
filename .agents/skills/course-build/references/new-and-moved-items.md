@@ -27,3 +27,5 @@ the course. It stops unless exactly one item has that title in that module, and
 `--apply` reads back where the item is. Updating Canvas from the course folder doesn't
 change which module an item is in, so refresh from Canvas (`canvas_sync.py --pull`)
 afterwards, then run `course_quality_check.py`.
+
+**Page title collisions auto-suffix** `-2`/`-4` (L15).

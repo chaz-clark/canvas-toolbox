@@ -14,4 +14,3 @@
   items are read-only.
 - **Updating Course Sections from the Blueprint again can spawn `-N` slug orphan Pages
   and silently revert a Course Section's page bodies** (L13, L14) — `blueprint_orphan_pages.py` detects both.
-- **Page title collisions auto-suffix** `-2`/`-4` (L15).

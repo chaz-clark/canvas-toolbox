@@ -11,7 +11,7 @@ SPLIT = ["grading", "course-build"]
 @pytest.mark.parametrize("skill", SPLIT)
 def test_the_main_file_is_short_and_states_its_goal(skill):
     text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
-    assert len(text.splitlines()) < 500 and "**Goal:**" in text
+    assert len(text.splitlines()) < 420 and "**Goal:**" in text
 
 
 @pytest.mark.parametrize("skill", SPLIT)
@@ -50,7 +50,8 @@ def test_the_grading_gates_stay_in_the_main_file(words):
 @pytest.mark.parametrize("words", [
     "Load the `planning-interview` skill now", "It replaces Canvas's version only with `--overwrite <file>`", "only on their yes for this refresh",
     "never the Everyone card", "every quiz question with its answers", "A changed plan or file needs a new yes",
-    "New quizzes are created **unpublished**", "Never send an unsure change again", "never go in a plan",
+    "New quizzes are created **unpublished**", "Never send an unsure change again", "never go in a plan", "get a yes before you run the same plan again",
+    "anyone assigned before still is",
     "stop and ask", "use it only when the instructor explicitly names that course", "never ask for a token in chat",
     "Never blindly re-run a write", "Never replay a whole batch", "Confirm scope before every write",
     "Name every item before you ask", "Publish only after the instructor has checked it", "check that none has that title first",
