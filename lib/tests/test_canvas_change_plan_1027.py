@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -189,3 +190,18 @@ def test_automatic_mode_grants_only_the_exact_operations_in_the_reviewed_plan(tm
     ac.end_approved_batch(root, nonce)
     assert not ac.consume_approved_batch(root, nonce, "canvas_sync.py", "/tool/canvas_sync.py",
                                          ["--update", "week-1"], None)
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="Windows can't change the time zone in a test")
+def test_a_changed_items_dates_are_shown_in_local_time_not_the_files_utc(tmp_path, monkeypatch):
+    monkeypatch.setenv("TZ", "America/Denver")
+    time.tzset()
+    try:
+        (tmp_path / "lab.json").write_text(
+            '{"name": "Lab", "due_at": "2026-09-27T05:59:00Z", "lock_at": null}', encoding="utf-8")
+        shown = plan._contents({"tool": "canvas_sync.py", "args": ["--update", "lab.json"]}, tmp_path)
+        page = plan._contents({"tool": "canvas_sync.py", "args": ["--update", "page.html"]}, tmp_path)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert shown == ["Due: Sep 26, 2026, 11:59 PM MDT"] and page == []

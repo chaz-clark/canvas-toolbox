@@ -104,7 +104,7 @@ runtime_data:
 
 This is a **deterministic Python script** (`lib/tools/blueprint_sync.py`) — no LLM at runtime. The v3.6 behavioral discipline therefore applies to the **operator** invoking the sync: either a human (running the CLI directly) or an upstream LLM agent (e.g., `canvas_course_expert` orchestrating the sync). Interaction pattern: **multi_step_batch** (the push decomposes into many per-item Canvas PUTs).
 
-Full source: `make-ai-agents/knowledge/behavioral_discipline.md`. All 10 principles apply to the operator:
+Full source: `knowledge/behavioral_discipline.md`. All 10 principles apply to the operator:
 
 - **P-001 Read Before Claiming** — Read `canvas_sync.py --status` and `blueprint_sync.py --status` output before claiming the master is current or the blueprint is mapped. Don't assert "everything looks good" without reading the actual coverage counts.
 - **P-002 Plan Before Acting** — Always run `--status` and present coverage to the user before `--update`. The status output IS the batch plan. Wait for explicit approval.

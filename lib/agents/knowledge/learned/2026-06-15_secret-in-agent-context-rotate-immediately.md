@@ -107,7 +107,7 @@ rm /tmp/pat.txt
 
 ## Cross-references
 
-- [`infra/bug-intake-worker/MAINTENANCE.local.md`](../../../../infra/bug-intake-worker/MAINTENANCE.local.md)
+- `infra/bug-intake-worker/MAINTENANCE.local.md`
   — operator runbook with the terminal-only flow as canonical;
   `.env.local` path documented as fallback only.
 - [`SECURITY.md`](../../../../.github/SECURITY.md) — vulnerability reporting

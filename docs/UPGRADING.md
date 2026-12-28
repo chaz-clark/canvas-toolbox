@@ -314,7 +314,7 @@ uv run python lib/tools/cb_report_bug.py                  # flat
 
 No GitHub account needed. Title prefix `bug:` or `enhancement:`. The CLI
 scrubs PII locally before posting. See
-[`AGENTS.md → Continuous improvement`](../AGENTS.md#continuous-improvement--bugs--enhancements)
+[`AGENTS.md → Continuous improvement`](../AGENTS.md#continuous-improvement)
 for the full DO / DO-NOT calibration if you're an agent operating in
 this repo.
 

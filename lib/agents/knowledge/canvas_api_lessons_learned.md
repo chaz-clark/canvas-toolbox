@@ -38,7 +38,7 @@ metadata:
 
 **Used by:** `canvas_course_expert.md`, `canvas_schedule_auditor.md`, `canvas_semester_setup.md`, `canvas_blueprint_sync.md`, `canvas_content_sync.md`, `canvas_new_course_setup.md`
 
-**Companions:** [`canvas_api_knowledge.md`](canvas_api_knowledge.md) (the Canvas-docs companion — always read both together), [`canvas_rubrics_api_survey.md`](../pre_knowledge/rubrics/canvas_rubrics_api_survey.md) (rubric-specific gotchas in the wider survey form), [`pages_api_survey.md`](../pre_knowledge/canvas_api/pages_api_survey.md) (page-specific gotchas in survey form), [`rubrics_knowledge.md`](rubrics_knowledge.md), [`outcomes_quality_knowledge.md`](outcomes_quality_knowledge.md).
+**Companions:** [`canvas_api_knowledge.md`](canvas_api_knowledge.md) (the Canvas-docs companion — always read both together), `canvas_rubrics_api_survey.md` (not in the repo) (rubric-specific gotchas in the wider survey form), `pages_api_survey.md` (not in the repo) (page-specific gotchas in survey form), [`rubrics_knowledge.md`](rubrics_knowledge.md), [`outcomes_quality_knowledge.md`](outcomes_quality_knowledge.md).
 
 **Scope**: Behaviors Canvas exhibits that are NOT in Canvas's own documentation, OR that contradict it. Covers (a) the 18 footguns the toolkit has hit and defended against, (b) the audit indicators that surface these footguns in real courses, (c) the tool-author checklist that bakes the defenses into new code. Out of scope: documented Canvas behavior (lives in [`canvas_api_knowledge.md`](canvas_api_knowledge.md)).
 
@@ -588,7 +588,7 @@ When building a new Canvas-touching tool, run through this checklist:
 ## Pairs With
 
 - [`canvas_api_knowledge.md`](canvas_api_knowledge.md) — always read both. This file is meaningless without its companion's documented baseline.
-- [`rubrics_knowledge.md`](rubrics_knowledge.md) — L9 + the rubric-specific lessons in `canvas_rubrics_api_survey.md` feed the audit tags this file emits.
+- [`rubrics_knowledge.md`](rubrics_knowledge.md) — L9 + the rubric-specific lessons in `canvas_rubrics_api_survey.md` (not in the repo) feed the audit tags this file emits.
 - [`outcomes_quality_knowledge.md`](outcomes_quality_knowledge.md) — the alignment chain that walks the API surface uses both documented patterns (parent file) and the workaround patterns documented here.
 
 ### L31 — Quiz `question_count` and `points_possible` don't reflect essay questions

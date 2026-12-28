@@ -35,14 +35,14 @@ This file contains the **detailed explanations and motivating cases** for projec
 
 ## 2. Ground pedagogical work in the knowledge base — don't free-style it
 
-**Rule**: Before any course design, redesign, audit, or outcome/assessment/rubric work, read [`lib/agents/knowledge/README.md`](README.md) and follow its routing table to the relevant knowledge file(s) **first**, then pull them in the documented order.
+**Rule**: Before any course design, redesign, audit, or outcome/assessment/rubric work, find the topic in [`lib/agents/knowledge/README.md`](README.md)'s routing table and follow it to the relevant knowledge file(s) **first**, then pull them in the documented order.
 
 **Why**: The toolkit encodes 8 instructional-design frameworks (Cognitive Load, Hattie 3-Phase, Three Domains, BYUI Taxonomy Explorer, Experiential Learning, Designer Thinking, Course Design Language, Toyota A3). Generic LLM training doesn't capture these frameworks accurately.
 
 **Application**:
 - User asks: *"architect a redesign — start with the CLOs"*
-- Agent reads: `README.md` → routes to `clo_quality_framework.md` + `three_domains_framework.md`
-- Agent cites: "Using Three Domains framework (Anderson et al., 2001) from knowledge/three_domains_framework.md"
+- Agent reads: `README.md` → routes to `clo_quality_framework.md` + `three_domains_knowledge.md`
+- Agent cites: "Using Three Domains framework (Anderson et al., 2001) from knowledge/three_domains_knowledge.md"
 
 **Evidence requirement**: Cite which knowledge files you used so the operator can verify grounding.
 
@@ -184,11 +184,11 @@ This file contains the **detailed explanations and motivating cases** for projec
 
 ## 13. `git push` after every commit
 
-**Rule**: In BOTH consumer repos AND canvas-toolbox itself. A commit that isn't pushed isn't a backup; it can be lost to disk failure, mistaken `reset --hard`, or just forgotten across a session boundary.
+**Rule**: Once the person whose repo it is has agreed to pushing there, in course folders and canvas-toolbox alike. A commit that isn't pushed isn't a backup; it can be lost to disk failure, mistaken `reset --hard`, or just forgotten across a session boundary.
 
 **Why**: **Local-only commits are a smell.** The goal is `git log --branches --not --remotes` showing zero commits at all times.
 
-**Application**: Use `git add ... && git commit -m "..." && git push` as the single operation; if `git push` is omitted, the next session inherits unpushed work.
+**Application**: Not agreed yet? Ask, and don't push. Agreed? Push with each commit, so the next session inherits no unpushed work. **Name the one remote and branch in every push**, never a loop over remotes or whichever comes first, and ask first when that remote is public or isn't theirs: a push can't be taken back (AGENTS.md, go / no-go).
 
 **Motivating cases**:
 - (a) 2026-06-17, itm327-master had 23 local-only commits ahead of origin spanning ~3 weeks of canvas-toolbox-prompted work (issue #88)

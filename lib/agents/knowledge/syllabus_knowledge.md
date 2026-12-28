@@ -229,7 +229,7 @@ Both would be backward-compatible additions to `lib/tools/syllabus_audit.py`. Fi
 
 ## v0.3 (2026-06-10) — empirical best practices (advisory)
 
-The BYU-I *Architects of Learning* Week 8 Day 1 faculty workshop (slide deck + transcript at [`pre_knowledge/byui_learning_teaching/byui_aol_syllabus_design_workshop_w08d1.md`](../pre_knowledge/byui_learning_teaching/byui_aol_syllabus_design_workshop_w08d1.md) with the `.pptx` source alongside) names a research-backed advisory layer that sits *on top of* the 9-section / 25-item completeness check. None of this moves any pass/fail bar (the audit stays evidence-based / keyword-heuristic), but it gives operators a vocabulary for the human-judgment dimensions that the deterministic audit deliberately doesn't touch.
+The BYU-I *Architects of Learning* Week 8 Day 1 faculty workshop (slide deck + transcript at `pre_knowledge/byui_learning_teaching/byui_aol_syllabus_design_workshop_w08d1.md` (not in the repo) with the `.pptx` source alongside) names a research-backed advisory layer that sits *on top of* the 9-section / 25-item completeness check. None of this moves any pass/fail bar (the audit stays evidence-based / keyword-heuristic), but it gives operators a vocabulary for the human-judgment dimensions that the deterministic audit deliberately doesn't touch.
 
 ### Syllabi do three things at once (purpose taxonomy)
 

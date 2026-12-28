@@ -411,7 +411,8 @@ def _answer_line(kind: str, answer: dict[str, Any]) -> list[str]:
 
 
 def _contents(operation: dict[str, Any], root: Path) -> list[str]:
-    """All that a new quiz and its questions will hold, so the yes covers what is sent."""
+    """All that a new quiz and its questions will hold, and a changed item's dates, so the
+    yes covers what is sent."""
     from _plan_look import shown
     draft = _new_quiz(operation, root)
     if draft:
@@ -421,6 +422,11 @@ def _contents(operation: dict[str, Any], root: Path) -> list[str]:
         return [f"{label}: {_setting(key, sent[key])}" for key, label in _LABELS.items()
                 if sent.get(key) not in (None, "")] + ["Points: the total of its questions"]
     lines: list[str] = []
+    if operation["tool"] == "canvas_sync.py":  # the file keeps UTC, which can be a day off
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            item = json.loads((root / _render_action(operation["tool"], operation["args"])).read_text(encoding="utf-8"))
+            lines += [f"{_LABELS[key]}: {_setting(key, item[key])}"
+                      for key in ("unlock_at", "due_at", "lock_at") if item.get(key)]
     if operation["tool"] == "canvas_quiz_questions.py":
         import _quiz_questions as qq
         for number, raw in enumerate(_questions_of(operation, root), start=1):
