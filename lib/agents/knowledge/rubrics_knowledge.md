@@ -48,7 +48,7 @@ metadata:
 
 **Used by:** `canvas_course_expert.md`
 
-**Companions:** [`outcomes_quality_knowledge.md`](outcomes_quality_knowledge.md) (rubric criteria must trace back to a well-formed CLO — if the CLO is malformed, no rubric can save the alignment), [`assessments_knowledge.md`](assessments_knowledge.md) (the rubric scores the assessment — Litmus failures often surface as rubric weaknesses), [`evidence_centered_design_knowledge.md`](evidence_centered_design_knowledge.md) (rubric redesign is part of the `full_assessment_redesign` Decision 5), [`course_design_language_knowledge.md`](course_design_language_knowledge.md) (alignment-traceability lives in Principle 6 — this file checks the rubric end of the chain), [`canvas_rubrics_api_survey.md`](../pre_knowledge/rubrics/canvas_rubrics_api_survey.md) (the API surface that grounds the Canvas-detectable audit signals listed below).
+**Companions:** [`outcomes_quality_knowledge.md`](outcomes_quality_knowledge.md) (rubric criteria must trace back to a well-formed CLO — if the CLO is malformed, no rubric can save the alignment), [`assessments_knowledge.md`](assessments_knowledge.md) (the rubric scores the assessment — Litmus failures often surface as rubric weaknesses), [`evidence_centered_design_knowledge.md`](evidence_centered_design_knowledge.md) (rubric redesign is part of the `full_assessment_redesign` Decision 5), [`course_design_language_knowledge.md`](course_design_language_knowledge.md) (alignment-traceability lives in Principle 6 — this file checks the rubric end of the chain), `canvas_rubrics_api_survey.md` (not in the repo) (the API surface that grounds the Canvas-detectable audit signals listed below).
 
 **Scope**: Reference for auditing rubrics in Canvas courses. Covers (a) the 4-criterion meta-rubric for evaluating any rubric's well-formedness, (b) the four rubric typologies — analytic, holistic, single-point, developmental/feedback — and when each is fit-for-purpose, (c) institutional and Canvas-specific audit indicators, and (d) the `rubric_quality` audit-tag enum. Out of scope: how to *write* the rubric from scratch (that's the consuming agent's redesign playbook), and how to pull rubrics from Canvas (that's the upcoming `canvas_rubrics_api_survey` and downstream tooling — this file describes what to check, not how to fetch).
 
@@ -252,7 +252,7 @@ BYU-Idaho Assessment Services frames evaluation tools (rubrics included) around 
 
 Rubric Review is one of six Assessment Services offerings (alongside Course Learning Outcome Analysis, Assessment Alignment, Course Audit, Syllabus Review, and Personalized Consultancy). The institutional language anchors the canvas-toolbox audit vocabulary: an audit emitting `rubric_quality: needs_revision` with a `validity` flag means Criterion 1 failed; with a `reliability` flag means Criterion 2 failed.
 
-**Source:** [byui_assessment_services.md](../pre_knowledge/rubrics/byui_assessment_services.md).
+**Source:** byui_assessment_services.md.
 
 ---
 
@@ -288,7 +288,7 @@ Flag when reviewing a Canvas course rubric:
 
 ### Canvas API Signals
 
-API-detectable signals from the Canvas Rubrics REST surface (full mapping in [`canvas_rubrics_api_survey.md`](../pre_knowledge/rubrics/canvas_rubrics_api_survey.md)). These are the *programmatic* flavor of the observational indicators above — same defects, fetched and tagged from API fields rather than read off the screen.
+API-detectable signals from the Canvas Rubrics REST surface (full mapping in `canvas_rubrics_api_survey.md` (not in the repo)). These are the *programmatic* flavor of the observational indicators above — same defects, fetched and tagged from API fields rather than read off the screen.
 
 - **RubricAssociation `use_for_grading: false`** → `validity_flag: true`. The rubric exists and displays but contributes nothing to the grade. Detectable via `GET /api/v1/courses/:id/rubric_associations/:id` (or inline on assignment fetches). The API-grounded form of the "decorative rubric" observational indicator above.
 - **Criterion `criterion_use_range: true`** → `rubric_criteria_flags: ["points_and_weights"]`. Canvas's API flag for the backbone Criterion 4 "point ranges per cell" anti-pattern. Each level cell holds a min-max range instead of a discrete value; reduces inter-grader reliability. Returned on rubric GETs; check every criterion.
@@ -354,4 +354,4 @@ For each rubric encountered during a Canvas audit:
 
 ## References
 
-Full citation list — see `provenance.sources` in the frontmatter. Source files on disk in [`lib/agents/pre_knowledge/rubrics/`](../pre_knowledge/rubrics/).
+Full citation list — see `provenance.sources` in the frontmatter. Source files on disk in `lib/agents/pre_knowledge/rubrics/` (not in the repo).

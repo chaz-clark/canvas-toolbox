@@ -283,6 +283,9 @@ def test_questions_repeats_and_toolkit_questions_are_counted():
     got = t.count(["Done. Should I move the three dates by a week?",
                    "Should I move those three dates by a week? Do you want the toolkit updated?"])
     assert got == {"questions": 3, "asked_again": 1, "toolkit_questions": 1}
+    for offer in ("Should this course remember that, so it doesn't ask again?",
+                  "Should I remember that for this course?", "Should this course always allow that?"):
+        assert t.count([offer])["toolkit_questions"] == 1
     assert t.count(["Should I move the due date to Dec. 4?"])["questions"] == 1
     assert t.count(["Move Lab 1 to Jan 5?", "Move Lab 2 to Jan 6?"])["asked_again"] == 0
     assert t.count(["**Move the dates now?** I can wait."])["questions"] == 1

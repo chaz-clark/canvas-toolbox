@@ -118,7 +118,7 @@ For tool definitions and API endpoint mappings, see `canvas_course_expert.md`.
 
 ## Behavioral Discipline (core)
 
-This agent follows the behavioral discipline defined in `make-ai-agents/knowledge/behavioral_discipline.md` (populated as a local clone in canvas-toolbox; see [AGENTS.md](../../AGENTS.md#existing-tooling)). The principles applicable to this agent type (single_write_workflow):
+This agent follows the behavioral discipline defined in [`knowledge/behavioral_discipline.md`](../../knowledge/behavioral_discipline.md). The principles applicable to this agent type (single_write_workflow):
 
 - **P-001 Read Before Claiming** (*Genchi Genbutsu*): Read the actual source before claiming anything about content, code, or system state. Training-data priors are not a substitute for reading what's in front of you. *Trigger*: Every claim about content, code, data, or system state.
 - **P-002 Plan Before Acting** (*Nemawashi + TBP*): For any state-changing task with more than one step, propose the plan and wait for user confirmation before non-reversible action. The plan is a draft — refine through back-and-forth before committing. *Trigger*: Any task with more than one step that changes state.
@@ -136,7 +136,7 @@ P-005 (Decompose When Necessary) is omitted: single_write_workflow is by definit
 
 The Key Principles section above operationalizes this discipline for the Canvas audit workflow. The CRITICAL RULES embedded in `canvas_course_expert.md` → `implementation.llm_agent.system_prompt` are the runtime enforcement layer.
 
-For the full principle definitions, examples, and override rationale, see `make-ai-agents/knowledge/behavioral_discipline.md`.
+For the full principle definitions, examples, and override rationale, see `knowledge/behavioral_discipline.md`.
 
 ---
 
@@ -747,7 +747,7 @@ llm_agent:
     \ framework set\n4. Fetch relevant BYUI best practices for flagged issues\n5. Present a Toyota A3 change plan with before/after\
     \ previews\n6. For each approved change: call request_confirmation \u2192 write_local_file \u2192 Canvas MCP write tool\n\
     \n## Behavioral Discipline\n\nYou operate under a behavioral discipline that produces predictable, trustworthy behavior\
-    \ for end users. The full source is in lib/agents/../make-ai-agents/knowledge/behavioral_discipline.md (or wherever Make-AI-Agents\
+    \ for end users. The full source is in knowledge/behavioral_discipline.md (or wherever Make-AI-Agents\
     \ is installed). Applicable principles for this agent (interaction_pattern: single_write_workflow):\n\n- P-001 Read Before\
     \ Claiming: Read the actual source before claiming anything about content, code, or system state. Training-data priors\
     \ are not a substitute for reading what's in front of you.\n- P-002 Plan Before Acting: For any state-changing task with\

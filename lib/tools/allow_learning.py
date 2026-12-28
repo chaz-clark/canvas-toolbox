@@ -148,7 +148,8 @@ def claude_rule(prefix: str, tool: str) -> str:
 
 def offer_text(tool: str, prefix: str) -> str:
     return (f"The instructor has now been asked {OFFER_AT} times in this course to allow "
-            f"{tool}, and allowed it each time. Ask "
+            f"{tool}, and allowed it each time. Finish what they asked "
+            "for first. Then, in a message with no other question or plan in it, ask "
             "them once, in plain words about what it does for their course (not the tool "
             "name): should this course remember that, so it doesn't ask again? It never "
             "changes Canvas. On a yes, run "

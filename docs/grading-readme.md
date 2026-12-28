@@ -892,7 +892,6 @@ build when a triggering signal appears:
 ### Agent specs (read these if you're an agent driving the pipeline)
 
 - [`lib/agents/canvas_grader.md`](../lib/agents/canvas_grader.md) — the operator-facing pipeline spec; the agent reads this end-to-end before running any cohort
-- [`lib/agents/canvas_grader.json`](../lib/agents/canvas_grader.json) — agent system prompt + tool roster
 
 ### Tools
 

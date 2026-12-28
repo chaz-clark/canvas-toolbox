@@ -196,7 +196,8 @@ none. Say it's ready for the instructor to approve, and don't ask the TA to upda
 
 The `course-build` skill's `references/plans.md` has the plan's format, which changes it can run together, and how
 to preview it. Prepare the files and preview before you ask when you can, so what you show
-is exactly what will run. Then run `update_reminder.py --asked` as you show the plan, for a
+is exactly what will run. Copy dates and times from the preview, which gives them in the
+instructor's time: the course files keep them in UTC, so "Sep 20" there can be Sep 19. Then run `update_reminder.py --asked` as you show the plan, for a
 TA too, so the end-of-turn reminder doesn't ask about those files a second time. When the yes came with the answers, prepare the files, preview,
 check that the preview matches what they said yes to, and run it. The AI tool may show its
 own Allow prompt for the run; say it's for the plan they approved, and don't ask in chat too.

@@ -374,7 +374,7 @@ uv run python scripts/builder_skills.py --link
   test fails. Send the change to its own project, then take the new version with
   `--refresh mattpocock/skills --ref <tag>` and read the diff before committing.
 - **Where they name a file this repo keeps elsewhere:** lessons (`knowledge/learned/`) go in
-  `lib/agents/knowledge/learned/`, and `knowledge/behavioral-discipline.md` is
+  `lib/agents/knowledge/learned/`, and `knowledge/behavioral_discipline.md` is
   `knowledge/behavioral_discipline.md`. A coding standard (`CODING_STANDARDS.md`) goes in this
   file, or in a check when one can catch it.
 

@@ -87,7 +87,8 @@ To see who a code is, the instructor looks on their own screen: run `deid_master
 
 ### Working style
 
-- **The discipline:** read `knowledge/behavioral_discipline.md` before non-trivial work. Five principles are never overridden: **P-001 Read Before Claiming, P-003 Stop on Defect, P-007 Pull, Don't Push, P-010 Respect Intent, P-011 Toyota Quality Loop**.
+- **The discipline,** never overridden: **P-001 Read Before Claiming, P-003 Stop on Defect, P-007 Pull, Don't Push, P-010 Respect Intent, P-011 Toyota Quality Loop**. Stop at the first failure or doubt and say so; do only what was asked, for their goal, not a better one. More: `knowledge/behavioral_discipline.md`.
+- **Look things up, don't open everything.** In the glossary, the READMEs, `behavioral_discipline.md`, the Canvas API files and tools' code, search for the word and read that whole section, with the output capped. **Read in full:** a skill and the files it sends you to, a tool's docstring, letters, course content, de-identified student work.
 - <a id="toyota-quality-loop"></a>**Toyota Quality Loop (P-011):** prevent (Poka-yoke), detect (Jidoka), verify (Genchi Gembutsu). Check against the real course or the actual file; when you're about to say "probably", go and look. Fix a defect when you find it, then add a guard so it can't come back.
 - **Letters are read, not parsed.** Anything you tell a student about their own letter, reflection or self-assessment comes from reading all of it. Code, notebooks and the gradebook may be parsed.
 - **Do it for them.** Never hand an instructor or TA a command to run, a flag to type or a terminal to open.
@@ -97,7 +98,7 @@ To see who a code is, the instructor looks on their own screen: run `deid_master
 - **Work starts from a user story:** *As an instructor (or TA), I want ⟨outcome⟩, so that ⟨reason⟩.* If you can't name the outcome, ask. It's done when they can see it in Canvas or the course folder.
 - **Stay inside the glossary.** Use the words in [`knowledge/glossary.md`](knowledge/glossary.md), never one on an *Avoid* list: "update Canvas", not "push"; "course folder", not "course repo". A course's own words go in its `GLOSSARY.md`, never the toolkit's.
 - **Always run via `uv run`** (`uv run python lib/tools/…`): plain `python3` lacks the toolkit's packages.
-- **Match Canvas items by title, not ID:** the same item has a different ID in each course. Keep the institution's facts out of files that get shared. Made-up names must look fake: `"Sarah" (fake name)`. Before teaching or design advice, read [`lib/agents/knowledge/README.md`](lib/agents/knowledge/README.md). The rest: [`working_style_canvas_toolbox.md`](lib/agents/knowledge/working_style_canvas_toolbox.md).
+- **Match Canvas items by title, not ID:** the same item has a different ID in each course. Keep the institution's facts out of files that get shared. Made-up names must look fake: `"Sarah" (fake name)`. Before teaching or design advice, find the topic in [`lib/agents/knowledge/README.md`](lib/agents/knowledge/README.md) and read its file. The rest: [`working_style_canvas_toolbox.md`](lib/agents/knowledge/working_style_canvas_toolbox.md).
 
 ### Continuous improvement
 
@@ -146,8 +147,8 @@ Old names: `course/`, `course_src/`, `blueprint_course/`.
 
 | Topic | File | When to read |
 |---|---|---|
-| Canvas's API | [`canvas_api_knowledge.md`](lib/agents/knowledge/canvas_api_knowledge.md), [`canvas_api_lessons_learned.md`](lib/agents/knowledge/canvas_api_lessons_learned.md) | before a Canvas change or audit |
-| Tools | [`lib/tools/README.md`](lib/tools/README.md) | to find a tool |
+| Canvas's API | [`canvas_api_knowledge.md`](lib/agents/knowledge/canvas_api_knowledge.md), [`canvas_api_lessons_learned.md`](lib/agents/knowledge/canvas_api_lessons_learned.md) | before a Canvas change or audit: search them for the item type |
+| Tools | [`lib/tools/README.md`](lib/tools/README.md) | to find a tool no skill names |
 | Reusing the toolkit | [`toolkit_reuse_knowledge.md`](lib/agents/knowledge/toolkit_reuse_knowledge.md) | before building something for one course |
 | Lessons from earlier sessions | [`lib/agents/knowledge/learned/`](lib/agents/knowledge/learned/) | when a tool surprises you; add one there, and offer to request a fix the second time it comes up |
 

@@ -35,20 +35,23 @@ from importlib.metadata import version as _pkg_version, PackageNotFoundError
 def _read_pyproject_version() -> str | None:
     """Parse the version out of `pyproject.toml` without requiring `tomllib`
     (avoids a stdlib version dependency mismatch in vendored consumers).
-    Returns None if pyproject.toml isn't found or doesn't contain a
+    Returns None if the toolkit's pyproject.toml isn't found or doesn't contain a
     parseable `version = "X.Y.Z"` line."""
     import re
     from pathlib import Path
     # `__file__` is .../lib/tools/__toolbox_version__.py — pyproject is two dirs up.
-    pyproject = Path(__file__).resolve().parent.parent.parent / "pyproject.toml"
-    if not pyproject.is_file():
-        return None
-    try:
-        text = pyproject.read_text(encoding="utf-8")
-    except Exception:
-        return None
-    m = re.search(r'^\s*version\s*=\s*"([^"]+)"', text, re.MULTILINE)
-    return m.group(1) if m else None
+    # In a flat course folder that one is the course's own, so the toolkit's is in its
+    # hidden clone.
+    root = Path(__file__).resolve().parent.parent.parent
+    for pyproject in (root / "pyproject.toml", root / ".canvas-toolbox" / "pyproject.toml"):
+        try:
+            text = pyproject.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+        m = re.search(r'^\s*version\s*=\s*"([^"]+)"', text, re.MULTILINE)
+        if m and re.search(r'^\s*name\s*=\s*"canvas-toolbox"', text, re.MULTILINE):
+            return m.group(1)
+    return None
 
 
 try:

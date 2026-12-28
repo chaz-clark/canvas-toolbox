@@ -72,7 +72,9 @@ the refresh doesn't stop the update.
 
 **A class change edits the Everyone card; an accommodation is its own Assign-to card.**
 A change for the whole class (a new due date, a later Until for everyone) goes on the
-Everyone card: edit the item's dates in the course folder and update Canvas. The other
+Everyone card: edit the item's dates in the course folder and update Canvas. The files keep
+dates in UTC (`2026-09-20T05:59:00Z` is Sep 19, 11:59 PM Mountain time): say them in the
+time zone the course is set to in Canvas, and name it. The other
 Assign-to cards keep their own dates; say so, and if the instructor wants them moved
 too, `assign_to_dates.py` changes every card (it never makes a student's earlier).
 A change for one student or a few is never a class change: it's their own Assign-to

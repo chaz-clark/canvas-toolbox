@@ -290,7 +290,7 @@ For structured data — config schema, pipeline stage contracts, output formats,
 
 ## Behavioral Discipline (core)
 
-This agent follows the behavioral discipline defined in `make-ai-agents/knowledge/behavioral_discipline.md` (populated as a local clone in canvas-toolbox; see [AGENTS.md](../../AGENTS.md#existing-tooling)). The principles applicable to this agent type (multi_step_batch — the full discipline applies because grading decomposes into per-submission operations that compose into a batch push):
+This agent follows the behavioral discipline defined in [`knowledge/behavioral_discipline.md`](../../knowledge/behavioral_discipline.md). The principles applicable to this agent type (multi_step_batch — the full discipline applies because grading decomposes into per-submission operations that compose into a batch push):
 
 - **P-001 Read Before Claiming**: Read the actual submission, rubric, and config before any claim about a grade.
 - **P-002 Plan Before Acting**: For the first cohort run, propose the calibration plan (5–10 single-grader, instructor reviews each) and wait for confirmation before bulk.
@@ -307,7 +307,7 @@ This agent follows the behavioral discipline defined in `make-ai-agents/knowledg
 
 **Batch-specific application**: P-002 is operationalized as the calibration-first cohort + per-batch dry-run + `--mark-reviewed` gate. P-003 means: on the first 4xx in the push, STOP. P-005: per-submission outputs are independent. P-006: the A3 lists all four counts (graded / pushed / flagged / skipped).
 
-For the full principle definitions, see `make-ai-agents/knowledge/behavioral_discipline.md`.
+For the full principle definitions, see `knowledge/behavioral_discipline.md`.
 
 ### P-011 Surface the bug-report path (continuous improvement)
 
@@ -772,8 +772,8 @@ llm_agent:
     \ per-edit-roundtrip-validated.\n\nWELLBEING DISCIPLINE:\n- Detect disclosures of struggle (health, family/safety, academic\
     \ stuck-ness, direct ask for help). Write to keyed _checkin_flags.md.\n- The flag NEVER moves the score. The Canvas comment\
     \ carries NONE of the private specifics. Compassion is a private instructor conversation off-channel.\n\nFor full principle\
-    \ definitions, see make-ai-agents/knowledge/behavioral_discipline.md.\n\n## Behavioral Discipline\n\nYou operate under\
-    \ a behavioral discipline that produces predictable, trustworthy behavior for end users. The full source is in make-ai-agents/knowledge/behavioral_discipline.md\
+    \ definitions, see knowledge/behavioral_discipline.md.\n\n## Behavioral Discipline\n\nYou operate under\
+    \ a behavioral discipline that produces predictable, trustworthy behavior for end users. The full source is in knowledge/behavioral_discipline.md\
     \ (populated as a local clone in canvas-toolbox). Applicable principles for this agent (interaction_pattern: multi_step_batch):\n\
     \n- P-001 Read Before Claiming (applied TWICE: read submission AND read rubric).\n- P-002 Plan Before Acting (calibration-first;\
     \ per-batch dry-run + --mark-reviewed gate).\n- P-003 Stop on Defect (first de-id fail, first FERPA leak, first 4xx \u2192\

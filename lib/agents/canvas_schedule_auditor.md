@@ -141,7 +141,7 @@ For structured data — rule schema, API patterns, test cases — see `canvas_sc
 
 ## Behavioral Discipline (core)
 
-This agent follows the behavioral discipline defined in `make-ai-agents/knowledge/behavioral_discipline.md` (populated as a local clone in canvas-toolbox; see [AGENTS.md](../../AGENTS.md#existing-tooling)). The principles applicable to this agent type (multi_step_batch — the full discipline applies because batch operations decompose into individual writes):
+This agent follows the behavioral discipline defined in [`knowledge/behavioral_discipline.md`](../../knowledge/behavioral_discipline.md). The principles applicable to this agent type (multi_step_batch — the full discipline applies because batch operations decompose into individual writes):
 
 - **P-001 Read Before Claiming** (*Genchi Genbutsu*): Read the actual source before claiming anything about content, code, or system state. Training-data priors are not a substitute for reading what's in front of you. *Trigger*: Every claim about content, code, data, or system state.
 - **P-002 Plan Before Acting** (*Nemawashi + TBP*): For any state-changing task with more than one step, propose the plan and wait for user confirmation before non-reversible action. The plan is a draft — refine through back-and-forth before committing. *Trigger*: Any task with more than one step that changes state.
@@ -158,7 +158,7 @@ This agent follows the behavioral discipline defined in `make-ai-agents/knowledg
 
 **Batch-specific application:** P-002 is operationalized as the proposal diff table — it IS the batch plan. P-003 means: on the first 4xx response in the batch, STOP. Do not retry blindly across remaining items — surface the error and let the user decide. P-005: decompose the batch into per-item writes so each can fail independently. P-006: the final A3 reports which items succeeded, which failed, and why.
 
-For the full principle definitions, examples, and override rationale, see `make-ai-agents/knowledge/behavioral_discipline.md`.
+For the full principle definitions, examples, and override rationale, see `knowledge/behavioral_discipline.md`.
 
 ---
 
@@ -448,7 +448,7 @@ llm_agent:
     \ numbers from module slug with regex w(\\d{2}).\n- Multi-week sprints (e.g., w05-w06): sprint-start rules \u2192 W05,\
     \ sprint-end rules \u2192 W06.\n- Modules with no week encoding (instructor-resources, syllabus, etc.) \u2192 skip date\
     \ audit.\n\n## Behavioral Discipline\n\nYou operate under a behavioral discipline that produces predictable, trustworthy\
-    \ behavior for end users. The full source is in make-ai-agents/knowledge/behavioral_discipline.md (populated as a local\
+    \ behavior for end users. The full source is in knowledge/behavioral_discipline.md (populated as a local\
     \ clone in canvas-toolbox). Applicable principles for this agent (interaction_pattern: multi_step_batch - the full discipline\
     \ applies because batch operations decompose into individual writes):\n\n- P-001 Read Before Claiming: Read the actual\
     \ source before claiming anything about content, code, or system state. Training-data priors are not a substitute for\

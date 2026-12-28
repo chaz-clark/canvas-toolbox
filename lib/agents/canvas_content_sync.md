@@ -150,7 +150,7 @@ For endpoint schemas, payload formats, and index update procedures, see `canvas_
 
 ## Behavioral Discipline (core)
 
-This agent follows the behavioral discipline defined in `make-ai-agents/knowledge/behavioral_discipline.md` (populated as a local clone in canvas-toolbox; see [AGENTS.md](../../AGENTS.md#existing-tooling)). The principles applicable to this agent type (single_write_workflow):
+This agent follows the behavioral discipline defined in [`knowledge/behavioral_discipline.md`](../../knowledge/behavioral_discipline.md). The principles applicable to this agent type (single_write_workflow):
 
 - **P-001 Read Before Claiming** (*Genchi Genbutsu*): Read the actual source before claiming anything about content, code, or system state. Training-data priors are not a substitute for reading what's in front of you. *Trigger*: Every claim about content, code, data, or system state.
 - **P-002 Plan Before Acting** (*Nemawashi + TBP*): For any state-changing task with more than one step, propose the plan and wait for user confirmation before non-reversible action. The plan is a draft — refine through back-and-forth before committing. *Trigger*: Any task with more than one step that changes state.
@@ -168,7 +168,7 @@ P-005 (Decompose When Necessary) is omitted: single_write_workflow is by definit
 
 The Key Principles section above operationalizes this discipline for the Canvas content-sync workflow. Principle 3 (Confirm Before Mutating) is P-003/P-007 in concrete form; Principle 4 (Two-Step Page Insertion Is Not Optional) is P-008 — the agent must keep the Canvas page + module item write atomic from the user's perspective even though it's two API calls.
 
-For the full principle definitions, examples, and override rationale, see `make-ai-agents/knowledge/behavioral_discipline.md`.
+For the full principle definitions, examples, and override rationale, see `knowledge/behavioral_discipline.md`.
 
 ---
 
@@ -474,7 +474,7 @@ llm_agent:
     \ wait for approval\n5. Execute writes via Python \u2014 capture all returned IDs and slugs\n6. Update .canvas/index.json\
     \ immediately after each successful write\n7. Report: what was created/updated, new index entries, any anomalies\n\n##\
     \ Behavioral Discipline\n\nYou operate under a behavioral discipline that produces predictable, trustworthy behavior for\
-    \ end users. The full source is in make-ai-agents/knowledge/behavioral_discipline.md (populated as a local clone in canvas-toolbox).\
+    \ end users. The full source is in knowledge/behavioral_discipline.md (populated as a local clone in canvas-toolbox).\
     \ Applicable principles for this agent (interaction_pattern: single_write_workflow):\n\n- P-001 Read Before Claiming:\
     \ Read the actual source before claiming anything about content, code, or system state. Training-data priors are not a\
     \ substitute for reading what's in front of you.\n- P-002 Plan Before Acting: For any state-changing task with more than\

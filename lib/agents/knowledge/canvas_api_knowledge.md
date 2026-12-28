@@ -37,7 +37,7 @@ The two are Instructure's own writing, in different forms (rendered docs vs. sou
 
 **Used by:** `canvas_course_expert.md`, `canvas_schedule_auditor.md`, `canvas_semester_setup.md`, `canvas_blueprint_sync.md`, `canvas_content_sync.md`, `canvas_new_course_setup.md`
 
-**Companions:** [`canvas_api_lessons_learned.md`](canvas_api_lessons_learned.md) (the empirical-findings half — paired file; every audit/sync workflow uses both), [`canvas_rubrics_api_survey.md`](../pre_knowledge/rubrics/canvas_rubrics_api_survey.md) (per-resource deep-dive sourced from Canvas docs), [`pages_api_survey.md`](../pre_knowledge/canvas_api/pages_api_survey.md) (per-resource deep-dive sourced from Canvas docs), [`rubrics_knowledge.md`](rubrics_knowledge.md) (rubric quality framework — uses the rubric API surface documented here).
+**Companions:** [`canvas_api_lessons_learned.md`](canvas_api_lessons_learned.md) (the empirical-findings half — paired file; every audit/sync workflow uses both), `canvas_rubrics_api_survey.md` (not in the repo) (per-resource deep-dive sourced from Canvas docs), `pages_api_survey.md` (not in the repo) (per-resource deep-dive sourced from Canvas docs), [`rubrics_knowledge.md`](rubrics_knowledge.md) (rubric quality framework — uses the rubric API surface documented here).
 
 **Scope**: Canvas's REST API surface as Canvas documents it. Covers (a) the data-model facts Canvas's docs describe — three-resource pattern for rubrics, two-ID pattern for classic quizzes, two-step pattern for module items, and the separate New Quiz API namespace with its documented resource limits, (b) the universal patterns Canvas documents — pagination via Link header, role-based permission scopes, parameter encoding, (c) per-resource endpoint pointers to the canonical docs and per-resource surveys derived from them. Out of scope: behaviors Canvas does NOT document or documents incorrectly (live in `canvas_api_lessons_learned.md`), canvas-toolbox tool conventions, GraphQL.
 
@@ -90,7 +90,7 @@ Canvas's API docs describe Rubric, RubricAssociation, and RubricAssessment as th
 | **RubricAssociation** | `/doc/api/rubric_associations.html` | `use_for_grading`, `hide_score_total` (on the association), `purpose` (`grading` / `bookmark`), `bookmarked`, `association_type` |
 | **RubricAssessment** | `/doc/api/rubric_assessments.html` | `assessment_type` (`grading` / `peer_review` / `provisional_grade`), per-criterion `points` + `comments`, `score`, `artifact_id`, `artifact_type` |
 
-The split is Canvas's: `use_for_grading` lives on the **join** (RubricAssociation), not on the rubric template. Deep survey: [`canvas_rubrics_api_survey.md`](../pre_knowledge/rubrics/canvas_rubrics_api_survey.md).
+The split is Canvas's: `use_for_grading` lives on the **join** (RubricAssociation), not on the rubric template. Deep survey: `canvas_rubrics_api_survey.md` (not in the repo).
 
 ### D2 — Module Items reference content; they are not the content
 
@@ -233,10 +233,10 @@ Pointer table — full endpoint inventories live in per-resource surveys (or Can
 
 | Resource | Canvas docs page | Repo survey (if exists) | API path roots |
 |---|---|---|---|
-| **Rubrics** | `/doc/api/rubrics.html` | [`canvas_rubrics_api_survey.md`](../pre_knowledge/rubrics/canvas_rubrics_api_survey.md) | `/courses/:id/rubrics`, `/accounts/:id/rubrics` |
+| **Rubrics** | `/doc/api/rubrics.html` | `canvas_rubrics_api_survey.md` (not in the repo) | `/courses/:id/rubrics`, `/accounts/:id/rubrics` |
 | **Rubric Associations** | `/doc/api/rubric_associations.html` | Same survey | `/courses/:id/rubric_associations` |
 | **Rubric Assessments** | `/doc/api/rubric_assessments.html` | Same survey | `/courses/:id/rubric_associations/:rid/rubric_assessments` |
-| **Pages** | `/doc/api/pages.html` | [`pages_api_survey.md`](../pre_knowledge/canvas_api/pages_api_survey.md) | `/courses/:id/pages` |
+| **Pages** | `/doc/api/pages.html` | `pages_api_survey.md` (not in the repo) | `/courses/:id/pages` |
 | **Modules** | `/doc/api/modules.html` | (TBD survey) | `/courses/:id/modules`, `.../items` |
 | **Assignments** | `/doc/api/assignments.html` | (TBD survey) | `/courses/:id/assignments` |
 | **Peer Reviews** | `/doc/api/peer_reviews.html` | see D7 | `/courses/:id/assignments/:aid/peer_reviews`, `.../submissions/:sid/peer_reviews` |

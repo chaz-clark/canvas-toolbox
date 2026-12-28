@@ -12,6 +12,12 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.48.14
+- The AI now looks up what it needs in the toolkit's long reference files instead of opening them whole. In our Codex tests, a request took about a third less reading than before this change.
+- When you approve a plan that changes due dates, the plan shows each date in your computer's time zone. A date late in the evening could be shown as the next day.
+- The offer to remember a permission for this course now waits until your request is done, so it no longer sits next to a question about your course.
+- In a course folder set up the older way, the toolkit now reports its own version, not the course's.
+
 ## 2.48.13
 - Ask for peer reviews and the AI first works out whether you need a weekly schedule, a one-time pairing, or Canvas's own setting. It also tells you when "2 reviews each" isn't possible within your groups.
 - A weekly schedule is never switched on before you've seen how many reviews it would create, even if you say to skip the testing.

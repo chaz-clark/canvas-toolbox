@@ -27,7 +27,7 @@ metadata:
 
 **Sources:**
 - **Public canonical (HTML):** `content.byui.edu/file/25dac126-7189-40a4-9781-4351263e7d25/1/course-design-standards.html` — the BYUI Campus Online team's public-facing standards page. Contains the **short-form titles** per standard (see §Short titles index below) + one set (no modality tab). Verbatim text matches the xlsx tracking template tab 1.
-- **Tracking template (xlsx):** `byui_course_design_standards_2026.xlsx` parked in `pre_knowledge/byui_learning_teaching/` with paired transcript [`byui_course_design_standards_2026.md`](../pre_knowledge/byui_learning_teaching/byui_course_design_standards_2026.md). Two tabs split by modality: tab 1 = online (full set with online-specific items — matches the HTML canonical), tab 2 = the common-core subset that applies to both online and in-person. The HTML references "A Google Sheets tracking template is available" — the xlsx IS that companion tracking tool.
+- **Tracking template (xlsx):** `byui_course_design_standards_2026.xlsx` parked in `pre_knowledge/byui_learning_teaching/` with paired transcript `byui_course_design_standards_2026.md` (not in the repo). Two tabs split by modality: tab 1 = online (full set with online-specific items — matches the HTML canonical), tab 2 = the common-core subset that applies to both online and in-person. The HTML references "A Google Sheets tracking template is available" — the xlsx IS that companion tracking tool.
 
 **Used by:** `canvas_course_expert.md`, `ira_program_alignment.md`, any future course-design audit tool.
 

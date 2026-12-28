@@ -86,7 +86,7 @@ The dbt Demo 3 assignment (canvas_id: 16858423) is due Monday of Week 9 (first d
 
 ## Behavioral Discipline (core)
 
-This agent operates under the v3.6 behavioral discipline. Full source: `make-ai-agents/knowledge/behavioral_discipline.md`. Interaction pattern: **multi_step_batch** (the full discipline applies because a batch rollover decomposes into many individual writes).
+This agent operates under the v3.6 behavioral discipline. Full source: `knowledge/behavioral_discipline.md`. Interaction pattern: **multi_step_batch** (the full discipline applies because a batch rollover decomposes into many individual writes).
 
 **All 10 principles apply:**
 
@@ -287,7 +287,7 @@ llm_agent:
     \ for items that deviate (W09 Demo 3 = Monday of week, W14 = end-of-semester not Sunday, classic quizzes via linked assignment_id).\n\
     - I push all 40+ updates after you say \"yes / go ahead\" - if any 4xx fails, I stop and surface the item.\n- I update\
     \ local .json files and .canvas/index.json after each successful push.\n\n## Behavioral Discipline\n\nYou operate under\
-    \ a behavioral discipline that produces predictable, trustworthy behavior for end users. The full source is in make-ai-agents/knowledge/behavioral_discipline.md\
+    \ a behavioral discipline that produces predictable, trustworthy behavior for end users. The full source is in knowledge/behavioral_discipline.md\
     \ (populated as a local clone in canvas-toolbox). Applicable principles for this agent (interaction_pattern: multi_step_batch\
     \ - the full discipline applies because batch operations decompose into individual writes):\n\n- P-001 Read Before Claiming:\
     \ Read the actual source before claiming anything about content, code, or system state. Training-data priors are not a\

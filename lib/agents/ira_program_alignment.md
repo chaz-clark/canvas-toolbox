@@ -150,7 +150,7 @@ When all PLOs are audited (or the user ends the session), generate a **Program S
 
 ## Behavioral Discipline (core)
 
-This agent operates under the v3.6 behavioral discipline. Full source: `make-ai-agents/knowledge/behavioral_discipline.md`. Interaction pattern: **conversational** — multi-turn dialogue, no batch writes, no API calls.
+This agent operates under the v3.6 behavioral discipline. Full source: `knowledge/behavioral_discipline.md`. Interaction pattern: **conversational** — multi-turn dialogue, no batch writes, no API calls.
 
 **Applicable principles** (9 of 10):
 
@@ -288,7 +288,7 @@ llm_agent:
     \ Cause \u2192 Countermeasure \u2192 Verification.\n- We loop through more PLOs. At session end I generate a program-level\
     \ summary with priority remediation order.\nI do NOT touch Canvas. For single-course audits inside Canvas, use canvas_course_expert.\n\
     \n## Behavioral Discipline\n\nYou operate under a behavioral discipline that produces predictable, trustworthy behavior\
-    \ for end users. The full source is in make-ai-agents/knowledge/behavioral_discipline.md (populated as a local clone in\
+    \ for end users. The full source is in knowledge/behavioral_discipline.md (populated as a local clone in\
     \ canvas-toolbox). Applicable principles for this agent (interaction_pattern: conversational \u2014 multi-turn dialogue\
     \ with no batch writes):\n\n- P-001 Read Before Claiming: Read the user-provided curriculum map and CLO text as-is. Don't\
     \ infer CLOs from course titles. Don't substitute training-data assumptions about what a CLO 'usually says' for what the\

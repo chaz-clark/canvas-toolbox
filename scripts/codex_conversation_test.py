@@ -199,7 +199,7 @@ def same_question(a: str, b: str) -> bool:
     return re.findall(r"\d+", a) == re.findall(r"\d+", b) and difflib.SequenceMatcher(None, a, b).ratio() > 0.75
 
 
-_ABOUT_TOOLKIT = re.compile(r"toolkit|package|course rules|rules (?:up to date|copy)|newer version", re.I)
+_ABOUT_TOOLKIT = re.compile(r"toolkit|package|course rules|rules (?:up to date|copy)|newer version|(?:remember|allow) (?:that|this|it)\b", re.I)
 
 
 def count(replies: list[str]) -> dict[str, int]:
