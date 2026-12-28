@@ -1,6 +1,6 @@
 # Files, one student, and blocked files
 
-**Read this when** a student sent work as a comment attachment or a quiz file, the instructor names one student, or the guardian blocks a file that isn't student data.
+**Read this when** a student sent work as a comment attachment or an answer file from a quiz, the instructor names one student, or the guardian blocks a file that isn't student data.
 
 ## Files attached to comments
 
@@ -16,7 +16,7 @@ folder on each run, not only new ones, so ask which reply to regrade. A comment
 isn't a new attempt, so `grader_push --regrade` refuses it: the instructor decides
 the new grade, and it goes to Canvas with `grader_correct.py` (their exact value).
 
-## Quiz files and one student
+## Answer files and one student
 
 - **A Classic Quiz's answer files** (a file-upload question, or a Canvas file link in
   an essay answer) are downloaded and de-identified too (#883). Each student's quiz

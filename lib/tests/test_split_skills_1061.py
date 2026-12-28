@@ -37,7 +37,11 @@ def test_its_links_open(skill):
     "Never add either on your own", "Never clear", "never type\n  a total", "Never default",
     "Never ask the instructor for de-id keys", "never reach for the API", "Disclosure is mandatory",
     "AI-drafted feedback always goes through `grader_push.py`", "never a custom `requests`/`curl`",
-    "Never edit the points", "**never** read or\n  displayed", "will see the change straight away"])
+    "Never edit the points", "**never** read or\n  displayed", "will see the change straight away",
+    "Never for one member of a group that shares a grade", "never open the roster yourself",
+    "never `--force` or `--regrade`", "Never back to back", "--mark-reviewed --yes`", "asks a **second** permission prompt",
+    "in a later turn, after the instructor's next message", "ask who is reviewing, and use the tag that is true",
+    "holds first", "then wait for a plain yes in chat", "the marks change, not the total"])
 def test_the_grading_gates_stay_in_the_main_file(words):
     text = (ROOT / "skills/grading/SKILL.md").read_text(encoding="utf-8").lower()
     assert " ".join(words.lower().split()) in " ".join(text.split())

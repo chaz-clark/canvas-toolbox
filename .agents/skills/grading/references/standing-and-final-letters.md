@@ -1,4 +1,4 @@
-# The "your grade" column and final letters
+# Standing and final letters
 
 **Read this when** the grade goes in a column students submit nothing to, or the instructor is finishing final letters.
 

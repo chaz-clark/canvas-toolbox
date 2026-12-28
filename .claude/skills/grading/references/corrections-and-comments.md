@@ -1,4 +1,4 @@
-# Fixing grades and comments already in Canvas
+# Correcting grades and comments already in Canvas
 
 **Read this when** a grade or comment that is already in Canvas needs to change, or a student who submitted nothing needs a comment.
 

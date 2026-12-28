@@ -6,7 +6,7 @@
 
 Some courses run on another LMS entirely (Brightspace/D2L) with no API and no
 export — inputs are local-only: the instructor's notes/posts as files, and a
-roster CSV. The Canvas de-id/re-id pipeline above doesn't apply (there's no
+roster CSV. The Canvas de-id/re-id pipeline in the grading skill doesn't apply (there's no
 fetch step to hook a rename into), but the re-identify half does, adapted:
 
 - **Declare the course's own local-only files first.** `.claude/local_only.txt`

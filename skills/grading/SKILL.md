@@ -13,10 +13,10 @@ every grade that reaches a student.
 
 | When | Read first |
 |---|---|
-| `grader_fetch` says the assignment is **graded from its Canvas rubric**, a run stops on rubric marks, or one group member needs their own grade | [canvas-rubric.md](references/canvas-rubric.md), before any grading pass or correction |
-| A grade or comment **already in Canvas** has to change, or a student with no submission needs a comment | [fixing-grades-and-comments.md](references/fixing-grades-and-comments.md) |
-| The grade goes in a **"your grade" column** students submit nothing to, or it's **final letters** | [standing-and-final-letters.md](references/standing-and-final-letters.md) |
-| A student's work is a **comment attachment** or a **quiz file**, the instructor names **one student**, or a file is **blocked** that isn't student data | [files-and-single-students.md](references/files-and-single-students.md) |
+| `grader_fetch` says the assignment is **graded from its Canvas rubric**, a run stops on rubric marks, the rubric is **out of date** or can't add up to the score the instructor wants, or one member of **any** group needs their own grade | [canvas-rubric.md](references/canvas-rubric.md), before any grading pass or correction |
+| A grade or comment **already in Canvas** has to change, or a student with no submission needs a comment | [corrections-and-comments.md](references/corrections-and-comments.md) |
+| The grade goes in the **standing** column, which students submit nothing to, or it's **final letters** | [standing-and-final-letters.md](references/standing-and-final-letters.md) |
+| A student's work is a **comment attachment** or an **answer file** from a quiz, the instructor names **one student**, or a file is **blocked** that isn't student data | [files-and-single-students.md](references/files-and-single-students.md) |
 | A quiz is scored but **stuck in To Do** | [quiz-stuck-in-to-do.md](references/quiz-stuck-in-to-do.md) |
 | The course **isn't on Canvas** | [no-canvas.md](references/no-canvas.md) |
 
@@ -225,7 +225,7 @@ overridden by `--allow-enrolled`, and only on the instructor's explicit say-so.
   pass picks a rating for each criterion, and a grade is the sum of its marks: never type
   a total. Read [canvas-rubric.md](references/canvas-rubric.md) before the first pass.
 - **To add or fix a comment, never clear a grade.** `--comments-only` replaces the comment
-  and leaves the grade alone; [fixing-grades-and-comments.md](references/fixing-grades-and-comments.md)
+  and leaves the grade alone; [corrections-and-comments.md](references/corrections-and-comments.md)
   has that, corrections, and comments for a student who submitted nothing.
 - **Disclosure is mandatory** (see the menu below), appended automatically.
 
@@ -280,10 +280,17 @@ again under a different tag; to fix a wrong tag, remove that comment first
 
 Does the assignment take a student submission (a file, text, a quiz)?
 - **Yes:** `grader_push.py`, through the review above.
-- **No**, it's a "your grade" column the instructor computes: `grader_standing.py`. Show the
+- **No**, it's the standing column, which the instructor computes: `grader_standing.py`. Show the
   old → new list, and run it with `--yes` only after they confirm it. You never make up its
   values. Read [standing-and-final-letters.md](references/standing-and-final-letters.md) first.
 - **Already graded, and the instructor gives the exact new grade:** `grader_correct.py`.
+  Graded from its Canvas rubric? Then the marks change, not the total: read
+  [canvas-rubric.md](references/canvas-rubric.md) first.
+  **Never for one member of a group that shares a grade:** Canvas gives that grade to the
+  whole group, and the preview lists only the one student. Ask the instructor first, as
+  [canvas-rubric.md](references/canvas-rubric.md) says under "A group member's own grade".
+- **Scored, but stuck in To Do:** no grade tool, and never `--force` or `--regrade`. Read
+  [quiz-stuck-in-to-do.md](references/quiz-stuck-in-to-do.md).
 - **AI-drafted feedback always goes through `grader_push.py`,** final letters included.
 
 ## FERPA during grading — de-identify before the LLM, re-identify by key
@@ -329,7 +336,7 @@ Does the assignment take a student submission (a file, text, a quiz)?
 | Clear an auto-scored quiz (Classic or New) stuck on a 0-point manual question | `grader_quiz_clear_pending.py --assignment-id <id>` (preview) → `--apply` |
 | Clear a Classic Quiz attempt whose essay answers are all blank | `grader_quiz_clear_pending.py --quiz-id <id> --blank-answers-zero --user-id <uid>` (preview) → `--apply` |
 | Review in SpeedGrader before students see anything | automatic: `grader_push --update` holds first; then `grader_post_policy.py --assignment-id <id> --release --apply` |
-| Join names into code-keyed feedback (no-Canvas-API course) | `local_feedback_join.py --roster <csv> --results <csv> --output <csv> --apply` |
+| Join names into code-keyed feedback (no-Canvas-API course). First list every file with names in `.claude/local_only.txt`; never open the roster yourself | `local_feedback_join.py --roster <csv> --results <csv> --output <csv> --apply` |
 
 Full grading knowledge: [`lib/agents/knowledge/grader_hybrid_architecture.md`](../../lib/agents/knowledge/grader_hybrid_architecture.md)
 and [`lib/agents/knowledge/toolkit_reuse_knowledge.md`](../../lib/agents/knowledge/toolkit_reuse_knowledge.md).
