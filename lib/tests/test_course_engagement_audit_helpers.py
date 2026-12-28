@@ -469,3 +469,35 @@ def test_render_report_shows_inactive_students_with_their_enrollment_state():
     assert "Fake Student G (fake name)" in md
     assert "inactive" in md          # enrollment state surfaced in the row
     assert "## Canvas activity before cutoff" in md
+
+
+def _screen(monkeypatch, capsys, results, unread):
+    import _course_engagement_audit_python as engine
+    monkeypatch.setattr(_CEA, "_env_canvas", lambda c: ("t", "https://x", "1"))
+    monkeypatch.setattr(_CEA, "fetch_enrollments", lambda *a, **k: [
+        {"user_id": r["user_id"], "enrollment_state": "active", "user": {"name": "Fake"}} for r in results])
+
+    class Course:
+        def raise_for_status(self): pass
+        def json(self): return {"name": "C", "end_at": "2026-12-01T00:00:00Z"}
+    monkeypatch.setattr(_CEA.requests, "get", lambda *a, **k: Course())
+    monkeypatch.setattr(engine, "fetch_engagement", lambda **k: (results, unread))
+    monkeypatch.setattr(sys, "argv", ["x", "--dry-run"])
+    assert _CEA.main() == 0
+    return capsys.readouterr().out
+
+
+def test_a_failed_lookup_goes_in_its_own_group_unless_later_activity_settles_it(monkeypatch, capsys):
+    def row(uid, checked, *posts):
+        return {"user_id": uid, "checked": checked, "submission_timestamps": [], "discussion_timestamps": list(posts)}
+    out = _screen(monkeypatch, capsys, [
+        row(1, False), row(2, False, "2026-01-01T00:00:00Z"), row(3, False, "2026-12-05T00:00:00Z"), row(4, True)], 2)
+    counts = {ln.split()[0]: int(ln.split()[1]) for ln in out.splitlines() if ln.strip().split(" ")[0] in _CEA._CLASS_ORDER}
+    assert counts == {"not-checked": 2, "no-activity": 1, "before-cutoff": 0, "on-after-cutoff": 1}
+    assert "2 of the course's discussions could not be read" in out
+
+
+def test_the_report_says_when_discussions_are_missing():
+    report = _CEA.render_report_md([], "C", "1", "2026-12-01", "now", -1)
+    assert "The course's discussions could not be read" in report
+    assert "could not be read" not in _CEA.render_report_md([], "C", "1", "2026-12-01", "now")

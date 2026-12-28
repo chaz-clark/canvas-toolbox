@@ -39,6 +39,9 @@ Groups enrolled students for review:
   end date, falling back to the term end date (`--uf-date end` / `term-end` / an
   explicit `YYYY-MM-DD`). The resolved date + its source print in the header, so the
   screening date and its source are shown in the report.
+- **"Could not be checked" isn't inactivity.** Canvas didn't return that student's submissions:
+  run it again before saying anything about them. When the report says discussions couldn't
+  be read, or the course uses group discussions (not counted), say so with the result.
 - **Inactive students are excluded by default.** `--include-inactive` adds inactive
   and completed enrollments for review; their Canvas state does not establish whether
   an institutional withdrawal process is complete.

@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.48.5
+- The report on who stopped participating now counts students' replies in discussions, not only their first posts. If you gave an earlier one to your aid office, run it again: a student's last activity may be later than it said.
+- A student Canvas couldn't look up is now listed as "Could not be checked", never as having no activity. The report also says when a discussion couldn't be read.
+
 ## 2.48.4
 - If Canvas returns no students for your course, the AI keeps the saved student list and tells you, instead of replacing it with an empty one.
 
