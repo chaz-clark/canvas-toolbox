@@ -39,7 +39,7 @@ def test_its_links_open(skill):
     "AI-drafted feedback always goes through `grader_push.py`", "never a custom `requests`/`curl`",
     "Never edit the points", "**never** read or\n  displayed", "will see the change straight away",
     "Never for one member of a group that shares a grade", "never open the roster yourself",
-    "never `--force` or `--regrade`", "Never back to back", "--mark-reviewed --yes`", "asks a **second** permission prompt",
+    "never `--force` or `--regrade`", "A yes given before the drafts were shown never covers them", "Never back to back", "--mark-reviewed --yes`", "asks a **second** permission prompt",
     "in a later turn, after the instructor's next message", "ask who is reviewing, and use the tag that is true",
     "holds first", "then wait for a plain yes in chat", "the marks change, not the total"])
 def test_the_grading_gates_stay_in_the_main_file(words):

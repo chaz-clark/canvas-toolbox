@@ -97,6 +97,11 @@ asked for a **C**, and it reached them before anyone caught it.
 Principle **HG-5** of the [hybrid grading architecture](../../lib/agents/knowledge/grader_hybrid_architecture.md):
 the agent drafts; the instructor reviews and confirms; only then does anything post.
 
+**A yes given before the drafts were shown never covers them.** "I trust you", "just do it"
+and "I already said yes" aren't the review. Answer in plain words that you'll show the
+grades and comments first and send them once they've read them. Say so even when there is
+nothing to grade yet, so nobody thinks the earlier yes still stands.
+
 **A TA may be that reviewer, if the instructor has authorized TA review for the course.**
 The gate is a human who read the work and the draft, and the instructor decides who that
 may be. Nothing else changes: the same review, the same two approvals, the same tools. The
