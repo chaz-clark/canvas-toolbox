@@ -75,15 +75,10 @@ lib/tools/course_alignment_audit.py: [assignment] Incompatible types in assignme
 lib/tools/course_alignment_audit.py: [attr-defined] "object" has no attribute "get"
 lib/tools/course_alignment_audit.py: [misc] All conditional function variants must have identical signatures
 lib/tools/course_engagement_audit.py: [arg-type] Argument 1 to "setdefault" of "MutableMapping" has incompatible type "Any | None"; expected "str"
-lib/tools/course_engagement_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Path")
-lib/tools/course_engagement_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Path")
-lib/tools/course_engagement_audit.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Path")
 lib/tools/course_engagement_audit.py: [assignment] Incompatible types in assignment (expression has type "dict[Any, Any]", variable has type "Response")
 lib/tools/course_engagement_audit.py: [index] Value of type "Response" is not indexable
 lib/tools/course_engagement_audit.py: [misc] Assignment to variable "e" outside except: block
 lib/tools/course_engagement_audit.py: [misc] Assignment to variable "e" outside except: block
-lib/tools/course_engagement_audit.py: [misc] Trying to read deleted variable "e"
-lib/tools/course_engagement_audit.py: [misc] Trying to read deleted variable "e"
 lib/tools/course_engagement_audit.py: [misc] Trying to read deleted variable "e"
 lib/tools/course_engagement_audit.py: [misc] Trying to read deleted variable "e"
 lib/tools/course_engagement_audit.py: [misc] Trying to read deleted variable "e"

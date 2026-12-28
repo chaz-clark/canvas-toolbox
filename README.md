@@ -447,7 +447,7 @@ uv run python lib/tools/course_engagement_audit.py --uf-date 2026-04-15
 
 The audit:
 
-1. Fetches each enrolled student's last engagement timestamp from **assignment submissions + quiz submissions + discussion entries** (per DOE: *"logging in is not sufficient"* — page views and `last_activity_at` deliberately excluded)
+1. Fetches each enrolled student's last engagement timestamp from **assignment submissions + quiz submissions + discussion posts and replies** (per DOE: *"logging in is not sufficient"* — page views and `last_activity_at` deliberately excluded)
 2. Classifies each student against the operator-provided UF cutoff:
    - **ACTIVE** — engagement on or after the UF date
    - **UW** — stopped engaging before UF date, passing-or-unknown grade

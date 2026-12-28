@@ -73,9 +73,9 @@ The tool computes `last_engagement` as the **MAX timestamp** across three data s
 |---|---|---|
 | Assignment submissions | `/courses/:cid/students/submissions` | `submitted_at` |
 | Quiz submissions | `/courses/:cid/students/submissions` (graded quizzes appear here) | `submitted_at` |
-| Discussion entries | `/courses/:cid/discussion_topics/:tid/entries` | `created_at` + `updated_at` |
+| Discussion posts and replies | `/courses/:cid/discussion_topics/:tid/view` (`/entries` leaves replies out) | `created_at` + `updated_at`, unless someone else made the edit |
 
-`last_activity_at` from the enrollment record is **deliberately excluded** because it can include passive page views and logins. Conversely, absence of the Canvas events listed here does not prove that a student never attended: in-person attendance, synchronous participation outside Canvas, and instructor contact may be missing. Treat the output as a prompt to review institutional records, not as a complete attendance record or compliance determination.
+`last_activity_at` from the enrollment record is **deliberately excluded** because it can include passive page views and logins. Conversely, absence of the Canvas events listed here does not prove that a student never attended: posts in group discussions, in-person attendance, synchronous participation outside Canvas, and instructor contact may be missing. The report counts the discussions it couldn't read. Treat the output as a prompt to review institutional records, not as a complete attendance record or compliance determination.
 
 ---
 
@@ -85,6 +85,7 @@ The named report groups active Canvas enrollments using Canvas activity dates on
 
 | Bucket | Definition | What the institution does |
 |---|---|---|
+| **Could not be checked** | Canvas didn't return the student's submissions, and nothing else shows activity on or after the cutoff | Run the report again, or look at the student in Canvas. It says nothing about their activity. |
 | **No qualifying Canvas activity found** | No assignment submission, quiz attempt, or discussion activity was returned by the checked endpoints, regardless of score | Check attendance and other institutional records. Canvas absence alone does not mean never attended. |
 | **Canvas activity before cutoff** | Latest checked Canvas activity is before the operator-provided date | Review the cutoff and full institutional attendance record with the responsible office. |
 | **Canvas activity on/after cutoff** | Latest checked Canvas activity is on/after the operator-provided date | Does not establish completion, withdrawal exemption, or that R2T4 is unnecessary. Review the underlying record. |

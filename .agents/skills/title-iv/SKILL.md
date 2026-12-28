@@ -21,6 +21,8 @@ those determinations.
 
 Groups enrolled students for review:
 
+- **Could not be checked** — Canvas didn't return this student's submissions. It isn't
+  inactivity: run the report again before saying anything about them.
 - **No qualifying Canvas activity found** — no assignment submission, quiz attempt,
   or discussion activity was returned by checked endpoints, regardless of score. This
   does not establish that the student never attended.
@@ -39,9 +41,8 @@ Groups enrolled students for review:
   end date, falling back to the term end date (`--uf-date end` / `term-end` / an
   explicit `YYYY-MM-DD`). The resolved date + its source print in the header, so the
   screening date and its source are shown in the report.
-- **"Could not be checked" isn't inactivity.** Canvas didn't return that student's submissions:
-  run it again before saying anything about them. When the report says discussions couldn't
-  be read, or the course uses group discussions (not counted), say so with the result.
+- **When the report says discussions couldn't
+  be read**, or the course uses group discussions (not counted), say so with the result.
 - **Inactive students are excluded by default.** `--include-inactive` adds inactive
   and completed enrollments for review; their Canvas state does not establish whether
   an institutional withdrawal process is complete.

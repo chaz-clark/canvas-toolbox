@@ -1,4 +1,4 @@
-"""Tests for _course_engagement_audit_python — Link pagination + fallback (HTTP mocked)."""
+"""Tests for _course_engagement_audit_python — paging, replies and failed lookups (HTTP mocked)."""
 from __future__ import annotations
 
 import sys
@@ -48,7 +48,7 @@ def test_paged_get_handles_null_json(monkeypatch):
     assert ea._paged_get("https://c", {}, "/x", {}) == []
 
 
-def test_paged_get_raises_without_tolerance(monkeypatch):
+def test_paged_get_raises_when_canvas_refuses(monkeypatch):
     monkeypatch.setattr(ea.requests, "get", lambda *a, **k: _Resp([], status=404))
     with pytest.raises(requests.HTTPError):
         ea._paged_get("https://c", {}, "/x", {})
@@ -112,7 +112,7 @@ def test_a_student_canvas_didnt_answer_for_is_never_shown_as_inactive(monkeypatc
     assert "Failed to fetch student 9" in capsys.readouterr().err
 
 
-def test_no_discussions_at_all_is_said(monkeypatch):
+def test_when_no_discussion_could_be_listed_the_count_is_minus_one(monkeypatch):
     _canvas(monkeypatch, {})
     monkeypatch.setattr(ea, "fetch_discussion_activity", lambda *a: (_ for _ in ()).throw(requests.HTTPError("500")))
     assert _run([7])[1] == -1
