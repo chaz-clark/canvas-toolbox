@@ -557,6 +557,10 @@ def main() -> int:
     from _course_engagement_audit_python import fetch_engagement
     results, unread = fetch_engagement(base_url=base, course_id=cid, token=tok,
                                        user_ids=[row["user_id"] for row in keyed_rows])
+    if not any(item["checked"] for item in results):
+        print("ERROR: Canvas didn't return anyone's submissions, so no report was written. "
+              "Try again in a few minutes.", file=sys.stderr)
+        return 2
     engagement_data = {item["user_id"]: item for item in results}
 
     # Apply engagement data to rows and classify

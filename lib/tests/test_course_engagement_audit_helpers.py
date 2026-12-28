@@ -471,7 +471,7 @@ def test_render_report_shows_inactive_students_with_their_enrollment_state():
     assert "## Canvas activity before cutoff" in md
 
 
-def _screen(monkeypatch, capsys, results, unread):
+def _screen(monkeypatch, capsys, results, unread, exits=0):
     import _course_engagement_audit_python as engine
     monkeypatch.setattr(_CEA, "_env_canvas", lambda c: ("t", "https://x", "1"))
     monkeypatch.setattr(_CEA, "fetch_enrollments", lambda *a, **k: [
@@ -483,7 +483,7 @@ def _screen(monkeypatch, capsys, results, unread):
     monkeypatch.setattr(_CEA.requests, "get", lambda *a, **k: Course())
     monkeypatch.setattr(engine, "fetch_engagement", lambda **k: (results, unread))
     monkeypatch.setattr(sys, "argv", ["x", "--dry-run"])
-    assert _CEA.main() == 0
+    assert _CEA.main() == exits
     return capsys.readouterr().out
 
 
@@ -501,3 +501,8 @@ def test_the_report_says_when_discussions_are_missing():
     report = _CEA.render_report_md([], "C", "1", "2026-12-01", "now", -1)
     assert "The course's discussions could not be read" in report
     assert "could not be read" not in _CEA.render_report_md([], "C", "1", "2026-12-01", "now")
+
+
+def test_no_report_when_canvas_returned_nobodys_submissions(monkeypatch, capsys):
+    gone = {"user_id": 1, "checked": False, "submission_timestamps": [], "discussion_timestamps": []}
+    assert "grouped" not in _screen(monkeypatch, capsys, [gone], 0, exits=2)
