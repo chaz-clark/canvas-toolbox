@@ -230,12 +230,14 @@ def main() -> int:
     # Name:/From:/sign-off line goes through when the class roster is complete,
     # and waits in _REVIEW for a person when it isn't.
     weak = roster_weakness(own_known_names(nf), len(files))  # #538: its own list
+    if weak and extra_names:  # the course's list did its part; nobody needs to build another
+        weak = "this assignment has no names list of its own, so the course's was used"
     review_dir = outdir / "_REVIEW"
     if weak:
         print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "
-              f"goes to the set-aside folder (_REVIEW/) for you to check. Run "
-              f"grader_fetch.py with the class list pre-fetch (default ON) or fill {nf} "
-              f"to let them through.", file=sys.stderr)
+              f"goes to the set-aside folder (_REVIEW/) for you to check."
+              + ("" if extra_names else f" Run grader_fetch.py with the class list pre-fetch "
+                 f"(default ON) or fill {nf} to let them through."), file=sys.stderr)
 
     keymap: dict[str, str] = {}
     if mapfile.exists():
@@ -315,8 +317,8 @@ def main() -> int:
         print(f"\n⚠ {image_only} PDF(s) had no text layer. Investigate the "
               f"placeholder files in {outdir}/ before grading.", file=sys.stderr)
     if quarantined:
-        print(f"\n⛔ {quarantined} file(s) have no Name:/From:/sign-off line and the "
-              f"known-names list is incomplete ({weak}), so they may still carry the "
+        print(f"\n⛔ {quarantined} file(s) have no Name:/From:/sign-off line, and "
+              f"{weak}, so they may still carry the "
               f"author's name. They were written to the set-aside folder:\n     "
               f"{review_dir}\n   You (the instructor or TA) must check each before "
               f"moving it to {outdir} for grading.",

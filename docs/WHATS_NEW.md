@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.48.8
+- When Word or PDF files you added by hand are set aside for you to check for names, the message now gives the real reason. It used to say the student list was missing even when your course's list had been used.
+
 ## 2.48.7
 - When you give a student's name and don't know their Canvas ID, the AI now offers to open the student list on your own screen, and says where the ID is in Canvas.
 

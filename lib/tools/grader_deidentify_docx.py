@@ -289,11 +289,13 @@ def main() -> int:
     # no-structural-name case. When it is missing or empty, a file with no
     # structural name waits in _REVIEW; otherwise the file goes through.
     weak = roster_weakness(own_known_names(nf), len(files))  # #538: its own list
+    if weak and extra:  # the course's list did its part; nobody needs to build another
+        weak = "this assignment has no names list of its own, so the course's was used"
     if weak:
         print(f"  ⚠  WARNING: {weak}. A submission with no Name:/From:/sign-off line "
-              f"goes to the set-aside folder (_REVIEW/) for you to check. Run "
-              f"grader_fetch.py with the class list pre-fetch (default ON) or fill {nf} "
-              f"to let them through.", file=sys.stderr)
+              f"goes to the set-aside folder (_REVIEW/) for you to check."
+              + ("" if extra else f" Run grader_fetch.py with the class list pre-fetch "
+                 f"(default ON) or fill {nf} to let them through."), file=sys.stderr)
 
     keymap = json.loads(mapfile.read_text(encoding="utf-8")).get("map", {}) if mapfile.exists() else {}
     ok = fail = quarantined = 0
@@ -349,7 +351,7 @@ def main() -> int:
         print(f"\n⛔ {quarantined} file(s) lack any structural name pattern "
               f"(Name:/From:/sign-off). They have been written to:", file=sys.stderr)
         print(f"     {review_dir}", file=sys.stderr)
-        print(f"   The known-names list is incomplete ({weak}), so these may still "
+        print(f"   Why: {weak}. So these may still "
               f"carry the author's name. You (the instructor or TA) must check each "
               f"before moving it to {outdir} for grading. The agent pipeline (grader_fetch.py "
               f"chain) will STOP here because this exit is non-zero.",
