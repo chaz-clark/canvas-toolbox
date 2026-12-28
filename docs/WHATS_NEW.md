@@ -13,7 +13,7 @@ counted, not listed. The full record is CHANGELOG.md.
 -->
 
 ## 2.48.14
-- The AI now looks up what it needs in the toolkit's long reference files instead of opening them whole. In our Codex tests, a request took about a third less reading than before this change.
+- The AI now looks up what it needs in the toolkit's long reference files instead of opening them whole. In our Codex tests, requests took about a quarter less reading on average than before this change, though it varies a lot.
 - When you approve a plan that changes due dates, the plan shows each date in your computer's time zone. A date late in the evening could be shown as the next day.
 - The offer to remember a permission for this course now waits until your request is done, so it no longer sits next to a question about your course.
 - In a course folder set up the older way, the toolkit now reports its own version, not the course's.
