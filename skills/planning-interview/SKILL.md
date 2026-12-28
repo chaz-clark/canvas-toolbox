@@ -194,7 +194,7 @@ none. Say it's ready for the instructor to approve, and don't ask the TA to upda
 
 ## Running it
 
-The `course-build` skill has the plan's format, which changes it can run together, and how
+The `course-build` skill's `references/plans.md` has the plan's format, which changes it can run together, and how
 to preview it. Prepare the files and preview before you ask when you can, so what you show
 is exactly what will run. Then run `update_reminder.py --asked` as you show the plan, for a
 TA too, so the end-of-turn reminder doesn't ask about those files a second time. When the yes came with the answers, prepare the files, preview,

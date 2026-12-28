@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.48.3
+- When you change course content, the AI starts with a shorter set of instructions and opens the rest only when your request needs it, such as module settings or a dropped connection. It still asks before every change to Canvas.
+- Before it updates Course Sections from the Blueprint again, the AI tells you that changes made in a Course Section's pages can be undone.
+
 ## 2.48.2
 - When you grade, the AI starts with a shorter set of grading instructions and opens the rest only when your request needs it, such as a Canvas rubric or final letters. The review steps and safeguards are the same.
 - "I trust you" or an earlier yes no longer counts as your review: the AI says it will show you the grades and comments first.

@@ -307,7 +307,7 @@ def test_no_student_name_in_the_preview_or_the_result(course, canvas):
 
 def test_the_example_plan_the_ai_copies_is_accepted(course, canvas):
     root, _ = course
-    skill = (TOOLS.parents[1] / "skills/course-build/SKILL.md").read_text(encoding="utf-8")
+    skill = (TOOLS.parents[1] / "skills/course-build/references/plans.md").read_text(encoding="utf-8")
     (root / "plan.yaml").write_text(re.search(r"```yaml\n(version: 1\n.*?)```", skill, re.S)[1])
     r, got = _run(root, canvas)
     assert got["kind"] == "plan_preview", got

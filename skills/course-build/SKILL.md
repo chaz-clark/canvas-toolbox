@@ -5,8 +5,19 @@ description: Use for building and syncing Canvas course CONTENT — mirroring a 
 
 # Course Build (CI / sync)
 
-Manage Canvas course content as code: mirror to local files, edit locally, and update
-Canvas with the approved changes through the Canvas REST API.
+**Goal:** the course in Canvas matches what the instructor approved, and nothing they made
+is lost. Work on the course folder, then update Canvas with the approved changes.
+
+## Read more only when you need it
+
+| When | Read first |
+|---|---|
+| **Several changes in one plan**, or new Classic Quizzes: writing, previewing, running or resuming the plan | [plans.md](references/plans.md) |
+| **Module** prerequisites, completion settings or a module's name | [modules.md](references/modules.md) |
+| **Creating, placing, publishing, hiding or moving** an item, or choosing who sees a quiz | [new-and-moved-items.md](references/new-and-moved-items.md) |
+| A run that **isn't a plan** ended **Not done** or **Unsure**, or Canvas stopped answering | [after-a-dropped-connection.md](references/after-a-dropped-connection.md) |
+| **Quiz points, New Quizzes, external tools, the late policy**, or updating Course Sections from the Blueprint **again** | [canvas-limits.md](references/canvas-limits.md) |
+| The course comes as an **`.imscc` file**, with no connection to Canvas | [offline.md](references/offline.md) |
 
 > The **constitution** (AGENTS.md) binds you: confirm scope before any write, and
 > Canvas writes go through the toolkit (never a hand-rolled API call). This skill is
@@ -89,80 +100,19 @@ updates Canvas itself: a yes runs the update the usual way.
 When an instructor asks for several related course-content changes, load the
 `planning-interview` skill: it says what to ask, how to show the plan, and what counts as
 the one yes. First look for a plan or spec they already have. Don't start Canvas changes
-while a decision is still open. This section is how the plan runs.
+while a decision is still open.
 
-For supported course-design operations, save the reviewed plan as YAML in the course
-folder, with quotes around every text: a colon in a title ("W02 Practice: Mean") breaks the
-file without them. The format is:
-
-```yaml
-version: 1
-title: "Week 1 redesign"
-course_id: "1234"
-door: two-way
-blast_radius: "Course content in the Master course."
-operations:
-  - id: week-1-quiz
-    summary: "Limit the Week 1 quiz to the intended audience"
-    depends_on: []
-    tool: quiz_assign_to.py
-    args: ["--title", "Week 1 Quiz", "--section-id", "456", "--apply"]
-    source_sha256: ""   # for a course-folder file: that file's SHA-256
-    before: "The quiz is assigned to Everyone"
-    expected: "Only that section can access the quiz"
-    validate: "Read back that the quiz is visible only to its Assign To overrides"
-    verify: "Read the quiz assignments back from Canvas"
-```
-
-Refresh the course from Canvas first, then write the plan. Preview it, show its complete details and the exact operation derived from each
-writer's arguments, then after the instructor's yes run it with the previewed SHA-256.
-If they already said yes to these same changes written out in full (`planning-interview`),
-preview, check it shows exactly those, and run it without asking again.
-Each dependency must refer to an earlier operation. A plan supports updates to exact
-course-folder files, quiz assignments to Canvas Sections (not individual students), and new
-Classic Quizzes (below). Each file's hash is part of the plan, so changing a file after review needs
-a new preview and approval. Date changes in assignment files travel with that file.
-The runner executes operations in order and stops at the first one that isn't done. Each
-writer keeps its course guard and validation. Tell the instructor how each change ended,
-in the runner's words: **done**, **not done** (and why), or **unsure**. The preview also
-reads each item in Canvas: sort out anything it marks "In Canvas now" before you ask for
-the yes. If an item changes in Canvas after that, the whole plan is refused and nothing is
-sent. Refresh, update the plan to match, and ask for a new yes.
-
-**New Classic Quizzes in a plan (#1055).** Put all the quizzes the instructor wants in one
-plan, so one yes covers them. Each quiz takes two files in the course folder, a draft
-(`"kind": "quiz"`; the settings are in `canvas_shell_create.py`'s own docstring) and its
-questions (`{"questions": [...]}`, the format in `canvas_quiz_questions.py`, each with its own
-`question_name`), and two or three operations:
-
-```yaml
-  - id: make-week-2-quiz
-    tool: canvas_shell_create.py
-    args: ["--draft", "drafts/week-2-quiz.json", "--module-id", "456789", "--apply"]
-  - id: fill-week-2-quiz
-    depends_on: [make-week-2-quiz]
-    tool: canvas_quiz_questions.py
-    args: ["--add", "drafts/week-2-questions.json", "--title", "Week 2 Quiz", "--apply"]
-  - id: publish-week-2-quiz        # only if the instructor asked for students to see it
-    depends_on: [make-week-2-quiz, fill-week-2-quiz]
-    tool: canvas_shell_create.py
-    args: ["--publish", "quiz", "--title", "Week 2 Quiz", "--apply"]
-```
-
-Every operation needs the other fields shown above; `source_sha256` is the draft's or the
-questions file's, and `""` for publishing. Quizzes are created unpublished: say so, and list
-publishing separately when you ask for the yes. Show the instructor every question the
-preview lists, not just the count. Afterwards, refresh the course from Canvas so the course
-folder has the new quizzes.
-
-**If a plan stopped partway**, tell the instructor what's done and what isn't, fix the
-cause, and with their yes run the same plan again with the same SHA-256. It reads Canvas
-first and sends only what isn't there. It reads an unsure change back too;
-if it still can't tell, look at that item in Canvas together, and never send it again to
-find out. The runner saves the
-reviewed plan, its hash, and every operation's result in a timestamped JSON file beside
-the plan; `--json` prints the preview or the result for a program. Grading, student interventions, and writes outside Canvas stay in
-their own workflows.
+How the plan is written and run is in [plans.md](references/plans.md): read it before you
+write one. These hold whichever tool you use:
+- Refresh from Canvas, write the plan, preview it, and show all of it: every change, and
+  every quiz question with its answers.
+- The yes covers exactly that plan. A changed plan or file needs a new yes.
+- New quizzes are created **unpublished**. Publishing is its own line, only if asked for.
+- Tell the instructor how each change ended: **done**, **not done** (and why), or
+  **unsure**. Never send an unsure change again to find out.
+- **If a plan stops partway, ask again.** Say what's done and what isn't, fix the cause, and
+  get a yes before you run the same plan again.
+- Grades, comments and changes for one student never go in a plan.
 
 ## One course per session
 
@@ -202,17 +152,6 @@ their own workflows.
   note (students can't see it yet). A **Blueprint child** course is refused even when
   unpublished: a change there can be overwritten when it's updated from the Blueprint.
   A per-student change (an accommodation) gets a note instead of a refusal.
-- `module_settings_sync`'s `--yes` skips only its typed confirmation; the course check
-  still runs (2.7.2). In the course folder for its course, `--apply` writes the plan
-  into each matched module's `_module.json` and updates Canvas with it (#957). It
-  stops first, sending nothing, if those modules have settings changes not yet in
-  Canvas, if they were changed in Canvas since the last refresh, or if the folder
-  doesn't keep their settings yet (refresh first). A module whose update didn't fully
-  land gets Canvas's settings back in its file. It writes directly, and says why, for
-  the Blueprint or a Course Section, for modules the folder can't hold (two sharing a
-  folder, or a prerequisite title two modules share), and for renaming items
-  (`--rename-match`; refresh afterwards). "Complete one" -> "complete all" is made in
-  Canvas except in Canvas Career courses; the plan says so (#958).
 
 ## Dropped connections
 
@@ -233,42 +172,8 @@ in a row get no answer, or are still busy after their retries. A refusal is an a
 it never counts toward the stop, and a change Canvas answers (done or refused) starts
 the count again. A read that answers doesn't, since Canvas can take reads and still not
 take changes. The run then reports **Done**, **Not done**, **Unsure** and **Not tried**
-(glossary: Changing Canvas). The tools below count calls, or items for the ones that
-send several calls per item; the rule is the same.
-
-`canvas_sync` does steps 1–3 itself since 2.15.0 (#445). It retries a read or an
-update through a dropped connection, printing one "trying again" line per pause. It
-never re-sends a create that may have reached Canvas. Its closing lines tell you what to say:
-- **"Not done: N file(s)"**: those updates didn't go through. They stay marked as changed, and
-  an update is safe to repeat, so running the update again sends only those.
-- **"Unsure: N create(s)"**: Canvas may have made them before the connection dropped.
-  Check Canvas (match by title) before running them again, or they may be duplicated.
-
-Since 2.15.4, a file upload (`canvas_sync --upload`, and `sync_to_new` when it uploads
-from local files) also sends the file again after a dropped connection. Canvas replaces
-the earlier copy (same name, same folder), so a file never appears twice.
-
-Since 2.21.1, `blueprint_sync --update` (master → blueprint) also retries through a
-dropped connection and ends with **"Not done"** and **"Unsure"** lists, but its Unsure
-advice differs from `canvas_sync`'s: **both lists are safe to run again** as they are.
-Its only creates are a new page and its link into a module. When a reply to one is
-cut, it looks for it (the page by title, the link in its module) after 5 and 20 seconds
-instead of sending it again, and the next run looks first too, so nothing is made
-twice. It follows the stop rule above, and lists what it didn't try.
-
-Since 2.21.2, the peer review tools do the same. `peer_review_setup` looks for a
-create whose reply was cut (the assignment by title, the rubric on the assignment)
-instead of sending it again; on **Unsure** the same command is safe to run again.
-`peer_review_assign` doesn't send a pairing again after a lost reply; its closing line
-counts what's in Canvas from a read-back. It stops after 3 pairings in a row get no
-answer, and says so if it couldn't read the pairings back. Running it again is always
-safe: existing pairs are skipped, and Canvas gives back the same pairing (L45).
-
-Since 2.21.3, `grading_scheme_setup` does the same. Canvas can't edit a scheme, so a
-create whose reply was cut is looked for by title, never sent again; on **Unsure**
-the same command is safe to run again. If it can't check for an existing scheme, or
-can't count the scored work on an assignment it was asked to attach, it stops before
-changing anything that depends on that check.
+(glossary: Changing Canvas). What to do about each is in
+[after-a-dropped-connection.md](references/after-a-dropped-connection.md).
 
 ## The multi-course model
 
@@ -354,84 +259,25 @@ The ones that matter here:
 
 - **Module prerequisites & published state are FORM-ENCODED, not JSON** (L1, L2) —
   a JSON payload silently no-ops.
-- **Module settings go through the course folder** (#956): each module's `_module.json`
-  holds its `prerequisites` (module titles), `require_sequential_progress`,
-  `requirement_mode` and each item's `completion_requirement`. Change them there, and
-  the course's update sends them and reads them back. Canvas answers 200 and drops a
-  later module as a prerequisite, a graded requirement on an ungraded item, and
-  "complete one" in most courses (L62), so the update doesn't send the first two
-  ("Not tried", with the reason) and reports the third as "Not done". `--pull
-  <module>/_module.json` brings one module's settings back from Canvas.
-- **Rename a module through the course folder**: change `"title"` in its `_module.json`
-  and update Canvas (`canvas_sync.py --update <module folder>/_module.json`). The
-  status check lists it as `[Module title]`. The update sends it after every module's
-  settings, reads it back, and says Done / Not done / Unsure / Not tried. It isn't
-  tried when another module has that title or would get the same folder name, or when
-  the module was renamed in Canvas since the last refresh (`--overwrite` on the
-  instructor's say-so). Afterwards refresh the course (`canvas_sync.py --pull`): the
-  refresh moves the module's folders in the Canvas copy and the course text to the
-  name the new title gives, files and all, as it does for a module renamed in Canvas.
-  Then run `course_quality_check.py`. A prerequisite in another module's file may
-  name the module by its new title in the same update, and a chain of renames (Week 2
-  to Week 3, Week 1 to Week 2) goes through one update and one refresh.
-  A rename in the Master doesn't reach the Blueprint: updating the Blueprint from the
-  Master finds each module by title and skips one it can't find. No tool renames the
-  Blueprint's module yet (the Blueprint copy is `blueprint_sync`'s, which doesn't send
-  titles), so rename it in Canvas, or offer to request that as an enhancement. Then
-  refresh the Blueprint copy (`blueprint_sync.py --pull`) before updating the
-  Blueprint from the Master (`blueprint_sync.py --update`).
 - **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); discussions use
   `todo_date`, not `due_at` (L7).
-- **`late_policy` PATCH is admin-only** — 403 for teacher tokens (L4).
-- **Classic quizzes have two IDs** (`quiz_id` + `assignment_id`); `points_possible`
-  reads 0 until questions are sent (L5, L6). A quiz's `grading_type` is stored on
-  its linked Assignment: shell creation sets it there, and quiz updates in the course
-  folder carry it through `assignment_id`.
-- **NewQuiz / ExternalTool items use a separate REST surface** (L8) — the toolkit
-  pulls `.newquiz.json` sidecars and `--update` writes their settings and question
-  items back (on by default; `CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false` opts out,
-  deletions need `CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE=true`). Stimulus/Bank/BankEntry
-  items are read-only.
-- **Updating Course Sections from the Blueprint again can spawn `-N` slug orphan Pages
-  and silently revert a Course Section's page bodies** (L13, L14) — `blueprint_orphan_pages.py` detects both.
-- **Page title collisions auto-suffix** `-2`/`-4` (L15).
+- **Rename a module or change its settings in its `_module.json`**, then update Canvas and
+  refresh. A rename in the Master doesn't reach the Blueprint. Read
+  [modules.md](references/modules.md) first.
+- **Updating Course Sections from the Blueprint again can undo changes made in a Course
+  Section's pages, and leave duplicate pages** (L13, L14). Say so before the yes, and read
+  [canvas-limits.md](references/canvas-limits.md).
+
+New items are created **unpublished** and matched by **title**, never by ID: check that none
+has that title first. Publish only after the instructor has checked it. After moving an
+item, refresh from Canvas. The steps are in
+[new-and-moved-items.md](references/new-and-moved-items.md).
+
+Assigning a quiz to some sections or students **adds** to who has it now: anyone assigned
+before still is. Check the preview's list before the yes.
 
 Adding content is a **two-step** operation (course item + module item) — a page/
 assignment isn't visible to students until it's also a module item.
-
-New items are created **unpublished** and matched by **title**, never by id (#349):
-`canvas_shell_create` makes one, `--place` puts it in modules, and `--publish` publishes
-it once the instructor has checked it (2.21.15). When the course folder has the item
-(after a refresh), `--publish` marks it published there and sends it with the course's
-update (#920). It stops if the course folder has changes to the item that Canvas doesn't
-have yet: update Canvas with those first, so students see what the instructor checked.
-An item the course folder doesn't have yet (or a New Quiz) is published in Canvas
-directly, and the run says so.
-
-For a published Classic Quiz, `quiz_assign_to.py --title "Exact title" --clear`
-previews and removes its current overrides, then keeps `only_visible_to_overrides`
-on so nobody becomes assigned. Add repeatable `--student-id` or `--section-id` values
-to assign selected students or sections later; existing overrides stay in place.
-It stops only if Canvas lists Differentiated Assignments as a course feature that is
-turned off; Canvas retired that switch in 2016, so it is normally not listed and Assign
-To is always on. Every run previews the course and quiz, and `--apply` reads the
-visibility, publication state, and targets back from Canvas.
-
-To move an item to another module, `module_item_move.py --title "Exact item title"
---from-module "Module title or ID" --to-module "Module title or ID"` (optionally
-`--position N`); `--remove` instead takes it out of the module and leaves its content in
-the course. It stops unless exactly one item has that title in that module, and
-`--apply` reads back where the item is. Updating Canvas from the course folder doesn't
-change which module an item is in, so refresh from Canvas (`canvas_sync.py --pull`)
-afterwards, then run `course_quality_check.py`.
-
-## Offline mode (v1.7)
-
-Tools read Canvas's copy, `canvas-copy/` (from `canvas_sync --pull` or `offline_import` of a
-`.imscc`) and run identically online/offline. Offline, the `.imscc` is what goes back
-to Canvas; `canvas-copy/` is the working folder. `imscc_record` patches your edits there back
-into the sidecar `.imscc` faithfully (quiz questions / files / LTI preserved
-byte-for-byte) for re-import via the Canvas UI.
 
 ## Quick command map
 

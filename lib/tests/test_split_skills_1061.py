@@ -5,13 +5,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-SPLIT = ["grading"]
+SPLIT = ["grading", "course-build"]
 
 
 @pytest.mark.parametrize("skill", SPLIT)
 def test_the_main_file_is_short_and_states_its_goal(skill):
     text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
-    assert len(text.splitlines()) < 500 and "**Goal:**" in text
+    assert len(text.splitlines()) < 420 and "**Goal:**" in text
 
 
 @pytest.mark.parametrize("skill", SPLIT)
@@ -44,4 +44,18 @@ def test_its_links_open(skill):
     "holds first", "then wait for a plain yes in chat", "the marks change, not the total"])
 def test_the_grading_gates_stay_in_the_main_file(words):
     text = (ROOT / "skills/grading/SKILL.md").read_text(encoding="utf-8").lower()
+    assert " ".join(words.lower().split()) in " ".join(text.split())
+
+
+@pytest.mark.parametrize("words", [
+    "Load the `planning-interview` skill now", "It replaces Canvas's version only with `--overwrite <file>`", "only on their yes for this refresh",
+    "never the Everyone card", "every quiz question with its answers", "A changed plan or file needs a new yes",
+    "New quizzes are created **unpublished**", "Never send an unsure change again", "never go in a plan", "get a yes before you run the same plan again",
+    "anyone assigned before still is",
+    "stop and ask", "use it only when the instructor explicitly names that course", "never ask for a token in chat",
+    "Never blindly re-run a write", "Never replay a whole batch", "Confirm scope before every write",
+    "Name every item before you ask", "Publish only after the instructor has checked it", "check that none has that title first",
+    "again can undo changes made in a Course Section's pages", "without the instructor's explicit say-so"])
+def test_the_course_build_gates_stay_in_the_main_file(words):
+    text = (ROOT / "skills/course-build/SKILL.md").read_text(encoding="utf-8").lower()
     assert " ".join(words.lower().split()) in " ".join(text.split())
