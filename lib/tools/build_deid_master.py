@@ -456,6 +456,16 @@ def main() -> int:
         print(f"  collapsed {collapsed} duplicate record(s) from multi-section "
               f"enrollments → {len(users)} unique students (one row per student)")
 
+    if not users and not args.dry_run and args.out.exists():
+        with args.out.open(encoding="utf-8", newline="") as fh:
+            saved = sum(1 for _ in csv.reader(fh)) - 1
+        if saved > 0:
+            print(f"ERROR: {'The roster file' if args.roster_json else 'Canvas'} has no students for this "
+                  f"course, so the saved list of {saved} was kept as it was. Check that this folder is set "
+                  "to the right course, and that the token can see its students. If the course really has "
+                  f"none now, move {args.out} somewhere safe first.", file=sys.stderr)
+            return 2
+
     rows = [student_to_row(u, args.prefix, args.hash_bits) for u in users]
     collisions = detect_collisions(rows)
     if collisions:

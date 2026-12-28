@@ -21,6 +21,7 @@ _TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import build_deid_master  # noqa: E402
 from build_deid_master import (  # noqa: E402
     StudentRow,
     deid_code_for,
@@ -487,3 +488,31 @@ def test_grading_gitignore_ignores_everything_but_the_voice_file(tmp_path):
     assert ignored(".deid_master.csv")
     assert ignored(".known_names.txt")
     assert ignored("RUBRIC.md")
+
+
+# --- A roster with no students never replaces a saved list ------------------
+
+def _build(monkeypatch, out: Path, roster: Path, *more: str) -> int:
+    monkeypatch.setattr(sys, "argv", ["build_deid_master.py", "--out", str(out), "--roster-json", str(roster), *more])
+    return build_deid_master.main()
+
+
+def test_no_students_keeps_the_saved_list_even_with_force(tmp_path, monkeypatch, capsys):
+    out, none = tmp_path / "grading" / ".deid_master.csv", tmp_path / "none.json"
+    none.write_text("[]")
+    full = _roster(tmp_path, [{"id": 900001, "name": "Fake One"}, {"id": 900002, "name": "Fake Two"}])
+    assert _build(monkeypatch, out, full) == 0
+    names = out.with_name(".known_names.txt")
+    before = out.read_bytes(), names.read_bytes()
+
+    assert _build(monkeypatch, out, none, "--force") == 2
+    assert (out.read_bytes(), names.read_bytes()) == before
+    said = capsys.readouterr().err
+    assert "the saved list of 2 was kept" in said and "Fake" not in said
+
+
+def test_no_students_is_fine_when_nothing_would_be_lost(tmp_path, monkeypatch):
+    out, none = tmp_path / "grading" / ".deid_master.csv", tmp_path / "none.json"
+    none.write_text("[]")
+    assert _build(monkeypatch, out, none) == 0
+    assert _build(monkeypatch, out, none, "--force") == 0
