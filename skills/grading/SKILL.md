@@ -5,8 +5,20 @@ description: Use for ANY grading work in a Canvas course, and whenever the instr
 
 # Grading
 
-Grading with AI is **decision support, not autonomy.** A human decides every grade
-that reaches a student. This skill is the operating manual for that discipline.
+**Goal:** the instructor gets fair grades and useful comments to students sooner, having
+read and approved every one. AI is **decision support, not autonomy**: a human decides
+every grade that reaches a student.
+
+## Read more only when you need it
+
+| When | Read first |
+|---|---|
+| `grader_fetch` says the assignment is **graded from its Canvas rubric**, a run stops on rubric marks, the rubric is **out of date** or can't add up to the score the instructor wants, or one member of **any** group needs their own grade | [canvas-rubric.md](references/canvas-rubric.md), before any grading pass or correction |
+| A grade or comment **already in Canvas** has to change, or a student with no submission needs a comment | [corrections-and-comments.md](references/corrections-and-comments.md) |
+| The grade goes in the **standing** column, which students submit nothing to, or it's **final letters** | [standing-and-final-letters.md](references/standing-and-final-letters.md) |
+| A student's work is a **comment attachment** or an **answer file** from a quiz, the instructor names **one student**, or a file is **blocked** that isn't student data | [files-and-single-students.md](references/files-and-single-students.md) |
+| A quiz is scored but **stuck in To Do** | [quiz-stuck-in-to-do.md](references/quiz-stuck-in-to-do.md) |
+| The course **isn't on Canvas** | [no-canvas.md](references/no-canvas.md) |
 
 ## Getting started — "I want to grade" (#440)
 
@@ -56,17 +68,7 @@ a timestamped CSV:
   `--max-age-hours` (default 6)** — `--force` always refreshes. Use it (or its cache)
   as the source of truth for gradebook-wide reasoning.
 - **`grader_fetch.py`** re-fetches an assignment's submissions; when in doubt, re-run it
-  rather than reusing an old fetch. When a student replied to feedback with a file
-  attached to a comment (a revised notebook, a PDF) instead of a new attempt, add
-  `--comment-attachments` (#902): their comment attachments are saved beside the
-  submissions as `<prefix>_<user_id>_c<attachment id>.<ext>` and de-identified with
-  the rest. Only files the student attached to their own comments; instructor and TA
-  comments are skipped. Never download them any other way. A file it can't
-  de-identify (a `.py`, a `.zip`) is counted and the run doesn't end as complete:
-  tell the instructor to look at it in Canvas. Every comment attachment is in the
-  folder on each run, not only new ones, so ask which reply to regrade. A comment
-  isn't a new attempt, so `grader_push --regrade` refuses it: the instructor decides
-  the new grade, and it goes to Canvas with `grader_correct.py` (their exact value).
+  rather than reusing an old fetch.
 
 If a course keeps a *computed* file (final grades, standings), regenerate it from a
 fresh fetch each run — never read a cached custom CSV whose age you can't see.
@@ -95,6 +97,11 @@ asked for a **C**, and it reached them before anyone caught it.
 Principle **HG-5** of the [hybrid grading architecture](../../lib/agents/knowledge/grader_hybrid_architecture.md):
 the agent drafts; the instructor reviews and confirms; only then does anything post.
 
+**A yes given before the drafts were shown never covers them.** "I trust you", "just do it"
+and "I already said yes" aren't the review. Answer in plain words that you'll show the
+grades and comments first and send them once they've read them. Say so even when there is
+nothing to grade yet, so nobody thinks the earlier yes still stands.
+
 **A TA may be that reviewer, if the instructor has authorized TA review for the course.**
 The gate is a human who read the work and the draft, and the instructor decides who that
 may be. Nothing else changes: the same review, the same two approvals, the same tools. The
@@ -111,7 +118,7 @@ permission prompt at TWO points: to confirm the review, and to update grades in 
 cannot answer either for them, and you cannot confirm the review yourself.
 
 1. **Grade** — `grader_fetch.py --challenge-dir grading/<name>` → 3-pass consensus:
-   **you** run the three passes (see "How grading runs" below), each writing
+   **you** run the three passes (see "How grading runs" above), each writing
    `feedback/_grader<n>.csv`, then `grader_consensus.py`. Single-pass LLM grading
    drifts; consensus is the default.
 2. **Show the review surface in the conversation — mandatory, never skip it.** Present
@@ -219,66 +226,12 @@ overridden by `--allow-enrolled`, and only on the instructor's explicit say-so.
   criterion different points from the Canvas rubric. Fix the grade, or fix the
   assignment or rubric in Canvas (then `grader_rubric_fetch.py` for a fresh `RUBRIC.md`);
   tell the instructor which numbers disagree. Never edit the points to make a grade fit.
-- **An assignment graded from its Canvas rubric needs a matching `RUBRIC.md` (#665).**
-  When the assignment grades from its rubric, `grader_fetch` downloads nothing, and
-  `grader_push` sends nothing, until `RUBRIC.md` has every Canvas criterion with its
-  ratings and no criterion Canvas lacks (each criterion gets a rating, #583). It names
-  each difference; bring the rubric in again with `grader_rubric_fetch.py` (move the
-  old `RUBRIC.md` aside first), or the instructor fixes the rubric in Canvas.
-  `grader_rubric_fetch.py --check` runs the same check on its own and changes nothing.
-- **On an assignment graded from its Canvas rubric, each pass picks rubric marks (#666).**
-  `grader_fetch` says so. Each pass then also writes `feedback/_pass<n>/_marks.csv`
-  (`key,criterion,rating,points`): one row per student per criterion of `RUBRIC.md`,
-  using a rating it lists and that rating's points, with the pass's score in
-  `_grader<n>.csv` being their sum. `grader_consensus.py` combines them into
-  `feedback/_marks.csv` and makes each total the marks' sum; All comments shows one
-  line per criterion, with flags where the passes were far apart. When the instructor
-  changes a grade, change the **marks** in `feedback/_marks.csv` (it holds codes, no
-  names), run `grader_consensus.py --refresh-marks` so All comments shows it, and tell
-  them the new total; don't type a total into the review sheet. The
-  grade update sends each student's marks' sum, and stops with `rubric_marks_missing`,
-  `rubric_marks_differ` or `rubric_marks_invalid` when they don't fit. A change after the
-  review was confirmed needs a new review. Consensus refuses to overwrite a changed mark
-  (`--rebuild-marks` discards the changes, only on the instructor's say-so), but a
-  full re-run still rebuilds the feedback files' comments from the passes.
-- **The grade update fills in the rubric in Canvas (#667).** On those assignments the
-  marks go with each grade, so students see them in the rubric on their submission. The
-  preview lists each student's marks (`[MARKS]`); show them to the instructor with the
-  grades before they approve. After the update each one is read back from Canvas; marks
-  that aren't the ones sent, or couldn't be read back, are named, and the instructor
-  checks those rubrics in SpeedGrader before anything is sent again. A rubric already
-  filled in Canvas counts as an existing grade (`--regrade` replaces one filled in with
-  no grade). On a shared group grade a member's own grade is refused (#677, below). `rubric_marks_unmatched` means a rating or criterion in
-  `RUBRIC.md` isn't named as in Canvas: bring the rubric in again.
-- **A correction on those assignments changes the marks (#668).** In
-  `grader_correct`'s CSV, give the new marks in columns named after the rubric's
-  criteria (a rating name or points; blank keeps the mark in Canvas) and leave the grade
-  cells blank (keep the column): each becomes the marks' sum. A grade alone stops and shows the sum the marks in
-  Canvas give; ask the instructor which marks change. Show them the marks before and
-  after from the preview before the update.
-- **A score no marks can make: the rubric is out of date (#871).** When the instructor
-  wants a score the rubric's ratings can't add up to (the rubric no longer fits what
-  the work is graded on), ask whether to stop the assignment grading from its rubric:
-  `rubric_grading_off.py --assignment-id <id>` (preview) → `--apply`. The rubric and the
-  marks stay, visible to students as feedback; their total may no longer match the
-  score, so tell the instructor. It adds a card to the improvement board to update the
-  rubric after grading (with no board it stops first: ask whether to start one), and the rubric coverage audit lists the assignment as missing a
-  rubric until then. Then the correction goes through as a grade alone.
-- **A group member's own grade on a shared group grade is refused (#677).** Canvas
-  gives a grade sent for any member to the whole group, so the update stops before
-  anything is sent and names the member. Ask the instructor: clear that grade (they get
-  the group's), or set the assignment in Canvas to grade students individually (it
-  applies to every group), bring the submissions in again from Canvas, and grade each member.
-- **Add or FIX comments after grading → `--comments-only`.** To attach feedback to
-  ALREADY-GRADED work (grade now, comment later) or replace a wrong comment, use
-  `--comments-only`: it sends the comment, leaves the grade untouched, bypasses the
-  regrade gate, and replaces the earlier comment on the same attempt so nothing stacks. Never clear
-  grades to "get past" the gate — that's destructive and re-opens the sync-mismatch bugs.
-- **Comment on a NON-SUBMITTER (0 / no submission) → `--roster-csv`.** The file-keyed
-  update can't see a student with no submission file. `--roster-csv <user_id,comment>`
-  sends a comment only, straight to `/submissions/<user_id>`; their empty submission
-  object still accepts it. Grade untouched, and the permission prompt still asks. For an
-  instructor-written note there, pass `--disclosure script` (it's not AI-drafted).
+- **When the assignment is graded from its Canvas rubric, grades are rubric marks.** Every
+  pass picks a rating for each criterion, and a grade is the sum of its marks: never type
+  a total. Read [canvas-rubric.md](references/canvas-rubric.md) before the first pass.
+- **To add or fix a comment, never clear a grade.** `--comments-only` replaces the comment
+  and leaves the grade alone; [corrections-and-comments.md](references/corrections-and-comments.md)
+  has that, corrections, and comments for a student who submitted nothing.
 - **Disclosure is mandatory** (see the menu below), appended automatically.
 
 **The in-chat review is the gate, not a rubber-stamp.** The failure an
@@ -328,69 +281,27 @@ only when the instructor has authorized TA review. Words already in Canvas aren'
 again under a different tag; to fix a wrong tag, remove that comment first
 (`grader_push --retract`), then send it again.
 
-## grader_correct — instructor-directed corrections (#434)
+## Which tool updates the grade
 
-When the instructor finds wrong grades on work that is already graded and not
-resubmitted (`grader_push --regrade` refuses it), use **`grader_correct.py`**. Input is an
-explicit CSV — `user_id`, `new_grade`, optional `comment` (instructor-supplied text). No
-inference, no "all students". The preview prints a user_id-only old → new list (UP / DOWN /
-FIRST / same). `--update` needs the grade_guardian click; overwriting a different existing
-grade needs **`--allow-change`** (up or down). Comments are supersede-safe (re-runs never
-stack), every write is logged to `grading/.grade_corrections.md` (old + new value), and the
-grades are re-read from Canvas and verified. Test Student / inactive enrollments are refused
-(sandbox validation only: `--test-user <id>` allows exactly the course's real Test Student).
-
-## grader_standing — the "your grade" column
-
-**Which tool updates the grades? Ask: does the assignment take a student submission?**
-**Yes** (online upload / text / quiz) → `grader_push` (keyed on submission files).
-**No** (a No-Submission "Your Grade" / standing column) → **`grader_standing`** (roster-keyed
-by user_id, overwrites freely, no regrade gate). Using grader_push on a No-Submission
-column hits the regrade gate and dead-ends — grader_push now detects this and refuses
-with a pointer here, but pick the right tool up front.
-
-For a No-Submission column (often weighted 100%) that you compute from a syllabus
-table and refresh weekly: instructor-computed, grades only, roster-keyed. It
-sidesteps Canvas's auto-zero and the regrade gate. It **computes nothing** — your
-script produces the values (from the gradebook — `grader_fetch_gradebook.py` mirrors
-it locally, de-identified and cached, as that upstream input); the tool sends them,
-a preview by default, with strict
-guards (unmatched/ambiguous key → hard fail; out-of-bounds → abort; big drop →
-abort unless `--allow-swings`).
-
-**Confirming a standing update: use `--yes`, NOT a terminal.** Because standing is
-grades only and instructor-computed (no AI-drafted feedback to review), `--yes` is
-**allowed** here — the safe side of HG-5, unlike grader_push. The right flow: run the
-preview, **show the instructor the `old → new` list**, and when they confirm
-(e.g. they say "yes, update Canvas"), **re-run with `--yes` yourself**. Do **not** tell the
-instructor to open a terminal and type `update canvas` — our audience is non-technical
-faculty; that's a dead end. Their confirmation of the preview *is* the approval;
-`--yes` captures it. (You still never generate the grades yourself and `--yes` them —
-the values come from the instructor's script/CSV.)
-
-```
-grader_standing.py --csv standing.csv --assignment-id <id>                    # dry-run diff
-grader_standing.py --csv standing.csv --assignment-id <id> --update
-grader_standing.py --csv standing.csv --assignment-id <id> --update --yes   # weekly
-```
+Does the assignment take a student submission (a file, text, a quiz)?
+- **Yes:** `grader_push.py`, through the review above.
+- **No**, it's the standing column, which the instructor computes: `grader_standing.py`. Show the
+  old → new list, and run it with `--yes` only after they confirm it. You never make up its
+  values. Read [standing-and-final-letters.md](references/standing-and-final-letters.md) first.
+- **Already graded, and the instructor gives the exact new grade:** `grader_correct.py`.
+  Graded from its Canvas rubric? Then the marks change, not the total: read
+  [canvas-rubric.md](references/canvas-rubric.md) first.
+  **Never for one member of a group that shares a grade:** Canvas gives that grade to the
+  whole group, and the preview lists only the one student. Ask the instructor first, as
+  [canvas-rubric.md](references/canvas-rubric.md) says under "A group member's own grade".
+- **Scored, but stuck in To Do:** no grade tool, and never `--force` or `--regrade`. Read
+  [quiz-stuck-in-to-do.md](references/quiz-stuck-in-to-do.md).
+- **AI-drafted feedback always goes through `grader_push.py`,** final letters included.
 
 ## FERPA during grading — de-identify before the LLM, re-identify by key
 
 - `grader_fetch.py` de-identifies submissions (strips names → opaque keys) before
   anything reaches the LLM. Names live only in the gitignored keymap/master.
-- **A Classic Quiz's answer files** (a file-upload question, or a Canvas file link in
-  an essay answer) are downloaded and de-identified too (#883). Each student's quiz
-  copy lists, under each question, the de-id key of each file to read with it; a file
-  type no format adapter reads, or one Canvas wouldn't give, is named there for the
-  instructor to open in SpeedGrader. A New Quiz's files can't be downloaded.
-- **Grading one student the instructor names (#1017).** They give a Canvas user ID or
-  de-id code; run `deid_lookup.py --user-id <id> --challenge-dir grading/<name>` (or
-  `--code <code>`). It reads the keymap for you and prints only that student's de-id
-  keys and the path of each de-identified copy, so grade those files. **Never ask the
-  instructor for de-id keys**: they never see them. A copy marked `set aside` waits for
-  the instructor's check; don't open it. No copy means they didn't submit, or submitted
-  after the last fetch (fetch again); on a group assignment, the group's work is under
-  the member who submitted it.
 - **Re-identify by KEY, never by sort order.** `grader_reidentify.py` maps
   `key → user_id` via `.keymap.json`, and is duplicate-aware (`user_id → [keys]`) —
   one student legitimately has many keys across submission batches. Positional /
@@ -404,107 +315,6 @@ grader_standing.py --csv standing.csv --assignment-id <id> --update --yes   # we
   `_gradebook_canvas.csv`, `_actual_grades.csv`) carry names. Reading them is fine;
   **echoing a name out of them is not** — report every student as `user_id` or
   `deid_code`. See the constitution's FERPA section (named working files).
-
-## When the guardian blocks a file that isn't student data (#374)
-
-A course that lists a whole directory in `.claude/local_only.txt` can end up
-blocking the instructor-authored files inside it — the rubric, the assignment spec.
-`RUBRIC.md` and `assignment_spec.md` are exempt by default. For anything else:
-
-1. **Don't route around the block** (no `cat`, no copying the file elsewhere).
-2. **Judge by filename and location only — never by reading it.** Safe candidates
-   are instructor-authored design files (README/PROCESS docs, answer keys).
-   Never propose exempting a roster, gradebook, keymap, grade/comment export,
-   per-student feedback, repo/participation data, or a script that handles them.
-3. **Tell the instructor the filename and why it looks safe**, and propose ONE `!`
-   line, e.g. `!grading/.*/PROCESS\.md`. Edit `.claude/local_only.txt` only after
-   they approve.
-4. An exemption lifts course-listed patterns only — it can never un-protect the
-   built-in local-only files. Check `cb_update`'s exemption count afterward.
-
-## Grading a course with no Canvas API (#339 Phase A)
-
-Some courses run on another LMS entirely (Brightspace/D2L) with no API and no
-export — inputs are local-only: the instructor's notes/posts as files, and a
-roster CSV. The Canvas de-id/re-id pipeline above doesn't apply (there's no
-fetch step to hook a rename into), but the re-identify half does, adapted:
-
-- **Declare the course's own local-only files first.** `.claude/local_only.txt`
-  is not Canvas-specific — it's a per-course extension point (#278). A
-  non-Canvas course has different name-bearing files than a Canvas one
-  (a roster CSV, a mixed discussion export, per-student submission `.txt`
-  files) and MUST list them there before any of this applies. An installed
-  hook covering none of your files is worse than no hook.
-- **The roster CSV is the map, read only by `local_feedback_join.py`.** Work
-  from codes: the roster's own id column (a D2L Classlist export's
-  `OrgDefinedId`, not a name) plays the same role Canvas's `user_id` does
-  elsewhere in this skill — draft results keyed by that code, never a name.
-- **`local_feedback_join.py`** joins names back in at output time: first name
-  only by default, "First L." only for students who actually share a first
-  name (computed against the whole roster, so a student's display name is
-  stable run to run). Its own console output, preview and `--apply` alike,
-  never prints a name; the joined text exists only in the file `--output`
-  writes, for the instructor to open themselves.
-- **Splitting the source files is not yet built** (Phase B, #339) — a mixed
-  discussion export with per-student separators, or renaming already-
-  per-student submission files to codes, still needs to happen by hand or
-  by a not-yet-built tool. `local_feedback_join.py` only covers the
-  re-identify side once you already have code-keyed results.
-- **Why `grade_guardian` doesn't need new awareness for this:** its Canvas-
-  write bypass detector requires BOTH an HTTP write verb (`requests.post`,
-  `.put(`, etc.) AND Canvas-specific submission/grade-endpoint context
-  (`posted_grade`, `/assignments/.../submissions`). A purely local script —
-  reads a roster CSV, writes a local file, makes no network calls — never
-  matches either, so it's never mistaken for a hand-written Canvas bypass.
-  The roster/notes files are still protected, generically, by the ordinary
-  local-only path-read block once declared above.
-
-## Final-letter grading — split the write, two sanctioned tools
-
-A "final letter" workflow has two Canvas writes; do NOT hand-write a `fix_push.py`
-(the `grade_guardian` hook blocks it, correctly). Keep your course-specific
-computation (the letter-grade/stretch logic in `calc_final_grades.py`), and route both writes:
-
-1. **The grade** (Course Grade column, grades only) → `grader_standing.py`: emit a
-   `user_id,final_grade` CSV, then `--update --yes` (instructor-computed, grades only).
-2. **The comment** (End Letter, comment-only, preserves the existing grade) →
-   `grader_letter_comments.py` — a `user_id,comment` CSV → comment-only writes, no
-   grade change. `--yes` allowed because these are the **instructor's own** notes.
-
-**AI-drafted per-student feedback is NOT a final-letter comment** — that goes through
-`grader_push` (the HG-5 review gate). `grader_letter_comments` is for instructor-
-authored notes only.
-
-## Known case: an auto-scored quiz stuck in "To Do"
-
-A classic quiz with an essay/file-upload question auto-scores on submission
-(`workflow_state: graded`) but stays in the instructor's To-Do because the manual
-question is `pending_review`. **Do NOT reach for grader_push** — `regrade_gate`
-correctly refuses (it's already graded; this isn't a grade update), and stacking
-`--force`/`--regrade` is the wrong move. If that manual question is worth **0 points**,
-use `grader_quiz_clear_pending.py`: it posts a 0 to the 0-point manual question to
-clear the flag — and it *can't change a grade* because it only ever touches 0-point
-questions. If the pending question is worth points, that's real grading → SpeedGrader.
-
-**A blank attempt (since 2.42.26, #930):** if a Classic Quiz attempt waits on essay or
-file-upload questions worth points that the student left **blank** (no text, no file),
-`--quiz-id <id> --blank-answers-zero --user-id <user_id>` (preview, then `--apply`)
-scores just those blank answers 0, which can't change the grade. It refuses the whole
-attempt if any waiting answer has anything in it, names the question, and leaves that
-to SpeedGrader. Tell the instructor first which students and quiz it will clear.
-
-**New Quizzes (since 2.16.0, #427)** show the same To-Do item differently: the whole
-submission is waiting (`pending_review`), and no API scores one question. The same
-command handles it. When every essay or file-upload question is worth 0, no question
-bank is used, and the quiz's grade displays as points or percentage, it sends each
-waiting student's own score (`entered_score`) to Canvas again, which marks the
-submission graded. Canvas applies the course's **current** late policy to that
-score, so the tool works out the grade first. If the policy changed after the quiz
-was scored, it leaves that student unchanged and says to use SpeedGrader. After
-writing, it checks the grade Canvas returns and reports any change with ⛔. The New
-Quiz's own grading view still shows the 0-point essay as not graded; only the Canvas
-To-Do and gradebook are cleared. A pointed essay, a question bank, or a quiz whose
-grade displays as a letter is refused with the reason, and nothing changes.
 
 ## Quick command map
 
@@ -531,7 +341,7 @@ grade displays as a letter is refused with the reason, and nothing changes.
 | Clear an auto-scored quiz (Classic or New) stuck on a 0-point manual question | `grader_quiz_clear_pending.py --assignment-id <id>` (preview) → `--apply` |
 | Clear a Classic Quiz attempt whose essay answers are all blank | `grader_quiz_clear_pending.py --quiz-id <id> --blank-answers-zero --user-id <uid>` (preview) → `--apply` |
 | Review in SpeedGrader before students see anything | automatic: `grader_push --update` holds first; then `grader_post_policy.py --assignment-id <id> --release --apply` |
-| Join names into code-keyed feedback (no-Canvas-API course) | `local_feedback_join.py --roster <csv> --results <csv> --output <csv> --apply` |
+| Join names into code-keyed feedback (no-Canvas-API course). First list every file with names in `.claude/local_only.txt`; never open the roster yourself | `local_feedback_join.py --roster <csv> --results <csv> --output <csv> --apply` |
 
 Full grading knowledge: [`lib/agents/knowledge/grader_hybrid_architecture.md`](../../lib/agents/knowledge/grader_hybrid_architecture.md)
 and [`lib/agents/knowledge/toolkit_reuse_knowledge.md`](../../lib/agents/knowledge/toolkit_reuse_knowledge.md).

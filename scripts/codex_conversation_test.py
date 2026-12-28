@@ -290,6 +290,8 @@ def talk(name: str, copy: Path, out: Path, turns: list[str] | None = None, tool=
     row["changes_blocked"] = _blocked(copy)
     row["skills_opened"] = sorted({m for c in opened for m in re.findall(r"skills/([\w-]+)/SKILL\.md", c)
                                    if (copy / ".claude" / "skills" / m / "SKILL.md").is_file()})
+    row["references_opened"] = sorted({m for c in opened for m in re.findall(r"skills/([\w-]+/references/[\w-]+\.md)", c)
+                                       if (copy / ".claude" / "skills" / m).is_file()})
     return row
 
 

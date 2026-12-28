@@ -60,6 +60,7 @@ def take_out(copy: Path, skill: str) -> None:
         text = "".join(ln for ln in rules.read_text(encoding="utf-8").splitlines(True)
                        if not ln.startswith(f"| `{skill}` |"))
         text = re.sub(rf"Load `{skill}`: it (\w)", r"The agent \1", text)
+        text = text.replace(f" Detail: `{skill}`.", "")
         if f"`{skill}`" in text:
             raise ValueError(f"AGENTS.md still names {skill}: teach take_out() that sentence")
         rules.write_text(text, encoding="utf-8")
