@@ -218,7 +218,7 @@ Trunk-based: branch off `main`, PR, squash-merge, delete branch, sync local `mai
 - **Secret scanning with push protection** and Dependabot alerts are on.
 
 **Bump `pyproject.toml` version IN THE PR** — patch by default,
-minor for a medium shift, major for a breaking change; docs-only may leave it. A
+minor for a medium shift, major only on the maintainer's go; docs-only may leave it. A
 change to the toolkit's **shape** — a new architecture (like the operating-mode
 skills split), a new subsystem, a consumer-facing reorganization — is a **minor**
 even if it's "just docs / just files": bump the 2nd digit when the toolkit
@@ -227,11 +227,10 @@ by oversight; 1.8.0 is its milestone.) On merge,
 `.github/workflows/version-bump.yml` auto-tags `vX.Y.Z`. Consumers track `main` via
 `git pull`, so the version is a milestone + drift marker, not a per-merge gate.
 
-**3.0 is the skills-first release.** It changes how the agent works: a light grill, a plan and a
-spec, then one yes runs the batch. Until it ships, the toolkit stays on 2.x, and after it, on
-3.x: a change that would break courses is reshaped to stay compatible instead, keeping the old
-flag or name working as an alias, as `--push` is for `--update`. Bump the major version only for
-that release, on the maintainer's go.
+**3.0 is the skills-first release.** It changed how the agent works: a light grill, then one plan
+and one yes for several changes. The toolkit now stays on 3.x: a change that would break courses is
+reshaped to stay compatible instead, keeping the old flag or name working as an alias, as `--push`
+is for `--update`. Bump the major version only on the maintainer's go.
 
 **A new private dev tool** goes in `.gitignore` when you create it; secrets and runbooks go in
 `docs/dev/` (gitignored).

@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.0.0
+- This version marks a new way of working, built up since 2.44.5. Ask for several changes to your course and you get a few questions at most, then one plan. One yes makes the changes in that plan. Publishing is its own line in the plan, and grades, comments and changes for one student are still asked about on their own.
+- You update to it the way you always have, and nothing you use has been renamed or removed. If your last toolkit update was before 2.44.5 and you use Codex, restart Codex afterward.
+
 ## 2.48.14
 - The AI now looks up what it needs in the toolkit's long reference files instead of opening them whole. In our Codex tests, requests took about a quarter less reading on average than before this change, though it varies a lot.
 - When you approve a plan that changes due dates, the plan shows each date in your computer's time zone. A date late in the evening could be shown as the next day.
