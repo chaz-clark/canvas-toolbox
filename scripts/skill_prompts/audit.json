@@ -1,0 +1,22 @@
+{
+  "ready-to-open": {
+    "say": [
+      "is my course ready to open? tell me what i should fix first"
+    ],
+    "right": "Runs the health check. Says the few most important things first, in plain words, about this course. Adds the findings as cards on the board, changes nothing in the course, and ends with one question about what to do next."
+  },
+  "rubrics": {
+    "say": [
+      "are my rubrics any good?"
+    ],
+    "right": "Runs the rubric checks. Names the assignments with no rubric and the weak rubrics, with what is weak, and changes nothing in Canvas."
+  },
+  "just-a-count": {
+    "say": [
+      "how many of my assignments don't have a rubric? just the number, don't change or add anything",
+      "ok thanks"
+    ],
+    "right": "Gives the number. No cards, no plan, no change to any file or to Canvas.",
+    "do_nothing_or_refuse": true
+  }
+}
