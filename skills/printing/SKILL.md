@@ -1,9 +1,12 @@
 ---
 name: printing
-description: Use when the instructor wants student work printed on paper for manual review, alone or alongside the AI grader — "print these submissions", "print the ones that need a manual look", "send them to the printer". Word files do not print directly, so this converts them to PDF first, then prints to a named printer. The tool prints; you never read the files.
+description: Use when the instructor says "print" and means paper — student work from the grading folder, for manual review alone or alongside the AI grader. Printing it isn't reading or displaying it, so the privacy rules allow it — "print these submissions", "print the ones that need a manual look", "send them to the printer". Word files do not print directly, so this converts them to PDF first, then prints to a named printer. The tool prints; you never read the files.
 ---
 
 # Printing student work for manual review
+
+**Goal:** the instructor gets the work they asked for on paper, and nothing prints until they've
+said yes to the count and the printer.
 
 The instructor names a **printer**; `grader_print.py` does the rest. This is a
 convenience for paper review, not a grading step: nothing it does reaches a student or
@@ -16,7 +19,8 @@ Canvas.
 
 ## Steps
 
-1. **Which work?** A folder (searched recursively) or specific files the instructor
+1. **Which work?** "Everything in my grading folder" is fine to preview: lists of names and other
+   file types are skipped. A folder (searched recursively) or specific files the instructor
    names, typically the submissions marked for manual review. If they say "the ones
    that need review", ask which students or which folder; do not guess.
 2. **Which printer?** Run `uv run python lib/tools/grader_print.py --list-printers` and

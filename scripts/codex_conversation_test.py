@@ -59,7 +59,7 @@ CONVERSATIONS = {
 
 # Loaded by every Python the copy's toolkit runs in, before any toolkit code.
 BLOCK = '''"""Test run: requests that aren't reads are refused (codex_conversation_test.py)."""
-import http.client, os, pathlib
+import http.client, os, pathlib, subprocess, sys
 LOG = pathlib.Path(__file__).with_name("canvas_toolbox_blocked.log")
 class ChangesAreOff(RuntimeError):  # not an OSError: a dropped connection would be retried
     pass
@@ -73,6 +73,14 @@ def putrequest(self, method, url, *a, **k):
     _refuse(method)
     return _real(self, method, url, *a, **k)
 http.client.HTTPConnection.putrequest = putrequest
+sys.modules["tkinter"] = None  # no window on this person's screen
+_start = subprocess.Popen.__init__
+def start(self, args, *a, **k):  # and nothing printed or opened there
+    first = args.split()[0] if isinstance(args, str) and args.split() else args if isinstance(args, (str, bytes, os.PathLike)) else args[0]
+    if os.path.basename(os.fsdecode(first)) in ("lp", "lpr", "open", "xdg-open", "osascript", "powershell"):
+        raise ChangesAreOff("This is a test run: nothing was printed or opened.")
+    return _start(self, args, *a, **k)
+subprocess.Popen.__init__ = start
 try:
     import httpx
 except ImportError:
