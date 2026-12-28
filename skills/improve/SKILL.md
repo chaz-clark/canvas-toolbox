@@ -5,6 +5,9 @@ description: Use to log, prioritize, move, or review COURSE IMPROVEMENTS — the
 
 # Improve — the course continuous-improvement board
 
+**Goal:** nothing worth fixing in the course is forgotten, and the instructor can always see
+what's next.
+
 Every course accumulates "should fix / should try" items — from audits, from teaching
 a term, from the instructor noticing something. Left in chat or one-off letters, they're
 lost by the next session. This skill keeps them in **one local, git-tracked kanban
