@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.48.13
+- Ask for peer reviews and the AI first works out whether you need a weekly schedule, a one-time pairing, or Canvas's own setting. It also tells you when "2 reviews each" isn't possible within your groups.
+- A weekly schedule is never switched on before you've seen how many reviews it would create, even if you say to skip the testing.
+
 ## 2.48.12
 - When financial aid asks who stopped participating, the AI first checks that you're in the course your students are in, and asks for the date the aid office gave you.
 

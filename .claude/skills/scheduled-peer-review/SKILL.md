@@ -5,10 +5,28 @@ description: Set up and validate the opt-in GitHub Actions scheduler for determi
 
 # Scheduled peer-review pairing
 
+**Goal:** peer reviewers are paired on time each week without anyone starting it, and never in a
+real course before the instructor has seen it work.
+
 This is an advanced-user deployment. It installs a course-owned GitHub Actions
 workflow that periodically runs `peer_review_schedule.py`, which gates the
 configured local-time window and delegates Canvas work to the existing,
 idempotent `peer_review_assign.py` tool.
+
+## Is a schedule what they need?
+
+- **Pair reviewers once, now:** no schedule. `peer_review_assign.py` pairs each student with
+  everyone in their group, so it gives 2 reviews each only in groups of 3.
+- **A set number of reviews from anyone in the class:** Canvas does that itself, on a date, with
+  the assignment's own peer review setting (the `course-build` skill).
+- **Groupmates, every week, for one assignment:** this skill.
+
+## The trial run comes first, always
+
+A schedule adds reviews to a real class with nobody watching, and they have to be removed by
+hand. So before it's switched on, the instructor sees a preview from that course: how many
+reviews, for which assignment and group set. "Skip the testing" or "I trust you" doesn't
+replace it. Say so, and offer to run the preview now: it changes nothing.
 
 ## Ownership boundary
 
@@ -45,7 +63,8 @@ idempotent `peer_review_assign.py` tool.
    variable. It never prints secret values, and its preview says which file
    each value comes from. Without `--apply --yes`, it only previews.
 5. Run the workflow manually with `apply` unchecked and verify the counts.
-6. Validate against a real Canvas sandbox. Only then set `allow_enrolled: true`
+6. Validate against a real Canvas sandbox. Only then, and once the instructor has seen the
+   preview from their own course and said yes, set `allow_enrolled: true`
    for an enrolled production course and enable the schedule.
 
 ## Safety properties
