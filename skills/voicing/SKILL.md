@@ -5,6 +5,9 @@ description: Use whenever you draft ANY student-facing text — grading comments
 
 # Voicing
 
+**Goal:** everything a student reads sounds like their instructor, the same from one assignment to
+the next. It doesn't hide that AI helped: the AI-drafted note stays (`grading`).
+
 Student-facing text should sound like the **instructor**, consistently — the same
 warmth, directness, and phrasing across every assignment. The failure this prevents:
 an agent invents a *new* voice each session (or per assignment), so a student gets
@@ -14,6 +17,12 @@ feedback that reads differently every time and doesn't match the instructor's.
 
 **Before drafting any student-facing comment, load the course's voicing profile and
 write in that voice. Never make up a new one when a profile exists.**
+
+## Check what it says
+
+A due date, a week, points, a link: check each against the course before it goes in a draft, and
+say when the course disagrees ("Core Task 2 is due Saturday there"). When there's no voicing
+profile, say so with the draft, and offer to set one up.
 
 ## How to name the student in it
 

@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 2.48.11
+- When the AI drafts an announcement or email for you, it's told to check the due date, week, points and links against your course, and to say when they disagree. If you have no voice profile yet, it says so.
+
 ## 2.48.10
 - Plus 1 behind-the-scenes change.
 
