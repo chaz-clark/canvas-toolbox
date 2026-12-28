@@ -62,6 +62,19 @@ the instructor whether to update, once their work is done.
 
 ---
 
+## Moving to 3.0
+
+A normal toolkit update; no tool, flag or skill was renamed or removed since 2.44.9. What feels
+different: ask for several changes at once and the AI asks a few questions, shows one plan, and
+makes the changes in it after one yes.
+
+- **Your course's own section of `AGENTS.md`** is kept in a nested folder. In a flat one it waits in
+  `AGENTS.merge.md` for the AI to put back, as in any update that changes the rules (above).
+- **Coming from 2.44.4 or earlier and using Codex:** restart Codex after the update.
+- **A plan you previewed before 2.44.9** needs one more preview before it runs.
+
+---
+
 ## Moving between layouts
 
 Optional; both layouts keep working. Each tool previews first and changes
@@ -90,7 +103,7 @@ unless given `--apply`).
 
 ## Moving to the new folder names (2.38)
 
-Optional; the old names keep working through 2.x. A course folder made
+Optional; the old names keep working. A course folder made
 before 2.38 has `course/`, `course_src/`, `course_ref/` and
 `blueprint_course/`. The new names say what each folder is for:
 
