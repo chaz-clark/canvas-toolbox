@@ -417,7 +417,7 @@ disables the chain even when `--no-chain` is not set.
 
 ### Prerequisites
 - `CANVAS_COURSE_ID` in `.env`; the token and Canvas address in the token file (`~/.canvas/config`, entered with `cb_enter_token.py --popup`, never in chat).
-- Course pulled locally: `uv run python lib/tools/canvas_sync.py --pull`.
+- Course pulled locally: `uv run python lib/tools/canvas_refresh.py`.
 - Submissions staged at `grading/<assignment>/submissions_raw/` (or wherever the config points).
 - Per-instructor voice file at `agents/knowledge/student_feedback_voice_<instructor>.md` (or a stub if first cohort).
 - Calibration time budget: 30–60 min for Path C (rubric build); 5–10 min per submission during the calibration cohort.

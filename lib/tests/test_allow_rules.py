@@ -82,6 +82,8 @@ _KNOWN_HELPERS = {
     "grader_push": {"_env_canvas", "classify_submission_state", "validate_grade_for_grading_type",
                     # the disclosure tag strings, read to leave tagged comments out (#591)
                     "DISCLOSURE_TAGS", "DEPRECATED_DISCLOSURE_TAGS"},
+    # reads the course folder only (#1097)
+    "canvas_sync": {"unbuilt_text"},
     "blueprint_orphan_pages": {"get_page_revision_hashes", "_hash", "get_page_with_body"},
 }
 _IMPORT = re.compile(r"^[ \t]*from[ \t]+(\w+)[ \t]+import[ \t]+(?:\(([^)]*)\)|([\w \t,]+))"

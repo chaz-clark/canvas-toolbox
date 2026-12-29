@@ -56,7 +56,7 @@ def test_the_update_writes_the_rules_once_and_rewrites_an_edit(tmp_path, monkeyp
     assert al.ensure_codex_asks(root, apply=False) == "would be added"
     assert not (root / al.CODEX_ASKS).exists()
     assert al.ensure_codex_asks(root, apply=True) == "added"
-    assert (root / al.CODEX_ASKS).read_text() == al.codex_ask_rules(WRITERS)
+    assert (root / al.CODEX_ASKS).read_text().startswith(al.codex_ask_rules(WRITERS))
     assert al.ensure_codex_asks(root, apply=True) == "present"
     (root / al.CODEX_ASKS).write_text("edited\n")
     assert al.ensure_codex_asks(root, apply=True) == "updated"

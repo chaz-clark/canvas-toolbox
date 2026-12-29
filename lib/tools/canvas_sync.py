@@ -2122,6 +2122,18 @@ def _refresh_stop(what: str, status: int, why: Optional[dict] = None) -> NoRetur
     sys.exit(2)
 
 
+def _canvas_has_home_page() -> bool:
+    """Whether Canvas has a home page now; stops the refresh when Canvas can't say (#1097)."""
+    try:
+        status = _http("GET", f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}/front_page",
+                       headers=_headers(), timeout=20).status_code
+    except _cr.requests.RequestException:
+        status = 0
+    if status not in (200, 404):
+        _refresh_stop("the home page", status)
+    return status == 200
+
+
 def cmd_init(discard_local: bool = False) -> None:
     """Pull the full course down into course/ folder. `discard_local`: the instructor
     said Canvas's version wins for files with local changes not yet in Canvas (#921)."""
@@ -2132,16 +2144,16 @@ def cmd_init(discard_local: bool = False) -> None:
     # Warn if there are unsaved local changes — pull will overwrite them
     index_check = _load_index()
     _unsaved = []
-    for fp, meta in index_check.get("files", {}).items():
-        p = Path(fp)
-        if p.exists() and _file_hash(p) != meta.get("hash"):
-            _unsaved.append(fp)
-    for key in ("homepage", "syllabus"):
-        m = index_check.get(key)
-        if m:
-            p = Path(m["filepath"])
-            if p.exists() and _file_hash(p) != m.get("hash"):
-                _unsaved.append(m["filepath"])
+    _pending = pending_changes(index_check)
+    for fp, meta in _pending["changed"]:
+        # Only its content file differs, for a New Quiz (#1097).
+        side = _file_hash(Path(fp)) == meta.get("hash") and not meta.get("publish")
+        _unsaved.append(meta["settings_path"] if side else fp)
+    # The home page and the syllabus. A home page built here is kept while Canvas has none
+    # (#912), so it's only in the way once Canvas has one (#1097).
+    _unsaved += [fp for label, fp in _pending["special"] if label == "Syllabus" or (
+        label == "Homepage" and (index_check.get("homepage") or _canvas_has_home_page()))]
+    _unsaved += unbuilt_text(index_check)
     # The course settings: late policy, dates, grading scheme not yet sent (#949).
     _course_file = COURSE_DIR / "_course.json"
     try:
@@ -5215,6 +5227,25 @@ def cmd_upload(target: str, folder: str = "course_assets") -> None:
 # Build: course_src/*.md → course/*.html
 # ---------------------------------------------------------------------------
 
+def unbuilt_text(index: dict) -> list[str]:
+    """The pages' course text (Markdown) edited since the last build or refresh: work no
+    update has sent, which a refresh would replace (#1097)."""
+    edited = []
+    for fp, meta in index.get("files", {}).items():
+        md = meta.get("markdown_path") if meta.get("type") == "Page" else None
+        if not md or not Path(md).is_file():
+            continue
+        text = Path(md).read_text(encoding="utf-8")
+        if meta.get("markdown_hash"):
+            same = meta["markdown_hash"] == _md_body_hash(text)
+        else:  # an older record: compare with the page, as the build does
+            same = not Path(fp).is_file() or _md_body(text) == _md_body(
+                _html_to_md(Path(fp).read_text(encoding="utf-8")))
+        if not same:
+            edited.append(md)
+    return edited
+
+
 def cmd_build() -> None:
     """Convert course_src markdown files to Canvas-ready HTML in course/.
 
@@ -5357,8 +5388,8 @@ def cmd_pull(target: str):
             return
 
     if not matches:
-        print(f"No tracked file matching: {target}")
-        return
+        print(f"No tracked file matching: {target}. Nothing was refreshed.")
+        sys.exit(2)
 
     cards = None  # each item's Assign-to cards, read once when needed (#894)
     for filepath_str, meta in matches.items():

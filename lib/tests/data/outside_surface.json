@@ -1034,6 +1034,23 @@
      "id": "canvas-quiz-questions",
      "skill": "course-build"
     },
+    "canvas-refresh": {
+     "approval": "none",
+     "command": "lib/tools/canvas_refresh.py",
+     "data_class": "course_content",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "canvas-refresh",
+     "skill": "course-build"
+    },
     "canvas-shell-create": {
      "approval": "always",
      "canvas_route": "direct",
@@ -3137,8 +3154,11 @@
     "--assignment-id",
     "--course-id",
     "--decline",
+    "--decline-all",
+    "--forget-all",
     "--hook",
     "--remember",
+    "--remember-all",
     "--status",
     "--version"
    ]
@@ -3344,6 +3364,19 @@
     "--title",
     "--update",
     "--version"
+   ]
+  },
+  "canvas_refresh.py": {
+   "exit_codes": [
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--quiet",
+    "--status",
+    "--version",
+    "file"
    ]
   },
   "canvas_shell_create.py": {

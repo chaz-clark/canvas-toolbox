@@ -9,7 +9,7 @@ description: Single-course Canvas sync (pull/push/build)
 **Common operations:**
 ```bash
 # Pull course content from Canvas
-uv run python lib/tools/canvas_sync.py --pull
+uv run python lib/tools/canvas_refresh.py
 
 # Check what would be pushed (dry-run)
 uv run python lib/tools/canvas_sync.py --update
@@ -18,7 +18,7 @@ uv run python lib/tools/canvas_sync.py --update
 uv run python lib/tools/canvas_sync.py --update --apply
 
 # Full workflow: pull → edit → push
-uv run python lib/tools/canvas_sync.py --pull
+uv run python lib/tools/canvas_refresh.py
 # ... edit files in course/ ...
 uv run python lib/tools/canvas_sync.py --update --apply
 ```

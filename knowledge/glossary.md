@@ -66,7 +66,7 @@ One dated zip of a course at a moment: Canvas's own export of the course plus th
 _Avoid_: Backup, archive, export (for the zip)
 
 **Refresh from Canvas**:
-Bringing the mirror up to date with what is in Canvas now. The tools' flag for it is `--pull`.
+Bringing the mirror up to date with what is in Canvas now, with `canvas_refresh.py`, which only reads Canvas. The older flag for it is `--pull`.
 _Avoid_: Pull (in prose), download, fetch
 
 **Update Canvas**:
@@ -557,7 +557,7 @@ What a toolkit update shows when an agent package can now do more (a new tool th
 _Avoid_: Capability consent (the old approval step), permission, opt-in
 
 **Allow rules**:
-Entries in a course folder's `.claude/settings.json` (and, for Codex, `.codex/rules/canvas-toolbox.rules`) that let toolkit tools which never change Canvas run without a permission prompt. Learned one tool at a time: after the instructor has allowed a tool a few times in a course, the agent asks once whether this course should remember it. Added only on the instructor's yes; never for a tool that changes Canvas (those get ask rules instead, except in Codex while automatic mode is on), for the update itself, or for a tool that writes into another course folder.
+Entries in a course folder's `.claude/settings.json` (and, for Codex, `.codex/rules/canvas-toolbox-checks.rules`) that let toolkit tools which never change Canvas run without a permission prompt. After the instructor has allowed three such runs in a course, the agent asks once whether all of them may run there without asking; a toolkit update then covers new ones too. Added only on the instructor's yes, and removed when they take it back; never for a tool that changes Canvas (those get ask rules instead, except in Codex while automatic mode is on), for the update itself, for printing, or for a tool that writes into another course folder.
 _Avoid_: Whitelist, auto-approve
 
 **Course glossary**:

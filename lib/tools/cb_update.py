@@ -931,7 +931,8 @@ def main() -> int:
               f"with `uv run --project {toolkit_subdir} python {toolkit_subdir}/lib/tools/"
               "cb_update.py`.")
     else:
-        from allow_learning import run_prefix  # #736: --project where the folder needs it
+        from allow_learning import keep_all_current, run_prefix  # #736: --project where needed
+        keep_all_current(course_root, toolkit_subdir, course_root / toolkit_subdir, args.apply)
         rules_status, rules_n = ensure_allow_rules(
             course_root, course_root / toolkit_subdir,
             run_prefix(course_root, toolkit_subdir), args.apply, args.allow_rules)

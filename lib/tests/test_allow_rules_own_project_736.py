@@ -43,9 +43,9 @@ def test_a_flat_folder_keeps_the_short_form_even_with_its_own_project(tmp_path):
 
 @pytest.mark.parametrize("prefix", [LONG, SHORT, "uv run python lib/tools/"])
 def test_the_offer_gives_a_command_in_the_folders_own_form(prefix):
-    text = al.offer_text("grader_fetch.py", prefix)
-    assert f"`{prefix}allow_learning.py --remember grader_fetch.py`" in text
-    assert f"`{prefix}allow_learning.py --decline grader_fetch.py`" in text
+    text = al.offer_text(prefix)
+    assert f"`{prefix}allow_learning.py --remember-all`" in text
+    assert f"`{prefix}allow_learning.py --decline-all`" in text
 
 
 def test_remember_writes_the_project_form_rule_for_that_tool_only(tmp_path):
@@ -66,7 +66,7 @@ def test_runs_in_either_form_are_counted(tmp_path, prefix):
         al.on_asked(cmd, root, ROOT)
         assert al.on_command(cmd, root, prefix, ROOT) is None
     al.on_asked(cmd, root, ROOT)
-    assert "--remember grader_fetch.py" in al.on_command(cmd, root, prefix, ROOT)
+    assert "--remember-all" in al.on_command(cmd, root, prefix, ROOT)
 
 
 def test_the_update_recommends_rules_in_the_folders_own_form(tmp_path):

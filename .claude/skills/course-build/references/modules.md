@@ -16,7 +16,7 @@
   settings, reads it back, and says Done / Not done / Unsure / Not tried. It isn't
   tried when another module has that title or would get the same folder name, or when
   the module was renamed in Canvas since the last refresh (`--overwrite` on the
-  instructor's say-so). Afterwards refresh the course (`canvas_sync.py --pull`): the
+  instructor's say-so). Afterwards refresh the course (`canvas_refresh.py`): the
   refresh moves the module's folders in the Canvas copy and the course text to the
   name the new title gives, files and all, as it does for a module renamed in Canvas.
   Then run `course_quality_check.py`. A prerequisite in another module's file may
