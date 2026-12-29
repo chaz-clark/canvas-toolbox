@@ -27,6 +27,8 @@ $Repo = "chaz-clark/canvas-toolbox"
 # The override is for tests.
 $RepoUrl = if ($env:CANVAS_TOOLBOX_INSTALL_FROM) { $env:CANVAS_TOOLBOX_INSTALL_FROM } else { "https://github.com/$Repo.git" }
 $CloneDir = if ($env:CLONE_DIR) { $env:CLONE_DIR } else { "canvas-toolbox" }
+# The course's number or link: Set-Item env:CB_COURSE 12345; irm ... | iex
+$courseFlags = @(if ($env:CB_COURSE) { "--course", $env:CB_COURSE })
 $DryRun = $env:CANVAS_TOOLBOX_INSTALL_DRY_RUN -eq "1"
 
 function Info($msg)  { Write-Host $msg -ForegroundColor Green }
@@ -141,14 +143,14 @@ Ensure-Uv
 Clone-Repo
 
 if ($DryRun) {
-    Info "[dry-run] would run $CloneDir\bin\cb-init.cmd (cb_init.py) --yes --grading"
+    Info "[dry-run] would run $CloneDir\bin\cb-init.cmd (cb_init.py) --yes --grading --popup $courseFlags"
 } else {
     # So that typing "setup" means something here if this is interrupted (#1111).
     $starter = Join-Path $CloneDir "starter\my-canvas-course\AGENTS.md"
     if (-not (Test-Path AGENTS.md) -and (Test-Path $starter)) { Copy-Item $starter AGENTS.md }
     # What setup tells the agent to run when it stops to ask something.
     $env:CB_SETUP_COMMAND = "powershell -NoProfile -ExecutionPolicy Bypass -Command `"irm https://raw.githubusercontent.com/$Repo/main/scripts/install.ps1 | iex`""
-    $null | & (Join-Path (Resolve-Path $CloneDir) "bin\cb-init.cmd") --yes --grading
+    $null | & (Join-Path (Resolve-Path $CloneDir) "bin\cb-init.cmd") --yes --grading --popup @courseFlags
     if ($LASTEXITCODE -ne 0) {
         # Not a failure: setup stops to have the agent ask for the course and the token.
         Info ""

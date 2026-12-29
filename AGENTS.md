@@ -6,6 +6,10 @@ author: chaz-clark
 license: MIT
 ---
 
+<!-- canvas-toolbox:toolkit-only (for a copy of the toolkit itself; a course folder's copy leaves this out) -->
+> **Here because an instructor typed `setup` and this repo's address?** This repo doesn't go straight into their folder. Go back to the folder they opened and follow [`starter/my-canvas-course/AGENTS.md`](starter/my-canvas-course/AGENTS.md): one command there does all of it.
+<!-- /canvas-toolbox:toolkit-only -->
+
 # Canvas Toolbox
 
 A toolkit for running Canvas courses from a course folder: refresh a course from Canvas, edit it, check its design, and update Canvas with what the instructor approved.
@@ -105,7 +109,7 @@ To see who a code is, the instructor looks on their own screen: run `deid_master
 - **"Can't be done" → offer to request it.** No tool fits, Canvas can't do it, a tool refuses a case it wasn't built for, or something fails or looks wrong: say so, and ask in that message whether to report it (`cb_report_bug.py`, titled `bug:` or `enhancement:`). Never improvise around it, and never report without a yes. A safeguard doing its job, or a wrong input, isn't one.
 - **A security problem** (names exposed, a token exposed, a privacy safeguard bypassed) goes by private email, [`SECURITY.md`](.github/SECURITY.md), never `cb_report_bug.py`.
 - **Questions about the toolkit** (an update, packages, allow rules, settings, pings) wait until the instructor's own work is done, then go one at a time, in the words the tool gives. Run only what it names for their answer. No answer means no. When they want the checks to ask again: `allow_learning.py --forget-all`.
-- **They type `setup`:** run `uv run python lib/tools/cb_init.py --yes --grading`. It finishes a setup that stopped, and is safe on a finished one.
+- **They type `setup`:** run `uv run python lib/tools/cb_init.py --yes --grading --popup`. It finishes a setup that stopped, and is safe on a finished one.
 - **After an update,** tell the instructor in plain words what its "What's new" list says, and any new tool that changes Canvas ("NEW — <package>").
 
 ## Skills

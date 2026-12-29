@@ -13,7 +13,7 @@ counted, not listed. The full record is CHANGELOG.md.
 -->
 
 ## 3.2.1
-- Setting up a new course needs no download: open an empty folder, and give your AI assistant the word `setup` and the toolkit's web address (README, Step 3).
+- Setting up a new course is one line and one window. Open an empty folder and give your AI assistant `setup`, the toolkit's web address and your course's number (README, Step 3). A small window asks for your Canvas token, and setup carries on by itself.
 
 ## 3.2.0
 - Setting up a new course is one word. Download the starter folder, open it in VS Code with your AI assistant, and type `setup`. It installs everything, Git included, asks which course it's for, brings the course in and gets it ready to grade. If it's interrupted, type `setup` again. Course folders you already have don't change.

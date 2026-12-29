@@ -15,7 +15,8 @@ there.
       minutes for them. The token they paste there is read by this script only:
       never printed, never put on a command line. It is checked with Canvas and,
       only if it works, saved to the token file (owner-only; every other line
-      kept). No popup available: it says so, and --open is the fallback.
+      kept). With no --base-url and none saved, a first window asks for the Canvas
+      address. No popup available: it says so, and --open is the fallback.
 
   uv run python lib/tools/cb_enter_token.py --open [--base-url https://school.instructure.com]
       Makes ~/.canvas/config if needed (an empty CANVAS_API_TOKEN line; anything
@@ -41,6 +42,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _env_loader import GLOBAL_CONFIG, GLOBAL_KEYS, force_utf8_console, global_config_problems  # noqa: E402
@@ -169,14 +171,21 @@ $b = New-Object Windows.Forms.Button -Property @{Text='Save'; Left=356; Top=84; 
 $f.Controls.AddRange(@($l, $t, $b)); $f.AcceptButton = $b
 if ($f.ShowDialog() -eq 'OK') { [Console]::Out.Write($t.Text) } else { exit 3 }
 """.replace("DIALOG_TEXT", _DIALOG_TEXT)
+# The Canvas address, asked the same way on a computer that doesn't have it yet (#1111).
+_ADDRESS_TEXT = ("Your Canvas address, as it shows in your browser "
+                 "(for example https://school.instructure.com). Next you'll paste your token.")
+_MAC_ADDRESS = (_MAC.replace(_DIALOG_TEXT, _ADDRESS_TEXT).replace('default answer ""', 'default answer "https://"')
+                .replace("with hidden answer ", "").replace("Canvas token", "Canvas address").replace('"Save"', '"Next"'))
+_WINDOWS_ADDRESS = (_WINDOWS.replace(_DIALOG_TEXT, _ADDRESS_TEXT.replace("'", "''"))
+                    .replace("UseSystemPasswordChar=$true", "Text='https://'")
+                    .replace("Canvas token", "Canvas address").replace("Text='Save'", "Text='Next'"))
 # Exit codes that mean "the instructor cancelled" rather than "the window couldn't open".
 _CANCEL = {"darwin": 1, "win32": 3, "zenity": 1, "kdialog": 1}
 
 
-def ask_in_popup() -> tuple[str | None, str]:
-    """(token, status). status is "ok", "cancelled" (closed, timed out or left empty),
-    "failed" (the window couldn't open) or "none" (no token popup on this computer).
-    The token is read from the window's own output, never printed."""
+def _ask(mac: str, windows: str, linux: dict[str, list[str]]) -> tuple[str | None, str]:
+    """(what they typed, status). status is "ok", "cancelled" (closed, timed out or left
+    empty), "failed" (the window couldn't open) or "none" (no popup on this computer)."""
     def run(cmd, cancel_code):
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=660)
@@ -193,15 +202,34 @@ def ask_in_popup() -> tuple[str | None, str]:
 
     if sys.platform == "darwin":
         # `activate` brings the window to the front, so it can't open hidden behind others.
-        return run(["osascript", "-e", "activate", "-e", _MAC], _CANCEL["darwin"])
+        return run(["osascript", "-e", "activate", "-e", mac], _CANCEL["darwin"])
     if sys.platform == "win32":
-        return run(["powershell", "-NoProfile", "-STA", "-Command", _WINDOWS], _CANCEL["win32"])
-    if shutil.which("zenity"):
-        return run(["zenity", "--password", "--title=Canvas token"], _CANCEL["zenity"])
-    if shutil.which("kdialog"):
-        return run(["kdialog", "--password", _DIALOG_TEXT, "--title", "Canvas token"],
-                   _CANCEL["kdialog"])
+        return run(["powershell", "-NoProfile", "-STA", "-Command", windows], _CANCEL["win32"])
+    for name, args in linux.items():
+        if shutil.which(name):
+            return run([name, *args], _CANCEL[name])
     return None, "none"
+
+
+def ask_in_popup() -> tuple[str | None, str]:
+    """(token, status), as `_ask`. The token is read from the window's own output, never printed."""
+    return _ask(_MAC, _WINDOWS, {"zenity": ["--password", "--title=Canvas token"],
+                                 "kdialog": ["--password", _DIALOG_TEXT, "--title", "Canvas token"]})
+
+
+def ask_address_in_popup() -> tuple[str | None, str]:
+    return _ask(_MAC_ADDRESS, _WINDOWS_ADDRESS, {
+        "zenity": ["--entry", "--title=Canvas address", f"--text={_ADDRESS_TEXT}", "--entry-text=https://"],
+        "kdialog": ["--inputbox", _ADDRESS_TEXT, "https://", "--title", "Canvas address"]})
+
+
+def canvas_address(text: str) -> str:
+    """The address from anything copied out of the browser (a course's link too), or ""."""
+    text = text.strip()
+    u = urlparse(text if "://" in text else "https://" + text)
+    host = u.hostname or ""
+    ok = u.scheme in ("http", "https") and "." in host and not re.search(r"[^\w.-]", host)
+    return f"{u.scheme}://{u.netloc.rpartition('@')[2]}" if ok else ""
 
 
 def save_token(path: Path, token: str, base_url: str | None) -> bool:
@@ -224,6 +252,8 @@ def cmd_popup(base_url: str | None) -> int:
               "changed. Ask the instructor which is right; to change it, use --open.")
         return 1
     base = given or saved
+    if not base:
+        base = canvas_address(ask_address_in_popup()[0] or "")
     if not base:
         print("The Canvas address is needed first. Ask the instructor for it (it isn't "
               "secret) and run cb_enter_token.py --popup --base-url <address>.")

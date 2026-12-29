@@ -104,6 +104,7 @@ import contextlib
 import json
 import os
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -666,8 +667,52 @@ def ensure_env_ignored(env_path: Path) -> str:
     return "added"
 
 
+def parse_course(text: str) -> tuple[str, str]:
+    """(course number, Canvas address) from a course's number or its link. #1111"""
+    text = text.strip()
+    if re.fullmatch(r"\d+", text):
+        return text, ""
+    m = re.search(r"/courses/(\d+)", text)
+    if not m:
+        raise argparse.ArgumentTypeError(
+            "give the course's number, or its link (https://school.instructure.com/courses/12345)")
+    from cb_enter_token import canvas_address
+    return m.group(1), canvas_address(text)
+
+
+def set_course(env_path: Path, course: str) -> bool:
+    """Say in this folder's .env which course it's for. False when it's another one's."""
+    now = read_env_file(env_path).get("CANVAS_COURSE_ID", "")
+    if now and now != course:
+        print(f"  ✗ This folder is already for course {now}, not {course}. One folder holds one course.")
+        print("    AGENT: ask the instructor which is right. For the new course, set up in a new, empty folder.")
+        return False
+    if not now:
+        text = env_path.read_text(encoding="utf-8")
+        line = re.compile(r"^CANVAS_COURSE_ID=.*$", re.M)
+        text = (line.sub(f"CANVAS_COURSE_ID={course}", text, count=1) if line.search(text)
+                else text.rstrip("\n") + f"\nCANVAS_COURSE_ID={course}\n")
+        env_path.write_text(text, encoding="utf-8")
+        print(f"  ✓ This folder is for course {course}.")
+    return True
+
+
+def get_credentials(course_root: Path, popup: bool, base_url: str = "") -> bool:
+    """No working token yet: open the token window and wait (--popup), or say what to do."""
+    if popup:
+        from cb_enter_token import cmd_popup
+        print("  A window is open on this computer for the instructor's Canvas token (Canvas →")
+        print("  Account → Settings → New Access Token). AGENT: tell them now; setup goes on when")
+        print("  they click Save.", flush=True)
+        if cmd_popup(base_url or None) == 0:
+            return True
+    _print_credential_next_step(course_root)
+    return False
+
+
 def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool,
-                    mode: str = "adopter") -> bool:
+                    mode: str = "adopter", course: tuple[str, str] | None = None,
+                    popup: bool = False) -> bool:
     env_path = course_root / ".env"
     old_env_path = REPO_ROOT / ".env"  # v1.5 location
 
@@ -706,7 +751,10 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool,
             return False
         print("  ⚠ Migration declined — creating new .env stub instead.")
 
+    number, base_url = course or ("", "")
     if env_path.exists():
+        if number and not check_only and not set_course(env_path, number):
+            return False
         if stub_is_filled(env_path.read_text(encoding="utf-8")):
             print("Step 3/14: ✓ .env present + required fields filled — skipping.")
             return True
@@ -717,8 +765,7 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool,
                   "this course's settings.")
             return True
         print(f"Step 3/14: ⚠ .env exists at {env_path} but required fields are blank.")
-        _print_credential_next_step(course_root)
-        return False
+        return get_credentials(course_root, popup and not check_only, base_url)
     if check_only:
         print(f"Step 3/14: would write a .env stub to {env_path}.")
         return False
@@ -733,11 +780,13 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool,
         print("  ✓ Added .env to .gitignore first, so git never publishes it.")
     env_path.write_text(env_stub_content(), encoding="utf-8")
     print(f"  ✓ Wrote stub to {env_path}.")
+    if number:
+        set_course(env_path, number)
     if resolved:
         print(f"  ✓ Credentials resolve from {where}; the token stays there, not in .env.")
         return True
-    _print_credential_next_step(course_root)
-    return False  # halt — the two required values still have to come from somewhere
+    # halt without them — the two required values still have to come from somewhere
+    return get_credentials(course_root, popup, base_url)
 
 
 def step_4_uv_sync(*, auto_yes: bool, check_only: bool, mode: str = "maintainer") -> bool:
@@ -848,7 +897,7 @@ def step_7_pre_commit(*, auto_yes: bool, check_only: bool, mode: str = "maintain
     return True
 
 
-def step_8_canvas_smoke(*, cwd: Path, check_only: bool) -> bool:
+def step_8_canvas_smoke(*, cwd: Path, check_only: bool, popup: bool = False) -> bool:
     env_path = cwd / ".env"
     env_vars = read_env_file(env_path)
     token = env_vars.get("CANVAS_API_TOKEN", "")
@@ -875,6 +924,8 @@ def step_8_canvas_smoke(*, cwd: Path, check_only: bool) -> bool:
             print("    Check CANVAS_API_TOKEN + CANVAS_BASE_URL in " + str(env_path))
         else:
             # The token came from the token file: enter it again there, never in .env.
+            if popup and msg.startswith("HTTP 401") and get_credentials(cwd, True):
+                return True
             print("    The saved Canvas token or address didn't work. Enter the token again:")
             print(f"    {tool('cb_enter_token.py')} --popup --base-url <their Canvas address> (never in chat).")
         return False
@@ -1253,6 +1304,20 @@ USER_GROUP = ("https://engage.cloud.microsoft/main/org/byui.edu/groups/"
               "eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg5NDQ4MzUxNzQ0In0")
 
 
+INSTALL_COMMAND = (
+    'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/'
+    'chaz-clark/canvas-toolbox/main/scripts/install.ps1 | iex"' if platform.system() == "Windows" else
+    "curl -fsSL https://raw.githubusercontent.com/chaz-clark/canvas-toolbox/main/scripts/install.sh | bash")
+
+
+def copied_into_course_folder(repo_root: Path) -> bool:
+    """The whole repo in the folder the instructor opened: what an AI tool does with
+    `setup <the repo's address>` before it reads anything (#1111). A flat course folder has no
+    starter/, and a development worktree's .git is a file."""
+    return (repo_root.name != "canvas-toolbox" and (repo_root / "starter").is_dir()
+            and not (repo_root / ".git").is_file())
+
+
 def _has_toolkit_rules(course_root: Path) -> bool:
     rules = course_root / "AGENTS.md"
     from merge_cleanup import COURSE_MARKER
@@ -1333,7 +1398,22 @@ def main() -> int:
         help="Also get the course ready to grade: guardian hook, grading/ folder, "
              "de-id master. Same as running grader_setup.py --apply (#440).",
     )
+    parser.add_argument(
+        "--course", type=parse_course, metavar="NUMBER_OR_LINK",
+        help="The Canvas course this folder is for: its number, or its link (#1111).",
+    )
+    parser.add_argument(
+        "--popup", action="store_true",
+        help="When Canvas needs a token, open the token window and wait for it, "
+             "instead of stopping (#1111).",
+    )
     args = parser.parse_args()
+    if args.popup and copied_into_course_folder(REPO_ROOT):
+        print("Setup stopped: the toolkit was copied straight into this folder, " + str(REPO_ROOT) + ".")
+        print("A course folder keeps it in a folder of its own inside, canvas-toolbox/.")
+        print("AGENT: remove only the files you copied here, .git included if you made it (look first; never")
+        print("the instructor's own), then run this from the same folder: " + INSTALL_COMMAND)
+        return 1
 
     cwd = Path.cwd()
     print()
@@ -1378,14 +1458,14 @@ def main() -> int:
         lambda: step_1_install_uv(auto_yes=args.yes, check_only=args.check),
         lambda: step_2_install_python(auto_yes=args.yes, check_only=args.check),
         lambda: step_3_env_stub(course_root=COURSE_ROOT, auto_yes=args.yes, check_only=args.check,
-                                mode=mode),
+                                mode=mode, course=args.course, popup=args.popup),
         lambda: step_4_uv_sync(auto_yes=args.yes, check_only=args.check, mode=mode),
         lambda: step_5_rust_optional(check_only=args.check, with_rust=args.with_rust),
         lambda: step_6_playwright(
             auto_yes=args.yes, check_only=args.check, skip=args.skip_playwright, mode=mode,
         ),
         lambda: step_7_pre_commit(auto_yes=args.yes, check_only=args.check, mode=mode),
-        lambda: step_8_canvas_smoke(cwd=COURSE_ROOT, check_only=args.check),
+        lambda: step_8_canvas_smoke(cwd=COURSE_ROOT, check_only=args.check, popup=args.popup),
         lambda: step_9_surface_docs(mode=mode),
         lambda: step_10_gitignore(course_root=COURSE_ROOT, is_subdir=IS_SUBDIRECTORY, mode=mode, check_only=args.check),
         lambda: step_11_canvas_sync(course_root=COURSE_ROOT, is_subdir=IS_SUBDIRECTORY, mode=mode, check_only=args.check),

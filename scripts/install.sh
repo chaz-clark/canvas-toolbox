@@ -38,6 +38,7 @@ REPO="chaz-clark/canvas-toolbox"
 REPO_URL="${CANVAS_TOOLBOX_INSTALL_FROM:-https://github.com/${REPO}.git}"  # the override is for tests
 CLONE_DIR="${CLONE_DIR:-canvas-toolbox}"
 DRY_RUN="${CANVAS_TOOLBOX_INSTALL_DRY_RUN:-0}"
+COURSE="${1:-}"  # the course's number or link: ... | bash -s -- 12345
 
 # Colors — only emit when stdout is a TTY (skips junk in piped logs / CI)
 if [ -t 1 ]; then
@@ -171,14 +172,14 @@ clone_repo() {
 # ──────────────────────────────────────────────────────────────────────
 run_cb_init() {
     if [ "$DRY_RUN" = "1" ]; then
-        info "[dry-run] would run $CLONE_DIR/bin/cb-init (cb_init.py) --yes --grading"
+        info "[dry-run] would run $CLONE_DIR/bin/cb-init (cb_init.py) --yes --grading --popup${COURSE:+ --course $COURSE}"
         return 0
     fi
     # So that typing "setup" means something here if this is interrupted (#1111).
     [ -e AGENTS.md ] || cp "$CLONE_DIR/starter/my-canvas-course/AGENTS.md" AGENTS.md 2>/dev/null || true
     # What setup tells the agent to run when it stops to ask something.
     export CB_SETUP_COMMAND="${CB_SETUP_COMMAND:-curl -fsSL https://raw.githubusercontent.com/${REPO}/main/scripts/install.sh | bash}"
-    "$CLONE_DIR/bin/cb-init" --yes --grading </dev/null
+    "$CLONE_DIR/bin/cb-init" --yes --grading --popup ${COURSE:+--course "$COURSE"} </dev/null
 }
 
 

@@ -25,10 +25,10 @@ def _program(folder, name, text):
     (folder / name).chmod(0o755)
 
 
-def _install(tmp_path, **env):
+def _install(tmp_path, *args, **env):
     course = tmp_path / "course"
     course.mkdir(exist_ok=True)
-    done = subprocess.run(["/bin/bash", str(INSTALL)], cwd=course, capture_output=True, text=True, timeout=60,
+    done = subprocess.run(["/bin/bash", str(INSTALL), *args], cwd=course, capture_output=True, text=True, timeout=60,
                           env={"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path), **env})
     return done.returncode, done.stdout + done.stderr
 
@@ -48,7 +48,7 @@ def toolkit(tmp_path):
 
 def test_it_downloads_and_starts_setup_with_grading(tmp_path, toolkit):
     code, out = _install(tmp_path, **toolkit)
-    assert code == 0 and "SETUP --yes --grading in course" in out
+    assert code == 0 and "SETUP --yes --grading --popup in course" in out
     assert "isn't finished" not in out
 
 
@@ -127,7 +127,7 @@ def test_a_git_install_nobody_finishes_stops_and_says_to_run_it_again(tmp_path, 
 
 def test_windows_installs_git_without_an_administrator_when_winget_cant():
     assert "winget install --id Git.Git" in PS1 and "/CURRENTUSER" in PS1
-    assert "continuing its setup" in PS1 and "--yes --grading" in PS1
+    assert "continuing its setup" in PS1 and "--yes --grading --popup @courseFlags" in PS1
 
 
 def test_the_starter_runs_the_install_scripts_and_nothing_else():
@@ -211,3 +211,101 @@ def test_setup_gives_whole_commands(tmp_path, capsys):
 
 def test_typing_setup_later_still_means_something():
     assert "They type `setup`" in (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+
+
+# --- one line, one window -------------------------------------------------------------
+
+def test_the_course_number_goes_straight_to_setup(tmp_path, toolkit):
+    assert "SETUP --yes --grading --popup --course 12345 in course" in _install(tmp_path, "12345", **toolkit)[1]
+
+
+@pytest.mark.parametrize("given, course", [
+    ("12345", ("12345", "")), (" https://school.instructure.com/courses/12345/pages ", ("12345", "https://school.instructure.com")),
+    ("school.instructure.com/courses/9", ("9", "https://school.instructure.com"))])
+def test_a_course_is_its_number_or_its_link(given, course):
+    assert cb_init.parse_course(given) == course
+
+
+@pytest.fixture
+def new_folder(monkeypatch, tmp_path):
+    """A computer with no token: what the window is asked with, and whether they save one."""
+    asked, saved = [], {"token": True}
+    import cb_enter_token
+    monkeypatch.setattr(cb_enter_token, "cmd_popup", lambda base: asked.append(base) or (0 if saved["token"] else 1))
+    monkeypatch.setattr(cb_init, "credentials_already_resolve", lambda root: (False, ""))
+    monkeypatch.setattr(cb_init, "IS_SUBDIRECTORY", True)
+    monkeypatch.setattr(cb_init, "REPO_ROOT", tmp_path / "canvas-toolbox")
+
+    def step(course, popup=True):
+        return cb_init.step_3_env_stub(course_root=tmp_path, auto_yes=True, check_only=False, course=course, popup=popup)
+    return step, asked, saved, tmp_path / ".env"
+
+
+def test_setup_opens_the_token_window_and_goes_on(new_folder, capsys):
+    step, asked, _, env = new_folder
+    assert step(("12345", "https://school.instructure.com")) is True
+    assert asked == ["https://school.instructure.com"]
+    assert cb_init.read_env_file(env)["CANVAS_COURSE_ID"] == "12345"
+    assert "tell them now" in capsys.readouterr().out
+
+
+def test_a_closed_window_stops_with_what_to_do_and_keeps_the_course(new_folder, capsys):
+    step, asked, saved, env = new_folder
+    saved["token"] = False
+    assert step(("12345", "")) is False and asked == [None]
+    out = capsys.readouterr().out
+    assert "NEXT STEP" in out and "Ask which Canvas course" not in out
+    assert step(None, popup=False) is False and len(asked) == 1  # no window unless asked for
+
+
+def test_a_folder_never_changes_course(new_folder, capsys):
+    step, _, _, env = new_folder
+    step(("12345", ""))
+    assert step(("999", "")) is False
+    assert "already for course 12345" in capsys.readouterr().out
+    assert cb_init.read_env_file(env)["CANVAS_COURSE_ID"] == "12345"
+
+
+def test_a_token_canvas_refuses_opens_the_window_again(monkeypatch, tmp_path):
+    monkeypatch.setattr(cb_init, "_resolved_credentials", lambda r: {"CANVAS_API_TOKEN": "t", "CANVAS_BASE_URL": "https://x.y"})
+    monkeypatch.setattr(cb_init, "smoke_test_canvas", lambda t, b: (False, "HTTP 401"))
+    opened = []
+    monkeypatch.setattr(cb_init, "get_credentials", lambda *a: opened.append(a) or True)
+    assert cb_init.step_8_canvas_smoke(cwd=tmp_path, check_only=False, popup=True) is True and opened
+    assert cb_init.step_8_canvas_smoke(cwd=tmp_path, check_only=False) is False and len(opened) == 1
+
+
+@pytest.mark.parametrize("typed, address", [
+    ("https://school.instructure.com/courses/5?x=1", "https://school.instructure.com"), ("school.instructure.com", "https://school.instructure.com"),
+    ("https://", ""), ("", ""), ("my school", ""), ("https://me@evil.example", "https://evil.example")])
+def test_the_canvas_address_is_read_from_what_they_paste(typed, address):
+    from cb_enter_token import canvas_address
+    assert canvas_address(typed) == address
+
+
+def test_only_the_token_window_hides_what_is_typed():
+    import cb_enter_token as cet
+    assert "hidden answer" in cet._MAC and "hidden answer" not in cet._MAC_ADDRESS
+    assert "UseSystemPasswordChar" in cet._WINDOWS and "UseSystemPasswordChar" not in cet._WINDOWS_ADDRESS
+    assert "Canvas address" in cet._WINDOWS_ADDRESS and "you''ll" in cet._WINDOWS_ADDRESS
+
+
+def test_the_repo_copied_into_the_course_folder_is_noticed(tmp_path):
+    def folder(name, *made):
+        root = tmp_path / name
+        for m in made:
+            (root / m).mkdir(parents=True)
+        return root
+    assert cb_init.copied_into_course_folder(folder("bio-101", "starter", ".git"))
+    assert cb_init.copied_into_course_folder(folder("bio-102", "starter"))
+    assert not cb_init.copied_into_course_folder(folder("canvas-toolbox", "starter", ".git"))
+    assert not cb_init.copied_into_course_folder(folder("flat-course", "lib"))
+    worktree = folder("ctb-x", "starter")
+    (worktree / ".git").write_text("gitdir: x")
+    assert not cb_init.copied_into_course_folder(worktree)
+
+
+def test_a_course_folders_copy_leaves_out_the_note_about_the_repo(tmp_path):
+    cam.ensure_nested_agents_md(tmp_path, ROOT, "9.9.9", apply=True)
+    assert "this repo's address" in (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert "this repo's address" not in (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
