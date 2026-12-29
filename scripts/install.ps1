@@ -134,7 +134,7 @@ function Move-CopyIn {
             # All or nothing: put back what already moved.
             Get-ChildItem -Force $part | ForEach-Object { Move-Item -LiteralPath $_.FullName . -Force }
             Remove-Item $part
-            Die "AGENT: '$item' couldn't be moved ($_), so nothing was changed. Close anything using this folder's files, then run this same command again outside your sandbox."
+            Die "AGENT: '$item' couldn't be moved ($_), so nothing was changed. Close anything using this folder's files, then run this same command again outside your sandbox (ask the instructor to approve it). Don't download the toolkit another way."
         }
     }
     Move-Item $part $CloneDir

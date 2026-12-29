@@ -167,7 +167,7 @@ tuck_in_copy() {
             # All or nothing: put back what already moved.
             (cd "$part" && ls -A) | while IFS= read -r item; do (cd "$part" && move_item "$item" ..); done
             rmdir "$part"
-            die "AGENT: '$item' couldn't be moved, so nothing was changed. Your sandbox probably protects it: run this same command again outside the sandbox."
+            die "AGENT: '$item' couldn't be moved, so nothing was changed. Your sandbox probably protects it: run this same command again outside the sandbox (ask the instructor to approve it). Don't download the toolkit another way."
         fi
     done <<< "$items
 .git"

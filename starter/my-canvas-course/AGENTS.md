@@ -11,7 +11,7 @@ Typing `setup` is their yes to the whole install. Say in one or two sentences wh
    - Mac or Linux: `curl -fsSL https://raw.githubusercontent.com/chaz-clark/canvas-toolbox/main/scripts/install.sh | bash -s -- "12345"` (no number: end it at `| bash`)
    - Windows: `powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Item env:CB_COURSE '12345'; irm https://raw.githubusercontent.com/chaz-clark/canvas-toolbox/main/scripts/install.ps1 | iex"` (no number: leave out `Set-Item env:CB_COURSE '12345'; `)
 
-   It needs the internet and installs programs, so ask to run it outside the sandbox; if you have no way to ask, run it as you are. It can take 15 minutes on a new computer: run it in the background, or with a 40-minute limit, and read its output as it goes.
+   It needs the internet and installs programs, so ask to run it outside the sandbox; if you have no way to ask, run it as you are. It can take 15 minutes on a new computer: run it in the background, or with a 40-minute limit, and read its output as it goes. Stay with it until it ends: it goes on by itself once they click Save.
 2. Tell them when a window opens, and what to do in it: "command line developer tools" on a Mac (click Install), an installer asking to make changes (click Yes), and the Canvas window (their Canvas address if it asks, then the token: Canvas → Account → Settings → New Access Token).
 3. If it stops with "NEXT STEP — FOR THE AGENT", do those steps, then run the command it names. It picks up where it stopped. Repeat until its last message starts with "✓ cb-init complete".
 4. Do what that last message says.
