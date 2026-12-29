@@ -427,6 +427,13 @@ def _contents(operation: dict[str, Any], root: Path) -> list[str]:
             item = json.loads((root / _render_action(operation["tool"], operation["args"])).read_text(encoding="utf-8"))
             lines += [f"{_LABELS[key]}: {_setting(key, item[key])}"
                       for key in ("unlock_at", "due_at", "lock_at") if item.get(key)]
+            if "questions" in item:  # a Classic Quiz's questions file (#1115)
+                import _quiz_questions as qq
+                path = _render_action(operation["tool"], operation["args"])
+                index = json.loads((root / ".canvas" / "index.json").read_text(encoding="utf-8"))
+                was = next((m.get("questions_outline") for m in index.get("files", {}).values()
+                            if m.get("questions_path") == path), None)
+                lines += [line[0].upper() + line[1:] for line in qq.group_lines(item, was)]
     if operation["tool"] == "canvas_quiz_questions.py":
         import _quiz_questions as qq
         for number, raw in enumerate(_questions_of(operation, root), start=1):

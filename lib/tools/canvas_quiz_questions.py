@@ -386,10 +386,11 @@ def check_new_questions(data) -> list[str]:
         return ["it has no list of questions"]
     why = []
     if data.get("groups"):
-        why.append("it has question groups, which can't be added this way")
+        why.append("it has question groups, which can't be added this way: add the questions, refresh, then add "
+                   "the group in the quiz's questions file in the course folder")
     for n, q in enumerate(questions, 1):
-        if q.get("id") or q.get("quiz_group_id"):
-            why.append(f"question {n} has an id or a group from another quiz; take it out")
+        if q.get("id") or q.get("quiz_group_id") or q.get("group"):
+            why.append(f"question {n} has an id or a group; take it out")
         if q.get("question_type") not in _TYPES:
             why.append(f"question {n} needs a question_type Canvas has, such as {_TYPES[0]}")
         if not str(q.get("question_text") or "").strip():

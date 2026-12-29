@@ -38,6 +38,7 @@ What is NOT synced (Canvas API limitation or by design):
     - NewQuiz content (LTI-based, no standard API)
     - late_policy (requires Canvas admin token — instructor token returns 403)
     - Module structure / item order
+    - A Classic Quiz's questions and question groups (only its settings, text and dates)
 """
 
 import argparse
@@ -981,6 +982,9 @@ def cmd_push():
             print(f"  - {label}")
     if not_done_list:
         print(f"  NOTE: late_policy requires Canvas admin token — set manually in Blueprint Settings.")
+    note = _questions_note(master_index)
+    if note:
+        print(note)
     _log(f"[BLUEPRINT UPDATE] {pushed} updated, {skipped} skipped, "
          f"{len(not_done_list)} not done, {len(unsure)} unsure", pushed_files)
     print(f"  Logged → {BLUEPRINT_LOG}")
@@ -989,6 +993,14 @@ def cmd_push():
 # ---------------------------------------------------------------------------
 # Status: show mapping coverage
 # ---------------------------------------------------------------------------
+
+def _questions_note(master_index: dict) -> str:
+    """#1115: said each time, because the quiz itself is updated and looks finished."""
+    n = sum(1 for m in master_index.get("files", {}).values()
+            if isinstance(m, dict) and m.get("questions_path"))
+    return (f"  NOTE: the questions and question groups of {n} Classic Quiz(zes) aren't sent to the "
+            "Blueprint, only the quiz's settings, text and dates. Change them there in Canvas." if n else "")
+
 
 def cmd_status():
     """Show what would be synced from master to blueprint."""
@@ -1030,6 +1042,9 @@ def cmd_status():
     print(f"  Skipped (no API):  {mapped - pushable} (NewQuiz/ExternalTool/etc.)")
     print(f"  Unmapped:          {total - mapped} (not found in blueprint)")
     print(f"  Items with due_at: {dated}")
+    note = _questions_note(master_index)
+    if note:
+        print(note)
 
     if blueprint_index.get("unmapped_master"):
         pushable_unmapped = [fp for fp in blueprint_index["unmapped_master"]

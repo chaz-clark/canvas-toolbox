@@ -1377,7 +1377,7 @@ def _pull_quiz_questions(course_id: str, quiz_id) -> Optional[dict]:
 
 
 _QUESTIONS_KEYS = ("questions_path", "questions_hash", "questions_canvas_hash",
-                   "questions_format", "questions_unsure")
+                   "questions_format", "questions_unsure", "questions_outline")
 
 
 def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[dict],
@@ -1417,6 +1417,7 @@ def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[d
     entry["questions_path"] = str(qp)
     entry["questions_hash"] = _file_hash(qp)
     entry["questions_canvas_hash"] = _text_hash(canvas_text)
+    entry["questions_outline"] = _qq.outline(data)  # what a preview compares with (#1115)
     entry["questions_format"] = _qq.FORMAT
 
 
@@ -1450,7 +1451,8 @@ def _print_stray_questions(index: dict) -> None:
 
 def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> bool:
     """Send a Classic Quiz's edited questions file, question by question (#996 7b):
-    change the edited questions, add new ones at the end, remove those taken out.
+    change the edited questions, add new ones at the end, remove those taken out, and do
+    the same for its question groups (#1115).
     Each keeps its id. Checked first: the file is this quiz's, Canvas's questions
     haven't changed since the last refresh (unless --overwrite names the file), and the
     quiz isn't published (rebuilding it for students is 7c). Read back after. True
@@ -1499,10 +1501,19 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
                 if found is not None:
                     spare.remove(found)
                     q["id"] = found["id"]
+        named = {g.get("id") for g in local.get("groups") or [] if isinstance(g, dict)}
+        for g in local.get("groups") or []:  # and a group it added (#1115)
+            if isinstance(g, dict) and g.get("id") is None:
+                found = next((c for c in now["groups"] if c.get("id") not in named
+                              and _qq._name(c) == _qq._name(g)), None)
+                if found is not None:
+                    named.add(found["id"])
+                    g["id"] = found["id"]
     p = _qq.plan(local, now)
-    if not (p["update"] or p["create"] or p["delete"] or p["problems"] or p["not_sent"]):
+    if _qq.nothing_to_do(p):
         entry["questions_hash"] = _file_hash(qp)  # Canvas already has them
         entry["questions_canvas_hash"] = _text_hash(now_text)
+        entry["questions_outline"] = _qq.outline(now)
         entry["questions_format"] = _qq.FORMAT
         entry.pop("questions_unsure", None)
         if unsure_before:
@@ -1535,7 +1546,12 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         run.setdefault("invalid", []).append(label)
         return False
 
+    grouping = bool(p["group_create"] or p["group_update"] or p["group_delete"] or p["into"])
+    if grouping or p["delete"]:
+        for line in _qq.group_lines(local, now):
+            print(f"    {line}")
     base = f"{CANVAS_BASE_URL}/api/v1/courses/{cid}/quizzes/{qid}/questions"
+    groups_url = base.removesuffix("questions") + "groups"
     refused: list = []
     dropped: list = []  # sends the connection dropped during; the read-back decides
     created: list = []  # (the file's question, Canvas's new id)
@@ -1554,18 +1570,68 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
             return None
         return resp
 
+    def save_ids():
+        qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
+
+    def into(q):
+        """The id of the group a question goes in; None for no group. A new group that
+        isn't confirmed in Canvas gives no id, so its questions aren't sent."""
+        group = p["into"].get(id(q))
+        return group.get("id") if isinstance(group, dict) else group
+
+    def find_group(g, look):
+        known = {x.get("id") for x in now["groups"]} | {x.get("id") for x in p["group_create"]}
+        g["id"] = next((x["id"] for x in (look or {}).get("groups") or [] if x.get("id") not in known
+                        and _qq._name(x) == _qq._name(g)), None)
+
+    # Groups first, so questions can go into them; gone ones last (#1115).
+    for g in p["group_create"]:
+        resp = send("POST", groups_url, _qq.group_payload(g))
+        try:
+            made = _cr.json_of(resp) if resp is not None and resp.text else {}
+            g["id"] = made["quiz_groups"][0]["id"]
+        except (_cr.requests.RequestException, KeyError, IndexError, TypeError):
+            # Found by name among the groups new in Canvas, so it isn't added twice.
+            try:
+                find_group(g, _pull_quiz_questions(cid, qid))
+            except _cr.requests.RequestException:
+                find_group(g, None)
+        if g["id"] is not None:
+            save_ids()  # before its questions: a run cut off here knows the group it made
+    for g in p["group_update"]:
+        send("PUT", f"{groups_url}/{g['id']}", _qq.group_payload(g))
+    waiting = [q for q in p["update"] + p["create"] if id(q) in p["into"] and into(q) is None]
+    held_back = {id(q) for q in waiting}
     for q in p["update"]:
-        send("PUT", f"{base}/{q['id']}", {"question": _qq.payload(q)})
+        if id(q) not in held_back:
+            send("PUT", f"{base}/{q['id']}", {"question": _qq.payload(q, group=into(q))})
     for gone in p["delete"]:
         send("DELETE", f"{base}/{gone}")
     for q in p["create"]:
-        resp = send("POST", base, {"question": _qq.payload(q, with_group=True)})
+        if id(q) in held_back:
+            continue
+        resp = send("POST", base, {"question": _qq.payload(q, group=into(q))})
         try:
             made = _cr.json_of(resp) if resp is not None and resp.text else {}
         except _cr.requests.RequestException:
             made = {}  # its id is found by name in the read-back
         if isinstance(made, dict) and made.get("id"):
             created.append((q, made["id"]))
+    if p["group_delete"]:
+        # Canvas deletes a group's questions with it, so first check that every question
+        # the file keeps has left it.
+        kept = {q.get("id") for q in local["questions"]}
+        try:
+            left = _pull_quiz_questions(cid, qid)
+        except _cr.requests.RequestException:
+            left = None
+        for gone in p["group_delete"]:
+            if left is None or any(q.get("quiz_group_id") == gone and q.get("id") in kept
+                                   for q in left["questions"]):
+                refused.append("A group wasn't removed: a question the file keeps may still be in it, "
+                               "and Canvas would delete it too.")
+            else:
+                send("DELETE", f"{groups_url}/{gone}")
     if isinstance(quiz, dict) and quiz.get("published"):
         entry[_REBUILD_MARK] = True  # until students get it, however this run ends
     for why in refused:
@@ -1579,7 +1645,7 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         after = None
     if after is None:
         if created:
-            qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
+            save_ids()
         print("    Unsure: sent, but Canvas couldn't be read back to confirm it. Check the "
               "quiz in Canvas before sending it again.")
         entry["questions_unsure"] = True  # the next update checks against Canvas
@@ -1600,12 +1666,22 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
                 created.append((q, found["id"]))
     missed = [q.get("question_name") or f"question {q.get('id')}"
               for q in p["update"] + [c for c, _ in created]
-              if not _qq._same(_qq.question(q), have.get(q.get("id")), kept_only=True)]
+              if not _qq._same(_qq.question(q), have.get(q.get("id")), kept_only=True)
+              or (id(q) in p["into"] and have[q["id"]].get("quiz_group_id") != into(q))]
+    for g in p["group_create"]:
+        if g.get("id") is None:
+            find_group(g, after)
+    groups_now = {g.get("id"): g for g in after["groups"]}
+    missed += [f"group {_qq._name(g)!r}" for g in p["group_create"] + p["group_update"]
+               if not _qq._same(_qq.group_payload(g)["quiz_groups"][0], groups_now.get(g.get("id")))]
+    missed += [f"removing group {_qq._name(g)!r}" for g in now["groups"]
+               if g.get("id") in p["group_delete"] and g["id"] in groups_now]
     missed += [f"removing question {i}" for i in p["delete"] if i in have]
     missed += [f"adding {q.get('question_name') or 'a new question'}"
                for q in p["create"] if not q.get("id")]
     after_text = json.dumps(after, indent=2, default=str)
     entry["questions_canvas_hash"] = _text_hash(after_text)  # this update's doing (#992)
+    entry["questions_outline"] = _qq.outline(after)
     entry["questions_format"] = _qq.FORMAT
     entry.pop("questions_unsure", None)
     if dropped:
@@ -1614,6 +1690,9 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
     for why in p["not_sent"]:
         print(f"    Not sent: {why}.")
         _FOR_PLAN["partly"] = True
+    counts = (f"{len(p['update'])} changed, {len(created)} added, {len(p['delete'])} removed"
+              + (f"; groups: {len(p['group_create'])} added, {len(p['group_update'])} changed, "
+                 f"{len(p['group_delete'])} removed" if grouping else ""))
     if missed or refused or p["not_sent"]:
         # The file keeps what wasn't sent, with the new questions' ids, so the next
         # update tries only what's still different.
@@ -1631,14 +1710,12 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         # What wasn't sent was said; the file stops waiting, and the next refresh puts
         # Canvas's version back in it.
         entry["questions_hash"] = _file_hash(qp)
-        print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
-              f"{len(p['delete'])} removed). What wasn't sent stays in the file until the "
+        print(f"    OK ({counts}). What wasn't sent stays in the file until the "
               f"next refresh puts Canvas's back.")
         return _for_students(quiz, label, run, entry)
     qp.write_text(after_text, encoding="utf-8")  # everything landed: Canvas's version
     entry["questions_hash"] = _file_hash(qp)
-    print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
-          f"{len(p['delete'])} removed)")
+    print(f"    OK ({counts})")
     return _for_students(quiz, label, run, entry)
 
 
@@ -1677,6 +1754,13 @@ def _for_students(quiz, label: str, run: dict, entry: dict) -> bool:
             print("    Students get the new questions now: the quiz was unpublished and "
                   "published again, since no student has taken it.")
             return True
+        if rebuilt is None:
+            entry[_REBUILD_MARK] = True
+            print("    Not done: students don't have the new questions yet. Canvas couldn't be read to "
+                  "check who the quiz is assigned to, so it wasn't published again. The next update "
+                  "tries again.")
+            run["failed"].append(label)
+            return False
         why = "Canvas wouldn't unpublish this quiz to rebuild it (a student may have just started it)"
     print(f"    {why}, so Canvas keeps giving the questions as they were published until you "
           f"open it in Canvas and click Save. Past attempts aren't changed.")
@@ -3885,6 +3969,9 @@ def cmd_status() -> None:
         print(f"Modified ({len(special)} course-level):")
         for label, fp in special:
             print(f"  M  {fp}  [{label}]")
+            if label == "Quiz questions":
+                for line in _questions_file_groups(Path(fp), index):
+                    print(f"       {line}")
 
     if changed:
         print(f"Modified ({len(changed)} files):")
@@ -3900,6 +3987,18 @@ def cmd_status() -> None:
         _print_unindexed_markdown(unindexed_md)
 
     print(f"\nRun --update to sync changes to Canvas.")
+
+
+def _questions_file_groups(path: Path, index: dict) -> list:
+    """What a changed questions file does to its quiz's groups, and the questions it
+    removes, in plain words (#1115)."""
+    try:
+        local = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    was = next((m.get("questions_outline") for m in index.get("files", {}).values()
+                if isinstance(m, dict) and m.get("questions_path") == str(path)), None)
+    return _qq.group_lines(local, was) if isinstance(local, dict) else []
 
 
 def _print_unindexed_markdown(paths: list) -> None:

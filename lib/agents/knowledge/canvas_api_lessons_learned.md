@@ -959,7 +959,7 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 ### L65 — An assignment update with a due date assigns the work to everyone, even when the date is unchanged
 
-**What Canvas does:** `PUT /api/v1/courses/:cid/assignments/:aid` with a non-blank `assignment[due_at]`, on an assignment assigned only to the students in its Assign-to cards (`only_visible_to_overrides: true`), turns that setting off unless the same update sends `only_visible_to_overrides: true` too. It does so even when the due date sent is the one Canvas already has. The update answers 200. An update with no due date, or a blank one, leaves the setting alone, and so does the Classic Quiz update (`PUT …/quizzes/:id`).
+**What Canvas does:** `PUT /api/v1/courses/:cid/assignments/:aid` with a non-blank `assignment[due_at]`, on an assignment assigned only to the students in its Assign-to cards (`only_visible_to_overrides: true`), turns that setting off unless the same update sends `only_visible_to_overrides: true` too. It does so even when the due date sent is the one Canvas already has. The update answers 200. An update with no due date, or a blank one, leaves the setting alone. A Classic Quiz update (`PUT …/quizzes/:id`) keeps it only when the quiz itself holds the setting too (L67).
 
 **Why it matters:** a quiz or assignment assigned to no one, with no Assign-to cards, is assigned to every student after an update that changed only its description, because the update sends the dates the file holds, unchanged.
 
@@ -976,6 +976,20 @@ A bank can be imported, though. A content export with `select[assessment_questio
 **How the toolkit handles it:** `module_item_move.py` and `canvas_shell_create.py` count places in the order Canvas lists the items, send the number of the item now in that place (for the end of another module, the last number plus one), and read the module back to compare the order (#1114).
 
 **Provenance:** local Canvas, 2026-12-29, in a transaction that was undone: six text headers, two deleted, then moved and inserted. Source: `gems/acts_as_list/lib/active_record/acts/list.rb`, `insert_at`.
+
+### L67 — Classic Quiz question groups: a delete takes its questions, and republishing a quiz can assign it to everyone
+
+**What Canvas does:**
+- `PUT …/quizzes/:id/questions/:id` with `question[quiz_group_id]` moves a question into that group and keeps its id. With a null group it changes nothing: a question can't be taken out this way.
+- `DELETE …/quizzes/:id/groups/:id` answers 204 and deletes every question in the group.
+- A group made without a `pick_count` picks 0. A new group goes at the end of the quiz.
+- Any save of a quiz, even one that changes only its title, copies its own `only_visible_to_overrides` over its assignment's (`Quiz#update_assignment`). A quiz limited to its Assign-to cards on the assignment alone (quiz `false`, assignment `true`) is assigned to everyone by it. Set on the quiz, or in Assign To, both hold it and it stays.
+
+**Why it matters:** removing a group from a quiz can lose questions the instructor kept, and getting students a changed question can show a hidden quiz to the whole course.
+
+**How the toolkit handles it:** an update from the questions file moves questions first, reads the quiz again, and removes a group only when none of the file's questions is still in it (#1115). `_quiz_rebuild` reads the assignment first and sends the limit with the unpublish when only the assignment has it; if the assignment can't be read, the quiz isn't republished and the next update tries again. An ordinary update of a quiz's description or dates doesn't check this yet.
+
+**Provenance:** local Canvas, 2026-12-29, fake quizzes with file upload questions, hidden three ways, each with and without a due date. Source: `quiz_questions_controller.rb` (`update`), `quiz_group.rb`, `quiz.rb`.
 
 ---
 

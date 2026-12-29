@@ -93,6 +93,10 @@ _Avoid_: Old quiz, legacy quiz
 A Classic Quizzes store of questions in a course; a quiz's question group can draw questions from it, so a fix in the bank reaches every quiz drawing from it. The toolkit can read and search banks (`question_bank_find`). It can't change a bank's question in place, because Canvas has no API for that (L56). It can import a corrected copy and move the quizzes to it (`question_bank_update`). A New Quizzes item bank is a different thing.
 _Avoid_: Quiz bank, question pool
 
+**Question group**:
+A set of questions in a Classic Quiz from which Canvas picks some at random for each student, each worth the group's points. It holds its own questions, or draws from a question bank. A group with its own questions can be made, changed and removed in the quiz's questions file (#1115).
+_Avoid_: Quiz group (students have groups too), pool, random block
+
 **Questions file**:
 A Classic Quiz's questions, in a file beside the quiz's own file in the course folder (`<quiz>.questions.json`). A refresh writes it, and an update sends the questions edited in it, each keeping its id. A questions file written by hand is kept unless it matches Canvas's questions or the instructor asks for Canvas's (#996).
 _Avoid_: Question sidecar, quiz JSON
