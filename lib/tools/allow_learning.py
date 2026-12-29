@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""allow_learning.py: ask first, then offer to remember, one tool at a time (#559).
+"""allow_learning.py: ask first, then one yes for every check that never changes Canvas
+(#559, #1097).
 
-A toolkit tool that never changes Canvas asks permission the first times it runs in
-a course. After the instructor has allowed it OFFER_AT times here, the agent is told
-to ask them, once, in plain words, whether this course should remember that.
+A toolkit tool that never changes Canvas asks permission the first times. After the
+instructor has allowed OFFER_AT such runs in a course, the agent is told to ask them,
+once, in plain words, whether checks and refreshes may run here without asking. The
+yes covers all of them, later versions' included, and they can take it back by asking.
 
 A run counts as allowed only when the instructor was asked and it then ran: a
 PermissionRequest hook (both Claude Code and Codex fire it only when a prompt is
 about to be shown) notes the command, and the PostToolUse hook counts it when it
 completes. A run nobody was asked about (an existing rule, auto mode, a `cat` of
-the file) isn't counted; a note left by a denied prompt expires. On a
-yes only that tool's allow rule is added, to this course folder only: Claude Code's
-`.claude/settings.json`, and Codex's `.codex/rules/canvas-toolbox.rules` when the
-course has a `.codex/` folder. On a no, or no answer, it isn't offered again here.
+the file) isn't counted; a note left by a denied prompt expires. On a yes the rules
+are added to this course folder only: Claude Code's `.claude/settings.json`, and
+Codex's `.codex/rules/canvas-toolbox-checks.rules` when the course has a `.codex/`
+folder. On a no, or no answer, it isn't offered again here.
 
-Only the tools the recommended allow rules cover are counted (package manifests:
-`approval: none`, effect read or local_write; never the update tools or
-sync_grading_protocol). A tool that changes Canvas is never offered and always asks.
+Only the tools the recommended allow rules cover are included (package manifests:
+`approval: none`, effect read or local_write; never the update tools,
+sync_grading_protocol or printing). A tool that changes Canvas is never included and
+always asks: a refresh is `canvas_refresh.py`, which can't change Canvas.
 
 The counts are kept in the course's `.git/` folder (never committed), and hold tool
 names and numbers only, no student data. Standard library only: this runs as a hook
@@ -24,13 +27,17 @@ after every shell command, in course folders whose Python may lack pyyaml.
 
 USAGE
   (as a hook, after each shell command)   allow_learning.py --hook  < event JSON
-  uv run python lib/tools/allow_learning.py --remember grader_fetch.py
+  uv run python lib/tools/allow_learning.py --remember-all      # the instructor said yes
+  uv run python lib/tools/allow_learning.py --decline-all       # they said no
+  uv run python lib/tools/allow_learning.py --forget-all        # they took it back
+  uv run python lib/tools/allow_learning.py --remember grader_fetch.py   # one tool only
   uv run python lib/tools/allow_learning.py --decline grader_fetch.py
   uv run python lib/tools/allow_learning.py --status
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -41,6 +48,9 @@ OFFER_AT = 3
 ASKED_FOR = 30 * 60  # seconds a prompt's note waits for its run to complete
 STATE_FILE = "canvas-toolbox-allow.json"
 CODEX_RULES = Path(".codex") / "rules" / "canvas-toolbox.rules"
+# #1097: the one yes for every check, in its own file: rewritten whole, removed when the
+# instructor takes it back.
+CODEX_CHECKS = Path(".codex") / "rules" / "canvas-toolbox-checks.rules"
 # #782: Codex has no hook that can make it ask, so a "prompt" rule for every tool
 # that changes Canvas (or something outside it) does. The strictest matching rule
 # wins, so it beats an "always approve" the instructor gave earlier, which Codex
@@ -129,6 +139,8 @@ def load_state(root: Path) -> dict:
     data.setdefault("asked", {})
     for k in ("offered", "declined", "remembered"):
         data.setdefault(k, [])
+    data.setdefault("all", "")  # #1097: "", "offered", "yes" or "no"
+    data.setdefault("rules", [])  # the Claude Code rules that yes added
     return data
 
 
@@ -146,16 +158,16 @@ def claude_rule(prefix: str, tool: str) -> str:
 
 # --- the hook ----------------------------------------------------------------------
 
-def offer_text(tool: str, prefix: str) -> str:
-    return (f"The instructor has now been asked {OFFER_AT} times in this course to allow "
-            f"{tool}, and allowed it each time. Finish what they asked "
-            "for first. Then, in a message with no other question or plan in it, ask "
-            "them once, in plain words about what it does for their course (not the tool "
-            "name): should this course remember that, so it doesn't ask again? It never "
-            "changes Canvas. On a yes, run "
-            f"`{prefix}allow_learning.py --remember {tool}`; on a no, run "
-            f"`{prefix}allow_learning.py --decline {tool}`. No answer means no; don't ask again, "
-            "and don't offer to allow a whole set of tools unless they ask for it.")
+def offer_text(prefix: str) -> str:
+    return (f"The instructor has now been asked {OFFER_AT} times in this course to allow a check "
+            "that never changes Canvas, and allowed it each time. Finish what they asked for "
+            "first. Then, in a message with no other question or plan in it, ask them once: "
+            "may the checks and refreshes that never change Canvas run in this course without "
+            "asking each time? Say that every change to Canvas will still ask, that some of "
+            "them write files in the course folder and send student work with names replaced "
+            "to the AI, as they do now, and that they can take it back anytime. On a yes, run "
+            f"`{prefix}allow_learning.py --remember-all`; on a no, run "
+            f"`{prefix}allow_learning.py --decline-all`. No answer means no; don't ask again.")
 
 
 def _tool(command: str, toolkit_root: Path) -> str | None:
@@ -169,7 +181,7 @@ def on_asked(command: str, root: Path, toolkit_root: Path, now: float | None = N
     if not tool:
         return
     state = load_state(root)
-    if tool in state["offered"] or tool in state["declined"] or tool in state["remembered"]:
+    if state["all"] or tool in state["remembered"] or tool in state["declined"]:
         return
     now = time.time() if now is None else now
     state["asked"] = {c: t for c, t in state["asked"].items() if now - t < ASKED_FOR}
@@ -191,16 +203,16 @@ def on_command(command: str, root: Path, prefix: str, toolkit_root: Path,
         if asked_at is not None:
             save_state(root, state)
         return None  # ran without a prompt (a rule, auto mode), or a stale note
-    if tool in state["offered"] or tool in state["declined"] or tool in state["remembered"]:
+    if state["all"] or tool in state["remembered"] or tool in state["declined"]:
         save_state(root, state)
         return None
     state["counts"][tool] = state["counts"].get(tool, 0) + 1
-    offer = state["counts"][tool] >= OFFER_AT
+    offer = sum(state["counts"].values()) >= OFFER_AT
     if offer:
-        state["offered"].append(tool)
+        state["all"] = "offered"
     if not save_state(root, state):
         return None  # no .git folder: nothing is counted, nothing offered
-    return offer_text(tool, prefix) if offer else None
+    return offer_text(prefix) if offer else None
 
 
 def run_hook(stdin_text: str) -> str:
@@ -263,8 +275,106 @@ def remember(tool: str, root: Path, prefix: str, toolkit_root: Path) -> list[str
     state = load_state(root)
     if tool not in state["remembered"]:
         state["remembered"].append(tool)
+    state["declined"] = [t for t in state["declined"] if t != tool]
     save_state(root, state)
     return done
+
+
+def _claude_settings(root: Path) -> dict | None:
+    path = Path(root, ".claude", "settings.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_claude_allow(root: Path, settings: dict, allow: list) -> None:
+    settings.setdefault("permissions", {})["allow"] = allow
+    path = Path(root, ".claude", "settings.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+
+def _checks_rules(tools: list[str], toolkit_subdir: str) -> str:
+    return codex_ask_rules(
+        set(tools), toolkit_subdir, "allow",
+        "The instructor said this course's checks may run without asking; they never "
+        "change Canvas (#1097).",
+        head="# Written by canvas-toolbox (#1097) when the instructor said yes, and rewritten "
+             "whole by each toolkit update.\n# Checks and refreshes that never change Canvas "
+             "run without asking.\n")
+
+
+def remember_all(root: Path, prefix: str, toolkit_root: Path) -> list[str]:
+    """The instructor's one yes (#1097): add the rules for every check that never changes
+    Canvas to this course folder. Returns where they were added."""
+    state = load_state(root)
+    # An earlier no to one tool still holds: only --remember TOOL lifts it.
+    tools = sorted(eligible(toolkit_root) - set(state["declined"]))
+    rules, done = [claude_rule(prefix, t) for t in tools], []
+    settings = _claude_settings(root)
+    if settings is not None:
+        allow = (settings.get("permissions") or {}).get("allow") or []
+        gone = set(state["rules"]) - set(rules)  # added before, no longer a check
+        new = [r for r in allow if r not in gone]
+        missing = [r for r in rules if r not in new]
+        if [*new, *missing] != allow:
+            _write_claude_allow(root, settings, [*new, *missing])
+        state["rules"] = [r for r in rules if r in missing or r in state["rules"]]
+        done.append("Claude Code")
+    if Path(root, ".codex").is_dir():
+        path = Path(root, CODEX_CHECKS)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = _checks_rules(tools, _subdir(prefix))
+        if not path.is_file() or path.read_text(encoding="utf-8") != text:
+            path.write_text(text, encoding="utf-8")
+        done.append("Codex (after Codex restarts)")
+    if not done:
+        raise ValueError("Couldn't write the rules: .claude/settings.json isn't valid JSON "
+                         "and this course has no Codex folder. Nothing was remembered.")
+    state["all"] = "yes"
+    save_state(root, state)
+    return done
+
+
+def forget_all(root: Path, prefix: str, toolkit_root: Path) -> list[str]:
+    """The instructor took it back: every check asks again, one remembered on its own too.
+    Returns the files that couldn't be read, so still hold rules."""
+    rules = {claude_rule(p, t) for t in eligible(toolkit_root)
+             for p in {prefix, prefix.replace(f"--project {_subdir(prefix)} ", "")}}
+    state = load_state(root)
+    rules |= set(state["rules"])
+    left = []
+    settings = _claude_settings(root)
+    if settings is None:
+        left.append(".claude/settings.json")
+    else:
+        allow = (settings.get("permissions") or {}).get("allow") or []
+        kept = [r for r in allow if r not in rules]
+        if kept != allow:
+            _write_claude_allow(root, settings, kept)
+    for rel in (CODEX_CHECKS, CODEX_RULES):
+        Path(root, rel).unlink(missing_ok=True)
+    state.update(all="no", remembered=[], rules=state["rules"] if left else [])
+    save_state(root, state)
+    return left
+
+
+def _subdir(prefix: str) -> str:
+    """The toolkit's folder in a run prefix: "canvas-toolbox", or "" in a flat folder."""
+    return prefix.split()[-1].removesuffix("lib/tools/").rstrip("/")
+
+
+def keep_all_current(root: Path, toolkit_subdir: str, toolkit_root: Path, apply: bool) -> bool:
+    """A toolkit update: where the instructor said yes to all the checks, cover the ones
+    this version added. True when the yes is in force."""
+    if load_state(root)["all"] != "yes":
+        return False
+    if apply:
+        with contextlib.suppress(ValueError):
+            remember_all(root, run_prefix(root, toolkit_subdir), toolkit_root)
+    return True
 
 
 def decline(tool: str, root: Path) -> None:
@@ -384,7 +494,8 @@ def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
 
 
 def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox",
-                    decision: str = "prompt", why: str = "", head: str | None = None) -> str:
+                    decision: str = "prompt", why: str = "", head: str | None = None,
+                    then: list[str] | None = None) -> str:
     """The Codex rules that make every run of these tools ask (or, with decision
     "allow", run outside Codex's sandbox without asking), in each way the
     toolkit is run: flat (`lib/tools/`) and nested (`<toolkit folder>/lib/tools/`),
@@ -407,6 +518,8 @@ def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox",
         [py, paths],
         [["py"], ["-3"], paths],
     ]
+    if then:  # only these runs of the tool: the word right after its name
+        patterns = [[*p, then] for p in patterns]
     why = why or ("This changes Canvas, or copies settings outside it: the instructor "
                   "decides each time (canvas-toolbox).")
     if head is None:
@@ -433,6 +546,10 @@ _AUTOMATIC_WHY = ("Automatic mode is on: the instructor said yes in chat, and a 
                   "one change per message (canvas-toolbox).")
 
 
+_REMEMBER_WHY = ("Letting checks run without asking in this course is the instructor's decision. "
+                 "None of them changes Canvas (canvas-toolbox).")
+
+
 def automatic_covered() -> set[str]:
     """The tools whose changes automatic mode lets through without a click: every
     Canvas writer except AI-drafted grades and comments and the instructor's switches."""
@@ -454,7 +571,9 @@ def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-too
     dropped = is_on(root) and hook_live(root)
     if dropped:
         writers -= automatic_covered()
-    text = codex_ask_rules(writers, toolkit_subdir)
+    text = codex_ask_rules(writers, toolkit_subdir) + codex_ask_rules(
+        {"allow_learning.py"}, toolkit_subdir, why=_REMEMBER_WHY, head="",
+        then=["--remember", "--remember-all"])
     if dropped:
         # Allowed, not left out: a run no rule matches stays in Codex's sandbox, where
         # the toolkit can't reach its package cache or Canvas (found live, #784).
@@ -486,8 +605,8 @@ def describe_codex_asks(status: str) -> str:
 
 
 def describe_hooks(status: str) -> str:
-    line = ("tools that never change Canvas: ask the first times, then offer to remember "
-            f"each one for this course after {OFFER_AT} allows; and at the end of a turn, a "
+    line = ("tools that never change Canvas: ask the first times, then after "
+            f"{OFFER_AT} allows offer one yes for all of them in this course; and at the end of a turn, a "
             "reminder to ask about updating Canvas when course changes are waiting")
     if status.startswith("present"):
         return f"{line} ({status.replace('present', 'ready', 1)})"
@@ -500,7 +619,9 @@ def describe_hooks(status: str) -> str:
 # --- command line -------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="allow_learning.py", description=__doc__.split("\n\n")[0])
+    # No shortened flags, and no `=`: the instructor's prompt matches the exact words (#1097).
+    ap = argparse.ArgumentParser(prog="allow_learning.py", description=__doc__.split("\n\n")[0],
+                                 allow_abbrev=False)
     try:
         from __toolbox_version__ import __version__
     except ImportError:
@@ -510,7 +631,14 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--hook", action="store_true", help="read one hook event on stdin")
     g.add_argument("--remember", metavar="TOOL", help="the instructor said yes for TOOL")
     g.add_argument("--decline", metavar="TOOL", help="the instructor said no for TOOL")
+    g.add_argument("--remember-all", action="store_true",
+                   help="the instructor said yes for every check that never changes Canvas")
+    g.add_argument("--decline-all", action="store_true", help="the instructor said no to that")
+    g.add_argument("--forget-all", action="store_true",
+                   help="the instructor took it back: every check asks again")
     g.add_argument("--status", action="store_true", help="show the counts (tool names only)")
+    if any(a.startswith("--remember=") for a in (sys.argv[1:] if argv is None else argv)):
+        ap.error("write it as: --remember TOOL")
     args = ap.parse_args(argv)
     if args.hook:
         try:
@@ -530,6 +658,31 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(f"Remembered for this course only: {args.remember} runs without asking "
               f"({', '.join(where) or 'no settings file found'}).")
+        return 0
+    if args.remember_all:
+        try:
+            where = remember_all(root, prefix, toolkit_root)
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        print("Remembered for this course only: checks and refreshes that never change Canvas "
+              f"run without asking ({', '.join(where)}). Every change to Canvas still asks. "
+              "The instructor can take this back by asking: then run "
+              f"{prefix}allow_learning.py --forget-all.")
+        return 0
+    if args.decline_all and load_state(root)["all"] != "yes":
+        state = load_state(root)
+        state["all"] = "no"
+        save_state(root, state)
+        print("OK: checks keep asking in this course, and this won't be offered again.")
+        return 0
+    if args.forget_all or args.decline_all:  # a no after a yes takes it back
+        left = forget_all(root, prefix, toolkit_root)
+        if left:
+            print(f"{' and '.join(left)} couldn't be read, so its rules are still there.",
+                  file=sys.stderr)
+            return 2
+        print("OK: every check asks again in this course (in Codex, after Codex restarts).")
         return 0
     if args.decline:
         decline(args.decline, root)

@@ -38,7 +38,7 @@ in Canvas by hand break the chain. The rule for the instructor, in plain languag
 
 1. **Preferred:** make changes locally (or ask the agent to) and update Canvas. Canvas stays
    in step with the local files.
-2. **If they edited in Canvas anyway:** refresh from Canvas (`canvas_sync.py --pull`)
+2. **If they edited in Canvas anyway:** refresh from Canvas (`canvas_refresh.py`)
    *before* any local edit or update. An update leaves alone any item changed in
    Canvas since the last refresh and says so (Not tried), rather than erasing the Canvas
    edit (#646). It replaces Canvas's version only with `--overwrite <file>`, and only
@@ -209,7 +209,7 @@ defends against it, but naming the target explicitly is on you.
 > Give `canvas_sync.py --update` a `--summary "<one line>"` for the change log, so it
 > asks nothing in the terminal (#798).
 >
-> **Name every item before you ask** (#816). Run `canvas_sync.py --status` first and tell
+> **Name every item before you ask** (#816). Run `canvas_refresh.py --status` first and tell
 > the instructor each page or assignment the update will send, then ask. For one item,
 > give its path as `--status` shows it (`canvas-copy/<folder>/<file>.html` or `.json`); a
 > folder's whole name sends every changed item in it. A name that fits more than one item
@@ -233,7 +233,7 @@ reaches Canvas.
 
 | Task | Tool |
 |---|---|
-| Mirror one course (pull/update/build) | `canvas_sync.py --pull` / `--update` / `--build` |
+| Mirror one course (refresh/update/build) | `canvas_refresh.py` / `canvas_sync.py --update` / `--build` |
 | Master → Blueprint propagation | `blueprint_sync.py` |
 | Validate a blueprint sync | `validate_blueprint_sync.py` + `blueprint_exception_report.py` |
 | Module prerequisites / completion | `module_settings_sync.py` |
@@ -285,7 +285,7 @@ assignment isn't visible to students until it's also a module item.
 
 | Ask | Command |
 |---|---|
-| "Refresh the course from Canvas" | `canvas_sync.py --pull` |
+| "Refresh the course from Canvas" | `canvas_refresh.py` (one item: `canvas_refresh.py <file>`). It only reads Canvas. If the course folder has changes that aren't in Canvas yet it stops: ask which should win, and use `canvas_sync.py --pull` only when they say Canvas's version. |
 | "Refresh a named reference Master into its own folder" | Set a named `*_REFERENCE` course ID in `.env`, then run `canvas_sync.py --pull-reference <NAME> --destination <folder>`. This reads Canvas into a separate local mirror and never changes the session's primary course ID or writes to Canvas. |
 | "Update Canvas with my changes" | `canvas_sync.py --update --summary "<one line: what changed>"` |
 | "Update the Blueprint from the Master" | `blueprint_sync.py` |
@@ -309,6 +309,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `canvas_change_plan.py` | Applies one reviewed plan of supported course-content changes in order, stopping at the first failure. | directly in Canvas | yes |
 | `canvas_pages.py` | Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page. | in another course | yes |
 | `canvas_quiz_questions.py` | Adds questions to a new Classic Quiz, or replaces or lists a quiz's questions, from a questions file in the course folder. | directly in Canvas | yes |
+| `canvas_refresh.py` | Refreshes the course folder from Canvas, or lists its changes that aren't in Canvas yet; it only reads Canvas. | doesn't | no |
 | `canvas_shell_create.py` | Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it (through the course folder when it has the item). | directly in Canvas | yes |
 | `canvas_sync.py` | Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh. | from the course folder | yes |
 | `cb_snapshot.py` | Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from. | directly in Canvas | yes |

@@ -182,7 +182,7 @@ For the full principle definitions, examples, and override rationale, see `knowl
 
 | Tool / File | Purpose | When to use |
 |---|---|---|
-| `lib/tools/canvas_sync.py --pull` | Refreshes `canvas-copy/` and `course-text/` from Canvas | Run before every audit to ensure local state is current |
+| `lib/tools/canvas_refresh.py` | Refreshes `canvas-copy/` and `course-text/` from Canvas | Run before every audit to ensure local state is current |
 | `lib/tools/canvas_sync.py --update` | Updates Canvas with the corrected local `.json` files | After applying date corrections locally |
 | `.canvas/index.json` | Module structure, item types, canvas IDs, current dates | Primary source for auditing — contains `due_at`, `lock_at`, `unlock_at` per item |
 | `course-text/*/setup-notes-and-course-settings.md` | Markdown mirror of the setup notes page | Primary rule source for the auditor |
@@ -197,7 +197,7 @@ For the full principle definitions, examples, and override rationale, see `knowl
 
 ### Prerequisites
 - `.env` configured with `CANVAS_API_TOKEN`, `CANVAS_BASE_URL`, `CANVAS_COURSE_ID`
-- Course pulled locally: `uv run python lib/tools/canvas_sync.py --pull`
+- Course pulled locally: `uv run python lib/tools/canvas_refresh.py`
 - Setup notes page exists in Canvas (unpublished is fine — the agent can read it)
 - Semester start date (Week 1 Monday) confirmed by instructor
 
@@ -212,7 +212,7 @@ If the course has no setup notes page, the auditor cannot audit. Options:
 
 **Step 1: Pull fresh state**
 ```bash
-uv run python lib/tools/canvas_sync.py --pull
+uv run python lib/tools/canvas_refresh.py
 ```
 
 **Step 2: Invoke the auditor**
@@ -226,7 +226,7 @@ Confirm all, a subset, or none. The agent applies only approved corrections.
 
 **Step 5: Verify**
 ```bash
-uv run python lib/tools/canvas_sync.py --pull --quiet
+uv run python lib/tools/canvas_refresh.py --quiet
 uv run python lib/tools/course_quality_check.py
 ```
 
@@ -264,7 +264,7 @@ uv run python lib/tools/course_quality_check.py
 
 **Why it happens**: Canvas was edited directly (not via `--update`) and `--pull` was not run before the audit.
 
-**Solution**: Always run `uv run python lib/tools/canvas_sync.py --pull` before auditing. The agent should check the `last_pull` timestamp in `index.json` and warn if it's more than 24 hours old.
+**Solution**: Always run `uv run python lib/tools/canvas_refresh.py` before auditing. The agent should check the `last_pull` timestamp in `index.json` and warn if it's more than 24 hours old.
 
 ### 5. Applying Corrections to the Wrong Course
 
@@ -351,7 +351,7 @@ uv run python lib/tools/course_quality_check.py
 See `canvas_schedule_auditor.md → validation` for full test cases including: week calendar edge cases, multi-week sprint handling, infer mode detection, null field handling, and cross-course comparison against known DS 250 dates.
 
 ### Regression Guard
-After any correction run, re-run `uv run python lib/tools/canvas_sync.py --pull` and re-run the auditor. The audit table should show 100% OK. If new flags appear, the correction introduced drift — investigate before proceeding.
+After any correction run, re-run `uv run python lib/tools/canvas_refresh.py` and re-run the auditor. The audit table should show 100% OK. If new flags appear, the correction introduced drift — investigate before proceeding.
 
 ---
 

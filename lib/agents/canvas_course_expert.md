@@ -280,7 +280,7 @@ uv run python lib/tools/canvas_sync.py --update
 uv run python lib/tools/canvas_sync.py --update "sprint-2-api-dag"
 
 # Accept a direct Canvas edit (Canvas → local)
-uv run python lib/tools/canvas_sync.py --pull canvas-copy/sprint-1-setup-dag-demo/sprint-1-overview.html
+uv run python lib/tools/canvas_refresh.py canvas-copy/sprint-1-setup-dag-demo/sprint-1-overview.html
 ```
 
 **Folder structure after init:**

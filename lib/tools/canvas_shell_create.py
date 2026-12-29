@@ -887,7 +887,7 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
     ok = place_in_modules(course_id, kind, ident, title, module_ids)
     if not ok:
         return 1
-    print(f"\nNext: run `uv run python lib/tools/canvas_sync.py --pull` to track this "
+    print(f"\nNext: run `uv run python lib/tools/canvas_refresh.py` to track this "
           f"{kind} locally like everything else canvas_sync manages.")
     return 0
 
@@ -1386,12 +1386,12 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
                   f"--module-id <id>.")
 
     if module_eligible:
-        print(f"\nNext: run `uv run python lib/tools/canvas_sync.py --pull` to track this "
+        print(f"\nNext: run `uv run python lib/tools/canvas_refresh.py` to track this "
               f"{kind} locally like everything else canvas_sync manages"
               + ("." if module_ids else
                  " — note it won't be picked up until it's placed in a module."))
     else:
-        print(f"\nNext: run `uv run python lib/tools/canvas_sync.py --pull` to track this "
+        print(f"\nNext: run `uv run python lib/tools/canvas_refresh.py` to track this "
               f"{kind} locally — {kind}s are pulled directly, no module placement needed.")
     if place_ok:
         _result.say(_result.DONE)

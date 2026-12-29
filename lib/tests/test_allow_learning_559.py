@@ -1,4 +1,4 @@
-"""Tests: ask first, then offer to remember, one tool at a time (#559).
+"""Tests: ask first, then offer to remember (#559; since #1097, all checks at once).
 
 A tool that never changes Canvas asks the first times; after OFFER_AT allows in a
 course the agent is told to ask the instructor once whether to remember it; a yes
@@ -47,12 +47,13 @@ def test_the_tools_counted_are_exactly_the_recommended_allow_rules():
 def test_the_third_allow_offers_once(course):
     assert _run(course) is None and _run(course) is None
     text = _run(course)
-    assert text and "asked 3 times in this course to allow grader_fetch.py" in text
-    assert "--remember grader_fetch.py" in text and "--decline grader_fetch.py" in text
+    assert text and "asked 3 times in this course to allow a check that never changes Canvas" in text
+    assert "--remember-all" in text and "--decline-all" in text
+    assert "every change to Canvas will still ask" in text
     assert "No answer means no" in text
     assert _run(course) is None  # never offered again
     state = json.loads((course / ".git" / al.STATE_FILE).read_text())
-    assert state["offered"] == ["grader_fetch.py"] and state["counts"]["grader_fetch.py"] == 3
+    assert state["all"] == "offered" and state["counts"]["grader_fetch.py"] == 3
 
 
 @pytest.mark.parametrize("cmd", [
@@ -89,15 +90,21 @@ def test_a_denied_prompt_leaves_a_note_that_expires(course):
     assert state["counts"] == {} and state["asked"] == {}
 
 
-def test_the_offer_says_what_happened(course):
-    _run(course), _run(course)
-    assert "been asked 3 times in this course to allow grader_fetch.py, and allowed it" in _run(course)
+def test_three_different_checks_make_the_offer_once(course):
+    runs = [f"uv run python lib/tools/{t}" for t in
+            ("course_audit.py", "canvas_refresh.py", "update_reminder.py --check", "grader_fetch.py")]
+    assert [bool(_run(course, r)) for r in runs] == [False, False, True, False]
 
 
-def test_a_declined_tool_isnt_offered_again(course):
-    al.decline("grader_fetch.py", course)
-    for _ in range(4):
-        assert _run(course) is None
+@pytest.mark.parametrize("answer", ["no", "yes"])
+def test_once_answered_nothing_is_offered_again(course, answer):
+    if answer == "yes":
+        al.remember_all(course, PREFIX, ROOT)
+    else:
+        state = al.load_state(course)
+        state["all"] = "no"
+        al.save_state(course, state)
+    assert not any(_run(course) for _ in range(5))
 
 
 def test_without_a_git_folder_nothing_is_counted_or_offered(tmp_path):
@@ -253,7 +260,7 @@ def test_the_installed_hook_command_offers_on_the_third_run(course, harness, mon
     assert all(o.returncode == 0 for o in outs)
     assert outs[0].stdout == "" and outs[1].stdout == ""
     ctx = json.loads(outs[2].stdout)["hookSpecificOutput"]
-    assert ctx["hookEventName"] == "PostToolUse" and "--remember grader_fetch.py" in ctx["additionalContext"]
+    assert ctx["hookEventName"] == "PostToolUse" and "--remember-all" in ctx["additionalContext"]
 
 
 @pytest.mark.parametrize("stdin", ["not json", "[1]", json.dumps({"tool_name": "Read"}),
@@ -262,10 +269,10 @@ def test_the_hook_never_fails_or_speaks_on_odd_input(stdin):
     assert al.run_hook(stdin) == ""
 
 
-def test_the_update_no_longer_offers_the_bundle():
+def test_the_update_itself_doesnt_ask():
     import _allow_rules as ar
     (line,) = ar.explain("offer", 67, "--allow-rules")
-    assert "Ask the instructor" not in line and "Don't offer these as a bundle" in line
+    assert "Ask the instructor" not in line and "Don't ask now" in line
 
 
 @pytest.mark.parametrize("tool", ["cb_init.py", "cb_flatten.py", "cb_update.py"])
@@ -276,4 +283,4 @@ def test_every_install_and_update_path_installs_the_hook(tool):
 def test_the_module_needs_only_the_standard_library():
     src = (TOOLS / "allow_learning.py").read_text(encoding="utf-8")
     mods = {ln.split()[1] for ln in src.splitlines() if ln.startswith(("import ", "from "))}
-    assert mods <= {"__future__", "argparse", "json", "re", "sys", "time", "pathlib"}
+    assert mods <= {"__future__", "argparse", "contextlib", "json", "re", "sys", "time", "pathlib"}

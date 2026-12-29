@@ -76,7 +76,7 @@ To see who a code is, the instructor looks on their own screen: run `deid_master
 - **At the start,** say which course IDs from this folder's `.env` you'll work on, and act only on those. If a request, the folder or the `.env` points to another course, stop and ask.
 - **A folder holding several course folders:** its rules and safeguards didn't load. Tell the instructor: "Please open one course folder per VS Code Window (or your IDE of Choice), this tool cannot be used if opened from a higher level folder with multiple courses."
 - **Reading another course** (another Course Section, or a named reference): only with IDs the instructor chose, through a read-only tool made for it. For a reference, they choose the name and the folder too. What you read stays local.
-- **The course folder comes first:** edit there, then update Canvas. If the instructor edited in Canvas, refresh first. Something changed in Canvas since the last refresh is replaced only when they say so for that item (`--overwrite`).
+- **The course folder comes first:** edit there, then update Canvas. If the instructor edited in Canvas, refresh first (`canvas_refresh.py`). Something changed in Canvas since the last refresh is replaced only when they say so for that item (`--overwrite`).
 - **Waiting changes:** run `update_reminder.py --session-start` at the start and `update_reminder.py --check` at natural breaks, and ask what it prints.
 - **The Canvas token is never asked for in chat,** and you never read `~/.canvas/config`, where it's kept. Tell the instructor a popup is opening for their token (Canvas: Account → Settings → New Access Token), then run `uv run python lib/tools/cb_enter_token.py --popup --base-url <their Canvas address>` in the background (it waits 10 minutes). No popup on that computer: `--open` opens the token file for them to paste into, then run `--check`. Same if a tool says Canvas refused it. If a token is pasted in chat, tell them to revoke it and make a new one.
 
@@ -104,7 +104,7 @@ To see who a code is, the instructor looks on their own screen: run `deid_master
 
 - **"Can't be done" → offer to request it.** No tool fits, Canvas can't do it, a tool refuses a case it wasn't built for, or something fails or looks wrong: say so, and ask in that message whether to report it (`cb_report_bug.py`, titled `bug:` or `enhancement:`). Never improvise around it, and never report without a yes. A safeguard doing its job, or a wrong input, isn't one.
 - **A security problem** (names exposed, a token exposed, a privacy safeguard bypassed) goes by private email, [`SECURITY.md`](.github/SECURITY.md), never `cb_report_bug.py`.
-- **Questions about the toolkit** (an update, packages, allow rules, settings, pings) wait until the instructor's own work is done, then go one at a time, in the words the tool gives. Run only what it names for their answer. No answer means no.
+- **Questions about the toolkit** (an update, packages, allow rules, settings, pings) wait until the instructor's own work is done, then go one at a time, in the words the tool gives. Run only what it names for their answer. No answer means no. When they want the checks to ask again: `allow_learning.py --forget-all`.
 - **After an update,** tell the instructor in plain words what its "What's new" list says, and any new tool that changes Canvas ("NEW — <package>").
 
 ## Skills

@@ -25,7 +25,7 @@ To move an item to another module, `module_item_move.py --title "Exact item titl
 `--position N`); `--remove` instead takes it out of the module and leaves its content in
 the course. It stops unless exactly one item has that title in that module, and
 `--apply` reads back where the item is. Updating Canvas from the course folder doesn't
-change which module an item is in, so refresh from Canvas (`canvas_sync.py --pull`)
+change which module an item is in, so refresh from Canvas (`canvas_refresh.py`)
 afterwards, then run `course_quality_check.py`.
 
 **Page title collisions auto-suffix** `-2`/`-4` (L15).

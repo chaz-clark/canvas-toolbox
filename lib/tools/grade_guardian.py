@@ -1892,17 +1892,77 @@ def _write_part(name: str, seg: str) -> tuple[str, str]:
     return said or (f"This changes {c} in Canvas.", "Students may see it right away.")
 
 
-_REMEMBER = re.compile(r"lib/tools/allow_learning\.py\b.*--remember[ =]+([\w-]+\.py)")
+# Any run of it, from any folder, that isn't plainly one of the harmless ones (#1097).
+_LEARNING_RUN = re.compile(r"(?:^|[\s;&|(/])(?:python[\d.]*|py|run)\s[^;&|\n]*?allow_learning\.py\b([^;&|\n]*)")
+_LEARNING_HARMLESS = re.compile(r"\s*(?:(?:--(?:hook|status|decline-all|forget-all|version|help)|-h"
+                                r"|--decline\s+[\w-]+\.py)\s*)?\)?\s*")
+_REMEMBER = re.compile(r"\s--remember\s+([\w-]+\.py)")
 
 
 def remember_ask(cmd: str) -> str | None:
     """#559: remembering a tool for this course is the instructor's decision, so it's a
     permission prompt in Claude Code: their click is the yes, not the agent's word."""
-    m = _REMEMBER.search(cmd.replace("\\", "/"))
-    if not m:
+    plain = re.sub(r"\d?>\s*(?:&\d|/dev/null)", " ", _CONTINUED.sub(" ", cmd)).replace("\\", "/").replace('"', "").replace("'", "")
+    asked = [a for a in _LEARNING_RUN.findall(plain) if not _LEARNING_HARMLESS.fullmatch(a)]
+    if not asked:
         return None
+    m = _REMEMBER.search(asked[0]) if len(asked) == 1 else None
+    if not m:
+        return ("Let the checks and refreshes that never change Canvas run in this course without "
+                "asking from now on. Every change to Canvas still asks.\nAllow remembers it for "
+                "this course only, and you can take it back by asking; Deny keeps them asking.")
     return (f"Let this course run {m.group(1)} without asking from now on. It never changes "
             "Canvas.\nAllow remembers it for this course only; Deny keeps it asking.")
+
+
+_CONTINUED = re.compile(r"\\\r?\n")
+_QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'", re.S)
+
+
+def _splits(cmd: str) -> list[list[str]]:
+    """The runs in this command, read two ways: cut at every separator, and cut only at those
+    outside quotes, so `--summary "Q; A" --update` keeps its flag (#1097). Each reading also
+    holds what is inside `$(...)` and backticks. Callers take the reading that finds more."""
+    cmd = _CONTINUED.sub(" ", cmd)
+    inner = [a or b for a, b in re.findall(r"\$\(([^)]*)|`([^`]*)`", cmd)]
+    outside = _QUOTED.sub(lambda m: re.sub(r"[;&|\n]", " ", m.group(0)), cmd)
+    cut = r"\|\||&&|[;|\n]|(?<![>&])&(?![>&])"
+    return [[p for whole in (text, *inner) for p in re.split(cut, whole) if p.strip()]
+            for text in (cmd, outside)]
+
+
+def _runs_more(cmd: str) -> bool:
+    """Whether the shell would run something besides the first program: a separator outside
+    quotes, or a command substitution outside single quotes (#1097)."""
+    cmd = _CONTINUED.sub(" ", cmd)
+    outside_single = _QUOTED.sub(lambda m: m.group(0) if m.group(0)[0] == '"' else "''", cmd)
+    if re.search(r"\$\(|`", outside_single):
+        return True
+    bare = re.sub(r"\"(?:\\.|[^\"\\])*\"", '""', outside_single)
+    return bool(re.search(r"[;|\n]|(?<!>)&(?!>)", bare.strip()))
+
+
+def _write_parts(segs: list[str]) -> list[tuple[str, str]]:
+    """What each run in `segs` would change in Canvas, in the prompt's words."""
+    parts = []
+    for seg in segs:
+        seg = seg.replace("\\", "/")
+        m = _TOOL_RUN.search(seg)
+        if not m or m.group(1) not in CANVAS_WRITERS:
+            continue
+        name, flags = m.group(1), CANVAS_WRITERS[m.group(1)]
+        # A quote around the flag (`bash -c '… --update'`) is the shell's, not the
+        # flag's: without stripping it, that run asked nothing (review, #779).
+        used = [t.strip("'\"").split("=", 1)[0] for t in seg.split()
+                if t.strip("'\"").startswith("--")]
+        hit = next((f for f in flags for t in used
+                    if t == f or (len(t) >= 3 and f.startswith(t))), None)
+        if flags and not hit:
+            continue
+        if _is_preview(name, seg):
+            continue
+        parts.append(_write_part(name, seg))
+    return parts
 
 
 def canvas_write_ask(cmd: str) -> str | None:
@@ -1924,25 +1984,9 @@ def canvas_write_ask(cmd: str) -> str | None:
         words = []
     leading_tool = next((Path(w).name for w in words
                          if re.fullmatch(r"(?:[\w.-]+/)*lib/tools/[\w-]+\.py", w)), None)
-    if leading_tool and leading_tool not in CANVAS_WRITERS:
+    if leading_tool and leading_tool not in CANVAS_WRITERS and not _runs_more(cmd):
         return None
-    parts = []
-    for seg in re.split(r"\|\||&&|[;|\n]", cmd.replace("\\", "/")):
-        m = _TOOL_RUN.search(seg)
-        if not m or m.group(1) not in CANVAS_WRITERS:
-            continue
-        name, flags = m.group(1), CANVAS_WRITERS[m.group(1)]
-        # A quote around the flag (`bash -c '… --update'`) is the shell's, not the
-        # flag's: without stripping it, that run asked nothing (review, #779).
-        used = [t.strip("'\"").split("=", 1)[0] for t in seg.split()
-                if t.strip("'\"").startswith("--")]
-        hit = next((f for f in flags for t in used
-                    if t == f or (len(t) >= 3 and f.startswith(t))), None)
-        if flags and not hit:
-            continue
-        if _is_preview(name, seg):
-            continue
-        parts.append(_write_part(name, seg))
+    parts = max((_write_parts(segs) for segs in _splits(cmd)), key=len)
     if not parts:
         return None
     fallback = parts[0][0].startswith("This changes ")
@@ -2033,7 +2077,8 @@ def _canvas_changes(cmd: str) -> int:
     that is only written down, #779)."""
     if _only_records_text(cmd):
         return 0
-    return sum(1 for p in _pieces(cmd) if _grader_push_checkpoint(p) or canvas_write_ask(p))
+    return max(sum(1 for p in pieces if _grader_push_checkpoint(p) or canvas_write_ask(p))
+               for pieces in _splits(cmd))
 
 
 # Only one plain run of one tool can be allowed: nothing the shell could turn into a

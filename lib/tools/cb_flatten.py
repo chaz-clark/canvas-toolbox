@@ -1283,6 +1283,8 @@ def main() -> int:
         print(f"  {line}")
     if warning := size_warning(root, CODEX_DOC_LIMIT if codex_limit == "would be added" else None):
         print(warning)
+    from allow_learning import keep_all_current  # #1097
+    keep_all_current(root, "", root, args.apply)
     rules_status, rules_n = ensure_allow_rules(root, root, "uv run python lib/tools/",
                                                args.apply, args.allow_rules)
     from _allow_rules import status_label

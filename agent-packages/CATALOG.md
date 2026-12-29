@@ -11,7 +11,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - **Entry prompt:** `agent-packages/course-design/AGENT.md`
 - **Data classes:** course_configuration, course_content, course_metadata
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID, MASTER_COURSE_ID, BLUEPRINT_COURSE_ID, S1_COURSE_ID, S2_COURSE_ID, S3_COURSE_ID, CANVAS_SANDBOX_ID
-- **Tools (56):** 20 read, 6 local write, 29 Canvas content write, 1 change outside Canvas
+- **Tools (57):** 20 read, 7 local write, 29 Canvas content write, 1 change outside Canvas
 
 - `accessibility_audit.py` (audit): Checks the course's content for accessibility problems against WCAG 2.1 AA.
 - `blueprint_exception_report.py` (audit): Lists each Course Section's Blueprint exceptions.
@@ -39,6 +39,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `canvas_change_plan.py` (course-build): Applies one reviewed plan of supported course-content changes in order, stopping at the first failure.
 - `canvas_pages.py` (course-build): Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page.
 - `canvas_quiz_questions.py` (course-build): Adds questions to a new Classic Quiz, or replaces or lists a quiz's questions, from a questions file in the course folder.
+- `canvas_refresh.py` (course-build): Refreshes the course folder from Canvas, or lists its changes that aren't in Canvas yet; it only reads Canvas.
 - `canvas_shell_create.py` (course-build): Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it (through the course folder when it has the item).
 - `canvas_sync.py` (course-build): Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh.
 - `cb_snapshot.py` (course-build): Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from.

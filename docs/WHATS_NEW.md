@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.1.0
+- After you've allowed three checks in a course, the AI asks once whether the checks and refreshes that never change Canvas may run there without asking. One yes covers all of them, and later versions' too. Every change to Canvas still asks. To take it back, tell the AI you want checks to ask again.
+- Refreshing your course from Canvas, and listing what you changed that isn't in Canvas yet, are covered by that yes. If you have changes in the course folder that aren't in Canvas yet, the refresh stops and asks which should win. That now includes edited page text, a New Quiz's edited questions and a home page you built when Canvas has its own, which a refresh used to replace.
+- Printing, toolkit updates and anything that writes in another course's folder still ask every time.
+
 ## 3.0.2
 - If your course folder is connected to both a private and a public GitHub repo, the toolkit now stops a git push that would send the private folder's history to the public one, and says which repo to use instead.
 

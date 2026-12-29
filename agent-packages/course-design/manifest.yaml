@@ -34,6 +34,13 @@ tools:
   summary: "Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh."
   skill: course-build
   canvas_route: folder
+- id: canvas-refresh
+  command: lib/tools/canvas_refresh.py
+  effect: local_write
+  data_class: course_content
+  approval: none
+  summary: "Refreshes the course folder from Canvas, or lists its changes that aren't in Canvas yet; it only reads Canvas."
+  skill: course-build
 - id: canvas-change-plan
   command: lib/tools/canvas_change_plan.py
   effect: canvas_content_write

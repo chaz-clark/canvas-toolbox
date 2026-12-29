@@ -7,6 +7,7 @@ Complete reference for all toolkit tools. For agent/LLM usage guidance, see [AGE
 | Tool | Purpose | When to use |
 |---|---|---|
 | `canvas_sync.py` | Single-course mirror (pull, status, push, build, upload). A module's settings and title are changed in its `_module.json` and sent by the update; a refresh moves a renamed module's folders to its new name. Plus opt-in: `--pull-banks` (the question banks its quizzes draw from, #1002) / `--pull-files` / `--find-file <q>` / `--pull-file <q>` for working with referenced Canvas Files. Startup safety guard (#27) refuses writes when `CANVAS_COURSE_ID` looks enrolled or Blueprint-associated; bypass with `--allow-enrolled`. | All single-course sync work |
+| `canvas_refresh.py` | Refreshes the course folder, or one item (`canvas_refresh.py <file>`), from Canvas; `--status` lists changes not in Canvas yet. Only reads Canvas, so the instructor's one yes for checks covers it (#1097); stops if the course folder has changes that aren't in Canvas yet. |
 | `update_reminder.py` | Asks whether to update Canvas when course changes are waiting (`--check`; `--session-start`; `--not-yet`; `--off`/`--on` per course; `--hook`, the end-of-turn hook in Claude Code and Codex, #806). Local only, never updates Canvas itself (#805). |
 | `sync_context.sh <context>` | Multi-course wrapper — invokes `canvas_sync.py` for master / blueprint / s1 / s2 / ... | Anytime more than one course is in this repo |
 | `blueprint_sync.py` | Master → Blueprint sync (one-way overwrite: course settings, homepage, syllabus, and Page/Assignment/Discussion/Quiz content + published state + dates). Page creation is idempotent (title-upsert, #26). Does **not** sync module structure, item order, or module completion requirements. Startup safety guard (#27) covers both source (`MASTER_COURSE_ID`) and target (`BLUEPRINT_COURSE_ID`); bypass with `--allow-enrolled`. | Online programs using Canvas Blueprint |
@@ -95,9 +96,9 @@ Complete reference for all toolkit tools. For agent/LLM usage guidance, see [AGE
 
 ## Tools that always ask first
 
-Toolkit tools that never change Canvas ask the first times; after a few allows the agent
-offers to remember each one for that course (#559, Claude Code and Codex). `cb_update --allow-rules` adds them all at once, only if the instructor asks
-(#397). These tools are never offered, and keep asking every time:
+Toolkit tools that never change Canvas ask the first times; after three allows in a course the
+agent asks once whether all of them may run there without asking (#1097, Claude Code and Codex).
+The instructor can take that back by asking (`allow_learning.py --forget-all`). These tools are never offered, and keep asking every time:
 
 - **The update:** `cb_update.py`, `cb_flatten.py`, `cb_init.py`. They download new toolkit code (git pull) and run it.
 - **Writes into other course folders:** `sync_grading_protocol.py`.

@@ -87,7 +87,7 @@ def ensure_allow_rules(course_root: Path, toolkit_root: Path, run_prefix: str,
 
 def status_label(status: str) -> str:
     """The update's one-word status, in words that don't suggest offering the bundle."""
-    return {"offer": "learned one at a time (none added as a set)"}.get(status, status)
+    return {"offer": "asked for once, after a few allows"}.get(status, status)
 
 
 def explain(status: str, n: int, flag_hint: str) -> list[str]:
@@ -95,12 +95,11 @@ def explain(status: str, n: int, flag_hint: str) -> list[str]:
     keep = ("Tools that change Canvas, and the update itself, keep asking first "
             "(lib/tools/README.md lists them).")
     if status == "offer":
-        # #559: not offered as a bundle any more; each tool asks the first times, then
-        # the agent offers to remember that one tool for this course (allow_learning).
+        # #1097: asked in the middle of the work, not by the update (allow_learning).
         return [f"  ↳ {n} toolkit tools that never change Canvas ask the first times; after "
-                "a few allows the agent offers to remember each one for this course. Don't "
-                f"offer these as a bundle; {flag_hint} adds them all at once only if the "
-                f"instructor asks for that. {keep}"]
+                "a few allows the agent asks the instructor once whether all of them may run "
+                f"without asking in this course. Don't ask now; {flag_hint} adds them only if "
+                f"the instructor asks for that. {keep}"]
     if status in ("added", "would-add"):
         return [f"  ↳ {n} toolkit tools that never change Canvas "
                 f"{'now' if status == 'added' else 'would'} run without a permission "

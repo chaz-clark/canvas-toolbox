@@ -115,7 +115,7 @@ def test_the_skills_index_lists_every_skill_and_only_those():
     "say which course IDs from this folder's `.env` you'll work on, and act only on those. If a request, the "
     "folder or the `.env` points to another course, stop and ask.",
     "only with IDs the instructor chose", "For a reference, they choose the name and the folder too",
-    "If the instructor edited in Canvas, refresh first. Something changed in Canvas since the last refresh is "
+    "If the instructor edited in Canvas, refresh first (`canvas_refresh.py`). Something changed in Canvas since the last refresh is "
     "replaced only when they say so for that item (`--overwrite`).", "`update_reminder.py --session-start`",
     "**The Canvas token is never asked for in chat,** and you never read `~/.canvas/config`",
     "Same if a tool says Canvas refused it",
@@ -164,7 +164,7 @@ def test_every_rule_that_stays_is_in_the_course_copy(rule):
     ("knowledge/behavioral_discipline.md", "### P-011 — The Toyota Quality Loop"),
     ("knowledge/glossary.md", "add the course's line when its `GLOSSARY.md` is created"),
     ("lib/agents/knowledge/learned/2026-07-28_names-read-and-names-printed.md", "**2026-07-28, printing:**"),
-    ("lib/tools/allow_learning.py", "don't offer to allow a whole set of tools"),
+    ("lib/tools/allow_learning.py", "A tool that changes Canvas is never included and always asks"),
     (".github/CONTRIBUTING.md", "**Squash merge only.**"),
     (".github/CONTRIBUTING.md", "**Bump `pyproject.toml` version IN THE PR**"),
     (".github/CONTRIBUTING.md", "**3.0 is the skills-first release.**"),
