@@ -4111,11 +4111,9 @@ def cmd_status() -> None:
         _out.change(fp, "update page", reason="no_item_in_canvas")
     for fp, _home in _stray_questions(index):
         _out.change(str(fp), "update quiz questions", reason="kept_in_another_file")
-    if newquizzes_not_recorded(index):
-        _out.notice("newquiz_edits_unknown")
     _out.preview_ready()
     _print_stray_questions(index)
-    _print_newquizzes_not_recorded(index)
+    _newquizzes_not_recorded_note(index)
 
     if not changed and not missing and not special:
         if unindexed_md:
@@ -4149,12 +4147,14 @@ def cmd_status() -> None:
     print(f"\nRun --update to sync changes to Canvas.")
 
 
-def _print_newquizzes_not_recorded(index: dict, target: str | None = None) -> None:
+def _newquizzes_not_recorded_note(index: dict, target: str | None = None) -> int:
     n = len([fp for fp in newquizzes_not_recorded(index) if not target or _names(fp, target)])
     if n:
+        _out.notice("newquiz_edits_unknown")
         print(f"{n} New Quiz(zes) were last refreshed by an older version, so an edit to their questions or "
-              "settings here can't be noticed. Refreshing the course fixes that, and keeps a copy of any "
-              "file that differs from Canvas.")
+              "settings here can't be noticed, and changing anything else in one sends those too. Refresh the "
+              "course first: that records what Canvas gives, and keeps a copy of any file that differs.")
+    return n
 
 
 def _keep_unrecorded_newquiz(meta: dict, side: Path, new: str) -> None:
@@ -4519,8 +4519,7 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
     Deletion stays separately opt-in (`CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE=true`).
     """
     if not newquiz_write_enabled():
-        content = Path(meta.get("settings_path") or "")
-        if content.is_file() and _file_hash(content) != meta.get("sidecar_hash"):
+        if newquiz_edited(meta):
             _FOR_PLAN["partly"] = True
         print("    SKIP: New Quiz content updates disabled by "
               "CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false. Dates were still updated above.")
@@ -5216,12 +5215,13 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
 
     for fp, (_path, meta) in push_candidates.items():
         _out.change(fp, _item_action(meta))
+    unrecorded = _newquizzes_not_recorded_note(index, target)
     if not push_candidates:
-        _print_newquizzes_not_recorded(index, target)
         if pushed_course_level or not (run["changed"] or run["not_checked"]
                                        or run["failed"] or run["unsure"]
                                        or run.get("invalid")):
-            print(_push_summary(pushed_course_level))
+            print("Nothing else to update." if unrecorded and not pushed_course_level
+                  else _push_summary(pushed_course_level))
         _report_not_tried(run, overwrite, used)
         code = _push_exit_code(run)
         if not (code or pushed_course_level or _FOR_PLAN["already"]):
@@ -5345,7 +5345,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     index["files"][filepath_str]["published"] = sent_state
             if item_type == "NewQuiz" and meta.get("settings_path"):
                 sidecar = Path(meta["settings_path"])
-                if sidecar.exists():
+                if sidecar.exists() and newquiz_write_enabled():  # only what was sent
                     index["files"][filepath_str]["sidecar_hash"] = _file_hash(sidecar)
             before = _record_canvas_version(item_type, index["files"][filepath_str])
             _share_canvas_version(index, item_type, index["files"][filepath_str], before)

@@ -41,7 +41,38 @@ def test_no_record_isnt_an_edit_anywhere(course, capsys):
     assert "Modified" not in out and out.count("New Quiz(zes) were last refreshed by an older version") == 1
     cs.cmd_push(summary="test")
     out = capsys.readouterr().out
-    assert "1 New Quiz(zes)" in out and "Updated" not in out
+    assert "1 New Quiz(zes)" in out and "Nothing else to update." in out
+
+
+@pytest.mark.parametrize("writes, recorded", [("true", True), ("false", False)])
+def test_a_date_change_says_so_and_records_only_what_was_sent(course, monkeypatch, capsys, writes, recorded):
+    index, meta = course
+    monkeypatch.setenv("CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE", writes)
+    said = []
+    monkeypatch.setattr(cs._out, "notice", lambda code, *a, **k: said.append(code))
+    monkeypatch.setattr(cs, "_canvas_text", lambda kind, m: "{}")
+    monkeypatch.setattr(cs, "_log_push", lambda *a, **k: None)
+    monkeypatch.setattr(cs, "_push_newquiz_dates", lambda *a: True)
+    monkeypatch.setattr(cs, "_push_newquiz_content", lambda *a: True)
+    Path(SHELL).write_text('{"due_at": "2027-01-10"}')
+    cs.cmd_push(summary="test")
+    out = capsys.readouterr().out
+    assert "newquiz_edits_unknown" in said and "sends those too" in out and "Updated 1/1 files" in out
+    assert bool(meta.get("sidecar_hash")) is recorded
+    said.clear()
+    cs.cmd_status()
+    assert ("newquiz_edits_unknown" in said) is not recorded
+
+
+def test_with_content_updates_off_a_missing_record_stays_missing(course, monkeypatch):
+    """A dates-only update isn't partly sent, and doesn't record content it didn't send."""
+    index, meta = course
+    monkeypatch.setenv("CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE", "false")
+    monkeypatch.setattr(cs, "_FOR_PLAN", {})
+    assert cs._push_newquiz_content(Path(SHELL), meta) is True and "partly" not in cs._FOR_PLAN
+    meta["sidecar_hash"] = "older"
+    cs._push_newquiz_content(Path(SHELL), meta)
+    assert cs._FOR_PLAN["partly"] is True
 
 
 def test_an_edit_with_a_record_still_counts(course, capsys):
