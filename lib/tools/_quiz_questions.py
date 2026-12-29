@@ -10,7 +10,8 @@ leaves the file as it was.
 
 A question group in the file has a `name`, a `pick_count` and `question_points`; a new one
 has no `id`. A question goes into a group by naming it: `"group": "<the group's name>"`
-(#1115). After an update the file holds Canvas's ids instead.
+(#1115). A new group draws from a question bank instead with `"bank": "<the bank's name>"`.
+After an update the file holds Canvas's ids instead.
 """
 from pathlib import Path
 
@@ -170,6 +171,10 @@ def payload(q: dict, *, group=None) -> dict:
 
 # --- Its question groups (#1115) -----------------------------------------------------
 
+TYPES = ("multiple_choice_question", "true_false_question", "short_answer_question",
+         "multiple_answers_question", "essay_question", "matching_question", "numerical_question",
+         "fill_in_multiple_blanks_question", "multiple_dropdowns_question", "calculated_question",
+         "file_upload_question", "text_only_question")
 GROUP_SETTINGS = ("name", "pick_count", "question_points")
 
 
@@ -183,6 +188,8 @@ def group_payload(g: dict) -> dict:
     one = {k: g[k] for k in GROUP_SETTINGS if g.get(k) is not None}
     if g.get("id") is None:
         one.setdefault("pick_count", 1)
+        if g.get("assessment_question_bank_id"):
+            one["assessment_question_bank_id"] = g["assessment_question_bank_id"]
     return {"quiz_groups": [one]}
 
 
@@ -196,9 +203,6 @@ def _group_problem(g: dict) -> str:
         return f"{named} needs a pick_count that is a whole number, 1 or more."
     if points is None or not 0 <= points < 1e9:
         return f"{named} needs question_points: the points for each question picked (0 is fine)."
-    if g.get("id") is None and g.get("assessment_question_bank_id"):
-        return (f"{named} is new and draws from a question bank, which an update can't make yet. "
-                "Give it questions of its own, or make it in Canvas.")
     return ""
 
 
@@ -245,8 +249,9 @@ def group_lines(local: dict, canvas: dict | None) -> list:
         pick = g.get("pick_count", 1)
         head = f"group {_name(g)!r}{' (new, at the end of the quiz)' if gid is None else ''}: picks {pick}"
         points = f"{g.get('question_points')} point(s) each"
-        if g.get("assessment_question_bank_id"):
-            out.append(f"{head} from a question bank, {points}")
+        if g.get("assessment_question_bank_id") or g.get("bank"):
+            which = f"the question bank {str(g['bank'])!r}" if g.get("bank") else "a question bank"
+            out.append(f"{head} from {which}, {points}")
             continue
         out.append(f"{head} of {len(held)}, {points}: {', '.join(held) or 'no questions'}")
         if (_number(pick) or 0) > len(held):
@@ -299,7 +304,7 @@ def _target(q: dict, now, local: dict, canvas: dict) -> tuple:
         group, why = _named_group(q["group"], listed)
         if group is None:
             return None, why
-        if group.get("assessment_question_bank_id"):
+        if group.get("assessment_question_bank_id") or group.get("bank"):
             return None, f"names the group {_name(group)!r}, which draws from a question bank."
         return (group["id"] if group.get("id") is not None else group), ""
     gid = q.get("quiz_group_id", now)

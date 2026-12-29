@@ -9,6 +9,7 @@ disagree. Paths are relative to the course folder (the working directory).
 from __future__ import annotations
 
 import hashlib
+import _question_banks
 import _folders  # #826: the course folder's folders, old names or new
 import json
 from pathlib import Path
@@ -230,6 +231,7 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
     for fp, meta in (index.get("question_banks") or {}).items():  # #1002: a bank file
         if Path(fp).exists() and _file_hash(Path(fp)) != meta.get("hash"):
             changes.append(("Question bank", fp))
+    changes += [("New question bank", fp) for fp in _question_banks.new_files(COURSE_DIR, index)]  # #1115
 
     return changes
 
