@@ -607,7 +607,7 @@ _Avoid_: Zone 2, PII files, restricted
 _Avoid_: Zone-2 file, ferpa_zone2.txt, exempt (for a `!` line)
 
 **Git push check**:
-The check before a git push that refuses to send local-only files.
+The check before a git push that refuses to send local-only files, or a private folder's history to a public repo.
 _Avoid_: FERPA pre-push guard, pre-push hook (in prose)
 
 **Named working file**:

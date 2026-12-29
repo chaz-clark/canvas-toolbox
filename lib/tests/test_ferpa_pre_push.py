@@ -8,19 +8,24 @@ The end-to-end tests drive the real hook process in a real git repo, because the
 range logic is where this can silently do nothing — a pattern-only assertion is what
 let #277 ship.
 """
+import io
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 _TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
+import ferpa_pre_push  # noqa: E402
 from ferpa_pre_push import (  # noqa: E402
     _UID_NAME_MAP,
     _dirs_of,
     ensure_pre_push_hook,
     format_block,
+    github_repo,
     match_paths,
     parse_push_specs,
     range_args,
@@ -507,3 +512,110 @@ def test_installed_hook_tells_the_remotes_apart_on_a_real_push(tmp_path):
     r = _git(repo, "push", "b", "HEAD:refs/heads/main")
     assert r.returncode != 0, "a new remote would receive the file's first commit"
     assert "PUSH BLOCKED" in (r.stdout + r.stderr)
+
+
+# --- a private folder's history never goes to a public repo -----------------
+
+def _destination(tmp_path, monkeypatch, remotes, public, url, sha="a" * 40):
+    """main() as git calls it, with GitHub's answers made up. Returns (exit code, asked)."""
+    repo = tmp_path / "course"
+    repo.mkdir()
+    _git(repo, "init", "-q", ".")
+    for name, address in remotes.items():
+        _git(repo, "remote", "add", name, address)
+    asked = []
+
+    def answer(name):
+        asked.append(name)
+        return public[name]
+    monkeypatch.setattr(ferpa_pre_push, "is_public", answer)
+    monkeypatch.setattr(sys, "argv", ["pre-push", "site", url])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"refs/heads/x {sha} refs/heads/x {_NULL}\n"))
+    monkeypatch.chdir(repo)
+    return ferpa_pre_push.main(), asked
+
+
+_SITE = "git@github.com:org/course-site.git"
+_TWO = {"site": _SITE, "origin": "https://github.com/prof/course-master.git"}
+
+
+@pytest.mark.parametrize("url", [
+    "https://github.com/Prof/Course.git", "https://github.com/prof/course",
+    "https://token@github.com/prof/course.git", "git@github.com:prof/course.git",
+    "ssh://git@github.com/prof/course.git", "ssh://git@github.com:22/prof/course/",
+])
+def test_github_repo_reads_every_address_form(url):
+    assert github_repo(url) == "prof/course"
+
+
+@pytest.mark.parametrize("url", [
+    "/tmp/b.git", "https://gitlab.com/prof/course.git", "https://notgithub.com/prof/course",
+    "https://example.com/github.com/prof/course", "DISABLED", ""])
+def test_github_repo_ignores_other_addresses(url):
+    assert github_repo(url) is None
+
+
+def test_a_private_folder_pushed_to_a_public_repo_blocks(tmp_path, monkeypatch, capsys):
+    code, _ = _destination(tmp_path, monkeypatch, _TWO,
+                           {"org/course-site": True, "prof/course-master": False}, _SITE)
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "GIT PUSH BLOCKED" in err and "org/course-site" in err
+    assert "git push origin <your-branch>" in err
+
+
+def test_a_full_address_with_no_remote_name_blocks_too(tmp_path, monkeypatch):
+    code, _ = _destination(tmp_path, monkeypatch, {"origin": _TWO["origin"]},
+                           {"org/course-site": True, "prof/course-master": False}, _SITE)
+    assert code == 1
+
+
+def test_a_push_to_the_private_repo_passes(tmp_path, monkeypatch, capsys):
+    code, _ = _destination(tmp_path, monkeypatch, _TWO,
+                           {"org/course-site": True, "prof/course-master": False},
+                           _TWO["origin"])
+    assert (code, capsys.readouterr().err) == (0, "")
+
+
+def test_public_repos_only_passes(tmp_path, monkeypatch, capsys):
+    """A public fork and its public upstream: nothing private to protect."""
+    code, _ = _destination(tmp_path, monkeypatch, _TWO,
+                           {"org/course-site": True, "prof/course-master": True}, _SITE)
+    assert (code, capsys.readouterr().err) == (0, "")
+
+
+def test_one_remote_is_never_looked_up(tmp_path, monkeypatch):
+    code, asked = _destination(tmp_path, monkeypatch, {"site": _SITE}, {}, _SITE)
+    assert (code, asked) == (0, [])
+
+
+def test_deleting_a_public_branch_passes(tmp_path, monkeypatch):
+    """Taking a branch back down must stay possible."""
+    code, asked = _destination(tmp_path, monkeypatch, _TWO, {}, _SITE, sha=_NULL)
+    assert (code, asked) == (0, [])
+
+
+@pytest.mark.parametrize("public", [
+    {"org/course-site": None}, {"org/course-site": True, "prof/course-master": None}])
+def test_an_unanswered_lookup_passes_and_says_so(tmp_path, monkeypatch, capsys, public):
+    code, _ = _destination(tmp_path, monkeypatch, _TWO, public, _SITE)
+    assert code == 0
+    assert "couldn't check" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("returncode, stderr, expected", [
+    (0, "", True),
+    (128, "fatal: could not read Username for 'https://github.com'", False),
+    (128, "fatal: unable to access: Could not resolve host: github.com", None)])
+def test_is_public_reads_gits_answer_signed_out(monkeypatch, returncode, stderr, expected):
+    seen = {}
+
+    def run(cmd, **kw):
+        seen.update(kw, cmd=cmd)
+        return subprocess.CompletedProcess(cmd, returncode, "", stderr)
+    monkeypatch.setenv("GIT_DIR", "/somewhere/.git")
+    monkeypatch.setattr(ferpa_pre_push.subprocess, "run", run)
+    assert ferpa_pre_push.is_public("prof/course") is expected
+    assert "credential.helper=" in seen["cmd"]
+    assert "GIT_DIR" not in seen["env"]
+    assert seen["env"]["HOME"] == seen["cwd"]

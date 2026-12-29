@@ -165,7 +165,8 @@ The constitution's FERPA section holds the rule; this is the detail.
   published, and a later commit deleting a file doesn't unpublish it. Path checks run by default;
   content scans (uid→name maps, roster surnames) are opt-in via
   `.claude/ferpa_scan_content`, because surname matching false-positives on ordinary
-  prose. `cb_update` also reports name-bearing directories git isn't ignoring.
+  prose. It also refuses a git push to a public GitHub repo from a folder that is
+  connected to a private one too. `cb_update` also reports name-bearing directories git isn't ignoring.
 
 ## Quick command map
 
