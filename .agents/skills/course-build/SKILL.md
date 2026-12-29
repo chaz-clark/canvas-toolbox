@@ -15,6 +15,7 @@ is lost. Work on the course folder, then update Canvas with the approved changes
 | **Several changes in one plan**, or new Classic Quizzes: writing, previewing, running or resuming the plan | [plans.md](references/plans.md) |
 | **Module** prerequisites, completion settings or a module's name | [modules.md](references/modules.md) |
 | **Creating, placing, publishing, hiding or moving** an item, or choosing who sees a quiz | [new-and-moved-items.md](references/new-and-moved-items.md) |
+| **Different versions of a question** for each student, or a quiz that picks questions at random (question groups) | [question-groups.md](references/question-groups.md) |
 | A run that **isn't a plan** ended **Not done** or **Unsure**, or Canvas stopped answering | [after-a-dropped-connection.md](references/after-a-dropped-connection.md) |
 | **Quiz points, New Quizzes, external tools, the late policy**, or updating Course Sections from the Blueprint **again** | [canvas-limits.md](references/canvas-limits.md) |
 | The course comes as an **`.imscc` file**, with no connection to Canvas | [offline.md](references/offline.md) |
@@ -224,7 +225,7 @@ defends against it, but naming the target explicitly is on you.
 |---|---|---|
 | Page | its `.md` in `course-text/` | `canvas_sync.py --build`, then update Canvas |
 | Assignment, Classic Quiz, discussion | its `.json` in `canvas-copy/` (the text is `description` or `message`) | update Canvas |
-| A Classic Quiz's questions | its `.questions.json` in `canvas-copy/` | update Canvas |
+| A Classic Quiz's questions and question groups | its `.questions.json` in `canvas-copy/`; for groups, read [question-groups.md](references/question-groups.md) first | update Canvas |
 | New Quiz | its `.newquiz.json` in `canvas-copy/` (the text is `instructions`); its dates are in the `.json` | update Canvas |
 | Syllabus | `canvas-copy/syllabus.html` | update Canvas |
 

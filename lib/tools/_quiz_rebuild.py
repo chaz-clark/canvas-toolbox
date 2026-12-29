@@ -29,7 +29,7 @@ def _published(url: str, headers: dict) -> bool | None:
 
 def rebuild(api: str, headers: dict, quiz: dict, left_unpublished: type[Exception]) -> bool:
     """Unpublish and publish a quiz no student has taken, so students get its changes
-    (L57). Each step is checked by reading the quiz back: the API doesn't report
+    (L57), and keep who it's assigned to. Each step is checked by reading the quiz back: the API doesn't report
     unpublished changes, and a cut reply says nothing. False if Canvas wouldn't
     unpublish it (a student started it meanwhile): it stays published and needs saving
     in Canvas. Raises `left_unpublished` if it can't be read back as published again."""
@@ -37,8 +37,19 @@ def rebuild(api: str, headers: dict, quiz: dict, left_unpublished: type[Exceptio
     hidden = (f'Quiz "{quiz.get("title")}" was unpublished to rebuild it and may not be '
               "published again, so students may not see it. Check it in Canvas right away "
               f"and publish it: {url.replace('/api/v1', '')}")
+    form = {"quiz[published]": "false"}
+    if quiz.get("assignment_id") and not quiz.get("only_visible_to_overrides"):
+        # Saving a quiz copies its own setting over its assignment's, so a quiz limited to its
+        # Assign-to cards on the assignment alone would be assigned to everyone (L67).
+        try:
+            limited = _call("GET", f"{api}/assignments/{quiz['assignment_id']}", headers).json().get(
+                "only_visible_to_overrides")
+        except (requests.RequestException, ValueError):
+            return False  # can't tell who it's assigned to, so leave it as it is
+        if limited:
+            form["quiz[only_visible_to_overrides]"] = "true"
     try:
-        _call("PUT", url, headers, data={"quiz[published]": "false"})
+        _call("PUT", url, headers, data=form)
     except requests.RequestException:
         pass  # refused, or it landed and the reply was lost: the reading below says
     state = _published(url, headers)

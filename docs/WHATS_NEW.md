@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.3
+- Give each student a random version of a question: a Classic Quiz's question groups can now be made, changed and removed from the course folder, and a question already in the quiz can move into one. Ask your assistant for "two versions of this question, each student gets one".
+- Getting a changed question to students no longer risks assigning a hidden quiz to everyone, when it was hidden on its assignment only.
+
 ## 3.2.2
 - An item can be moved to another place in its module in one change, and a new quiz, assignment, page or discussion can go where you want it in the module instead of last. The preview names the items it will sit between.
 

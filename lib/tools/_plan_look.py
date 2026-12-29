@@ -168,7 +168,7 @@ def _questions(path: Path, entry: dict) -> dict:
         return {**LATER, "problem": "canvas_unreachable"}
     text = json.dumps(now, indent=2, default=str)
     plan = cs._qq.plan(json.loads(path.read_text(encoding="utf-8")), now)
-    there = not any(plan[k] for k in ("update", "create", "delete", "problems", "not_sent"))
+    there = cs._qq.nothing_to_do(plan)
     recorded = entry.get("questions_canvas_hash") if entry.get("questions_format") == cs._qq.FORMAT else None
     return _found(f"questions:{entry.get('canvas_id')}", text,
                   # students not having them yet, or an unconfirmed add, isn't finished

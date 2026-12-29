@@ -977,6 +977,20 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 **Provenance:** local Canvas, 2026-12-29, in a transaction that was undone: six text headers, two deleted, then moved and inserted. Source: `gems/acts_as_list/lib/active_record/acts/list.rb`, `insert_at`.
 
+### L67 — Classic Quiz question groups: a delete takes its questions, and republishing a quiz can assign it to everyone
+
+**What Canvas does:**
+- `PUT …/quizzes/:id/questions/:id` with `question[quiz_group_id]` moves a question into that group and keeps its id. With a null group it changes nothing: a question can't be taken out this way.
+- `DELETE …/quizzes/:id/groups/:id` answers 204 and deletes every question in the group.
+- A group made without a `pick_count` picks 0. A new group goes at the end of the quiz.
+- Saving a quiz copies its own `only_visible_to_overrides` over its assignment's (`Quiz#update_assignment`). A quiz limited to its Assign-to cards on the assignment alone (quiz `false`, assignment `true`) is assigned to everyone after an unpublish and publish. Set on the quiz, or in Assign To, both hold it and it stays.
+
+**Why it matters:** removing a group from a quiz can lose questions the instructor kept, and getting students a changed question can show a hidden quiz to the whole course.
+
+**How the toolkit handles it:** an update from the questions file moves questions first, reads the quiz again, and removes a group only when none of the file's questions is still in it (#1115). `_quiz_rebuild` reads the assignment first and sends the limit with the unpublish when only the assignment has it; if the assignment can't be read, the quiz isn't republished.
+
+**Provenance:** local Canvas, 2026-12-29, fake quizzes with file upload questions, hidden three ways, each with and without a due date. Source: `quiz_questions_controller.rb` (`update`), `quiz_group.rb`, `quiz.rb`.
+
 ---
 
 ## References
