@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.0.1
+- Plus 1 fix.
+
 ## 3.0.0
 - This version marks a new way of working, built up since 2.44.5. Ask for several changes to your course and you get a few questions at most, then one plan. One yes makes the changes in that plan. Publishing is its own line in the plan, and grades, comments and changes for one student are still asked about on their own.
 - You update to it the way you always have, and nothing you use has been renamed or removed. If your last toolkit update was before 2.44.5 and you use Codex, restart Codex afterward.

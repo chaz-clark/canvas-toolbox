@@ -40,10 +40,10 @@ def _read_pyproject_version() -> str | None:
     import re
     from pathlib import Path
     # `__file__` is .../lib/tools/__toolbox_version__.py — pyproject is two dirs up.
-    # In a flat course folder that one is the course's own, so the toolkit's is in its
-    # hidden clone.
+    # In a flat course folder that one is the course's own, sometimes left with the
+    # toolkit's name and an old version, so the hidden clone is read first.
     root = Path(__file__).resolve().parent.parent.parent
-    for pyproject in (root / "pyproject.toml", root / ".canvas-toolbox" / "pyproject.toml"):
+    for pyproject in (root / ".canvas-toolbox" / "pyproject.toml", root / "pyproject.toml"):
         try:
             text = pyproject.read_text(encoding="utf-8")
         except (OSError, ValueError):

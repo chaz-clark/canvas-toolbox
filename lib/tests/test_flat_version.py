@@ -30,6 +30,14 @@ def test_a_flat_folder_reports_the_toolkits_version_not_the_courses(tmp_path, cl
     assert _version(tmp_path) == want
 
 
+def test_the_hidden_clone_wins_over_a_course_file_left_with_the_toolkits_name(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "canvas-toolbox"\nversion = "1.22.0"\n')
+    (tmp_path / ".canvas-toolbox").mkdir()
+    (tmp_path / ".canvas-toolbox" / "pyproject.toml").write_text(
+        '[project]\nname = "canvas-toolbox"\nversion = "9.8.7"\n')
+    assert _version(tmp_path) == "9.8.7"
+
+
 def test_the_toolkit_reports_its_own(tmp_path):
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "canvas-toolbox"\nversion = "9.9.9"\n')
     assert _version(tmp_path) == "9.9.9"
