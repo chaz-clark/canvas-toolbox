@@ -15,7 +15,8 @@ the instructor's own hand edits count too.
   --session-start   the same at the start of a session, when changes still waiting
                     from an earlier one are asked about again, even after "not yet".
                     In Codex, it also says when Codex hasn't trusted the course folder,
-                    so the folder's Codex settings, ask rules and hooks are off.
+                    so the folder's Codex settings, ask rules and hooks are off, and
+                    when the saved Canvas token expires within a week.
   --asked           the AI asked the instructor in its own words about updating Canvas:
                     the end-of-turn hook won't ask again about the changes waiting now
   --not-yet         the instructor said not yet: stay quiet until more changes arrive
@@ -300,6 +301,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.session_start:
         try:
             if note := codex_trust_note(Path.cwd()):
+                print(note)
+        except Exception:  # noqa: BLE001 - a warning never stops the session-start check
+            pass
+        try:
+            from cb_enter_token import expiry_note
+            if note := expiry_note():
                 print(note)
         except Exception:  # noqa: BLE001 - a warning never stops the session-start check
             pass

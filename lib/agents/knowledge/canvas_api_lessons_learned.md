@@ -991,6 +991,16 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 **Provenance:** local Canvas, 2026-12-29, fake quizzes with file upload questions, hidden three ways, each with and without a due date. Source: `quiz_questions_controller.rb` (`update`), `quiz_group.rb`, `quiz.rb`.
 
+### L68 — A token can read its own expiry date
+
+**What Canvas does:** `GET /api/v1/users/self/user_generated_tokens` lists the user's tokens, each with `expires_at` (null when it never expires) and `visible_token`, its first 5 characters and `...`. Nothing says which one made the request.
+
+**Why it matters:** a token that expires stops work partway, and until then Canvas gives no sign.
+
+**How the toolkit handles it:** `cb_secure_token.token_expiry` finds the saved token in the list by those first characters. No match, or more than one, and nothing is said. `update_reminder --session-start` warns within a week.
+
+**Provenance:** local Canvas and a hosted one, 2026-12-29. Source: `access_token.rb` (`visible_token`), `lib/api/v1/token.rb`.
+
 ---
 
 ## References

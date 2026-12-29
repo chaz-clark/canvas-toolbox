@@ -28,6 +28,7 @@ Output names keys and counts only, never a value.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -35,6 +36,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -71,6 +73,33 @@ def verify_token(token: str, base_url: str) -> bool:
             return resp.status == 200
     except (urllib.error.URLError, OSError, ValueError):
         return False
+
+
+def token_expiry(token: str, base_url: str, timeout: float = 15) -> datetime | None:
+    """When Canvas stops taking this token, from the user's own list of tokens (read-only).
+    None when it never expires, or Canvas can't say. Canvas shows only each token's first
+    characters, which are enough to find this one; the token itself is never in the
+    address or printed."""
+    base = base_url.strip().rstrip("/")
+    if not base.startswith(("http://", "https://")):
+        base = "https://" + base
+    try:
+        req = urllib.request.Request(base + "/api/v1/users/self/user_generated_tokens?per_page=100",
+                                     headers={"Authorization": f"Bearer {token}"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            listed = json.load(resp)
+        mine = []
+        for t in listed:
+            start = re.match(r"[\w~]*", t.get("visible_token") or "")
+            # A hosted Canvas can put its own number and a ~ before the token.
+            if start and len(start[0]) >= 5 and (token.startswith(start[0])
+                                                 or token.split("~", 1)[-1].startswith(start[0])):
+                mine.append(t)
+        if len(mine) != 1 or not mine[0].get("expires_at"):
+            return None
+        return datetime.fromisoformat(mine[0]["expires_at"].replace("Z", "+00:00"))
+    except (OSError, ValueError, AttributeError, TypeError):  # URLError is an OSError
+        return None
 
 
 def write_global(path: Path, values: dict[str, str]) -> str:
