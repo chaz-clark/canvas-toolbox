@@ -34,6 +34,9 @@ What --update syncs:
         content (description/body) + published state + dates (due_at, lock_at, unlock_at)
     - Unmapped master Pages: created new in Blueprint + added to correct module
 
+Links to the Master are pointed at the Blueprint's own item, matched by title. An item with a
+link that has no single match isn't sent or published, and the link is named (#1122).
+
 What is NOT synced (Canvas API limitation or by design):
     - NewQuiz content (LTI-based, no standard API)
     - late_policy (requires Canvas admin token — instructor token returns 403)
@@ -43,6 +46,7 @@ What is NOT synced (Canvas API limitation or by design):
 
 import argparse
 import _assign_to_limit
+import _master_links
 import _folders  # #826: the course folder's folders, old names or new
 from _typed_answer import typed_answer
 import hashlib
@@ -185,6 +189,15 @@ def _get(endpoint: str, params: dict = None):
                 url = part.split(";")[0].strip().strip("<>")
         params = None
     return results
+
+
+def _read_list(endpoint: str) -> list | None:
+    """A whole list from Canvas, or None: a failed read never looks like an empty list."""
+    try:
+        got = _get(endpoint, params={"per_page": 100})
+    except _cr.requests.RequestException:
+        return None
+    return got if isinstance(got, list) else None
 
 
 def _put(endpoint: str, payload: dict = None, *, form: dict = None) -> dict:
@@ -569,13 +582,28 @@ def cmd_push():
     pushed = skipped = 0
     global _no_answer_in_a_row
     _no_answer_in_a_row = 0
-    unread_quizzes: set[str] = set()  # not sent, so not published in their module either
+    unsent: set[str] = set()  # titles not sent, so not published in their module either
     not_done_list: list[str] = []  # done / not done / unsure for the closing report (#445)
     unsure: list[str] = []
 
     def not_done(label: str, why: str) -> None:
         print(f"    FAILED: {why}")
         not_done_list.append(label)
+
+    matcher = _master_links.Matcher(_read_list, MASTER_COURSE_ID, bp_id)
+
+    def for_blueprint(label: str, text: str | None) -> str | None:
+        """The text with the Master's own links pointed at the Blueprint, or None when one
+        has no match there: then the item isn't sent (#1122)."""
+        new, why = _master_links.rewrite(text, MASTER_COURSE_ID, bp_id, matcher)
+        if not why:
+            return new
+        print("    Not sent: it links to the Master, which students can't open:")
+        for w in why:
+            print(f"      {w}")
+        not_done_list.append(label)
+        unsent.add(_slug(master_index["files"].get(label, {}).get("title", "")))
+        return None
 
     print(f"Syncing master → blueprint course {bp_id}...\n")
 
@@ -616,10 +644,12 @@ def cmd_push():
         hp_path = Path(master_hp["filepath"])
         if hp_path.exists():
             print(f"  [Homepage] {hp_path.name}")
-            body = hp_path.read_text(encoding="utf-8")
+            body = for_blueprint("home page", hp_path.read_text(encoding="utf-8"))
             page_url = bp_hp.get("page_url", "front-page")
-            r = _put(f"/courses/{bp_id}/pages/{page_url}", {"wiki_page": {"body": body}})
-            if not r.get("error"):
+            r = {} if body is None else _put(f"/courses/{bp_id}/pages/{page_url}", {"wiki_page": {"body": body}})
+            if body is None:
+                pass
+            elif not r.get("error"):
                 print(f"    OK")
                 pushed += 1
                 pushed_files.append("homepage.html")
@@ -634,9 +664,11 @@ def cmd_push():
         syl_path = Path(master_syl["filepath"])
         if syl_path.exists():
             print(f"  [Syllabus] syllabus.html")
-            body = syl_path.read_text(encoding="utf-8")
-            r = _put(f"/courses/{bp_id}", {"course": {"syllabus_body": body}})
-            if not r.get("error"):
+            body = for_blueprint("syllabus", syl_path.read_text(encoding="utf-8"))
+            r = {} if body is None else _put(f"/courses/{bp_id}", {"course": {"syllabus_body": body}})
+            if body is None:
+                pass
+            elif not r.get("error"):
                 print(f"    OK")
                 pushed += 1
                 pushed_files.append("syllabus.html")
@@ -694,7 +726,9 @@ def cmd_push():
                     skipped += 1
                     continue
                 print(f"  [Page] NEW {master_fp}")
-                body = master_path.read_text(encoding="utf-8")
+                body = for_blueprint(master_fp, master_path.read_text(encoding="utf-8"))
+                if body is None:
+                    continue
                 published = master_meta.get("published", True)
 
                 def page_by_title(title=title):
@@ -728,6 +762,7 @@ def cmd_push():
                 if action.startswith("error"):
                     not_done(master_fp, f"upsert: {action[6:]}")
                     continue
+                matcher.added()  # the next page can link to it
                 pushed += 1
                 pushed_files.append(master_fp)
                 link = f"{master_fp} (link to module)"
@@ -787,7 +822,9 @@ def cmd_push():
         ok = False
 
         if item_type == "Page" and bp_page_url:
-            body = master_path.read_text(encoding="utf-8")
+            body = for_blueprint(master_fp, master_path.read_text(encoding="utf-8"))
+            if body is None:
+                continue
             r = _put(f"/courses/{bp_id}/pages/{bp_page_url}", {
                 "wiki_page": {
                     "body": body,
@@ -800,9 +837,12 @@ def cmd_push():
 
         elif item_type == "Assignment" and bp_canvas_id:
             data = json.loads(master_path.read_text(encoding="utf-8"))
+            text = for_blueprint(master_fp, data.get("description"))
+            if text is None:
+                continue
             payload = {
                 "assignment": {
-                    "description": data.get("description", ""),
+                    "description": text,
                     "points_possible": data.get("points_possible"),
                     "published": data.get("published", True),
                     "due_at": data.get("due_at"),
@@ -823,9 +863,12 @@ def cmd_push():
 
         elif item_type == "Discussion" and bp_canvas_id:
             data = json.loads(master_path.read_text(encoding="utf-8"))
+            text = for_blueprint(master_fp, data.get("message", data.get("description")))
+            if text is None:
+                continue
             payload = {
                 "title": data.get("title", ""),
-                "message": data.get("message", data.get("description", "")),
+                "message": text,
                 "published": data.get("published", True),
                 "delayed_post_at": data.get("unlock_at"),
                 "lock_at": data.get("lock_at"),
@@ -837,9 +880,12 @@ def cmd_push():
 
         elif item_type == "Quiz" and bp_canvas_id:
             data = json.loads(master_path.read_text(encoding="utf-8"))
+            text = for_blueprint(master_fp, data.get("description"))
+            if text is None:
+                continue
             payload = {
                 "quiz": {
-                    "description": data.get("description", ""),
+                    "description": text,
                     "due_at": data.get("due_at"),
                     "lock_at": data.get("lock_at"),
                     "unlock_at": data.get("unlock_at"),
@@ -849,7 +895,7 @@ def cmd_push():
             if limit is None:
                 print(f"    {_assign_to_limit.CANT_READ}")
                 not_done_list.append(master_fp)
-                unread_quizzes.add(_slug(master_meta.get("title", "")))
+                unsent.add(_slug(master_meta.get("title", "")))
                 continue
             payload["quiz"].update(limit)
             r = _put(f"/courses/{bp_id}/quizzes/{bp_canvas_id}", payload)
@@ -950,7 +996,7 @@ def cmd_push():
             master_position = master_item.get("position")
             payload = {}
             # Publishing a quiz's item saves the quiz, which can un-hide it (L67).
-            if master_item_published != bp_item.get("published") and item_slug not in unread_quizzes:
+            if master_item_published != bp_item.get("published") and item_slug not in unsent:
                 payload["module_item[published]"] = str(master_item_published).lower()
             if master_position and master_position != bp_item.get("position"):
                 payload["module_item[position]"] = master_position
