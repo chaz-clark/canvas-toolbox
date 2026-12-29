@@ -1587,7 +1587,7 @@ def _grader_push_checkpoint(cmd: str) -> str | None:
 _U = ("--update", "--push")
 CANVAS_WRITERS = {
     "apply_sas_accommodations.py": ("--apply",), "blueprint_orphan_pages.py": ("--apply",),
-    "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U + ("--clear", "--apply"),
+    "blueprint_copy.py": ("--apply",), "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U + ("--clear", "--apply"),
     "canvas_change_plan.py": ("--apply",),
     "canvas_shell_create.py": ("--apply",), "cb_snapshot.py": (),
     "quiz_assign_to.py": ("--apply",), "module_item_move.py": ("--apply",),
@@ -1743,6 +1743,11 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
         return None
     if name == "blueprint_sync.py":
         return ("Update the Blueprint course from the Master course.",
+                "Students in the Course Sections see it only after the Course Sections are "
+                "updated from the Blueprint.")
+    if name == "blueprint_copy.py":
+        return ("Copy the items in the preview from the Master course to the Blueprint course. It replaces the "
+                "Blueprint's versions, and deletes the quiz questions the preview names.",
                 "Students in the Course Sections see it only after the Course Sections are "
                 "updated from the Blueprint.")
     if name == "canvas_shell_create.py":

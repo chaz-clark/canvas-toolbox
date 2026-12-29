@@ -12,6 +12,14 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.9
+
+- **You can copy chosen items from the Master to the Blueprint, quizzes with their questions
+  included.** Name the items or a module, or ask for everything that's missing or different. You
+  see the whole list first; afterward each item is read back and compared with the Master's.
+- **Before you update your Course Sections:** the first time, Canvas assigns work that's assigned
+  to no one to **everyone** there. The toolkit now names those items and gives you a safe order.
+
 ## 3.2.8
 - Updating the Blueprint from the Master no longer sends links students can't open. Links to the Master now lead to the Blueprint's own page, assignment, quiz or file. An item with a link that has no match is left as it was, and you're told which link.
 

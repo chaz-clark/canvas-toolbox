@@ -75,6 +75,14 @@ tools:
   skill: course-build
   canvas_route: direct
   canvas_route_why: "Changes to assignment overrides are not represented in the course folder's quiz file."
+- id: blueprint-copy
+  command: lib/tools/blueprint_copy.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Copies chosen items from the Master to the Blueprint with Canvas's course copy, a Classic Quiz's questions and question groups included, and reads each one back."
+  skill: course-build
+  canvas_route: other_course
 - id: module-item-move
   command: lib/tools/module_item_move.py
   effect: canvas_content_write
