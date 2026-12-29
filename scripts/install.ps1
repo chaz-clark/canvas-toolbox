@@ -104,6 +104,30 @@ function Ensure-Uv {
 
 # --- Clone ---
 
+# An AI tool given this repo's address often clones it straight into the folder the
+# instructor opened (#1111). It belongs one level down, so move that copy there: only what
+# git tracks, nothing deleted, everything else in the folder left where it is.
+function Move-CopyIn {
+    if (-not ((Test-Path "starter\my-canvas-course\AGENTS.md") -and (Test-Path "lib\tools\cb_init.py"))) { return }
+    if ((Split-Path -Leaf (Get-Location)) -eq "canvas-toolbox") { return }
+    $mixed = (-not (Test-Path .git -PathType Container)) -or (Test-Path $CloneDir)
+    if (-not $mixed) {
+        $mixed = @(git status --porcelain --ignored | Where-Object { $_ -notmatch '^(\?\?|!!) ([^/]+/?|.*__pycache__/)$' }).Count -gt 0
+    }
+    if ($mixed) {
+        Die "AGENT: the toolkit's files are straight in this folder, mixed with other work, so nothing was changed. Look at what's here, tell the instructor, and set up in a new, empty folder instead."
+    }
+    if ($DryRun) {
+        Info "[dry-run] would move the toolkit's files into .\$CloneDir"
+        return
+    }
+    $part = "$CloneDir.download.$([guid]::NewGuid().ToString('N').Substring(0, 6))"
+    New-Item -ItemType Directory $part | Out-Null
+    foreach ($item in @(git ls-tree --name-only HEAD) + ".git") { Move-Item -LiteralPath $item $part -Force }
+    Move-Item $part $CloneDir
+    Info "✓ Moved the toolkit's files into .\$CloneDir, where a course folder keeps them."
+}
+
 function Clone-Repo {
     if ((Test-Path "$CloneDir\bin\cb-init.cmd") -and (Test-Path "$CloneDir\.git")) {
         Info "✓ canvas-toolbox is already here; continuing its setup."
@@ -140,6 +164,7 @@ Info ""
 
 Ensure-Git
 Ensure-Uv
+Move-CopyIn
 Clone-Repo
 
 if ($DryRun) {

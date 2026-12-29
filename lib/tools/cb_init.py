@@ -1411,8 +1411,7 @@ def main() -> int:
     if args.popup and copied_into_course_folder(REPO_ROOT):
         print("Setup stopped: the toolkit was copied straight into this folder, " + str(REPO_ROOT) + ".")
         print("A course folder keeps it in a folder of its own inside, canvas-toolbox/.")
-        print("AGENT: remove only the files you copied here, .git included if you made it (look first; never")
-        print("the instructor's own), then run this from the same folder: " + INSTALL_COMMAND)
+        print("AGENT: run this from the same folder; it moves the copy there and sets up: " + INSTALL_COMMAND)
         return 1
 
     cwd = Path.cwd()

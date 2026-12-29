@@ -309,3 +309,36 @@ def test_a_course_folders_copy_leaves_out_the_note_about_the_repo(tmp_path):
     cam.ensure_nested_agents_md(tmp_path, ROOT, "9.9.9", apply=True)
     assert "this repo's address" in (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "this repo's address" not in (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def copied(tmp_path, toolkit):
+    """What an AI tool often does first: the whole repo cloned into the instructor's folder."""
+    kit = tmp_path / "kit"
+    for name in ("starter/my-canvas-course/AGENTS.md", "lib/tools/cb_init.py", "AGENTS.md"):
+        (kit / name).parent.mkdir(parents=True, exist_ok=True)
+        (kit / name).write_text("toolkit")
+    for args in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "y"]):
+        subprocess.run(["git", "-C", str(kit), *args], check=True)
+    course = tmp_path / "course"
+    subprocess.run(["git", "clone", "-q", str(kit), str(course)], check=True)
+    return course
+
+
+def test_a_copy_in_the_folder_moves_one_level_down(tmp_path, toolkit, copied):
+    (copied / "my notes.txt").write_text("mine")
+    code, out = _install(tmp_path, "5", **toolkit)
+    assert code == 0 and "--course 5 in course" in out
+    assert (copied / "canvas-toolbox" / ".git").is_dir() and not (copied / ".git").exists()
+    assert sorted(p.name for p in copied.iterdir()) == ["AGENTS.md", "canvas-toolbox", "my notes.txt"]
+    left = subprocess.run(["git", "status", "--porcelain"], cwd=copied / "canvas-toolbox", capture_output=True, text=True)
+    assert left.stdout == ""
+
+
+@pytest.mark.parametrize("theirs", ["AGENTS.md", "lib/mine.txt"])
+def test_a_copy_mixed_with_other_work_is_left_alone(tmp_path, toolkit, copied, theirs):
+    (copied / theirs).write_text("mine")
+    code, out = _install(tmp_path, **toolkit)
+    assert code == 1 and "nothing was changed" in out
+    assert (copied / theirs).read_text() == "mine" and (copied / ".git").is_dir()
+    assert not (copied / "canvas-toolbox").exists()

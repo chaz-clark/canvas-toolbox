@@ -140,6 +140,28 @@ ensure_uv() {
 # ──────────────────────────────────────────────────────────────────────
 # Clone
 # ──────────────────────────────────────────────────────────────────────
+# An AI tool given this repo's address often clones it straight into the folder the
+# instructor opened (#1111). It belongs one level down, so move that copy there: only what
+# git tracks, nothing deleted, everything else in the folder left where it is.
+tuck_in_copy() {
+    [ -f starter/my-canvas-course/AGENTS.md ] && [ -f lib/tools/cb_init.py ] || return 0
+    [ "$(basename "$PWD")" != "canvas-toolbox" ] || return 0
+    if [ ! -d .git ] || [ -e "$CLONE_DIR" ] ||
+        git status --porcelain --ignored | grep -Evq '^(\?\?|!!) ([^/]+/?|.*__pycache__/)$'; then
+        die "AGENT: the toolkit's files are straight in this folder, mixed with other work, so nothing was changed. Look at what's here, tell the instructor, and set up in a new, empty folder instead."
+    fi
+    if [ "$DRY_RUN" = "1" ]; then
+        info "[dry-run] would move the toolkit's files into ./$CLONE_DIR"
+        return
+    fi
+    local part item
+    part=$(mktemp -d "$CLONE_DIR.download.XXXXXX")
+    git ls-tree --name-only HEAD | while IFS= read -r item; do mv "$item" "$part/"; done
+    mv .git "$part/"
+    mv "$part" "$CLONE_DIR"
+    info "✓ Moved the toolkit's files into ./$CLONE_DIR, where a course folder keeps them."
+}
+
 clone_repo() {
     if [ -x "$CLONE_DIR/bin/cb-init" ] && [ -e "$CLONE_DIR/.git" ]; then
         info "✓ canvas-toolbox is already here; continuing its setup."
@@ -199,6 +221,7 @@ main() {
 
     ensure_git
     ensure_uv
+    tuck_in_copy
     clone_repo
 
     local cb_init_status=0

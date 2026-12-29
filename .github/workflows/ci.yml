@@ -125,6 +125,8 @@ jobs:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    env:
+      CB_NO_POPUP: "1"  # no one is there to answer the token window
     steps:
       - uses: actions/checkout@v7
       # #687: setup starts on each computer, installing uv first if
@@ -168,6 +170,15 @@ jobs:
           }
           if ("$out" -notmatch "continuing its setup") { throw "the second run started over" }
           if (-not (Test-Path .env)) { throw "no settings file" }
+          # The whole repo cloned into the course folder, as AI tools often do (#1111).
+          $copied = "$env:RUNNER_TEMP\copied-course"
+          $env:Path = "$env:Path;$env:ProgramFiles\Git\cmd;$env:LOCALAPPDATA\Programs\Git\cmd"
+          git clone --quiet $source $copied
+          Set-Location $copied
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Item env:CB_COURSE 12345; Get-Content -Raw -Encoding UTF8 '$source\scripts\install.ps1' | iex" | Tee-Object -Variable out
+          if ("$out" -notmatch "Canvas address") { throw "setup didn't get to asking for the address" }
+          if ((Test-Path .git) -or (Test-Path lib) -or -not (Test-Path canvas-toolbox\.git)) { throw "the copy wasn't moved" }
+          if (-not (Select-String -Path .env -Pattern "^CANVAS_COURSE_ID=12345" -Quiet)) { throw "the course number wasn't kept" }
       - name: the install script starts setup (macOS)
         if: runner.os != 'Windows'
         run: |
@@ -176,6 +187,7 @@ jobs:
           cd "$RUNNER_TEMP/my-canvas-course"
           bash < "$script" | tee first.txt && grep -q "Canvas address" first.txt
           bash < "$script" | tee second.txt && grep -q "continuing its setup" second.txt
+          bash -s -- 12345 < "$script" > third.txt; grep -q "^CANVAS_COURSE_ID=12345" .env
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --group dev
       - run: uv run pytest lib/tests/test_cb_secure_token.py lib/tests/test_env_loader.py lib/tests/test_force_utf8_console.py lib/tests/test_grader_print.py -v

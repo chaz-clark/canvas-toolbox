@@ -200,6 +200,8 @@ def _ask(mac: str, windows: str, linux: dict[str, list[str]]) -> tuple[str | Non
             return None, "cancelled"
         return None, "failed"
 
+    if os.environ.get("CB_NO_POPUP"):   # for automated checks: no one is there to answer
+        return None, "none"
     if sys.platform == "darwin":
         # `activate` brings the window to the front, so it can't open hidden behind others.
         return run(["osascript", "-e", "activate", "-e", mac], _CANCEL["darwin"])
