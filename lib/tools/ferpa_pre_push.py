@@ -46,8 +46,9 @@ WHERE IT'S GOING, NOT ONLY WHAT'S IN IT
   say). One push there publishes the whole private history, and deleting the branch
   afterward doesn't take it back. So a push to a public GitHub repo is refused when
   another GitHub remote of the same folder is private. Both are asked signed out,
-  with git itself. A folder with one remote is never checked, and only github.com
-  is. If GitHub can't be asked, the push goes on and says so.
+  with git itself. GitHub is asked only when the folder is also connected to another
+  GitHub repo than the one being pushed to. If it can't be asked, or this check fails,
+  the push goes on to the file check and says so.
 
 HOW GIT INVOKES IT
   Installed at `.git/hooks/pre-push` by cb_update. Git runs it as
@@ -67,6 +68,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 try:
@@ -131,7 +133,7 @@ def range_args(local_sha: str, remote_sha: str,
 
 def _git(repo: Path, *args: str) -> str:
     r = subprocess.run(["git", "-C", str(repo), *args],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, errors="replace")
     return r.stdout if r.returncode == 0 else ""
 
 
@@ -280,8 +282,11 @@ def format_block(path_hits: list[str], content_hits: list[str],
     return "\n".join(lines)
 
 
+_LOOKUP_SECONDS = 10          # for all of one push's lookups together
+_NOT_CHECKED = ("  Note: couldn't check whether this git push goes from a private repo to a "
+                "public one.")
 _GITHUB_URL = re.compile(
-    r"^(?:(?:https?|ssh|git)://(?:[^@/]+@)?(?:www\.)?github\.com(?::\d+)?/|(?:[^@/]+@)?github\.com:/?)"
+    r"^(?:(?:https?|ssh|git)://(?:[^@/]+@)?(?:www\.|ssh\.)?github\.com(?::\d+)?/|(?:[^@/]+@)?github\.com:/?)"
     r"([^/]+/[^/]+?)(?:\.git)?/?$", re.IGNORECASE)
 
 
@@ -291,7 +296,7 @@ def github_repo(url: str) -> str | None:
     return m.group(1).lower() if m else None
 
 
-def is_public(repo_name: str) -> bool | None:
+def is_public(repo_name: str, timeout: float) -> bool | None:
     """Can anyone read this GitHub repo without signing in? None = couldn't tell.
 
     Asked with git, not urllib: a python.org Python on a Mac may have no
@@ -306,7 +311,8 @@ def is_public(repo_name: str) -> bool | None:
             r = subprocess.run(
                 ["git", "-c", "credential.helper=", "-c", "core.askPass=",
                  "ls-remote", f"https://github.com/{repo_name}.git", "HEAD"],
-                cwd=empty, env=env, capture_output=True, text=True, timeout=10)
+                cwd=empty, env=env, capture_output=True, text=True, errors="replace",
+                timeout=timeout)
         except (OSError, subprocess.SubprocessError):
             return None
     if r.returncode == 0:
@@ -320,26 +326,33 @@ def check_destination(repo: Path, url: str) -> tuple[str, str]:
     dest = github_repo(url)
     if not dest:
         return "", ""
-    others: dict[str, str] = {}
+    others: dict[str, str] = {}      # repo -> the remote that pushes to it, if any
     for line in _git(repo, "remote", "-v").splitlines():
         name, _, rest = line.partition("\t")
-        other = github_repo(rest.rsplit(" (", 1)[0])
+        address, _, use = rest.rpartition(" (")
+        other = github_repo(address)
         if other and other != dest:
-            others.setdefault(other, name)
+            others[other] = others.get(other) or ("" if use.startswith("fetch") else name)
     if not others:
         return "", ""
-    unknown = ("note", "  Note: couldn't check whether this git push goes from a private "
-                       "repo to a public one.")
-    dest_public = is_public(dest)
+    deadline = time.monotonic() + _LOOKUP_SECONDS
+
+    def ask(name: str) -> bool | None:
+        left = deadline - time.monotonic()
+        return is_public(name, left) if left > 0 else None
+
+    dest_public = ask(dest)
     if dest_public is None:
-        return unknown
+        return "note", _NOT_CHECKED
     if not dest_public:
         return "", ""
-    answers = {other: is_public(other) for other in others}
-    private = [other for other, public in answers.items() if public is False]
-    if private:
-        return "block", format_destination_block(dest, private[0], others[private[0]])
-    return unknown if None in answers.values() else ("", "")
+    unanswered = False
+    for other, remote in others.items():
+        public = ask(other)
+        if public is False:
+            return "block", format_destination_block(dest, other, remote)
+        unanswered = unanswered or public is None
+    return ("note", _NOT_CHECKED) if unanswered else ("", "")
 
 
 def format_destination_block(dest: str, private: str, private_remote: str) -> str:
@@ -348,7 +361,7 @@ def format_destination_block(dest: str, private: str, private_remote: str) -> st
         "⛔ GIT PUSH BLOCKED — this would send a private folder's history to a public repo.",
         "",
         f"  Going to:          {dest} (anyone can read it)",
-        f"  Also connected to: {private} (private)",
+        f"  Also connected to: {private} (private, or no longer exists)",
         "",
         "  Every commit on the branch would be public, older ones included. Deleting",
         "  the branch afterward doesn't take them back.",
@@ -356,7 +369,10 @@ def format_destination_block(dest: str, private: str, private_remote: str) -> st
         "WHAT TO DO:",
         "",
         "  - Meant for the private repo? Name it:",
-        f"       git push {private_remote} <your-branch>",
+        f"       git push {private_remote or f'https://github.com/{private}.git'} <your-branch>",
+        "",
+        "  - That repo no longer exists? Remove the folder's old connection to it",
+        "    (git remote -v lists them, git remote remove <name> removes one).",
         "",
         "  - Meant to publish something? Copy only those files into the public repo's",
         "    own folder, then commit and git push from there.",
@@ -431,7 +447,10 @@ def main() -> int:
     if not specs:
         return 0
 
-    result, message = check_destination(repo, sys.argv[2] if len(sys.argv) > 2 else "")
+    try:
+        result, message = check_destination(repo, sys.argv[2] if len(sys.argv) > 2 else "")
+    except Exception:                   # noqa: BLE001 — the file check below must still run
+        result, message = "note", _NOT_CHECKED
     if message:
         print(message, file=sys.stderr)
     if result == "block":

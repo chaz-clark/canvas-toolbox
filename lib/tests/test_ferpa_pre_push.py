@@ -525,7 +525,7 @@ def _destination(tmp_path, monkeypatch, remotes, public, url, sha="a" * 40):
         _git(repo, "remote", "add", name, address)
     asked = []
 
-    def answer(name):
+    def answer(name, timeout):
         asked.append(name)
         return public[name]
     monkeypatch.setattr(ferpa_pre_push, "is_public", answer)
@@ -543,6 +543,7 @@ _TWO = {"site": _SITE, "origin": "https://github.com/prof/course-master.git"}
     "https://github.com/Prof/Course.git", "https://github.com/prof/course",
     "https://token@github.com/prof/course.git", "git@github.com:prof/course.git",
     "ssh://git@github.com/prof/course.git", "ssh://git@github.com:22/prof/course/",
+    "ssh://git@ssh.github.com:443/prof/course.git",
 ])
 def test_github_repo_reads_every_address_form(url):
     assert github_repo(url) == "prof/course"
@@ -615,7 +616,60 @@ def test_is_public_reads_gits_answer_signed_out(monkeypatch, returncode, stderr,
         return subprocess.CompletedProcess(cmd, returncode, "", stderr)
     monkeypatch.setenv("GIT_DIR", "/somewhere/.git")
     monkeypatch.setattr(ferpa_pre_push.subprocess, "run", run)
-    assert ferpa_pre_push.is_public("prof/course") is expected
+    assert ferpa_pre_push.is_public("prof/course", 5) is expected
     assert "credential.helper=" in seen["cmd"]
     assert "GIT_DIR" not in seen["env"]
     assert seen["env"]["HOME"] == seen["cwd"]
+
+
+def test_the_file_check_still_runs_when_this_one_fails(tmp_path, monkeypatch, capsys):
+    """An error here once ended the whole check with exit 0 and no message."""
+    repo = _repo(tmp_path)
+    (repo / "grading").mkdir()
+    (repo / "grading" / ".deid_master.csv").write_text("x\n", encoding="utf-8")
+    _git(repo, "add", "-Af")
+    _git(repo, "commit", "-qm", "oops")
+    sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    def fail(*_):
+        raise PermissionError("temp folder")
+    monkeypatch.setattr(ferpa_pre_push, "check_destination", fail)
+    monkeypatch.setattr(sys, "argv", ["pre-push", "origin", _SITE])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"refs/heads/x {sha} refs/heads/x {_NULL}\n"))
+    monkeypatch.chdir(repo)
+    assert ferpa_pre_push.main() == 1
+    err = capsys.readouterr().err
+    assert "couldn't check" in err and "local-only student data" in err
+
+
+def test_the_suggested_remote_is_one_that_pushes_to_the_private_repo(
+        tmp_path, monkeypatch, capsys):
+    """origin fetches the private repo but pushes to the public one, so naming it
+    would send the history to the same place again."""
+    repo = tmp_path / "course"
+    repo.mkdir()
+    _git(repo, "init", "-q", ".")
+    _git(repo, "remote", "add", "origin", _TWO["origin"])
+    _git(repo, "remote", "set-url", "--push", "origin", _SITE)
+    monkeypatch.setattr(ferpa_pre_push, "is_public", lambda name, _: name == "org/course-site")
+    result, message = ferpa_pre_push.check_destination(repo, _SITE)
+    assert result == "block"
+    assert "git push https://github.com/prof/course-master.git <your-branch>" in message
+
+
+def test_all_lookups_share_one_time_limit(tmp_path, monkeypatch):
+    repo = tmp_path / "course"
+    repo.mkdir()
+    _git(repo, "init", "-q", ".")
+    for n in range(4):
+        _git(repo, "remote", "add", f"r{n}", f"https://github.com/prof/r{n}.git")
+    clock, asked = [0.0], []
+
+    def slow(name, timeout):
+        asked.append(name)
+        clock[0] += 6
+        return True if name == "org/course-site" else None
+    monkeypatch.setattr(ferpa_pre_push.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(ferpa_pre_push, "is_public", slow)
+    assert ferpa_pre_push.check_destination(repo, _SITE)[0] == "note"
+    assert len(asked) == 2
