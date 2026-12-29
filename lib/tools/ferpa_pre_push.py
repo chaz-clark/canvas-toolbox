@@ -41,6 +41,15 @@ FILENAMES ARE WITHHELD FROM OUTPUT
   The report names the PATTERN and the containing directory, never the leaf, and
   tells the operator how to list them locally.
 
+WHERE IT'S GOING, NOT ONLY WHAT'S IN IT
+  A private course folder can also be connected to a public repo (a course website,
+  say). One push there publishes the whole private history, and deleting the branch
+  afterward doesn't take it back. So a push to a public GitHub repo is refused when
+  another GitHub remote of the same folder is private. Both are asked signed out,
+  with git itself. GitHub is asked only when the folder is also connected to another
+  GitHub repo than the one being pushed to. If it can't be asked, or this check fails,
+  the push goes on to the file check and says so.
+
 HOW GIT INVOKES IT
   Installed at `.git/hooks/pre-push` by cb_update. Git runs it as
   `pre-push <remote name> <url>` (the hook script passes both on) and pipes
@@ -54,9 +63,12 @@ HOW GIT INVOKES IT
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 try:
@@ -121,7 +133,7 @@ def range_args(local_sha: str, remote_sha: str,
 
 def _git(repo: Path, *args: str) -> str:
     r = subprocess.run(["git", "-C", str(repo), *args],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, errors="replace")
     return r.stdout if r.returncode == 0 else ""
 
 
@@ -270,6 +282,106 @@ def format_block(path_hits: list[str], content_hits: list[str],
     return "\n".join(lines)
 
 
+_LOOKUP_SECONDS = 10          # for all of one push's lookups together
+_NOT_CHECKED = ("  Note: couldn't check whether this git push goes from a private repo to a "
+                "public one.")
+_GITHUB_URL = re.compile(
+    r"^(?:(?:https?|ssh|git)://(?:[^@/]+@)?(?:www\.|ssh\.)?github\.com(?::\d+)?/|(?:[^@/]+@)?github\.com:/?)"
+    r"([^/]+/[^/]+?)(?:\.git)?/?$", re.IGNORECASE)
+
+
+def github_repo(url: str) -> str | None:
+    """`owner/name` in lower case for a github.com address, else None."""
+    m = _GITHUB_URL.match(url.strip())
+    return m.group(1).lower() if m else None
+
+
+def is_public(repo_name: str, timeout: float) -> bool | None:
+    """Can anyone read this GitHub repo without signing in? None = couldn't tell.
+
+    Asked with git, not urllib: a python.org Python on a Mac may have no
+    certificates. It runs in an empty home folder, without the hook's GIT_* variables,
+    so no saved sign-in or address rewrite makes a private repo look public. GitHub
+    asks for a sign-in for a private repo and a missing one alike; both are False."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    with tempfile.TemporaryDirectory() as empty:
+        env.update(HOME=empty, USERPROFILE=empty, XDG_CONFIG_HOME=empty,
+                   GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="", SSH_ASKPASS="", LC_ALL="C")
+        try:
+            r = subprocess.run(
+                ["git", "-c", "credential.helper=", "-c", "core.askPass=",
+                 "ls-remote", f"https://github.com/{repo_name}.git", "HEAD"],
+                cwd=empty, env=env, capture_output=True, text=True, errors="replace",
+                timeout=timeout)
+        except (OSError, subprocess.SubprocessError):
+            return None
+    if r.returncode == 0:
+        return True
+    return False if re.search(r"could not read Username|Authentication failed|not found",
+                              r.stderr) else None
+
+
+def check_destination(repo: Path, url: str) -> tuple[str, str]:
+    """`("block" | "note" | "", message)` for a push to `url`."""
+    dest = github_repo(url)
+    if not dest:
+        return "", ""
+    others: dict[str, str] = {}      # repo -> the remote that pushes to it, if any
+    for line in _git(repo, "remote", "-v").splitlines():
+        name, _, rest = line.partition("\t")
+        address, _, use = rest.rpartition(" (")
+        other = github_repo(address)
+        if other and other != dest:
+            others[other] = others.get(other) or ("" if use.startswith("fetch") else name)
+    if not others:
+        return "", ""
+    deadline = time.monotonic() + _LOOKUP_SECONDS
+
+    def ask(name: str) -> bool | None:
+        left = deadline - time.monotonic()
+        return is_public(name, left) if left > 0 else None
+
+    dest_public = ask(dest)
+    if dest_public is None:
+        return "note", _NOT_CHECKED
+    if not dest_public:
+        return "", ""
+    unanswered = False
+    for other, remote in others.items():
+        public = ask(other)
+        if public is False:
+            return "block", format_destination_block(dest, other, remote)
+        unanswered = unanswered or public is None
+    return ("note", _NOT_CHECKED) if unanswered else ("", "")
+
+
+def format_destination_block(dest: str, private: str, private_remote: str) -> str:
+    return "\n".join([
+        "",
+        "⛔ GIT PUSH BLOCKED — this would send a private folder's history to a public repo.",
+        "",
+        f"  Going to:          {dest} (anyone can read it)",
+        f"  Also connected to: {private} (private, or no longer exists)",
+        "",
+        "  Every commit on the branch would be public, older ones included. Deleting",
+        "  the branch afterward doesn't take them back.",
+        "",
+        "WHAT TO DO:",
+        "",
+        "  - Meant for the private repo? Name it:",
+        f"       git push {private_remote or f'https://github.com/{private}.git'} <your-branch>",
+        "",
+        "  - That repo no longer exists? Remove the folder's old connection to it",
+        "    (git remote -v lists them, git remote remove <name> removes one).",
+        "",
+        "  - Meant to publish something? Copy only those files into the public repo's",
+        "    own folder, then commit and git push from there.",
+        "",
+        "  --no-verify would publish it all. That cannot be undone.",
+        "",
+    ])
+
+
 HOOK_BODY = """\
 #!/bin/sh
 # canvas-toolbox FERPA pre-push guard (#285). Reinstalled by cb_update.
@@ -334,6 +446,15 @@ def main() -> int:
         return 0
     if not specs:
         return 0
+
+    try:
+        result, message = check_destination(repo, sys.argv[2] if len(sys.argv) > 2 else "")
+    except Exception:                   # noqa: BLE001 — the file check below must still run
+        result, message = "note", _NOT_CHECKED
+    if message:
+        print(message, file=sys.stderr)
+    if result == "block":
+        return 1
 
     entries, _ = load_zone2(repo)
     zone2_re, _ = compile_zone2(entries, load_zone2_exempt(repo))

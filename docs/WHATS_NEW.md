@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.0.2
+- If your course folder is connected to both a private and a public GitHub repo, the toolkit now stops a git push that would send the private folder's history to the public one, and says which repo to use instead.
+
 ## 3.0.1
 - Plus 1 fix.
 
