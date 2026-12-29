@@ -60,7 +60,7 @@ several quizzes share.
 - For any other type, copy a question of that type from a bank file Canvas wrote (`canvas_sync.py
   --pull-banks`), if the course has one. The read-back names any question that didn't come through
   as written.
-- HTML in a question's text is escaped (`&lt;p&gt;`). Each `item` has its own `ident`.
+- HTML in a question's text is escaped (`&lt;p&gt;`), with no CDATA and no comments. Each `item` has its own `ident`.
 - To start from a copy of an existing bank file, change its `bank_title` and take out the
   `bank_context_uuid` field. A file that has it is a bank Canvas already wrote, never a new one.
 - The bank's name must be new in the course. The bank is this course's: the Blueprint and

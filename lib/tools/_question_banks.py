@@ -78,6 +78,7 @@ def _items(xml: str) -> list[tuple[str, str]]:
         t = _ITEM_TITLE.search(item)
         body = _MATTEXT.sub(lambda m: m.group(1) + _shown(m.group(2)) + m.group(3), item)
         body = _NUMBER.sub(lambda m: f"{m.group(1)}{float(m.group(2))!r}{m.group(3)}", body)
+        body = _ITEM_TITLE.sub("<item", body, count=1)  # compared as its own value
         out.append((html.unescape(t.group(1)) if t else "?", re.sub(r">\s+<", "><", body)))
     return out
 
@@ -102,7 +103,7 @@ def differing(mine: str, canvas: str) -> list[str]:
 def same_bank(a: str, b: str) -> bool:
     """The same questions, apart from import keys, the course exported from, and how a
     text is wrapped and spaced."""
-    return not differing(a, b) and title(a) == title(b)
+    return not differing(a, b) and name(a) == name(b)
 
 
 def title(xml: str) -> str | None:
@@ -134,6 +135,20 @@ def new_files(course_dir: Path, index: dict) -> list[str]:
     return out
 
 
+def held(course_dir: Path, index: dict) -> dict:
+    """{a bank's Canvas id, or its name: its questions' titles} for every bank file in the
+    course folder, so a preview can say what a group draws from."""
+    out: dict = {}
+    files = {fp: m.get("canvas_bank_id") for fp, m in (index.get("question_banks") or {}).items()}
+    for fp, ident in {**files, **dict.fromkeys(new_files(course_dir, index))}.items():
+        if Path(fp).exists():
+            xml = Path(fp).read_text(encoding="utf-8", errors="replace")
+            out[name(xml)] = titles = question_titles(xml)
+            if ident is not None:
+                out[ident] = titles
+    return out
+
+
 def question_titles(xml: str) -> list[str]:
     return [t for t, _ in _items(xml)]
 
@@ -150,6 +165,10 @@ def problems(xml: str) -> list[str]:
         root = ElementTree.fromstring(xml)
     except ElementTree.ParseError as exc:
         return [f"it isn't valid XML ({exc})"]
+    # Forms Canvas may read, but a comparison with its own export wouldn't.
+    if "<![CDATA[" in xml or "<!--" in xml or re.search(r"<\w+:|\bident='", xml):
+        return ["it uses CDATA, a comment, a tag prefix or single quotes around an ident. Write it "
+                "plainly, as Canvas does: escaped text (&lt;p&gt;), no comments, double quotes"]
     if len(root.findall(".//{*}objectbank")) != 1:
         return ["it needs exactly one <objectbank>"]
     if not _KEYED.match(xml, xml.index("<objectbank")):

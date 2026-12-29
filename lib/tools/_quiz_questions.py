@@ -229,11 +229,12 @@ def _dicts(value) -> list:
     return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
 
 
-def group_lines(local: dict, canvas: dict | None) -> list:
+def group_lines(local: dict, canvas: dict | None, banks: dict | None = None) -> list:
     """What an update does to a quiz's groups, in plain words, before it's sent: what each
     picks, its points and its questions, a warning when it picks more than it holds, and
     every group and question it removes. `canvas`: Canvas's questions, or their `outline`
-    from the last refresh; None when the course folder has none yet."""
+    from the last refresh; None when the course folder has none yet. `banks`: the
+    questions of each bank the course folder keeps (`_question_banks.held`)."""
     was = {g["id"]: g for g in _dicts((canvas or {}).get("groups"))}
     were = {q["id"]: q for q in _dicts((canvas or {}).get("questions"))}
     qs = _dicts(local.get("questions"))
@@ -250,8 +251,13 @@ def group_lines(local: dict, canvas: dict | None) -> list:
         head = f"group {_name(g)!r}{' (new, at the end of the quiz)' if gid is None else ''}: picks {pick}"
         points = f"{g.get('question_points')} point(s) each"
         if g.get("assessment_question_bank_id") or g.get("bank"):
-            which = f"the question bank {str(g['bank'])!r}" if g.get("bank") else "a question bank"
-            out.append(f"{head} from {which}, {points}")
+            bank = str(g["bank"]).strip() if g.get("bank") else g["assessment_question_bank_id"]
+            has = (banks or {}).get(bank)
+            out.append(f"{head} from {'the question bank ' + repr(bank) if g.get('bank') else 'a question bank'}, "
+                       f"{points}" + (f": {', '.join(has)}" if has is not None else ""))
+            if has is not None and (_number(pick) or 0) > len(has):
+                out.append(f"⚠ group {_name(g)!r} picks more questions than its bank holds, so students "
+                           f"get {len(has)}.")
             continue
         out.append(f"{head} of {len(held)}, {points}: {', '.join(held) or 'no questions'}")
         if (_number(pick) or 0) > len(held):

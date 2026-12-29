@@ -84,6 +84,10 @@ class Stop(Exception):
     """The run stops here; the message says what was and wasn't done."""
 
 
+class Refused(Stop):
+    """Canvas said no to an import, so it isn't still working on it (#1115)."""
+
+
 # --- Canvas calls ---------------------------------------------------------------------
 
 def _call(method: str, url: str, headers: dict, **kw) -> requests.Response:
@@ -102,7 +106,8 @@ def _wait(url: str, headers: dict, done: tuple[str, ...], failed: tuple[str, ...
         if state in done:
             return got
         if state in failed or waited >= _WAIT_SECONDS:
-            raise Stop(f"Canvas's {'export' if 'export' in url else 'import'} "
+            kind = Refused if state in failed and "export" not in url else Stop
+            raise kind(f"Canvas's {'export' if 'export' in url else 'import'} "
                        f"{'failed' if state in failed else 'took too long'} ({state}).")
         sleep(3)
         waited += 3
@@ -146,9 +151,14 @@ def quiz_sequence(api: str, headers: dict, quiz_id: int) -> list[tuple[str, str]
 def import_package(api: str, headers: dict, data: bytes, name: str,
                    sleep=time.sleep) -> list[str]:
     """Import the course file; returns Canvas's warnings about it."""
-    m = _call("POST", f"{api}/content_migrations", headers, data={
-        "migration_type": "canvas_cartridge_importer", "pre_attachment[name]": name,
-        "pre_attachment[size]": str(len(data))}).json()
+    try:
+        m = _call("POST", f"{api}/content_migrations", headers, data={
+            "migration_type": "canvas_cartridge_importer", "pre_attachment[name]": name,
+            "pre_attachment[size]": str(len(data))}).json()
+    except requests.HTTPError as exc:
+        if exc.response is not None and exc.response.status_code < 500:
+            raise Refused(f"Canvas refused the import (HTTP {exc.response.status_code}).") from exc
+        raise
     pa = m["pre_attachment"]
     up = _cr.request("POST", pa["upload_url"], data=pa.get("upload_params") or {},
                      files={"file": (name, data)}, timeout=_TIMEOUT, client=requests,
@@ -156,7 +166,8 @@ def import_package(api: str, headers: dict, data: bytes, name: str,
     if up.status_code in (301, 302, 303) and up.headers.get("Location"):
         _call("GET", up.headers["Location"], headers)
     elif up.status_code >= 400:
-        raise Stop(f"Canvas didn't take the corrected bank's file (HTTP {up.status_code}).")
+        kind = Refused if up.status_code < 500 else Stop
+        raise kind(f"Canvas didn't take the bank's file (HTTP {up.status_code}).")
     _wait(f"{api}/content_migrations/{m['id']}", headers, ("completed",),
           ("failed", "pre_process_error"), sleep)
     issues = qbf._get_all(f"{api}/content_migrations/{m['id']}/migration_issues", headers)

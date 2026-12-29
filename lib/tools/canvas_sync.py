@@ -1467,11 +1467,19 @@ def _find_group_banks(local: dict) -> list:
     if _LAST_GET_ERROR or not isinstance(listed, list):
         return ["Canvas couldn't list the course's question banks, so nothing was sent."]
     ids = {b.get("id"): b for b in listed}
-    kept = _load_index().get("question_banks") or {}  # an edited bank's old copy has the same name
+    index = _load_index()
+    # A bank file that isn't made yet: another bank in Canvas can have its name.
+    waiting = {_qb.name(Path(f).read_text(encoding="utf-8", errors="replace"))
+               for f in _qb.new_files(COURSE_DIR, index)}
+    kept = index.get("question_banks") or {}  # an edited bank's old copy has the same name
     why = []
     for g in asking:
         if g.get("bank"):
             name = str(g["bank"]).strip()
+            if name in waiting:
+                why.append(f"group {_qq._name(g)!r} draws from the question bank {name!r}, whose file in the "
+                           "course folder isn't a bank in Canvas yet. Make that bank first.")
+                continue
             found = [m["canvas_bank_id"] for m in kept.values()
                      if m.get("title") == name and m.get("canvas_bank_id") in ids] or [
                          i for i, b in ids.items() if str(b.get("title")).strip() == name]
@@ -1486,12 +1494,6 @@ def _find_group_banks(local: dict) -> list:
             why.append(f"group {_qq._name(g)!r} draws from a question bank this course doesn't have "
                        f"(id {g['assessment_question_bank_id']}).")
             continue
-        for fp, m in kept.items():
-            if m.get("canvas_bank_id") == g["assessment_question_bank_id"] and Path(fp).exists():
-                held = len(_qb.question_titles(Path(fp).read_text(encoding="utf-8")))
-                if (_qq._number(g.get("pick_count", 1)) or 0) > held:
-                    print(f"    ⚠ group {_qq._name(g)!r} picks more questions than its bank holds, so "
-                          f"students get {held}.")
     return why
 
 
@@ -1600,7 +1602,7 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
 
     grouping = bool(p["group_create"] or p["group_update"] or p["group_delete"] or p["into"])
     if grouping or p["delete"]:
-        for line in _qq.group_lines(local, now):
+        for line in _qq.group_lines(local, now, _qb.held(COURSE_DIR, _load_index())):
             print(f"    {line}")
     base = f"{CANVAS_BASE_URL}/api/v1/courses/{cid}/quizzes/{qid}/questions"
     groups_url = base.removesuffix("questions") + "groups"
@@ -1725,7 +1727,10 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
             find_group(g, after)
     groups_now = {g.get("id"): g for g in after["groups"]}
     missed += [f"group {_qq._name(g)!r}" for g in p["group_create"] + p["group_update"]
-               if not _qq._same(_qq.group_payload(g)["quiz_groups"][0], groups_now.get(g.get("id")))]
+               if not _qq._same({**_qq.group_payload(g)["quiz_groups"][0],
+                                 **({"assessment_question_bank_id": g["assessment_question_bank_id"]}
+                                    if g in p["group_create"] and g.get("assessment_question_bank_id") else {})},
+                                groups_now.get(g.get("id")))]
     missed += [f"removing group {_qq._name(g)!r}" for g in now["groups"]
                if g.get("id") in p["group_delete"] and g["id"] in groups_now]
     missed += [f"removing question {i}" for i in p["delete"] if i in have]
@@ -1910,9 +1915,9 @@ def cmd_pull_banks(only: Optional[Path] = None) -> int:
     todo = [mine[b] for b in sorted(drawn) if b in mine]
     if only is not None:
         rec = (index.get("question_banks") or {}).get(str(only))
-        todo = [b for b in todo if rec and b["id"] == rec.get("canvas_bank_id")]
+        todo = [b for b in own if rec and b["id"] == rec.get("canvas_bank_id")]  # drawn on yet or not
         if not todo:
-            print(f"{only} isn't a bank file this course's quizzes draw from now.")
+            print(f"{only} isn't the file of a bank this course has now.")
             return 2
     if not todo and not outside:
         print("No Classic Quiz in this course draws from a question bank, so there's no "
@@ -1923,7 +1928,7 @@ def cmd_pull_banks(only: Optional[Path] = None) -> int:
     written, failed = 0, 0
     for b in todo:
         fp = _bank_file(index, int(b["id"]), b.get("title") or "")
-        print(f"  Bank \"{b.get('title')}\" (drawn on by {len(drawn[int(b['id'])])} quiz(zes)): "
+        print(f"  Bank \"{b.get('title')}\" (drawn on by {len(drawn.get(int(b['id']), []))} quiz(zes)): "
               f"Canvas is exporting it, which can take a minute...")
         try:
             export = _qbu.export_bank(api, headers, int(b["id"]))
@@ -2086,6 +2091,9 @@ def _send_bank(index: dict, fp: str, overwrite: list, used: set, run: dict) -> b
     return True
 
 
+_IMPORT_WAIT = 30 * 60  # how long an import Canvas didn't confirm may still finish
+
+
 def _create_bank(index: dict, fp: str, run: dict) -> bool:
     """Make a new question bank from a file written in the course folder (#1115): it's
     imported, read back question by question, and kept up to date from then on. A bank an
@@ -2093,8 +2101,11 @@ def _create_bank(index: dict, fp: str, run: dict) -> bool:
     import question_bank_find as _qbf
     import question_bank_update as _qbu
     print(f"  [New question bank] {fp}")
-    mine = Path(fp).read_text(encoding="utf-8")
-    why = _qb.problems(mine)
+    try:
+        mine = Path(fp).read_text(encoding="utf-8")
+        why = _qb.problems(mine)
+    except (OSError, UnicodeDecodeError):
+        mine, why = "", ["it can't be read as UTF-8 text. Save it as UTF-8"]
     if why:
         for w in why:
             print(f"    Not tried: {w}.")
@@ -2110,6 +2121,7 @@ def _create_bank(index: dict, fp: str, run: dict) -> bool:
                              {"context_type": "Course", "context_id": cid})
 
     def record(bank: dict, export: bytes) -> bool:
+        index.get("question_banks_sent", {}).pop(fp, None)
         _write_bank(index, Path(fp), bank, export, take_canvas=True)
         return True
     errors = (_qbu.Stop, _qb.NotOneBank, _cr.requests.RequestException, ValueError)
@@ -2127,10 +2139,18 @@ def _create_bank(index: dict, fp: str, run: dict) -> bool:
                   f"one its own name. ({base}/courses/{cid}/question_banks/{b['id']})")
             run.setdefault("invalid", []).append(fp)
             return False
+        sent = (index.get("question_banks_sent") or {}).get(fp) or {}
+        if sent.get("hash") == _file_hash(Path(fp)) and time.time() - sent.get("at", 0) < _IMPORT_WAIT:
+            print("    Not tried: an earlier update sent this bank, and Canvas may still be importing it. "
+                  "Update again in half an hour; if the bank is in Canvas by then, it's used.")
+            run["not_checked"].append(fp)
+            return False
     except errors as exc:
         print(f"    Not tried: Canvas couldn't be read ({exc or type(exc).__name__}), so nothing was sent.")
         run["not_checked"].append(fp)
         return False
+    index.setdefault("question_banks_sent", {})[fp] = {"hash": _file_hash(Path(fp)), "at": time.time()}
+    _save_index(index)  # before it's sent: a run cut off here never makes the bank twice
     try:
         issues = _qbu.import_package(api, headers, _qb.new_package(mine),
                                      "new-question-bank.imscc")
@@ -2140,6 +2160,11 @@ def _create_bank(index: dict, fp: str, run: dict) -> bool:
             raise _qbu.Stop(f"the import finished, but {len(made)} new banks with that name turned up")
         export = _qbu.export_bank(api, headers, int(made[0]["id"]))
         off = _qb.differing(mine, _qb.bank_xml(export))
+    except _qbu.Refused as exc:
+        index["question_banks_sent"].pop(fp, None)
+        print(f"    Not done: {exc}")
+        run["failed"].append(fp)
+        return False
     except errors as exc:
         print(f"    Unsure: the bank was sent, but Canvas couldn't confirm it ({exc or type(exc).__name__}). "
               "The next update looks for it before making another.")
@@ -2148,6 +2173,7 @@ def _create_bank(index: dict, fp: str, run: dict) -> bool:
     for i in issues:
         print(f"    Canvas said about the import: {i}")
     if off:
+        index["question_banks_sent"].pop(fp, None)  # it landed: nothing is still importing
         print(f"    Not done: Canvas has the new bank, but these questions don't read as in your file: "
               f"{', '.join(off)}. Look at it, delete it in Canvas, and fix the file before updating again: "
               f"{base}/courses/{cid}/question_banks/{made[0]['id']}")
@@ -4097,7 +4123,7 @@ def cmd_status() -> None:
                 for line in _questions_file_groups(Path(fp), index):
                     print(f"       {line}")
             if label == "New question bank":
-                print(f"       {_qb.describe(Path(fp).read_text(encoding='utf-8'))}")
+                print(f"       {_qb.describe(Path(fp).read_text(encoding='utf-8', errors='replace'))}")
 
     if changed:
         print(f"Modified ({len(changed)} files):")
@@ -4124,7 +4150,7 @@ def _questions_file_groups(path: Path, index: dict) -> list:
         return []
     was = next((m.get("questions_outline") for m in index.get("files", {}).values()
                 if isinstance(m, dict) and m.get("questions_path") == str(path)), None)
-    return _qq.group_lines(local, was) if isinstance(local, dict) else []
+    return _qq.group_lines(local, was, _qb.held(COURSE_DIR, index)) if isinstance(local, dict) else []
 
 
 def _print_unindexed_markdown(paths: list) -> None:

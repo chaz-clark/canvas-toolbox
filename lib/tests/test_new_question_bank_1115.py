@@ -30,7 +30,7 @@ class Canvas:
     def __init__(self, monkeypatch):
         self.banks: dict = {}
         self.imports = 0
-        self.drop = self.garble = False
+        self.drop = self.garble = self.slow = self.refuse = False
         monkeypatch.setattr(cs, "CANVAS_COURSE_ID", "29")
         monkeypatch.setattr(qbf, "_get_all", lambda *a, **k: self.listed())
         monkeypatch.setattr(cs, "_get", lambda path, params=None: self.listed())
@@ -43,6 +43,10 @@ class Canvas:
 
     def take(self, api, headers, data, name):
         self.imports += 1
+        if self.refuse:
+            raise qbu.Refused("Canvas said no (fake)")
+        if self.slow:                                  # still importing when the wait ends
+            raise qbu.Stop("took too long (fake)")
         xml = qb.bank_xml(data).replace("</qtimetadatafield></qtimetadata>\n<item", "</qtimetadatafield><qtimetadatafield>"
                                         "<fieldlabel>bank_context_uuid</fieldlabel><fieldentry>x</fieldentry>"
                                         "</qtimetadatafield></qtimetadata>\n<item", 1)
@@ -58,6 +62,7 @@ class Canvas:
 def course(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cs, "COURSE_DIR", Path("canvas-copy"))
+    monkeypatch.setattr(cs, "_save_index", lambda i: None)
     monkeypatch.setattr(_sync_state, "COURSE_DIR", Path("canvas-copy"))
     fp = Path("canvas-copy/question_banks/week-3.bank.xml")
     fp.parent.mkdir(parents=True)
@@ -102,7 +107,7 @@ def test_a_dropped_import_isnt_made_twice(course):
     canvas, fp, index = course
     canvas.drop = True
     run = _run()
-    assert cs._create_bank(index, fp, run) is False and run["unsure"] == [fp] and not index
+    assert cs._create_bank(index, fp, run) is False and run["unsure"] == [fp] and "question_banks" not in index
     canvas.drop = False
     assert cs._create_bank(index, fp, _run()) is True
     assert canvas.imports == 1 and index["question_banks"][fp]["canvas_bank_id"] == 41
@@ -112,10 +117,53 @@ def test_a_bank_that_reads_back_differently_is_not_done(course, capsys):
     canvas, fp, index = course
     canvas.garble = True
     run = _run()
-    assert cs._create_bank(index, fp, run) is False and run["failed"] == [fp] and not index
+    assert cs._create_bank(index, fp, run) is False and run["failed"] == [fp] and "question_banks" not in index
     assert "don't read as in your file: Version A" in capsys.readouterr().out
     assert cs._create_bank(index, fp, _run()) is False and canvas.imports == 1
     assert "already has another bank named" in capsys.readouterr().out
+
+
+def test_a_slow_import_isnt_sent_again_until_it_had_time(course, capsys, monkeypatch):
+    canvas, fp, index = course
+    canvas.slow = True
+    assert cs._create_bank(index, fp, _run()) is False
+    canvas.slow = False
+    run = _run()
+    assert cs._create_bank(index, fp, run) is False and run["not_checked"] == [fp] and canvas.imports == 1
+    assert "may still be importing it" in capsys.readouterr().out
+    index["question_banks_sent"][fp]["at"] -= cs._IMPORT_WAIT + 1
+    assert cs._create_bank(index, fp, _run()) is True and canvas.imports == 2
+    assert index["question_banks_sent"] == {}
+
+
+def test_a_refused_import_can_be_sent_again_at_once(course):
+    canvas, fp, index = course
+    canvas.refuse = True
+    run = _run()
+    assert cs._create_bank(index, fp, run) is False and run["failed"] == [fp]
+    canvas.refuse = False
+    assert cs._create_bank(index, fp, _run()) is True
+
+
+@pytest.mark.parametrize("url, state, kind", [
+    ("http://x/content_migrations/1", "failed", qbu.Refused), ("http://x/content_exports/1", "failed", qbu.Stop)])
+def test_only_a_failed_import_counts_as_refused(monkeypatch, url, state, kind):
+    class Got:
+        def json(self):
+            return {"workflow_state": state}
+    monkeypatch.setattr(qbu, "_call", lambda *a, **k: Got())
+    with pytest.raises(qbu.Stop) as exc:
+        qbu._wait(url, {}, ("done",), ("failed",), sleep=lambda s: None)
+    assert type(exc.value) is kind
+
+
+def test_a_file_that_isnt_utf8_is_named_not_a_crash(course, monkeypatch, capsys):
+    canvas, fp, index = course
+    Path(fp).write_bytes(XML.replace("The mean", "Café").encode("cp1252"))
+    monkeypatch.setattr(cs, "_load_index", lambda: {"files": {}})
+    cs.cmd_status()
+    assert cs._create_bank(index, fp, _run()) is False and canvas.imports == 0
+    assert "Save it as UTF-8" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("old, new, why", [
@@ -126,6 +174,8 @@ def test_a_bank_that_reads_back_differently_is_not_done(course, capsys):
     ("<fieldlabel>points_possible", "<fieldlabel>points", "needs points_possible"),
     ("</objectbank>", "", "isn't valid XML"),
     ('<objectbank ident="bank">', "<objectbank>", "needs an ident"),
+    ('ident="q2"', "ident='q2'", "Write it plainly"),
+    ("<presentation>", "<!-- note --><presentation>", "Write it plainly"),
 ])
 def test_a_file_canvas_would_misread_isnt_sent(course, capsys, old, new, why):
     canvas, fp, index = course
@@ -193,11 +243,23 @@ def test_two_banks_with_one_name(monkeypatch):
     assert cs._find_group_banks(local) == [] and local["groups"][0]["assessment_question_bank_id"] == 8
 
 
-def test_picking_more_than_the_bank_holds_is_warned(course, monkeypatch, capsys):
+def test_a_waiting_bank_file_s_name_never_means_another_bank(course, monkeypatch):
+    """The new bank failed, or its name is taken: the quiz mustn't draw from the other one."""
+    _banks(monkeypatch)
+    local = {"groups": [{**GROUP, "bank": "Week 3 versions"}]}
+    assert "Make that bank first" in cs._find_group_banks(local)[0]
+    assert "assessment_question_bank_id" not in local["groups"][0]
+
+
+def test_the_preview_names_the_bank_s_questions_and_warns(course):
+    """Before the yes, for a bank still waiting and for one Canvas has."""
     canvas, fp, index = course
-    _banks(monkeypatch, kept={fp: {"title": "Week 3 versions", "canvas_bank_id": 7}})
-    assert cs._find_group_banks({"groups": [{**GROUP, "pick_count": 3, "bank": "Week 3 versions"}]}) == []
-    assert "picks more questions than its bank holds, so students get 2" in capsys.readouterr().out
+    group = {**GROUP, "pick_count": 3}
+    for bank in ({"bank": "Week 3 versions"}, {"assessment_question_bank_id": 41}):
+        lines = qq.group_lines({"questions": [], "groups": [{**group, **bank}]}, {},
+                               qb.held(Path("canvas-copy"), index))
+        assert "Version A, The mean" in lines[0] and "students get 2" in lines[1]
+        cs._create_bank(index, fp, _run())
 
 
 def test_one_update_makes_the_bank_before_the_quiz(course, monkeypatch):
