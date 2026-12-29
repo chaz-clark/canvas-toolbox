@@ -16,6 +16,7 @@ is lost. Work on the course folder, then update Canvas with the approved changes
 | **Module** prerequisites, completion settings or a module's name | [modules.md](references/modules.md) |
 | **Creating, placing, publishing, hiding or moving** an item, or choosing who sees a quiz | [new-and-moved-items.md](references/new-and-moved-items.md) |
 | **Different versions of a question** for each student, or a quiz that picks questions at random (question groups) | [question-groups.md](references/question-groups.md) |
+| **A new question bank**, or a quiz that draws from one | [question-banks.md](references/question-banks.md) |
 | A run that **isn't a plan** ended **Not done** or **Unsure**, or Canvas stopped answering | [after-a-dropped-connection.md](references/after-a-dropped-connection.md) |
 | **Quiz points, New Quizzes, external tools, the late policy**, or updating Course Sections from the Blueprint **again** | [canvas-limits.md](references/canvas-limits.md) |
 | The course comes as an **`.imscc` file**, with no connection to Canvas | [offline.md](references/offline.md) |

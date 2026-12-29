@@ -90,7 +90,7 @@ A quiz in Canvas's original engine, Classic Quizzes, which the toolkit can read 
 _Avoid_: Old quiz, legacy quiz
 
 **Question bank**:
-A Classic Quizzes store of questions in a course; a quiz's question group can draw questions from it, so a fix in the bank reaches every quiz drawing from it. The toolkit can read and search banks (`question_bank_find`). It can't change a bank's question in place, because Canvas has no API for that (L56). It can import a corrected copy and move the quizzes to it (`question_bank_update`). A New Quizzes item bank is a different thing.
+A Classic Quizzes store of questions in a course; a quiz's question group can draw questions from it, so a fix in the bank reaches every quiz drawing from it. The toolkit can read and search banks (`question_bank_find`). It can't change a bank's question in place, because Canvas has no API for that (L56). It can import a corrected copy and move the quizzes to it (`question_bank_update`), and make a new bank from a file in the course folder (#1115). A New Quizzes item bank is a different thing.
 _Avoid_: Quiz bank, question pool
 
 **Question group**:
@@ -102,7 +102,7 @@ A Classic Quiz's questions, in a file beside the quiz's own file in the course f
 _Avoid_: Question sidecar, quiz JSON
 
 **Bank file**:
-A Classic question bank in the course folder, as Canvas's own export of it (`question_banks/<bank>.bank.xml`), which the instructor edits. A refresh writes it only when asked for banks (`--pull-banks`), for the banks this course owns that its quizzes draw from. A bank file edited since that refresh, or written by hand, is kept unless the instructor asks for Canvas's. An update sends an edited bank file as a new bank with the same name, moves the quizzes to it, and leaves the old bank to delete once taken quizzes are saved (#1002). Not the per-question search copies `question_bank_find --save` writes beside it.
+A Classic question bank in the course folder, as Canvas's own export of it (`question_banks/<bank>.bank.xml`), which the instructor edits. A refresh writes it only when asked for banks (`--pull-banks`), for the banks this course owns that its quizzes draw from. A bank file edited since that refresh, or written by hand, is kept unless the instructor asks for Canvas's. An update sends an edited bank file as a new bank with the same name, moves the quizzes to it, and leaves the old bank to delete once taken quizzes are saved (#1002). A bank file written in the course folder for a bank Canvas doesn't have makes a new bank (#1115). Not the per-question search copies `question_bank_find --save` writes beside it.
 _Avoid_: Bank export, QTI file
 
 ### Changing Canvas
@@ -493,7 +493,7 @@ _Avoid_: Course repo, consumer repo, consumer
 The small folder an instructor can download to begin a new course folder, when their AI tool can't open the setup page (README, Step 3). It holds one `AGENTS.md`; typing `setup` in it installs everything, and the toolkit's rules then replace that text (#1111). In the toolkit it's `starter/`; each release carries it as `canvas-toolbox-starter.zip`.
 
 **Canvas copy**:
-Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. For a page, don't edit it; edit the course text. An assignment, quiz, discussion or the syllabus is edited here. Its `question_banks/` folder is the exception: `question_bank_find --save` writes it, a refresh leaves it, and an update never sends it (#888). Its `homepage.html` may also be written by the home page builder (`course_homepage_build`), from the schedule; an update sends it like a refreshed one, making it the front page if Canvas has none, and a refresh keeps it until then (#912). A course folder uses the new folder names or the old ones, never both (#824).
+Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. For a page, don't edit it; edit the course text. An assignment, quiz, discussion or the syllabus is edited here. Its `question_banks/` folder is the exception: its bank files are written by `--pull-banks` or by hand and an update sends them (see Bank file), and the search copies `question_bank_find --save` puts there are never sent (#888). Its `homepage.html` may also be written by the home page builder (`course_homepage_build`), from the schedule; an update sends it like a refreshed one, making it the front page if Canvas has none, and a refresh keeps it until then (#912). A course folder uses the new folder names or the old ones, never both (#824).
 _Avoid_: `course/` (the old name), course mirror
 
 **Course text**:

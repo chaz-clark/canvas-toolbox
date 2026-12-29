@@ -21,11 +21,14 @@ question becomes version A, and version B is added.
 - A question goes into a group, new or existing, with `"group": "<the group's exact name>"`. An
   existing question keeps its id. After the update the file holds Canvas's ids instead.
 - `canvas_refresh.py --status` shows each group before the update: how many it picks, its points
-  and its questions, and every group and question it REMOVES. Tell the instructor that, and get their yes, then update Canvas.
+  and its questions, and every group and question it REMOVES. Tell the instructor that, and get
+  their yes, then update Canvas.
 - To remove a group, take it out of `groups`, and take out its questions or put them in another
   group. Canvas deletes a group's questions with it, so the update stops if the file keeps one.
-- A new group goes at the end of the quiz. Moving it, taking a question back out of a group, and a
-  group that draws from a question bank are done in Canvas.
+- A new group can draw from a question bank instead of holding questions, with
+  `"bank": "<the bank's name>"`. A new bank: [question-banks.md](question-banks.md).
+- A new group goes at the end of the quiz. Moving it, taking a question back out of a group, and
+  changing which bank a group draws from are done in Canvas.
 - A published quiz no student has taken is republished so students get the change. One students
   have taken is named: the instructor opens it in Canvas and clicks Save.
 - The Blueprint doesn't get questions or groups from the Master. Say so, and make the change

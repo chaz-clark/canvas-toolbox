@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.5
+- Make a new question bank for Classic Quizzes from the course folder, and have a quiz draw from it. Ask your assistant for "a question bank with these questions, and a quiz that picks two of them for each student".
+
 ## 3.2.4
 - Updating the Blueprint, copying a course, or changing class dates no longer assigns hidden work to everyone. An assignment or quiz assigned only to certain students, or to no one, stays that way. The same goes for a quiz in your Master that was hidden on its assignment only.
 

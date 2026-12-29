@@ -373,10 +373,7 @@ def cmd_push(file_path: str, allow_enrolled: bool = False):
         print(f"Quiz {quiz_id} is ready. Canvas will recalculate total points automatically.")
 
 
-_TYPES = ("multiple_choice_question", "true_false_question", "short_answer_question",
-          "multiple_answers_question", "essay_question", "matching_question", "numerical_question",
-          "fill_in_multiple_blanks_question", "multiple_dropdowns_question", "calculated_question",
-          "file_upload_question", "text_only_question")
+_TYPES = _qq.TYPES
 
 
 def check_new_questions(data) -> list[str]:

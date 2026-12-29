@@ -171,7 +171,7 @@ def test_the_read_back_compares_question_by_question():
     assert not qb.differing(points, points.replace(">1<", ">1.0<"))  # live: 1 came back 1.0
     assert qb.differing(points, points.replace(">1<", ">2<"))
     two = _qti().replace("</objectbank>", '<item ident="x" title="Q2 (fake)"></item></objectbank>')
-    assert qb.differing(two, _qti()) == ["1 question(s) more than Canvas's"]
+    assert qb.differing(two, _qti()) == ["Q2 (fake)"]
 
 
 def test_the_package_is_the_export_with_the_file_under_new_keys():

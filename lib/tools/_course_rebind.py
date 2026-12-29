@@ -187,6 +187,7 @@ def apply_rebind(index: dict, plan: dict, new_course_id: str) -> dict:
     # The old course's banks (#1002): the next bank refresh finds the new course's
     # copies and keeps each file whose questions match.
     out.pop("question_banks", None)
+    out.pop("question_banks_sent", None)
     return out
 
 
