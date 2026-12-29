@@ -366,7 +366,7 @@ def test_credential_next_step_is_addressed_to_the_agent(capsys):
     cb_init._print_credential_next_step(Path("/nonexistent-course"))
     out = capsys.readouterr().out
     assert "FOR THE AGENT" in out
-    assert "cb_enter_token.py --popup" in out
+    assert 'cb_enter_token.py" --popup' in out
     assert "NEVER ask for the token itself" in out
     for banned in ("vim", "nano", "open a terminal", "copy-paste"):
         assert banned not in out.lower(), f"still tells the human to {banned!r}"
@@ -659,7 +659,7 @@ def test_step8_failure_with_the_token_file_says_enter_it_again(tmp_path, monkeyp
     monkeypatch.setattr(cb_init, "smoke_test_canvas", lambda t, u: (False, "HTTP 401"))
     assert cb_init.step_8_canvas_smoke(cwd=course, check_only=False) is False
     out = capsys.readouterr().out
-    assert "cb_enter_token.py --popup" in out
+    assert 'cb_enter_token.py" --popup' in out
     assert "Check CANVAS_API_TOKEN" not in out
 
 

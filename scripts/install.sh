@@ -6,25 +6,20 @@
 #   curl -fsSL https://raw.githubusercontent.com/chaz-clark/canvas-toolbox/main/scripts/install.sh | bash
 #
 # What this does:
-#   1. Detects OS (macOS or Linux; bails on Windows with a pointer to the
-#      manual 3-line flow in the README)
-#   2. Ensures `git` is on PATH (required; not auto-installed — Xcode CLT
-#      / system package manager handles git)
+#   1. Detects OS (macOS or Linux; Windows has scripts/install.ps1)
+#   2. Installs Git if it's missing. On a Mac that opens Apple's window for the
+#      command line developer tools; this waits for it to finish (#1111)
 #   3. Installs `uv` via Astral's official installer if not present
 #   4. Clones canvas-toolbox into ./canvas-toolbox under the current dir
 #      (or wherever CLONE_DIR points)
-#   5. Runs `cb-init --yes` from inside the clone — auto-accepts all
-#      prompts (a curl-pipe invocation has no TTY for interactive
-#      prompts anyway; non-interactive is the point of this script)
-#   6. Reports whether to fill in `.env` (cb-init halt-at-step-3 case)
-#      or that the install is fully complete (all 8 steps ran)
+#   5. Runs `cb-init --yes --grading` for the folder around the clone:
+#      auto-accepts all prompts (a curl-pipe invocation has no TTY for
+#      them anyway) and gets the course ready to grade
 #
-# Idempotent: re-running against an existing canvas-toolbox/ dir bails
-# with a clear message pointing at `cd canvas-toolbox && uv run python
-# lib/tools/cb_init.py` (the resume path).
-#
-# Windows users: skip this script. Use the 3-line manual flow in the
-# README (Option B → Fast path) which works in PowerShell.
+# Safe to run again: an existing toolkit clone is kept and setup continues
+# where it stopped (#1111). Any other canvas-toolbox/ folder is left alone.
+# The starter folder (starter/) has the AI tool run this when the instructor
+# types "setup".
 #
 # Local test (without curl):
 #
@@ -40,7 +35,7 @@ set -euo pipefail
 # Config
 # ──────────────────────────────────────────────────────────────────────
 REPO="chaz-clark/canvas-toolbox"
-REPO_URL="https://github.com/${REPO}.git"
+REPO_URL="${CANVAS_TOOLBOX_INSTALL_FROM:-https://github.com/${REPO}.git}"  # the override is for tests
 CLONE_DIR="${CLONE_DIR:-canvas-toolbox}"
 DRY_RUN="${CANVAS_TOOLBOX_INSTALL_DRY_RUN:-0}"
 
@@ -71,7 +66,7 @@ detect_os() {
         Darwin) echo "macos" ;;
         Linux)  echo "linux" ;;
         MINGW*|MSYS*|CYGWIN*)
-            die "Windows is not supported by install.sh. Use the 3-line manual flow in the README (Option B → Fast path)."
+            die "Windows uses scripts/install.ps1, not install.sh."
             ;;
         *)
             die "Unsupported OS: $(uname -s). install.sh supports macOS + Linux only."
@@ -83,12 +78,38 @@ detect_os() {
 # ──────────────────────────────────────────────────────────────────────
 # Dependency checks
 # ──────────────────────────────────────────────────────────────────────
+# A Mac always has /usr/bin/git, but until the developer tools are installed it
+# only opens the window that offers them.
+git_ready() {
+    local found
+    found=$(command -v git) || return 1
+    [ "$(uname -s)" != "Darwin" ] || [ "$found" != "/usr/bin/git" ] || xcode-select -p >/dev/null 2>&1
+}
+
 ensure_git() {
-    if command -v git >/dev/null 2>&1; then
-        info "✓ git $(git --version 2>&1 | awk '{print $3}') already installed."
+    if git_ready; then
+        info "✓ $(git --version 2>&1) already installed."
         return
     fi
-    die "git is required but not on PATH. Install it first: https://git-scm.com/downloads"
+    if [ "$DRY_RUN" = "1" ]; then
+        info "[dry-run] would install git"
+        return
+    fi
+    if [ "$(uname -s)" != "Darwin" ]; then
+        die "AGENT: Git is missing. Install it with this computer's package manager (for example: sudo apt-get install -y git), then run this same command again."
+    fi
+    info "Installing Git. A window is opening: AGENT, tell the instructor to click Install in it, then Agree. It downloads for several minutes."
+    xcode-select --install 2>/dev/null || true  # it's an error when the window is already open
+    local waited=0
+    until git_ready; do
+        if [ "$waited" -ge "${GIT_WAIT:-1500}" ]; then
+            die "AGENT: Git hasn't finished installing. If the instructor's window is still downloading, wait for it; then run this same command again."
+        fi
+        sleep 5
+        waited=$((waited + 5))
+        [ $((waited % 60)) -ne 0 ] || info "  still waiting for Git (${waited}s)..."
+    done
+    info "✓ Git installed."
 }
 
 ensure_uv() {
@@ -119,23 +140,29 @@ ensure_uv() {
 # Clone
 # ──────────────────────────────────────────────────────────────────────
 clone_repo() {
+    if [ -x "$CLONE_DIR/bin/cb-init" ] && [ -e "$CLONE_DIR/.git" ]; then
+        info "✓ canvas-toolbox is already here; continuing its setup."
+        return
+    fi
     if [ -e "$CLONE_DIR" ]; then
-        warn "Directory '$CLONE_DIR' already exists."
-        warn ""
-        warn "If this is an existing canvas-toolbox clone, resume setup with:"
-        warn "  cd $CLONE_DIR && uv run python lib/tools/cb_init.py"
-        warn ""
-        warn "Or remove + reinstall:"
-        warn "  rm -rf $CLONE_DIR && bash install.sh"
+        warn "'$CLONE_DIR' already exists and isn't a complete copy of the toolkit, so nothing was changed."
+        warn "AGENT: look at what is in it. If it's only a download that was cut off, ask the instructor before"
+        warn "removing it, then run this same command again. Otherwise set up in a different folder."
         exit 1
     fi
     if [ "$DRY_RUN" = "1" ]; then
         info "[dry-run] would clone $REPO_URL into ./$CLONE_DIR"
         return
     fi
-    info "Cloning canvas-toolbox into ./$CLONE_DIR..."
-    git clone --depth=1 "$REPO_URL" "$CLONE_DIR"
-    info "✓ Cloned."
+    info "Downloading canvas-toolbox into ./$CLONE_DIR..."
+    # Into another name first, so a download that is cut off never looks finished.
+    local part
+    part=$(mktemp -d "$CLONE_DIR.download.XXXXXX")
+    if ! git clone --quiet "$REPO_URL" "$part" || ! mv "$part" "$CLONE_DIR"; then
+        rm -rf "$part"  # this run's own
+        die "AGENT: the toolkit wasn't downloaded. Check the internet connection, and that this isn't running in your sandbox, then run this same command again."
+    fi
+    info "✓ Downloaded."
 }
 
 
@@ -144,22 +171,12 @@ clone_repo() {
 # ──────────────────────────────────────────────────────────────────────
 run_cb_init() {
     if [ "$DRY_RUN" = "1" ]; then
-        info "[dry-run] would cd $CLONE_DIR && uv run python lib/tools/cb_init.py --yes"
+        info "[dry-run] would run $CLONE_DIR/bin/cb-init (cb_init.py) --yes --grading"
         return 0
     fi
-    cd "$CLONE_DIR"
-    info ""
-    info "Running cb-init (auto-accepting prompts via --yes)..."
-    info ""
-    # cb-init exit codes:
-    #   0  setup complete (every needed step ran successfully)
-    #   1  setup stopped (e.g. wrote .env stub at step 3; operator fills in)
-    # Both are valid outcomes here; the message at the end of install.sh
-    # branches on the exit code.
-    if uv run python lib/tools/cb_init.py --yes; then
-        return 0
-    fi
-    return 1
+    # What setup tells the agent to run when it stops to ask something.
+    export CB_SETUP_COMMAND="${CB_SETUP_COMMAND:-curl -fsSL https://raw.githubusercontent.com/${REPO}/main/scripts/install.sh | bash}"
+    "$CLONE_DIR/bin/cb-init" --yes --grading </dev/null
 }
 
 
@@ -185,23 +202,10 @@ main() {
     run_cb_init || cb_init_status=$?
 
     info ""
-    info "==========================================="
-    if [ "$cb_init_status" = "0" ]; then
-        info "✓ canvas-toolbox installed and fully configured."
-        info ""
-        info "Try:"
-        info "  cd $CLONE_DIR"
-        info "  uv run python lib/tools/course_audit.py --help"
-    else
-        info "✓ canvas-toolbox installed at $(pwd)"
-        info ""
-        info "Next:"
-        info "  1. Edit .env — fill in CANVAS_API_TOKEN + CANVAS_BASE_URL"
-        info "     (Canvas → Account → Settings → New Access Token)"
-        info "  2. Continue setup:"
-        info "       uv run python lib/tools/cb_init.py"
+    if [ "$cb_init_status" != "0" ]; then
+        # Not a failure: setup stops to have the agent ask for the course and the token.
+        info "AGENT: setup isn't finished. Do the steps above, then run this same command again; it continues from there."
     fi
-    info "==========================================="
 }
 
 main "$@"

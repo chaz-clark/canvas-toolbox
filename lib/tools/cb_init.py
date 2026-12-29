@@ -100,13 +100,16 @@ EXIT CODES
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
 import platform
 import shlex
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 import _folders  # #826: the course folder's folders, old names or new
 from clone_health import clone_health
@@ -561,6 +564,25 @@ def _resolved_credentials(course_root: Path) -> dict[str, str]:
     return _resolve_credentials(course_root)[0]
 
 
+def tool(name: str) -> str:
+    """A toolkit tool's whole command. During setup the agent hasn't got the toolkit's rules
+    yet, and a uv installed minutes ago isn't on its PATH (#1111)."""
+    uv = shutil.which("uv") or "uv"
+    path = REPO_ROOT / "lib" / "tools" / name
+    if " " in uv:  # PowerShell runs a quoted path only after an &
+        uv = ("& " if platform.system() == "Windows" else "") + f'"{uv}"'
+    return f'{uv} run --project "{REPO_ROOT}" python "{path}"'
+
+
+def again() -> str:
+    """How to continue. Started by the install script, it's that same command, word for word:
+    told to re-run cb-init, Codex made up a command of its own (#1111)."""
+    command = os.environ.get("CB_SETUP_COMMAND")
+    if command:
+        return f"Run this again, exactly, from the same folder: {command}"
+    return "Re-run cb-init yourself (keep --yes if the instructor already said yes)."
+
+
 def _print_credential_next_step(course_root: Path) -> None:
     """Tell the AGENT what to do — not a human at a terminal.
 
@@ -579,13 +601,13 @@ def _print_credential_next_step(course_root: Path) -> None:
         _print_course_id_ask(indent="      ", number=str(n))
         n += 1
     print(f"      {n}. Tell them a token popup is about to open, then run")
-    print("         cb_enter_token.py --popup --base-url <that address> in the background or")
-    print("         with an 11-minute timeout. They paste their Canvas token (Canvas →")
+    print(f"         {tool('cb_enter_token.py')} --popup --base-url <that address>")
+    print("         in the background or with an 11-minute timeout. They paste their Canvas token (Canvas →")
     print("         Account → Settings → New Access Token) into it and click Save.")
     print("         The script checks it with Canvas and saves it to the token file")
     print(f"         ({Path.home() / '.canvas' / 'config'}, owner-only, which you never read).")
-    print("         No popup on this computer: cb_enter_token.py --open, then --check.")
-    print(f"      {n + 1}. Re-run cb-init yourself (keep --yes if the instructor already said yes).")
+    print("         No popup on this computer: the same command with --open, then with --check.")
+    print(f"      {n + 1}. {again()}")
     print("    NEVER ask for the token itself: it goes in that file, not in chat (#462).")
     print("    If one is pasted in chat anyway, tell them to revoke it in Canvas and")
     print("    make a new one. A course's .env holds only that course's settings.")
@@ -854,7 +876,7 @@ def step_8_canvas_smoke(*, cwd: Path, check_only: bool) -> bool:
         else:
             # The token came from the token file: enter it again there, never in .env.
             print("    The saved Canvas token or address didn't work. Enter the token again:")
-            print("    cb_enter_token.py --popup --base-url <their Canvas address> (never in chat).")
+            print(f"    {tool('cb_enter_token.py')} --popup --base-url <their Canvas address> (never in chat).")
         return False
     print("  ✓ Authenticated as " + msg + ".")
     return True
@@ -969,7 +991,7 @@ def step_11_canvas_sync(*, course_root: Path, is_subdir: bool, mode: str,
         print("Step 11/14: ⚠ this folder doesn't say which Canvas course it's for yet.")
         print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
         _print_course_id_ask(indent="      ", number="1")
-        print("      2. Re-run cb-init yourself (keep --yes if the instructor already said yes).")
+        print(f"      2. {again()}")
         return False
 
     if check_only:
@@ -1227,6 +1249,42 @@ def _install_guardian_hook(*, course_root: Path, check_only: bool) -> None:
 # Main
 # ---------------------------------------------------------------------------
 
+USER_GROUP = ("https://engage.cloud.microsoft/main/org/byui.edu/groups/"
+              "eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg5NDQ4MzUxNzQ0In0")
+
+
+def _has_toolkit_rules(course_root: Path) -> bool:
+    rules = course_root / "AGENTS.md"
+    from merge_cleanup import COURSE_MARKER
+    return rules.is_file() and COURSE_MARKER in rules.read_text(encoding="utf-8", errors="replace")
+
+
+def is_byui(base_url: str) -> bool:
+    """The user group opens only with a BYU-Idaho sign-in, so only they are invited."""
+    host = (urlparse(base_url if "//" in base_url else "//" + base_url).hostname or "").lower()
+    return host == "byui.instructure.com" or host == "byui.edu" or host.endswith(".byui.edu")
+
+
+def print_welcome(base_url: str, grading: bool) -> None:
+    """What the agent says when a new course folder is ready (#1111)."""
+    print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
+    print("      1. Tell the instructor the course's name, that it's in this folder" +
+          (" and ready to grade," if grading else ","))
+    print("         and ask if it's the right course. If not, start again in a new starter folder.")
+    n = 2
+    if is_byui(base_url):
+        print("      2. Ask them to join the Canvas Toolbox user group in Teams, in these words:")
+        print('         "Connect directly with Chaz Clark and ask any questions you want."')
+        print("         Give them this link, and on a yes open it in their browser:")
+        print("         " + USER_GROUP)
+        n = 3
+    print(f"      {n}. Ask them to close their editor (VS Code, for example) completely and open this")
+    print("         same folder again, and to say yes if it asks whether to trust it. The")
+    print("         safeguards for grades and student names load then.")
+    print(f'      {n + 1}. Give them two things to type next: "Run a course health audit" and "Help me')
+    print('         grade <an assignment>".')
+
+
 def main() -> int:
     force_utf8_console()  # Fix issue #123 — Windows cp1252 console crash on glyph output
 
@@ -1337,23 +1395,36 @@ def main() -> int:
         lambda: step_15_grading(course_root=COURSE_ROOT, check_only=args.check, with_grading=args.grading),
     ]
 
+    # Kept until setup finishes, so a run that stops late still ends with the welcome.
+    unfinished = REPO_ROOT / ".git" / "cb-setup-unfinished"
+    new_folder = mode == "adopter" and (unfinished.exists() or not _has_toolkit_rules(COURSE_ROOT))
+    if new_folder and not args.check and unfinished.parent.is_dir():
+        with contextlib.suppress(PermissionError):  # a step says so if it's refused too
+            unfinished.touch()
     for fn in step_funcs:
         try:
             ok = fn()
         except NoOneToAnswer:
             print_needs_a_yes()
             print()
-            print("cb-init stopped. Address the message above + re-run.")
+            print("Setup stopped. Do what the message above says, then: " + again())
+            return 1
+        except PermissionError as e:
+            print(f"  ✗ This computer didn't let setup write {e.filename}.")
+            print("    AGENT: this is usually your sandbox. Ask to run setup outside it. " + again())
             return 1
         if not ok and not args.check:
             # Normal-mode failure: stop. In --check mode, continue so the
             # operator sees the full plan.
             print()
-            print("cb-init stopped. Address the message above + re-run.")
+            print("Setup stopped. Do what the message above says, then: " + again())
             return 1
 
     print()
     print("✓ cb-init complete.")
+    if new_folder and not args.check:
+        unfinished.unlink(missing_ok=True)
+        print_welcome(_resolved_credentials(COURSE_ROOT).get("CANVAS_BASE_URL", ""), args.grading)
     return 0
 
 

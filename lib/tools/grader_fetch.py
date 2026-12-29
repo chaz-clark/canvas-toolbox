@@ -1550,21 +1550,30 @@ def run_chain_step(name: str, cmd: list[str]) -> int:
     return proc.returncode
 
 
+def master_has_students(master: Path) -> bool:
+    """Whether the list has a row under its header. Counts lines; reads no name out."""
+    if not master.is_file():
+        return False
+    with master.open(encoding="utf-8-sig") as f:
+        return sum(1 for line in f if line.strip()) > 1
+
+
 def ensure_deid_master(master: Path, tok: str, cid: str, base: str) -> str:
     """#395: the course-wide user_id <-> name map that re-identify and push join
     on. Nothing else in the fetch/sync flow builds it, so build it when missing
     via build_deid_master.py (the sanctioned builder; credentials go in the
     environment, never argv). Returns 'present', 'built', or 'failed'. Output
     carries no names."""
-    if master.is_file():
+    if master_has_students(master):
         return "present"
+    # One with no students was made before anyone enrolled: build it again (#1111).
     cmd = [sys.executable, str(Path(__file__).with_name("build_deid_master.py")),
-           "--out", str(master)]
+           "--out", str(master), *(["--force"] if master.is_file() else [])]
     env = {**os.environ, "CANVAS_API_TOKEN": tok, "CANVAS_COURSE_ID": cid,
            "CANVAS_BASE_URL": base}
     result = subprocess.run(cmd, env=env, capture_output=True, text=True)
     if result.returncode == 0 and master.is_file():
-        return "built"
+        return "built" if master_has_students(master) else "no students yet"
     return "failed"
 
 

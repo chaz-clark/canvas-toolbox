@@ -95,7 +95,7 @@ def test_cb_init_never_asks_for_the_token_in_chat(capsys, tmp_path):
     out = capsys.readouterr().out.lower()
     assert "ask the instructor in chat" not in out and "write those values into the .env" not in out
     assert "never ask for the token" in out
-    assert "cb_enter_token.py --popup" in out
+    assert 'cb_enter_token.py" --popup' in out
 
 
 def test_cb_init_won_t_write_an_env_git_would_publish(tmp_path, monkeypatch):

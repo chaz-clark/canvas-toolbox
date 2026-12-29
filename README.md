@@ -79,19 +79,32 @@ Use the subscription you **already have** so you don't pay twice. In your IDE, o
 
 ## Step 3 — Get the toolkit running
 
+1. **[Download the starter folder](https://github.com/chaz-clark/canvas-toolbox/releases/latest/download/canvas-toolbox-starter.zip)** and unzip it. Inside is a folder named `my-canvas-course`: rename that one for your course, and move it to where you keep your work (not inside another course's folder, or OneDrive).
+2. **Open that folder** in the IDE you set up in Steps 1 and 2 (in VS Code: File → Open Folder). If it asks whether you trust the folder, say yes.
+3. **Type `setup`** to your AI assistant.
+
+It installs everything you need (Git, `uv`, Python and the toolkit), asks which Canvas course this is, brings the course into the folder, and gets it ready to grade. You'll click yes a few times along the way: your assistant asks before it installs programs, and your computer may too.
+
+<details>
+<summary><b>The other way: an empty folder and a prompt to paste</b></summary>
+
 **Create an empty folder on your computer, open it in the IDE you set up in Steps 1 and 2, and paste this prompt to your AI assistant:**
 
 [🎥 Watch the Step 3 video](https://youtu.be/b1gys2PPY7w)
 
 > *"Help me set up Canvas Toolbox for my Canvas course. Please clone https://github.com/chaz-clark/canvas-toolbox into a `canvas-toolbox` folder inside this folder (not into this folder itself), run its setup (`./canvas-toolbox/bin/cb-init`, or `./canvas-toolbox/bin/cb-init.cmd` on Windows) to bootstrap everything, and walk me through filling in my Canvas credentials when it pauses. Setup asks before some of its steps: tell me what they'll set up, and once I say yes, run it again with `--yes`."*
 
-> 💡 **If setup stalls:** the assistant needs **Git** to clone. If Git isn't installed, have it install Git for you (Windows: `winget install --id Git.Git -e`; Mac: `xcode-select --install`). On a Mac this opens a window where you click **Install**, then downloads for several minutes; wait for it to finish. On Windows, close and reopen your editor (VS Code, Antigravity or Positron) afterwards so it finds Git. Don't let it download a ZIP or run `git init` instead, because that folder can't be updated later. If a command fails with a permissions error, tell the assistant to run it again with full access (outside the sandbox) and approve the prompt.
+</details>
 
-That's it. `cb-init` is our one-command bootstrap — on a new computer it installs `uv` first (Mac or Windows; nothing to install beforehand), then Python, writes a `.env` stub, syncs dependencies, smoke-tests your Canvas API token, and is **idempotent** (safe to re-run). You'll just need to provide three pieces of information when it asks:
+> 💡 **If setup stalls:** type `setup` again; it continues where it stopped. On a Mac without **Git**, a window opens where you click **Install**, then it downloads for several minutes; wait for it to finish. On Windows, close and reopen your editor (VS Code, Antigravity or Positron) when setup is done so it finds Git. Don't let your assistant download the toolkit as a ZIP or run `git init` instead, because that folder can't be updated later. If a command fails with a permissions error, tell the assistant to run it again with full access (outside the sandbox) and approve the prompt.
+
+You'll just need to provide three pieces of information when it asks:
 
 - **Course ID** — the number after `/courses/` in your Canvas course URL
 - **API token** — Canvas → Account → Settings → Approved Integrations → New Access Token (requires instructor or admin role). The assistant opens a small password window for you to paste it into; never paste a token into the chat.
 - **Institution URL** — your Canvas login address (e.g., `https://your-institution.instructure.com`)
+
+**At BYU-Idaho?** When setup is done, your assistant invites you to the Canvas Toolbox user group in Teams. Connect directly with Chaz Clark and ask any questions you want.
 
 Total time on a new computer: a few minutes. Setup downloads about 300 MB (a minute or two on a typical connection); installing Git first, if needed, adds several minutes, and getting your token takes a minute or two more.
 

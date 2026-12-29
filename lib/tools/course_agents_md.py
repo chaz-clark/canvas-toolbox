@@ -38,6 +38,9 @@ from merge_cleanup import (  # noqa: E402
 COPY_STAMP = ("<!-- canvas-toolbox:copy v{version} (updates rewrite everything above the "
               "course's own section; edit that section) -->")
 _STAMP = re.compile(r"<!-- canvas-toolbox:copy v(\S+) ")
+# The starter folder's own text (starter/, #1111): setup replaces it, and keeps what follows.
+_STARTER = re.compile(r"<!-- canvas-toolbox:starter .*?<!-- canvas-toolbox:starter-end -->\s*", re.S)
+_STARTER_FILE = Path("starter") / "my-canvas-course" / "AGENTS.md"
 BACKUP_NAME = "AGENTS.before-nested-copy.md"
 REFRESH_BACKUP_NAME = "AGENTS.before-update.md"
 
@@ -179,6 +182,19 @@ def _free_name(course_root: Path, name: str) -> Path:
     return path
 
 
+def _without_starter(text: str, toolkit_dir: Path) -> tuple[str, bool]:
+    """The file without the starter folder's text, and whether that text had been edited:
+    then the caller backs the file up, so nothing the instructor wrote in it is lost."""
+    if "<!-- canvas-toolbox:starter " not in text:
+        return text, False
+    shipped = toolkit_dir / _STARTER_FILE
+    starter = shipped.read_text(encoding="utf-8") if shipped.is_file() else ""
+    if m := _STARTER.search(text):
+        return _STARTER.sub("", text), m.group(0).strip() != starter.strip()
+    known = {line.strip() for line in starter.splitlines()}  # its end line was deleted
+    return "\n".join(line for line in text.splitlines() if line.strip() not in known), True
+
+
 def ensure_nested_agents_md(course_root: Path, toolkit_dir: Path, version: str,
                             apply: bool) -> str:
     """Write or refresh the course folder's AGENTS.md. Returns one of
@@ -195,11 +211,13 @@ def ensure_nested_agents_md(course_root: Path, toolkit_dir: Path, version: str,
         return "skip-bad-markers"
     target = course_root / "AGENTS.md"
     backup = None
-    if not target.is_file():
+    old, edited = (_without_starter(target.read_text(encoding="utf-8"), toolkit_dir)
+                   if target.is_file() else ("", False))
+    if not target.is_file() or (not old.strip() and target.stat().st_size):
+        backup = BACKUP_NAME if edited else None
         status, new = "fresh", _join(copy, default_course_content(flat=False,
                                                                   own_project=own_project))
     else:
-        old = target.read_text(encoding="utf-8")
         if COURSE_MARKER in old:
             toolkit_half, course_half = _split(old)
             if toolkit_half.rstrip() == copy.rstrip():

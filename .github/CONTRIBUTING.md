@@ -262,6 +262,7 @@ canvas-toolbox/
 │                             than `git ls-files`; see the file's own header
 ├── bin/                    ← cb-init, cb-report-bug, cb-share entry points
 ├── scaffold/                ← copy-once starters (.gitignore, .env.example)
+├── starter/                 ← the starter folder instructors download (typing `setup` in it installs everything)
 ├── knowledge/                ← cross-cutting knowledge (behavioral discipline,
 │                             naming conventions, trunk-based development,
 │                             the AI coding loop)

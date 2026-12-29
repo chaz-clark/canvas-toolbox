@@ -145,6 +145,37 @@ jobs:
       - name: setup starts (macOS)
         if: runner.os != 'Windows'
         run: bin/cb-init --check
+      # #1111: what typing "setup" runs, on a computer without Git. It stops where the
+      # instructor is asked for their course; run twice, it continues.
+      - name: the install script installs Git and starts setup (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $source = "$PWD"
+          git config --global --add safe.directory "*"
+          Start-Process "$env:ProgramFiles\Git\unins000.exe" -ArgumentList "/VERYSILENT", "/NORESTART" -Wait
+          for ($i = 0; $i -lt 30 -and (Test-Path "$env:ProgramFiles\Git\cmd\git.exe"); $i++) { Start-Sleep 2 }
+          if (Test-Path "$env:ProgramFiles\Git\cmd\git.exe") { throw "Git is still installed" }
+          $env:Path = ($env:Path -split ";" | Where-Object { $_ -notmatch "\\Git\\|mingw|Strawberry" }) -join ";"
+          if (Get-Command git -ErrorAction SilentlyContinue) { throw "another Git is on this computer: $((Get-Command git).Source)" }
+          $env:CANVAS_TOOLBOX_INSTALL_FROM = $source
+          $course = New-Item -ItemType Directory "$env:RUNNER_TEMP\my-canvas-course"
+          Copy-Item "$source\starter\my-canvas-course\AGENTS.md" $course
+          Set-Location $course
+          foreach ($time in 1, 2) {
+            powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw -Encoding UTF8 '$source\scripts\install.ps1' | iex" | Tee-Object -Variable out
+            if ("$out" -notmatch "Which Canvas course|which Canvas course|Canvas address") { throw "setup didn't get to asking for the course" }
+          }
+          if ("$out" -notmatch "continuing its setup") { throw "the second run started over" }
+          if (-not (Test-Path .env)) { throw "no settings file" }
+      - name: the install script starts setup (macOS)
+        if: runner.os != 'Windows'
+        run: |
+          mkdir "$RUNNER_TEMP/my-canvas-course" && cp starter/my-canvas-course/AGENTS.md "$RUNNER_TEMP/my-canvas-course/"
+          export CANVAS_TOOLBOX_INSTALL_FROM="$PWD"; script="$PWD/scripts/install.sh"
+          cd "$RUNNER_TEMP/my-canvas-course"
+          bash < "$script" | tee first.txt && grep -q "Canvas address" first.txt
+          bash < "$script" | tee second.txt && grep -q "continuing its setup" second.txt
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --group dev
       - run: uv run pytest lib/tests/test_cb_secure_token.py lib/tests/test_env_loader.py lib/tests/test_force_utf8_console.py lib/tests/test_grader_print.py -v

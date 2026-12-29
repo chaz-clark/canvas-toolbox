@@ -485,6 +485,9 @@ _Avoid_: Packages (alone: an agent package is something else), dependencies (in 
 One course's own folder (a git repository underneath): one course, one folder, one settings file, one editor window.
 _Avoid_: Course repo, consumer repo, consumer
 
+**Starter folder**:
+The small folder an instructor downloads to begin a new course folder. It holds one `AGENTS.md`; typing `setup` in it installs everything, and the toolkit's rules then replace that text (#1111). In the toolkit it's `starter/`; each release carries it as `canvas-toolbox-starter.zip`.
+
 **Canvas copy**:
 Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. For a page, don't edit it; edit the course text. An assignment, quiz, discussion or the syllabus is edited here. Its `question_banks/` folder is the exception: `question_bank_find --save` writes it, a refresh leaves it, and an update never sends it (#888). Its `homepage.html` may also be written by the home page builder (`course_homepage_build`), from the schedule; an update sends it like a refreshed one, making it the front page if Canvas has none, and a refresh keeps it until then (#912). A course folder uses the new folder names or the old ones, never both (#824).
 _Avoid_: `course/` (the old name), course mirror
