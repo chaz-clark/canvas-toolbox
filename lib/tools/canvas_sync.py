@@ -54,6 +54,7 @@ import _folders  # #826: the course folder's folders, old names or new
 import difflib
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 import hashlib
+import contextlib
 import json
 import os
 import re
@@ -82,7 +83,7 @@ from canvas_course_guard import enforce as _course_guard
 # the computer's own Python, without this tool's packages).
 from _sync_state import (_COURSE_DATE_FIELDS, _course_pushable_hash, _file_hash,  # noqa: F401
                          scheme_changed, scheme_value,
-                         _special_file_changes, pending_changes,
+                         _special_file_changes, newquiz_edited, newquizzes_not_recorded, pending_changes,
                          module_changed, module_file, module_settings,
                          module_settings_changed, module_title, module_title_changed,
                          requirement_value, settings_differ)
@@ -607,6 +608,8 @@ _REASONS = {
     "not_compared": "The item was sent without checking whether it changed in Canvas since the last refresh.",
     # notices: about the whole run
     "canvas_not_read": "Canvas wasn't read for this list. An update checks each item there first.",
+    "newquiz_edits_unknown": "Some New Quizzes were refreshed by an older version, so edits to them here can't "
+                             "be noticed. Refresh the course first.",
     "not_refreshed": "The course folder has no items yet. Refresh it from Canvas first.",
     "quiz_unpublished": "An update left a quiz unpublished, so students can't see it. Publish it in Canvas.",
     "overwrite_unused": "A file named to replace Canvas's version had nothing to replace.",
@@ -2727,7 +2730,9 @@ def cmd_init(discard_local: bool = False) -> None:
                         sidecar = _read(_pull_new_quiz_sidecar, course_id, content_id)
                         if sidecar:
                             sidecar_path = mod_dir / f"{item_slug}.newquiz.json"
-                            sidecar_path.write_text(json.dumps(sidecar, indent=2, default=str), encoding="utf-8")
+                            sidecar_text = json.dumps(sidecar, indent=2, default=str)
+                            _keep_unrecorded_newquiz(prior_files.get(str(filepath), {}), sidecar_path, sidecar_text)
+                            sidecar_path.write_text(sidecar_text, encoding="utf-8")
                             index_entry["quiz_engine"] = "new_quiz"
                             index_entry["settings_path"] = str(sidecar_path)
                             index_entry["sidecar_hash"] = _file_hash(sidecar_path)
@@ -4106,8 +4111,11 @@ def cmd_status() -> None:
         _out.change(fp, "update page", reason="no_item_in_canvas")
     for fp, _home in _stray_questions(index):
         _out.change(str(fp), "update quiz questions", reason="kept_in_another_file")
+    if newquizzes_not_recorded(index):
+        _out.notice("newquiz_edits_unknown")
     _out.preview_ready()
     _print_stray_questions(index)
+    _print_newquizzes_not_recorded(index)
 
     if not changed and not missing and not special:
         if unindexed_md:
@@ -4139,6 +4147,28 @@ def cmd_status() -> None:
         _print_unindexed_markdown(unindexed_md)
 
     print(f"\nRun --update to sync changes to Canvas.")
+
+
+def _print_newquizzes_not_recorded(index: dict, target: str | None = None) -> None:
+    n = len([fp for fp in newquizzes_not_recorded(index) if not target or _names(fp, target)])
+    if n:
+        print(f"{n} New Quiz(zes) were last refreshed by an older version, so an edit to their questions or "
+              "settings here can't be noticed. Refreshing the course fixes that, and keeps a copy of any "
+              "file that differs from Canvas.")
+
+
+def _keep_unrecorded_newquiz(meta: dict, side: Path, new: str) -> None:
+    """Before a refresh replaces a New Quiz's content file that has no record to compare
+    with: it may hold an edit nobody can see, so a file that differs is kept (#1119)."""
+    if meta.get("sidecar_hash") or not meta.get("settings_path") or not side.is_file():
+        return
+    with contextlib.suppress(ValueError):
+        if json.loads(side.read_text(encoding="utf-8", errors="replace")) == json.loads(new):
+            return
+    kept = REMOVED_DIR / side
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    side.replace(kept)
+    print(f"  Its earlier questions and settings differ from Canvas's; they're kept at {kept}")
 
 
 def _questions_file_groups(path: Path, index: dict) -> list:
@@ -5181,18 +5211,13 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         if not path.exists():
             continue
         current_hash = _file_hash(path)
-        sidecar_changed = (
-            meta.get("type") == "NewQuiz"
-            and meta.get("settings_path")
-            and Path(meta["settings_path"]).exists()
-            and _file_hash(Path(meta["settings_path"])) != meta.get("sidecar_hash")
-        )
-        if current_hash != meta.get("hash") or sidecar_changed or meta.get("publish"):
+        if current_hash != meta.get("hash") or newquiz_edited(meta) or meta.get("publish"):
             push_candidates[filepath_str] = (path, meta)
 
     for fp, (_path, meta) in push_candidates.items():
         _out.change(fp, _item_action(meta))
     if not push_candidates:
+        _print_newquizzes_not_recorded(index, target)
         if pushed_course_level or not (run["changed"] or run["not_checked"]
                                        or run["failed"] or run["unsure"]
                                        or run.get("invalid")):
@@ -5716,6 +5741,7 @@ def cmd_pull(target: str):
             entry["markdown_hash"] = _md_body_hash(md_text)
         if sidecar is not None:
             side = Path(meta["settings_path"])
+            _keep_unrecorded_newquiz(meta, side, sidecar)
             side.write_text(sidecar, encoding="utf-8")
             entry["sidecar_hash"] = _file_hash(side)
             entry["sidecar_canvas_hash"] = _text_hash(sidecar)
