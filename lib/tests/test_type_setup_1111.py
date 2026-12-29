@@ -64,6 +64,26 @@ def test_setup_names_the_exact_command_to_run_again(monkeypatch, tmp_path, capsy
     assert f"from the same folder: {command}" in out and "cb-init yourself" not in out
 
 
+@pytest.mark.parametrize("theirs", [None, "my notes"])
+def test_an_empty_folder_learns_what_setup_means(tmp_path, toolkit, theirs):
+    kit = tmp_path / "kit"
+    (kit / "starter" / "my-canvas-course").mkdir(parents=True)
+    (kit / "starter" / "my-canvas-course" / "AGENTS.md").write_text("starter")
+    for args in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "y"]):
+        subprocess.run(["git", "-C", str(kit), *args], check=True)
+    rules = tmp_path / "course" / "AGENTS.md"
+    if theirs:
+        rules.parent.mkdir()
+        rules.write_text(theirs)
+    assert _install(tmp_path, **toolkit)[0] == 0
+    assert rules.read_text() == (theirs or "starter")
+
+
+def test_the_readme_sends_an_assistant_to_the_setup_steps_first():
+    top = (ROOT / "README.md").read_text(encoding="utf-8")[:1500]
+    assert "main/starter/my-canvas-course/AGENTS.md" in top
+
+
 def test_running_it_again_continues_setup(tmp_path, toolkit):
     code, out = _install(tmp_path, SETUP_EXIT="1", **toolkit)
     assert code == 0 and "run this same command again" in out

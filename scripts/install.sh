@@ -174,6 +174,8 @@ run_cb_init() {
         info "[dry-run] would run $CLONE_DIR/bin/cb-init (cb_init.py) --yes --grading"
         return 0
     fi
+    # So that typing "setup" means something here if this is interrupted (#1111).
+    [ -e AGENTS.md ] || cp "$CLONE_DIR/starter/my-canvas-course/AGENTS.md" AGENTS.md 2>/dev/null || true
     # What setup tells the agent to run when it stops to ask something.
     export CB_SETUP_COMMAND="${CB_SETUP_COMMAND:-curl -fsSL https://raw.githubusercontent.com/${REPO}/main/scripts/install.sh | bash}"
     "$CLONE_DIR/bin/cb-init" --yes --grading </dev/null

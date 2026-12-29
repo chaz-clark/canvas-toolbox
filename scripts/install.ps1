@@ -143,6 +143,9 @@ Clone-Repo
 if ($DryRun) {
     Info "[dry-run] would run $CloneDir\bin\cb-init.cmd (cb_init.py) --yes --grading"
 } else {
+    # So that typing "setup" means something here if this is interrupted (#1111).
+    $starter = Join-Path $CloneDir "starter\my-canvas-course\AGENTS.md"
+    if (-not (Test-Path AGENTS.md) -and (Test-Path $starter)) { Copy-Item $starter AGENTS.md }
     # What setup tells the agent to run when it stops to ask something.
     $env:CB_SETUP_COMMAND = "powershell -NoProfile -ExecutionPolicy Bypass -Command `"irm https://raw.githubusercontent.com/$Repo/main/scripts/install.ps1 | iex`""
     $null | & (Join-Path (Resolve-Path $CloneDir) "bin\cb-init.cmd") --yes --grading
