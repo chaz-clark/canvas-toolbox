@@ -46,7 +46,10 @@ jobs:
           if gh release view "v${ver}" >/dev/null 2>&1; then
             echo "v${ver} already has a GitHub Release — nothing to do"
           else
-            gh release create "v${ver}" \
+            # The starter folder instructors download (#1111), attached as the release
+            # is made so the README's "latest" link always finds it.
+            (cd starter && zip -qr "$RUNNER_TEMP/canvas-toolbox-starter.zip" my-canvas-course)
+            gh release create "v${ver}" "$RUNNER_TEMP/canvas-toolbox-starter.zip" \
               --title "canvas-toolbox v${ver}" \
               --generate-notes
             echo "published GitHub Release v${ver}"

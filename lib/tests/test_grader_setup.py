@@ -25,7 +25,7 @@ def test_grading_dir_apply_creates_an_ignored_folder_and_is_idempotent(tmp_path)
 
 def test_master_present_is_ok_without_touching_canvas(tmp_path, monkeypatch):
     (tmp_path / "grading").mkdir()
-    (tmp_path / "grading" / ".deid_master.csv").write_text("deid_code,user_id\n")
+    (tmp_path / "grading" / ".deid_master.csv").write_text("deid_code,user_id\nS-1,1\n")
     assert gs.step_master(tmp_path, apply=True)[1] == "ok"
 
 

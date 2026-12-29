@@ -97,7 +97,8 @@ def step_grading_dir(root: Path, apply: bool) -> Line:
 
 def step_master(root: Path, apply: bool) -> Line:
     master = root / "grading" / ".deid_master.csv"
-    if master.is_file():
+    from grader_fetch import master_has_students
+    if master_has_students(master):
         return ("De-id master", "ok", "present")
     if not apply:
         return ("De-id master", "todo", "missing — will build from the roster")
@@ -109,6 +110,8 @@ def step_master(root: Path, apply: bool) -> Line:
     if status == "failed":
         return ("De-id master", "needs you",
                 "could not build — check the Canvas course and token")
+    if status == "no students yet":
+        return ("De-id master", "optional", "no students in this course yet; it's built again when grading starts")
     return ("De-id master", "ok", f"{status}")
 
 

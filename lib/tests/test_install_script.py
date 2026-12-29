@@ -65,7 +65,8 @@ def test_install_sh_dry_run_prints_planned_sequence(tmp_path):
     assert "uv" in out
     assert "[dry-run] would clone" in out
     assert "canvas-toolbox.git" in out
-    assert "[dry-run] would cd" in out
+    assert "[dry-run] would run canvas-toolbox/bin/cb-init" in out
+    assert "--grading" in out
     assert "cb_init.py" in out
     assert "--yes" in out  # non-interactive flag for curl-pipe context
 
@@ -93,7 +94,6 @@ def test_install_sh_refuses_existing_clone_dir(tmp_path):
         f"install.sh should refuse pre-existing dir; got exit 0:\n{out}"
     )
     assert "already exists" in out
-    assert "cb_init.py" in out  # recovery hint mentions the resume tool
 
     # Pre-existing file must be untouched
     assert (existing / "marker.txt").read_text(encoding="utf-8") == "pre-existing"
@@ -192,10 +192,3 @@ def test_install_ps1_refuses_existing_clone_dir_logic_present():
     content = _INSTALL_PS1.read_text(encoding="utf-8")
     assert "Test-Path $CloneDir" in content
     assert "already exists" in content
-
-
-def test_install_ps1_references_cb_init_recovery_path():
-    """When the clone dir exists, the PS1 must point at cb_init.py as the
-    resume path — same UX as install.sh."""
-    content = _INSTALL_PS1.read_text(encoding="utf-8")
-    assert "cb_init.py" in content

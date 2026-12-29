@@ -691,7 +691,7 @@ def test_needs_refetch_remote_attempt_older_no_refetch():
 def test_ensure_deid_master_present_runs_nothing(tmp_path, monkeypatch):
     import grader_fetch as gf
     master = tmp_path / ".deid_master.csv"
-    master.write_text("deid_code,user_id\n")
+    master.write_text("deid_code,user_id\nS-1,1\n")
     monkeypatch.setattr(gf.subprocess, "run", lambda *a, **k: pytest.fail("must not run"))
     assert gf.ensure_deid_master(master, "t", "1", "https://x") == "present"
 
@@ -703,7 +703,7 @@ def test_ensure_deid_master_builds_with_credentials_in_env_not_argv(tmp_path, mo
 
     def fake_run(cmd, env, **kw):
         seen["cmd"], seen["env"] = cmd, env
-        master.write_text("deid_code,user_id\n")
+        master.write_text("deid_code,user_id\nS-1,1\n")
         return type("R", (), {"returncode": 0})()
 
     monkeypatch.setattr(gf.subprocess, "run", fake_run)

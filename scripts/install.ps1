@@ -5,19 +5,16 @@
 #   irm https://raw.githubusercontent.com/chaz-clark/canvas-toolbox/main/scripts/install.ps1 | iex
 #
 # Mirrors scripts/install.sh for the macOS/Linux side. What this does:
-#   1. Ensures Git is on PATH (required; not auto-installed — install Git
-#      for Windows manually from https://git-scm.com/download/win first)
+#   1. Installs Git if it's missing: winget first, then Git's own installer
+#      for this user only, which needs no administrator (#1111)
 #   2. Installs uv via Astral's official PowerShell installer if missing
 #   3. Clones canvas-toolbox into .\canvas-toolbox under the current dir
 #      (override via $env:CLONE_DIR)
-#   4. Runs `cb-init --yes` from inside the clone — auto-accepts all
-#      prompts (curl-pipe / irm-pipe invocations have no TTY anyway)
-#   5. Reports whether to fill in .env (cb-init halt-at-step-3 case)
-#      or that the install is fully complete (all 8 steps ran)
+#   4. Runs `cb-init --yes --grading` for the folder around the clone:
+#      auto-accepts all prompts and gets the course ready to grade
 #
-# Idempotent: refuses to clobber a pre-existing canvas-toolbox\ dir;
-# prints a recovery hint pointing at `cd canvas-toolbox; uv run python
-# lib/tools/cb_init.py` (the resume path).
+# Safe to run again: an existing toolkit clone is kept and setup continues
+# where it stopped (#1111). Any other canvas-toolbox\ folder is left alone.
 #
 # Test mode (no clone, no uv install, no cb-init — for dry-run validation):
 #
@@ -27,7 +24,8 @@ $ErrorActionPreference = "Stop"
 
 # Config
 $Repo = "chaz-clark/canvas-toolbox"
-$RepoUrl = "https://github.com/$Repo.git"
+# The override is for tests.
+$RepoUrl = if ($env:CANVAS_TOOLBOX_INSTALL_FROM) { $env:CANVAS_TOOLBOX_INSTALL_FROM } else { "https://github.com/$Repo.git" }
 $CloneDir = if ($env:CLONE_DIR) { $env:CLONE_DIR } else { "canvas-toolbox" }
 $DryRun = $env:CANVAS_TOOLBOX_INSTALL_DRY_RUN -eq "1"
 
@@ -38,14 +36,41 @@ function Die($msg)   { Write-Host $msg -ForegroundColor Red; exit 1 }
 
 # --- Dependency checks ---
 
+# A program installed just now isn't on this window's PATH yet.
+function Add-GitToPath {
+    $env:Path = "$env:Path;$env:ProgramFiles\Git\cmd;$env:LOCALAPPDATA\Programs\Git\cmd"
+}
+
 function Ensure-Git {
-    $git = Get-Command git -ErrorAction SilentlyContinue
-    if ($git) {
-        $version = (git --version) -replace 'git version ', ''
-        Info "✓ git $version already installed."
+    Add-GitToPath
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        Info "✓ $(git --version) already installed."
         return
     }
-    Die "git is required but not on PATH. Install Git for Windows: https://git-scm.com/download/win"
+    if ($DryRun) {
+        Info "[dry-run] would install git"
+        return
+    }
+    Info "Installing Git. If Windows asks to let it make changes: AGENT, tell the instructor to click Yes."
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        winget install --id Git.Git -e --source winget --silent --accept-package-agreements --accept-source-agreements | Out-Host
+    }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Info "Downloading Git's own installer..."
+        try {
+            $release = Invoke-RestMethod "https://api.github.com/repos/git-for-windows/git/releases/latest"
+            $asset = $release.assets | Where-Object { $_.name -match '^Git-[\d.]+-64-bit\.exe$' } | Select-Object -First 1
+            $installer = Join-Path $env:TEMP $asset.name
+            $ProgressPreference = "SilentlyContinue"
+            Invoke-WebRequest $asset.browser_download_url -OutFile $installer -UseBasicParsing
+            Start-Process $installer -ArgumentList "/VERYSILENT", "/NORESTART", "/CURRENTUSER" -Wait
+            Remove-Item $installer -ErrorAction SilentlyContinue
+        } catch { Die "AGENT: Git couldn't be downloaded ($_). Check the internet connection, then run this same command again." }
+    }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        Die "AGENT: Git didn't install. If a Windows prompt was refused or missed, run this same command again."
+    }
+    Info "✓ Git installed."
 }
 
 function Ensure-Uv {
@@ -78,50 +103,28 @@ function Ensure-Uv {
 # --- Clone ---
 
 function Clone-Repo {
+    if ((Test-Path "$CloneDir\bin\cb-init.cmd") -and (Test-Path "$CloneDir\.git")) {
+        Info "✓ canvas-toolbox is already here; continuing its setup."
+        return
+    }
     if (Test-Path $CloneDir) {
-        Warn "Directory '$CloneDir' already exists."
-        Warn ""
-        Warn "If this is an existing canvas-toolbox clone, resume setup with:"
-        Warn "  cd $CloneDir; uv run python lib/tools/cb_init.py"
-        Warn ""
-        Warn "Or remove + reinstall:"
-        Warn "  Remove-Item -Recurse -Force $CloneDir"
-        Warn "  irm https://raw.githubusercontent.com/$Repo/main/scripts/install.ps1 | iex"
+        Warn "'$CloneDir' already exists and isn't a complete copy of the toolkit, so nothing was changed."
+        Warn "AGENT: look at what is in it. If it's only a download that was cut off, ask the instructor before"
+        Warn "removing it, then run this same command again. Otherwise set up in a different folder."
         exit 1
     }
     if ($DryRun) {
         Info "[dry-run] would clone $RepoUrl into .\$CloneDir"
         return
     }
-    Info "Cloning canvas-toolbox into .\$CloneDir..."
-    git clone --depth=1 $RepoUrl $CloneDir
-    Info "✓ Cloned."
-}
-
-
-# --- Run cb-init ---
-
-function Run-CbInit {
-    if ($DryRun) {
-        Info "[dry-run] would cd $CloneDir; uv run python lib/tools/cb_init.py --yes"
-        return $true
-    }
-    Push-Location $CloneDir
-    try {
-        Info ""
-        Info "Running cb-init (auto-accepting prompts via --yes)..."
-        Info ""
-        # cb-init exit codes:
-        #   0  setup complete (every needed step ran successfully)
-        #   1  setup stopped (wrote .env stub at step 3; operator fills in)
-        # Both are valid outcomes; main() branches on the exit code.
-        uv run python lib/tools/cb_init.py --yes
-        return ($LASTEXITCODE -eq 0)
-    } finally {
-        # Note: we DON'T Pop-Location on success because the user wants
-        # to end up inside the cloned dir for the "edit .env" follow-up.
-        if ($DryRun) { Pop-Location }
-    }
+    Info "Downloading canvas-toolbox into .\$CloneDir..."
+    # Into another name first, so a download that is cut off never looks finished.
+    $part = "$CloneDir.download.$([guid]::NewGuid().ToString('N').Substring(0, 6))"
+    git clone --quiet $RepoUrl $part
+    if ($LASTEXITCODE -ne 0) { Die "AGENT: the toolkit wasn't downloaded. Check the internet connection, then run this same command again." }
+    try { Move-Item $part $CloneDir }
+    catch { Die "AGENT: Windows didn't let the downloaded folder '$part' be renamed to '$CloneDir' ($_). If this folder is in OneDrive, set up in a folder outside it; otherwise run this same command again." }
+    Info "✓ Downloaded."
 }
 
 
@@ -136,23 +139,16 @@ Info ""
 Ensure-Git
 Ensure-Uv
 Clone-Repo
-$cbInitSuccess = Run-CbInit
 
-Info ""
-Info "==========================================="
-if ($cbInitSuccess) {
-    Info "✓ canvas-toolbox installed and fully configured."
-    Info ""
-    Info "Try:"
-    Info "  cd $CloneDir"
-    Info "  uv run python lib/tools/course_audit.py --help"
+if ($DryRun) {
+    Info "[dry-run] would run $CloneDir\bin\cb-init.cmd (cb_init.py) --yes --grading"
 } else {
-    Info "✓ canvas-toolbox installed at $(Get-Location)"
-    Info ""
-    Info "Next:"
-    Info "  1. Edit .env - fill in CANVAS_API_TOKEN + CANVAS_BASE_URL"
-    Info "     (Canvas -> Account -> Settings -> New Access Token)"
-    Info "  2. Continue setup:"
-    Info "       uv run python lib/tools/cb_init.py"
+    # What setup tells the agent to run when it stops to ask something.
+    $env:CB_SETUP_COMMAND = "powershell -NoProfile -ExecutionPolicy Bypass -Command `"irm https://raw.githubusercontent.com/$Repo/main/scripts/install.ps1 | iex`""
+    $null | & (Join-Path (Resolve-Path $CloneDir) "bin\cb-init.cmd") --yes --grading
+    if ($LASTEXITCODE -ne 0) {
+        # Not a failure: setup stops to have the agent ask for the course and the token.
+        Info ""
+        Info "AGENT: setup isn't finished. Do the steps above, then run this same command again; it continues from there."
+    }
 }
-Info "==========================================="
