@@ -342,9 +342,14 @@ def test_hidden_work_stays_hidden_in_the_blueprint(monkeypatch, tmp_path, capsys
     (tmp_path / ".canvas" / "index.json").write_text(json.dumps({"files": {fp: {"type": kind, "title": "X"}}}))
     (tmp_path / ".canvas" / "blueprint_index.json").write_text(json.dumps(
         {"mappings": {fp: {"type": kind, "blueprint_canvas_id": 3}}}))
-    sent = []
+    for folder, item in (("course", {"published": True}), ("blueprint_course", {"published": False, "module_item_id": 5})):
+        f = tmp_path / folder / "mod-1" / "_module.json"
+        f.write_text(json.dumps({**json.loads(f.read_text()), "items": [{"title": "X", "type": kind, **item}]}))
+    sent, published = [], []
 
     def route(method, url, kwargs):
+        if method == "PUT" and "/items/5" in url:
+            published.append(kwargs.get("data"))
         if method == "PUT" and url.endswith(f"/{key}/3"):
             sent.append(kwargs["json"])
         if method == "GET" and "/quizzes/3" in url:
@@ -358,4 +363,6 @@ def test_hidden_work_stays_hidden_in_the_blueprint(monkeypatch, tmp_path, capsys
     if readable:
         assert next(iter(sent[0].values()))["only_visible_to_overrides"] is True
     else:
-        assert sent == [] and "Not tried" in out and "1 not done" in out
+        assert sent == [] and "Nothing was sent to it" in out and "1 not done" in out
+    # publishing a quiz's module item saves the quiz, so not one that couldn't be read (L67)
+    assert bool(published) is (readable or kind == "Assignment")

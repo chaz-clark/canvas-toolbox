@@ -1,16 +1,16 @@
 """Keep work assigned only to its Assign-to cards that way when it's updated.
 
 Canvas assigns it to everyone when an assignment's due date is sent without the setting
-(L65), and when a Classic Quiz is saved whose assignment alone holds it (L67). Used by
-`blueprint_sync` and `course_mirror`; `canvas_sync` has its own, with a read-back."""
+(L65), and when a Classic Quiz is saved, or its module item renamed or published, while
+its assignment alone holds it (L67). `canvas_sync` has its own, with a read-back."""
 from __future__ import annotations
 
 from collections.abc import Callable
 
 import requests
 
-CANT_READ = ("Not tried: Canvas couldn't be read to check who it's assigned to, so nothing "
-             "was sent to it.")
+CANT_READ = ("Nothing was sent to it: Canvas couldn't be read to check who it's assigned to, or "
+             "it's no longer in that course.")
 
 
 def keep(get: Callable, course_id, kind: str, item_id) -> dict | None:
@@ -23,6 +23,6 @@ def keep(get: Callable, course_id, kind: str, item_id) -> dict | None:
             item = get(f"/courses/{course_id}/assignments/{item['assignment_id']}")
     except requests.RequestException:
         return None
-    if not isinstance(item, dict) or not item:
+    if not isinstance(item, dict) or not item or "error" in item:
         return None
     return {"only_visible_to_overrides": True} if item.get("only_visible_to_overrides") else {}

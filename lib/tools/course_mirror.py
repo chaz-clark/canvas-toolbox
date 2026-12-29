@@ -314,6 +314,7 @@ def cmd_push():
     mappings = mirror["mappings"]
     pushed_files = []
     pushed = skipped = failed = 0
+    unread_quizzes: set[str] = set()  # not sent, so not published in their module either
 
     print(f"Mirroring course/ → target course {target}...\n")
 
@@ -509,6 +510,7 @@ def cmd_push():
             if limit is None:
                 print(f"    {_assign_to_limit.CANT_READ}")
                 failed += 1
+                unread_quizzes.add(_slug(local_meta.get("title", "")))
                 continue
             r = _put(f"/courses/{target}/quizzes/{tgt_canvas_id}", {
                 "quiz": {
@@ -595,7 +597,8 @@ def cmd_push():
                 continue
             tgt_item_id = tgt_item.get("id")
             payload = {}
-            if master_item.get("published") != tgt_item.get("published"):
+            # Publishing a quiz's item saves the quiz, which can un-hide it (L67).
+            if master_item.get("published") != tgt_item.get("published") and _slug(item_title) not in unread_quizzes:
                 payload["module_item[published]"] = str(master_item.get("published", True)).lower()
             if master_item.get("position") and master_item.get("position") != tgt_item.get("position"):
                 payload["module_item[position]"] = master_item["position"]

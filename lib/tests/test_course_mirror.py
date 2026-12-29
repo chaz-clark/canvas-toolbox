@@ -319,7 +319,7 @@ def test_hidden_work_stays_hidden_and_isnt_sent_when_unreadable(course, monkeypa
     _push(monkeypatch, fake)
     assert not [c for c in fake.writes() if f"/{key}/" in c[1]]
     out = capsys.readouterr().out
-    assert "Not tried" in out and "1 failed" in out
+    assert "Nothing was sent to it" in out and "1 failed" in out
 
 
 def test_push_failed_put_is_counted_failed(course, monkeypatch, capsys):

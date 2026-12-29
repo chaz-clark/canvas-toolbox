@@ -569,6 +569,7 @@ def cmd_push():
     pushed = skipped = 0
     global _no_answer_in_a_row
     _no_answer_in_a_row = 0
+    unread_quizzes: set[str] = set()  # not sent, so not published in their module either
     not_done_list: list[str] = []  # done / not done / unsure for the closing report (#445)
     unsure: list[str] = []
 
@@ -848,6 +849,7 @@ def cmd_push():
             if limit is None:
                 print(f"    {_assign_to_limit.CANT_READ}")
                 not_done_list.append(master_fp)
+                unread_quizzes.add(_slug(master_meta.get("title", "")))
                 continue
             payload["quiz"].update(limit)
             r = _put(f"/courses/{bp_id}/quizzes/{bp_canvas_id}", payload)
@@ -947,7 +949,8 @@ def cmd_push():
             master_item_published = master_item.get("published", True)
             master_position = master_item.get("position")
             payload = {}
-            if master_item_published != bp_item.get("published"):
+            # Publishing a quiz's item saves the quiz, which can un-hide it (L67).
+            if master_item_published != bp_item.get("published") and item_slug not in unread_quizzes:
                 payload["module_item[published]"] = str(master_item_published).lower()
             if master_position and master_position != bp_item.get("position"):
                 payload["module_item[position]"] = master_position

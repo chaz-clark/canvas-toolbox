@@ -266,6 +266,13 @@ def test_what_an_update_must_send_to_keep_the_limit(kind, items, want):
 
 def test_a_quiz_whose_assign_to_cant_be_read_isnt_sent(monkeypatch, tmp_path, capsys):
     canvas = _Canvas(hidden=True)
-    canvas.get = lambda endpoint, params=None: []
+    hints = []
+
+    def get(endpoint, params=None):
+        cs._LAST_GET_ERROR = "404 (fake)"
+        return []
+    canvas.get = get
+    monkeypatch.setattr(cs, "_hint_rebind", hints.append)
     assert _push_quiz(monkeypatch, tmp_path, canvas) is False
+    assert hints == ["404 (fake)"]   # the advice for ids from another course
     assert canvas.puts == [] and "Not tried" in capsys.readouterr().out

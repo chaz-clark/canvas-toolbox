@@ -4461,6 +4461,7 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
 
 def _push_quiz(filepath: Path, meta: dict) -> bool:
     """Push classic quiz metadata via quizzes endpoint; dates via linked assignment endpoint."""
+    global _LAST_GET_ERROR
     canvas_id = meta.get("canvas_id")
     if not canvas_id:
         print(f"    ERROR: no canvas_id in index for {filepath}")
@@ -4482,8 +4483,10 @@ def _push_quiz(filepath: Path, meta: dict) -> bool:
     if data.get("assignment_id"):
         # Saving a quiz copies its own Assign-to limit over its assignment's, so one held on
         # the assignment alone would be lost (L67).
+        _LAST_GET_ERROR = ""
         limited = _assign_to_cards_only(data["assignment_id"])
         if limited is None:
+            _hint_rebind(_LAST_GET_ERROR)
             _say(_assign_to_stop("not_checked", "Not tried: Canvas couldn't be read to check "
                                  "its Assign to, so nothing was sent to the quiz."))
             return False

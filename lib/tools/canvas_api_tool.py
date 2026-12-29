@@ -31,6 +31,7 @@ import anthropic
 import requests
 from bs4 import BeautifulSoup
 
+import _assign_to_limit
 import _everyone_card  # #894: assignment reads get the Everyone card (L39)
 from _typed_answer import typed_answer
 
@@ -627,10 +628,23 @@ def update_module_item(module_id: int, item_id: int, title: str, published: Opti
     """
     if not CANVAS_API_TOKEN:
         return {"error": "CANVAS_API_TOKEN not set"}
+    item = f"/courses/{CANVAS_COURSE_ID}/modules/{module_id}/items/{item_id}"
+    now = _canvas_request("GET", item)
+    if "error" in now:
+        return now
+    if now.get("type") == "Quiz":  # the change saves the quiz, which can un-hide it (L67)
+        limit = _assign_to_limit.keep(lambda e: _canvas_request("GET", e), CANVAS_COURSE_ID,
+                                      "quizzes", now["content_id"])
+        if limit is None:
+            return {"error": _assign_to_limit.CANT_READ}
+        if limit:
+            held = _canvas_request("PUT", f"/courses/{CANVAS_COURSE_ID}/quizzes/{now['content_id']}", {"quiz": limit})
+            if "error" in held:
+                return held
     payload: dict = {"module_item": {"title": title}}
     if published is not None:
         payload["module_item"]["published"] = published
-    return _canvas_request("PUT", f"/courses/{CANVAS_COURSE_ID}/modules/{module_id}/items/{item_id}", payload)
+    return _canvas_request("PUT", item, payload)
 
 
 # ---------------------------------------------------------------------------
