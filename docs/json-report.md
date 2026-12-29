@@ -97,5 +97,7 @@ If the options themselves are wrong, the tool prints its usual usage message and
   it is. The exit code is 0, and the item is still put in the modules named.
 - A new item is always unpublished. For `create` and `publish`, `done` means Canvas was read
   afterwards and has it. For a module, it means Canvas answered that the item was added.
+  With `--position`, `expected` is the position, and `done` means Canvas was read afterwards and
+  shows the item there; `place_unconfirmed` means it was added but isn't shown there.
 - When publishing goes through the course folder, the course's update sends it, and `publish` is
   still the only change listed.

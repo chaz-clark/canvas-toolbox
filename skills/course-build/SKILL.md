@@ -322,7 +322,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `grading_scheme_setup.py` | Creates a grading scheme in Canvas and reads it back; makes it the course's scheme through the course folder. | directly in Canvas | yes |
 | `imscc_adjust_dates.py` | Moves every date in a Common Cartridge file by a number of days, for a new term. | doesn't | no |
 | `imscc_record.py` | Writes the course folder's edits back into its Common Cartridge file. | doesn't | no |
-| `module_item_move.py` | Moves a module item to another module, or takes it out of its module while its content stays in the course. | directly in Canvas | yes |
+| `module_item_move.py` | Moves a module item to another place in its module or to another module, or takes it out of its module while its content stays in the course. | directly in Canvas | yes |
 | `module_settings_sync.py` | Sets module prerequisites and requirements through the course folder; for another course, directly. | directly in Canvas | yes |
 | `module_structure_diff.py` | Shows where the Blueprint's and the Master's module prerequisites and requirements differ. | doesn't | no |
 | `new_quiz_crud_probe.py` | Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed. | directly in Canvas | yes |

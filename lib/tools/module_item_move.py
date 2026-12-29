@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Move a module item to another module, or remove it from its module.
+"""Move a module item within its module or to another one, or remove it from its module.
 
 Finds the item by its exact title inside one module (``--from-module``, a module
 title or ID). ``--to-module`` moves that same item to another module in the same
-course; ``--position`` places it there. ``--remove`` takes the item out of the
+course; ``--position`` places it there, counting from 1 as the module shows. With the
+same module in both and ``--position``, the item moves within its module, and the other
+items keep their order (#1114). ``--remove`` takes the item out of the
 module; the page, assignment, quiz, discussion or file it points to stays in the
 course. A text header, link or external tool has nothing behind it, so removing
 it deletes it; the preview says so.
 
 Preview by default; ``--apply`` makes the change. It stops, changing nothing, unless
 exactly one item has that title in that module. Every change is read back: after a
-move the item is in the target module and not in the source; after a removal it is
+move the item is in the target module, in its place, and not in the source; after a removal it is
 gone from the module and the content it pointed to is still in the course.
 
 After using it in a course folder, refresh from Canvas
@@ -126,6 +128,22 @@ def _content_exists(api: str, path: str) -> bool:
     return not (isinstance(body, dict) and body.get("workflow_state") == "deleted")
 
 
+def canvas_position(others: list[dict], place: int) -> int:
+    """What to send Canvas so an item lands at `place` among `others`. Canvas's own numbers
+    keep gaps where items were deleted, so it's the number of the item now there, not
+    `place` itself (#1114; checked against Canvas's insert_at)."""
+    if place <= len(others):
+        return others[place - 1].get("position") or place
+    return (others[-1].get("position") or len(others)) + 1 if others else 1
+
+
+def place_words(others: list[dict], place: int) -> str:
+    """Where `place` is, by the items around it: the instructor's check on a number."""
+    after = f"after {others[place - 2].get('title')!r}" if place > 1 else ""
+    before = f"before {others[place - 1].get('title')!r}" if place <= len(others) else ""
+    return " and ".join(w for w in (after, before) if w) or "the only item"
+
+
 def _one(found: list[dict], what: str, where: str) -> dict | None:
     if len(found) == 1:
         return found[0]
@@ -146,7 +164,8 @@ def main(argv: list[str] | None = None) -> int:
     where.add_argument("--remove", action="store_true",
                        help="take the item out of the module; its content stays in the course")
     ap.add_argument("--position", type=int, default=None,
-                    help="place in the target module, counting from 1 (with --to-module)")
+                    help="place in the target module, counting from 1 (with --to-module); with the "
+                         "module it is in now, moves it within that module")
     ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
     add_write_flag(ap, "--apply", action="store_true",
                    help="make the previewed change in Canvas and read it back")
@@ -182,14 +201,25 @@ def main(argv: list[str] | None = None) -> int:
                           f"module matching {args.to_module!r}", f"course {course_id}")
             if target is None:
                 return 2
-            if target["id"] == source["id"]:
-                print("⛔ Not tried. From and to are the same module. Nothing was changed.")
+            if target["id"] == source["id"] and args.position is None:
+                print("⛔ Not tried. From and to are the same module. To move the item within "
+                      "it, say where with --position. Nothing was changed.")
                 return 2
         items = _all(f"{api}/modules/{source['id']}/items")
         item = _one([i for i in items if (i.get("title") or "").strip() == args.title.strip()],
                     f"item titled {args.title!r}", f"module {source.get('name')!r}")
         if item is None:
             return 2
+        within = target is not None and target["id"] == source["id"]
+        others: list[dict] = []
+        if target is not None and args.position:
+            others = [i for i in (items if within else _all(f"{api}/modules/{target['id']}/items"))
+                      if i["id"] != item["id"]]
+            if args.position > len(others) + 1:
+                print(f"⛔ Not tried. With this item, module {target.get('name')!r} has "
+                      f"{len(others) + 1} item(s), so there is no position {args.position}. "
+                      "Nothing was changed.")
+                return 2
         content_path = _content_path(item)
         if args.remove and content_path and not _content_exists(api, content_path):
             print("⛔ Not tried. Canvas doesn't show the content this item points to, so removing the "
@@ -203,8 +233,15 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Course: {course_id}\nItem: {item.get('title')} ({_type_word(item)}, item {item['id']})")
     print(f"From module: {source.get('name')} (module {source['id']})")
-    if target is not None:
-        place = (f", at position {args.position}" if args.position
+    if within:
+        now = items.index(item) + 1
+        if now == args.position:
+            print(f"It is already at position {now}. Nothing to change.")
+            return 0
+        print(f"Change: move it within this module, from position {now} to position "
+              f"{args.position}, {place_words(others, args.position)}")
+    elif target is not None:
+        place = (f", at position {args.position}, {place_words(others, args.position)}" if args.position
                  else "; Canvas chooses its place, and the result says where")
         print(f"Change: move it to module {target.get('name')} (module {target['id']}){place}")
     else:
@@ -220,9 +257,10 @@ def main(argv: list[str] | None = None) -> int:
     item_url = f"{api}/modules/{source['id']}/items/{item['id']}"
     try:
         if target is not None:
-            form = {"module_item[module_id]": target["id"]}
+            form = {} if within else {"module_item[module_id]": target["id"]}
             if args.position:
-                form["module_item[position]"] = args.position
+                sent = items if within else others
+                form["module_item[position]"] = canvas_position(sent, args.position)
             response = _request("PUT", item_url, data=form)
         else:
             response = _request("DELETE", item_url)
@@ -234,8 +272,8 @@ def main(argv: list[str] | None = None) -> int:
         in_source = [i for i in _all(f"{api}/modules/{source['id']}/items")
                      if i.get("id") == item["id"]]
         if target is not None:
-            in_target = [i for i in _all(f"{api}/modules/{target['id']}/items")
-                         if i.get("id") == item["id"]]
+            after = [i.get("id") for i in _all(f"{api}/modules/{target['id']}/items")]
+            in_target = [i for i in after if i == item["id"]]
             content_kept = True
         else:
             in_target = []
@@ -246,16 +284,25 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if target is not None:
-        if in_source or len(in_target) != 1:
+        if (in_source and not within) or len(in_target) != 1:
             print("⚠️ Unsure. Canvas read-back doesn't show the item in only the target module. "
                   "Check both modules in Canvas before trying again.", file=sys.stderr)
             return 1
-        position = in_target[0].get("position")
+        position = after.index(item["id"]) + 1
         if args.position and position != args.position:
-            print(f"⚠️ Not done as asked. Canvas moved the item but shows it at position "
+            print(f"⚠️ Not done as asked. Canvas shows the item at position "
                   f"{position}, not {args.position}. Check its place in the module in Canvas.",
                   file=sys.stderr)
             return 1
+        if args.position and [i for i in after if i != item["id"]] != [i["id"] for i in others]:
+            print(f"⚠️ The item is at position {position}, but the module's other items aren't "
+                  "the same or in the same order as before. Check the module in Canvas.",
+                  file=sys.stderr)
+            return 1
+        if within:
+            print(f"Done. Canvas shows the item at position {position} in module "
+                  f"{target.get('name')}, and the other items in the same order.")
+            return 0
         print(f"Done. Canvas shows the item in module {target.get('name')} at position "
               f"{position}, and no longer in module {source.get('name')}.")
         return 0
