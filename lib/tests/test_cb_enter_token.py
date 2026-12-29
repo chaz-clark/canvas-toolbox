@@ -218,9 +218,19 @@ def test_without_a_popup_the_file_is_the_fallback(home, monkeypatch, capsys):
     assert "--open instead" in capsys.readouterr().out
 
 
-def test_the_canvas_address_is_asked_for_first(home, capsys):
+def test_the_canvas_address_is_asked_for_first(popup, monkeypatch, capsys):
+    cfg, _ = popup
+    monkeypatch.setattr(cet, "ask_address_in_popup", lambda: (None, "cancelled"))
     assert cet.main(["--popup"]) == 1
-    assert "--base-url" in capsys.readouterr().out
+    assert "--base-url" in capsys.readouterr().out and not cfg.exists()
+    monkeypatch.setattr(cet, "ask_address_in_popup", lambda: ("https://fake.instructure.com/courses/5", "ok"))
+    assert cet.main(["--popup"]) == 0
+    assert "CANVAS_BASE_URL=https://fake.instructure.com\n" in cfg.read_text()
+
+
+def test_no_test_can_open_a_real_window():
+    with pytest.raises(pytest.fail.Exception, match="real window"):
+        cet.subprocess.run(["osascript", "-e", cet._MAC], capture_output=True)
 
 
 def test_the_mac_popup_hides_what_is_typed_and_puts_no_token_on_the_command_line(monkeypatch):

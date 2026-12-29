@@ -3485,9 +3485,11 @@
    "flags": [
     "--assignment-id",
     "--check",
+    "--course",
     "--course-id",
     "--grading",
     "--mode",
+    "--popup",
     "--skip-playwright",
     "--version",
     "--with-handoffs",

@@ -6,6 +6,7 @@ This file follows the `llms.txt` convention ([llmstxt.org](https://llmstxt.org))
 
 ## Quickstart
 
+- [Setup steps](https://raw.githubusercontent.com/chaz-clark/canvas-toolbox/main/starter/my-canvas-course/AGENTS.md): Asked to `setup` this toolkit for a course? Follow these in the folder the instructor opened. Don't clone the repo into it.
 - [README.md](README.md): What canvas-toolbox does + install + three share-back paths + tiered "Getting started" (one-liner / 3-line / agent-driven / manual).
 - [AGENTS.md](AGENTS.md): The rules for every session, and the skills. Read this BEFORE acting on anything project-related.
 - [CONTRIBUTING.md](.github/CONTRIBUTING.md): Three contribution shapes (bug report / share-back / PR) with pre-commit + tests requirements.

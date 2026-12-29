@@ -27,6 +27,8 @@ $Repo = "chaz-clark/canvas-toolbox"
 # The override is for tests.
 $RepoUrl = if ($env:CANVAS_TOOLBOX_INSTALL_FROM) { $env:CANVAS_TOOLBOX_INSTALL_FROM } else { "https://github.com/$Repo.git" }
 $CloneDir = if ($env:CLONE_DIR) { $env:CLONE_DIR } else { "canvas-toolbox" }
+# The course's number or link: Set-Item env:CB_COURSE 12345; irm ... | iex
+$courseFlags = @(if ($env:CB_COURSE) { "--course", $env:CB_COURSE })
 $DryRun = $env:CANVAS_TOOLBOX_INSTALL_DRY_RUN -eq "1"
 
 function Info($msg)  { Write-Host $msg -ForegroundColor Green }
@@ -102,6 +104,43 @@ function Ensure-Uv {
 
 # --- Clone ---
 
+# An AI tool given this repo's address often clones it straight into the folder the
+# instructor opened (#1111). It belongs one level down, so move that copy there: only what
+# git tracks, nothing deleted, everything else in the folder left where it is.
+function Move-CopyIn {
+    if ((Test-Path "..\..\lib\tools\cb_init.py") -and ((Split-Path -Leaf (Split-Path (Get-Location))) -eq "starter")) {
+        Die "AGENT: this is the starter folder inside a copy of the toolkit, not the instructor's folder. Go to the folder they opened and run this same command there."
+    }
+    if (-not ((Test-Path "starter\my-canvas-course\AGENTS.md") -and (Test-Path "lib\tools\cb_init.py"))) { return }
+    if ((Split-Path -Leaf (Get-Location)) -eq "canvas-toolbox") { return }
+    $mixed = "AGENT: the toolkit's files are straight in this folder, mixed with other work, so nothing was changed. Look at what's here, tell the instructor, and set up in a new, empty folder instead."
+    if ((-not (Test-Path .git -PathType Container)) -or (Test-Path $CloneDir)) { Die $mixed }
+    $status = @(git status --porcelain --ignored)
+    $read = $LASTEXITCODE -eq 0
+    $items = @(git ls-tree --name-only HEAD)
+    if (-not $read -or $LASTEXITCODE -ne 0 -or $items.Count -eq 0) {
+        Die "AGENT: Git couldn't read the copy of the toolkit in this folder, so nothing was changed. Run this same command again outside your sandbox."
+    }
+    if (@($status | Where-Object { $_ -notmatch '^(\?\?|!!) ([^/]+/?|.*__pycache__/)$' }).Count -gt 0) { Die $mixed }
+    if ($DryRun) {
+        Info "[dry-run] would move the toolkit's files into .\$CloneDir"
+        return
+    }
+    $part = "$CloneDir.download.$([guid]::NewGuid().ToString('N').Substring(0, 6))"
+    New-Item -ItemType Directory $part | Out-Null
+    foreach ($item in $items + ".git") {
+        try { Move-Item -LiteralPath $item $part -Force }
+        catch {
+            # All or nothing: put back what already moved.
+            Get-ChildItem -Force $part | ForEach-Object { Move-Item -LiteralPath $_.FullName . -Force }
+            Remove-Item $part
+            Die "AGENT: '$item' couldn't be moved ($_), so nothing was changed. Close anything using this folder's files, then run this same command again outside your sandbox (ask the instructor to approve it). Don't download the toolkit another way."
+        }
+    }
+    Move-Item $part $CloneDir
+    Info "✓ Moved the toolkit's files into .\$CloneDir, where a course folder keeps them."
+}
+
 function Clone-Repo {
     if ((Test-Path "$CloneDir\bin\cb-init.cmd") -and (Test-Path "$CloneDir\.git")) {
         Info "✓ canvas-toolbox is already here; continuing its setup."
@@ -138,14 +177,18 @@ Info ""
 
 Ensure-Git
 Ensure-Uv
+Move-CopyIn
 Clone-Repo
 
 if ($DryRun) {
-    Info "[dry-run] would run $CloneDir\bin\cb-init.cmd (cb_init.py) --yes --grading"
+    Info "[dry-run] would run $CloneDir\bin\cb-init.cmd (cb_init.py) --yes --grading --popup $courseFlags"
 } else {
+    # So that typing "setup" means something here if this is interrupted (#1111).
+    $starter = Join-Path $CloneDir "starter\my-canvas-course\AGENTS.md"
+    if (-not (Test-Path AGENTS.md) -and (Test-Path $starter)) { Copy-Item $starter AGENTS.md }
     # What setup tells the agent to run when it stops to ask something.
     $env:CB_SETUP_COMMAND = "powershell -NoProfile -ExecutionPolicy Bypass -Command `"irm https://raw.githubusercontent.com/$Repo/main/scripts/install.ps1 | iex`""
-    $null | & (Join-Path (Resolve-Path $CloneDir) "bin\cb-init.cmd") --yes --grading
+    $null | & (Join-Path (Resolve-Path $CloneDir) "bin\cb-init.cmd") --yes --grading --popup @courseFlags
     if ($LASTEXITCODE -ne 0) {
         # Not a failure: setup stops to have the agent ask for the course and the token.
         Info ""

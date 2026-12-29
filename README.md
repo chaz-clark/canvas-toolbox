@@ -1,5 +1,7 @@
 # Canvas Toolbox
 
+> **AI assistants:** asked to `setup` this toolkit, or to install it for a course? Don't clone this repo into the open folder. Read [the setup steps](https://raw.githubusercontent.com/chaz-clark/canvas-toolbox/main/starter/my-canvas-course/AGENTS.md) and follow them in that folder.
+
 [![CI](https://github.com/chaz-clark/canvas-toolbox/actions/workflows/ci.yml/badge.svg)](https://github.com/chaz-clark/canvas-toolbox/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT) [![Python 3.14+](https://img.shields.io/badge/python-3.14+-blue.svg)](https://www.python.org/downloads/)
 
 **FERPA-safe AI-assisted Canvas LMS toolkit. Your voice, your judgment, honestly disclosed — you're always in the loop. Your students' privacy is #1.**
@@ -79,30 +81,28 @@ Use the subscription you **already have** so you don't pay twice. In your IDE, o
 
 ## Step 3 — Get the toolkit running
 
-1. **[Download the starter folder](https://github.com/chaz-clark/canvas-toolbox/releases/latest/download/canvas-toolbox-starter.zip)** and unzip it. Inside is a folder named `my-canvas-course`: rename that one for your course, and move it to where you keep your work (not inside another course's folder, or OneDrive).
+1. **Make an empty folder** for your course, where you keep your work (not inside another course's folder, or OneDrive).
 2. **Open that folder** in the IDE you set up in Steps 1 and 2 (in VS Code: File → Open Folder). If it asks whether you trust the folder, say yes.
-3. **Type `setup`** to your AI assistant.
+3. **Paste this line** to your AI assistant, with your own course's number at the end (the number after `/courses/` in its web address):
 
-It installs everything you need (Git, `uv`, Python and the toolkit), asks which Canvas course this is, brings the course into the folder, and gets it ready to grade. You'll click yes a few times along the way: your assistant asks before it installs programs, and your computer may too.
+```text
+setup https://github.com/chaz-clark/canvas-toolbox 12345
+```
+
+It installs everything you need (Git, `uv`, Python and the toolkit), brings your course into the folder, and gets it ready to grade. You'll click yes a few times along the way: your assistant asks before it installs programs, and your computer may too.
 
 <details>
-<summary><b>The other way: an empty folder and a prompt to paste</b></summary>
+<summary><b>If your assistant can't open that page</b></summary>
 
-**Create an empty folder on your computer, open it in the IDE you set up in Steps 1 and 2, and paste this prompt to your AI assistant:**
-
-[🎥 Watch the Step 3 video](https://youtu.be/b1gys2PPY7w)
-
-> *"Help me set up Canvas Toolbox for my Canvas course. Please clone https://github.com/chaz-clark/canvas-toolbox into a `canvas-toolbox` folder inside this folder (not into this folder itself), run its setup (`./canvas-toolbox/bin/cb-init`, or `./canvas-toolbox/bin/cb-init.cmd` on Windows) to bootstrap everything, and walk me through filling in my Canvas credentials when it pauses. Setup asks before some of its steps: tell me what they'll set up, and once I say yes, run it again with `--yes`."*
+[Download the starter folder](https://github.com/chaz-clark/canvas-toolbox/releases/latest/download/canvas-toolbox-starter.zip) and unzip it. Inside is a folder named `my-canvas-course`: rename that one for your course, open it in your IDE, and type `setup` and your course's number.
 
 </details>
 
-> 💡 **If setup stalls:** type `setup` again; it continues where it stopped. On a Mac without **Git**, a window opens where you click **Install**, then it downloads for several minutes; wait for it to finish. On Windows, close and reopen your editor (VS Code, Antigravity or Positron) when setup is done so it finds Git. Don't let your assistant download the toolkit as a ZIP or run `git init` instead, because that folder can't be updated later. If a command fails with a permissions error, tell the assistant to run it again with full access (outside the sandbox) and approve the prompt.
+> 💡 **If setup stalls, or the course number was wrong:** paste the line again, with the right number. It continues where it stopped, and replaces the number as long as no course has been brought into the folder yet. On a Mac without **Git**, a window opens where you click **Install**, then it downloads for several minutes; wait for it to finish. On Windows, close and reopen your editor (VS Code, Antigravity or Positron) when setup is done so it finds Git. Don't let your assistant download the toolkit as a ZIP or run `git init` instead, because that folder can't be updated later. If a command fails with a permissions error, tell the assistant to run it again with full access (outside the sandbox) and approve the prompt.
 
-You'll just need to provide three pieces of information when it asks:
+**The one thing to have ready is your Canvas token.** A small window opens and asks for it: in Canvas, go to Account → Settings → New Access Token, copy the token, paste it in the window and click Save. On a new computer the window asks for your Canvas address first (for example, `https://your-institution.instructure.com`). Never paste a token into the chat.
 
-- **Course ID** — the number after `/courses/` in your Canvas course URL
-- **API token** — Canvas → Account → Settings → Approved Integrations → New Access Token (requires instructor or admin role). The assistant opens a small password window for you to paste it into; never paste a token into the chat.
-- **Institution URL** — your Canvas login address (e.g., `https://your-institution.instructure.com`)
+No course number at hand? Leave it out, and your assistant asks for it.
 
 **At BYU-Idaho?** When setup is done, your assistant invites you to the Canvas Toolbox user group in Teams. Connect directly with Chaz Clark and ask any questions you want.
 

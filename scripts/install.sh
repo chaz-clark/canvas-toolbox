@@ -38,6 +38,7 @@ REPO="chaz-clark/canvas-toolbox"
 REPO_URL="${CANVAS_TOOLBOX_INSTALL_FROM:-https://github.com/${REPO}.git}"  # the override is for tests
 CLONE_DIR="${CLONE_DIR:-canvas-toolbox}"
 DRY_RUN="${CANVAS_TOOLBOX_INSTALL_DRY_RUN:-0}"
+COURSE="${1:-}"  # the course's number or link: ... | bash -s -- 12345
 
 # Colors — only emit when stdout is a TTY (skips junk in piped logs / CI)
 if [ -t 1 ]; then
@@ -139,6 +140,48 @@ ensure_uv() {
 # ──────────────────────────────────────────────────────────────────────
 # Clone
 # ──────────────────────────────────────────────────────────────────────
+# An AI tool given this repo's address often clones it straight into the folder the
+# instructor opened (#1111). It belongs one level down, so move that copy there: only what
+# git tracks, nothing deleted, everything else in the folder left where it is.
+tuck_in_copy() {
+    if [ -f ../../lib/tools/cb_init.py ] && [ "$(basename "$(dirname "$PWD")")" = "starter" ]; then
+        die "AGENT: this is the starter folder inside a copy of the toolkit, not the instructor's folder. Go to the folder they opened and run this same command there."
+    fi
+    [ -f starter/my-canvas-course/AGENTS.md ] && [ -f lib/tools/cb_init.py ] || return 0
+    [ "$(basename "$PWD")" != "canvas-toolbox" ] || return 0
+    local mixed="AGENT: the toolkit's files are straight in this folder, mixed with other work, so nothing was changed. Look at what's here, tell the instructor, and set up in a new, empty folder instead."
+    local status items part item
+    if [ ! -d .git ] || [ -e "$CLONE_DIR" ]; then die "$mixed"; fi
+    # Read in full first: a pipe into grep can fail for a reason that isn't "no match".
+    if ! status=$(git status --porcelain --ignored) || ! items=$(git ls-tree --name-only HEAD) || [ -z "$items" ]; then
+        die "AGENT: Git couldn't read the copy of the toolkit in this folder, so nothing was changed. Run this same command again outside your sandbox."
+    fi
+    if grep -Evq '^(\?\?|!!) ([^/]+/?|.*__pycache__/)$' <<< "${status:-!! none}"; then die "$mixed"; fi
+    if [ "$DRY_RUN" = "1" ]; then
+        info "[dry-run] would move the toolkit's files into ./$CLONE_DIR"
+        return
+    fi
+    part=$(mktemp -d "$CLONE_DIR.download.XXXXXX")
+    while IFS= read -r item; do
+        if ! move_item "$item" "$part"; then
+            # All or nothing: put back what already moved.
+            (cd "$part" && ls -A) | while IFS= read -r item; do (cd "$part" && move_item "$item" ..); done
+            rmdir "$part"
+            die "AGENT: '$item' couldn't be moved, so nothing was changed. Your sandbox probably protects it: run this same command again outside the sandbox (ask the instructor to approve it). Don't download the toolkit another way."
+        fi
+    done <<< "$items
+.git"
+    mv "$part" "$CLONE_DIR"
+    info "✓ Moved the toolkit's files into ./$CLONE_DIR, where a course folder keeps them."
+}
+
+# Codex's sandbox lets .agents change but not move, so what's in it moves instead.
+move_item() {
+    if [ "$1" != ".agents" ]; then mv "$1" "$2/"; return; fi
+    mkdir -p "$2/.agents" && mv .agents/* "$2/.agents/" || return 1
+    rmdir .agents 2>/dev/null || true
+}
+
 clone_repo() {
     if [ -x "$CLONE_DIR/bin/cb-init" ] && [ -e "$CLONE_DIR/.git" ]; then
         info "✓ canvas-toolbox is already here; continuing its setup."
@@ -171,12 +214,14 @@ clone_repo() {
 # ──────────────────────────────────────────────────────────────────────
 run_cb_init() {
     if [ "$DRY_RUN" = "1" ]; then
-        info "[dry-run] would run $CLONE_DIR/bin/cb-init (cb_init.py) --yes --grading"
+        info "[dry-run] would run $CLONE_DIR/bin/cb-init (cb_init.py) --yes --grading --popup${COURSE:+ --course $COURSE}"
         return 0
     fi
+    # So that typing "setup" means something here if this is interrupted (#1111).
+    [ -e AGENTS.md ] || cp "$CLONE_DIR/starter/my-canvas-course/AGENTS.md" AGENTS.md 2>/dev/null || true
     # What setup tells the agent to run when it stops to ask something.
     export CB_SETUP_COMMAND="${CB_SETUP_COMMAND:-curl -fsSL https://raw.githubusercontent.com/${REPO}/main/scripts/install.sh | bash}"
-    "$CLONE_DIR/bin/cb-init" --yes --grading </dev/null
+    "$CLONE_DIR/bin/cb-init" --yes --grading --popup ${COURSE:+--course "$COURSE"} </dev/null
 }
 
 
@@ -196,6 +241,7 @@ main() {
 
     ensure_git
     ensure_uv
+    tuck_in_copy
     clone_repo
 
     local cb_init_status=0
