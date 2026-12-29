@@ -422,6 +422,11 @@ def _contents(operation: dict[str, Any], root: Path) -> list[str]:
         return [f"{label}: {_setting(key, sent[key])}" for key, label in _LABELS.items()
                 if sent.get(key) not in (None, "")] + ["Points: the total of its questions"]
     lines: list[str] = []
+    if operation["tool"] == "canvas_sync.py" and _render_action(
+            operation["tool"], operation["args"]).endswith(".bank.xml"):
+        import _question_banks as qb
+        xml = (root / _render_action(operation["tool"], operation["args"])).read_text(encoding="utf-8")
+        return [("New question bank: " if "bank_context_uuid" not in xml else "Question bank: ") + qb.describe(xml)]
     if operation["tool"] == "canvas_sync.py":  # the file keeps UTC, which can be a day off
         with contextlib.suppress(OSError, ValueError, AttributeError):
             item = json.loads((root / _render_action(operation["tool"], operation["args"])).read_text(encoding="utf-8"))

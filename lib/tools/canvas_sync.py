@@ -2100,8 +2100,7 @@ def _create_bank(index: dict, fp: str, run: dict) -> bool:
             print(f"    Not tried: {w}.")
         run.setdefault("invalid", []).append(fp)
         return False
-    for line in _new_bank_lines(fp):
-        print(f"    {line}")
+    print(f"    {_qb.describe(mine)}")
     name = _qb.name(mine)
     cid, base = str(CANVAS_COURSE_ID), CANVAS_BASE_URL
     api, headers = f"{base}/api/v1/courses/{cid}", {"Authorization": f"Bearer {CANVAS_API_TOKEN}"}
@@ -2133,7 +2132,8 @@ def _create_bank(index: dict, fp: str, run: dict) -> bool:
         run["not_checked"].append(fp)
         return False
     try:
-        issues = _qbu.import_package(api, headers, _qbu.package_with(_qb.new_package(mine), mine), "new-question-bank.imscc")
+        issues = _qbu.import_package(api, headers, _qb.new_package(mine),
+                                     "new-question-bank.imscc")
         known = {b["id"] for b in before}
         made = [b for b in banks() if b["id"] not in known and str(b.get("title")).strip() == name]
         if len(made) != 1:
@@ -2155,14 +2155,6 @@ def _create_bank(index: dict, fp: str, run: dict) -> bool:
         return False
     print(f"    OK (a new bank with {len(_qb.question_titles(mine))} question(s))")
     return record(made[0], export)
-
-
-def _new_bank_lines(fp: str) -> list:
-    """A new bank in plain words, before it's made."""
-    xml = Path(fp).read_text(encoding="utf-8")
-    titles = _qb.question_titles(xml)
-    return [f"question bank {_qb.name(xml)!r} with {len(titles)} question(s): "
-            f"{', '.join(titles)}"]
 
 
 def _banks_changed(index: dict) -> list:
@@ -4105,8 +4097,7 @@ def cmd_status() -> None:
                 for line in _questions_file_groups(Path(fp), index):
                     print(f"       {line}")
             if label == "New question bank":
-                for line in _new_bank_lines(fp):
-                    print(f"       {line}")
+                print(f"       {_qb.describe(Path(fp).read_text(encoding='utf-8'))}")
 
     if changed:
         print(f"Modified ({len(changed)} files):")

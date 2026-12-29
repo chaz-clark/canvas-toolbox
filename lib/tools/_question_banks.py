@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 import io
 import re
+import uuid
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
@@ -82,14 +83,19 @@ def _items(xml: str) -> list[tuple[str, str]]:
 
 
 def differing(mine: str, canvas: str) -> list[str]:
-    """The titles of the questions in `mine` that `canvas` doesn't hold the same, in the
-    same place; empty when every question matches. Import keys and the course exported
-    from are ignored, so are a lone wrapping <p> and spacing between tags."""
+    """The titles of the questions in `mine` that `canvas` doesn't hold the same; empty
+    when every question matches. Import keys and the course exported from are ignored, so
+    are a lone wrapping <p>, spacing between tags, and the order: Canvas lists a bank's
+    questions by name (#1115)."""
     a, b = _items(mine), _items(canvas)
-    out = [t for (t, x), (_u, y) in zip(a, b) if x != y]
-    if len(a) != len(b):
-        out.append(f"{abs(len(a) - len(b))} question(s) {'more' if len(a) > len(b) else 'fewer'}"
-                   " than Canvas's")
+    left, out = list(b), []
+    for q in a:
+        if q in left:
+            left.remove(q)
+        else:
+            out.append(q[0])
+    if len(b) > len(a):
+        out.append(f"{len(b) - len(a)} question(s) fewer than Canvas's")
     return out
 
 
@@ -132,6 +138,12 @@ def question_titles(xml: str) -> list[str]:
     return [t for t, _ in _items(xml)]
 
 
+def describe(xml: str) -> str:
+    """A bank in plain words, for a preview."""
+    titles = question_titles(xml)
+    return f"{name(xml)!r} with {len(titles)} question(s): {', '.join(titles)}"
+
+
 def problems(xml: str) -> list[str]:
     """Why a written bank file can't be sent, or []."""
     try:
@@ -140,6 +152,8 @@ def problems(xml: str) -> list[str]:
         return [f"it isn't valid XML ({exc})"]
     if len(root.findall(".//{*}objectbank")) != 1:
         return ["it needs exactly one <objectbank>"]
+    if not _KEYED.match(xml, xml.index("<objectbank")):
+        return ["its <objectbank> needs an ident"]
     out = [] if name(xml) else ["it has no bank_title"]
     items = root.findall(".//{*}item")
     if not items:
@@ -158,22 +172,28 @@ def problems(xml: str) -> list[str]:
     return out
 
 
+_KEYED = re.compile(r'(<(?:objectbank|item)\b[^>]*?\bident=")[^"]*(")')
 _MANIFEST = """<?xml version="1.0" encoding="UTF-8"?>
 <manifest identifier="new-bank" xmlns="http://www.imsglobal.org/xsd/imsccv1p1/imscp_v1p1">
 <metadata><schema>IMS Common Cartridge</schema><schemaversion>1.1.0</schemaversion></metadata>
 <organizations/><resources>
-<resource identifier="bank" type="associatedcontent/imscc_xmlv1p1/learning-application-resource" href="{bank}"><file href="{bank}"/></resource>
+<resource identifier="{key}" type="associatedcontent/imscc_xmlv1p1/learning-application-resource" href="{bank}"><file href="{bank}"/></resource>
 <resource identifier="settings" type="associatedcontent/imscc_xmlv1p1/learning-application-resource" href="{note}"><file href="{note}"/></resource>
 </resources></manifest>"""
 
 
 def new_package(xml: str) -> bytes:
     """A course file holding only this bank, as Canvas's own export of one would (local
-    Canvas, 2026-12-29)."""
-    bank, note = "non_cc_assessments/new-bank.xml.qti", "course_settings/canvas_export.txt"
+    Canvas, 2026-12-29). The bank and its questions get new import keys: an import updates
+    a bank already holding the key (L56). Only the `ident` itself is replaced, since one
+    written by hand can be a word used elsewhere in the file."""
+    keys = [f"g{uuid.uuid4().hex}" for _ in _KEYED.findall(xml)]
+    left = iter(keys)
+    xml = _KEYED.sub(lambda m: m.group(1) + next(left) + m.group(2), xml)
+    bank, note = f"non_cc_assessments/{keys[0]}.xml.qti", "course_settings/canvas_export.txt"
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("imsmanifest.xml", _MANIFEST.format(bank=bank, note=note))
+        z.writestr("imsmanifest.xml", _MANIFEST.format(key=keys[0], bank=bank, note=note))
         z.writestr(bank, xml)
         z.writestr(note, "A question bank from the course folder\n")
     return out.getvalue()

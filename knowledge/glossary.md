@@ -90,7 +90,7 @@ A quiz in Canvas's original engine, Classic Quizzes, which the toolkit can read 
 _Avoid_: Old quiz, legacy quiz
 
 **Question bank**:
-A Classic Quizzes store of questions in a course; a quiz's question group can draw questions from it, so a fix in the bank reaches every quiz drawing from it. The toolkit can read and search banks (`question_bank_find`). It can't change a bank's question in place, because Canvas has no API for that (L56). It can import a corrected copy and move the quizzes to it (`question_bank_update`). A New Quizzes item bank is a different thing.
+A Classic Quizzes store of questions in a course; a quiz's question group can draw questions from it, so a fix in the bank reaches every quiz drawing from it. The toolkit can read and search banks (`question_bank_find`). It can't change a bank's question in place, because Canvas has no API for that (L56). It can import a corrected copy and move the quizzes to it (`question_bank_update`), and make a new bank from a file in the course folder (#1115). A New Quizzes item bank is a different thing.
 _Avoid_: Quiz bank, question pool
 
 **Question group**:
@@ -102,7 +102,7 @@ A Classic Quiz's questions, in a file beside the quiz's own file in the course f
 _Avoid_: Question sidecar, quiz JSON
 
 **Bank file**:
-A Classic question bank in the course folder, as Canvas's own export of it (`question_banks/<bank>.bank.xml`), which the instructor edits. A refresh writes it only when asked for banks (`--pull-banks`), for the banks this course owns that its quizzes draw from. A bank file edited since that refresh, or written by hand, is kept unless the instructor asks for Canvas's. An update sends an edited bank file as a new bank with the same name, moves the quizzes to it, and leaves the old bank to delete once taken quizzes are saved (#1002). Not the per-question search copies `question_bank_find --save` writes beside it.
+A Classic question bank in the course folder, as Canvas's own export of it (`question_banks/<bank>.bank.xml`), which the instructor edits. A refresh writes it only when asked for banks (`--pull-banks`), for the banks this course owns that its quizzes draw from. A bank file edited since that refresh, or written by hand, is kept unless the instructor asks for Canvas's. An update sends an edited bank file as a new bank with the same name, moves the quizzes to it, and leaves the old bank to delete once taken quizzes are saved (#1002). A bank file written in the course folder for a bank Canvas doesn't have makes a new bank (#1115). Not the per-question search copies `question_bank_find --save` writes beside it.
 _Avoid_: Bank export, QTI file
 
 ### Changing Canvas

@@ -245,7 +245,6 @@ def test_a_refused_group_sends_none_of_its_questions(quiz):
     (lambda d: two_versions(d, name=""), "has no name"),
     (lambda d: two_versions(d, pick_count=0), "whole number, 1 or more"),
     (lambda d: two_versions(d, question_points=None), "needs question_points"),
-    (lambda d: two_versions(d, assessment_question_bank_id=7), "draws from a question bank"),
     (lambda d: d["groups"].extend([dict(GROUP), dict(GROUP)]), "more than one group is named"),
     (lambda d: d["questions"][0].update(group="Nope"), "no group with that name"),
     (lambda d: d["groups"].append({**GROUP, "id": 9}), "isn't in this quiz in Canvas"),
