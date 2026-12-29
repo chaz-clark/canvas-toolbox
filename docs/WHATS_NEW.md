@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.2
+- An item can be moved to another place in its module in one change, and a new quiz, assignment, page or discussion can go where you want it in the module instead of last. The preview names the items it will sit between.
+
 ## 3.2.1
 - Setting up a new course is one line and one window. Open an empty folder and give your AI assistant `setup`, the toolkit's web address and your course's number (README, Step 3). A small window asks for your Canvas token, and setup carries on by itself.
 

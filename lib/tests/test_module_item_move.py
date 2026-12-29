@@ -78,17 +78,30 @@ class FakeCanvas:
             if method == "DELETE" and self.lose_content:
                 self.content.pop(f"quizzes/{found[0].get('content_id')}", None)
             if method == "PUT":
-                to = int(data["module_item[module_id]"])
-                pos = int(data.get("module_item[position]", len(self.items[to]) + 1))
-                self.items[to].insert(pos - 1, found[0])
-                for n, i in enumerate(self.items[to], 1):
-                    i["position"] = n
+                to = int(data.get("module_item[module_id]", mid))
+                self.insert_at(self.items[to], found[0], data.get("module_item[position]"), to == mid)
             return Resp(body=found[0])
         if method == "GET" and path in self.content:
             return Resp(body=self.content[path])
         if method == "GET":
             return Resp(404, {"errors": "not found"})
         raise AssertionError(f"unexpected {method} {url}")
+
+    def insert_at(self, items, item, position, within):
+        """Canvas's insert_at (gems/acts_as_list): numbers shift, gaps stay. An item moved
+        to another module without a position has none."""
+        if position is None:
+            items.append(item | {"position": None})
+            return
+        now = item["position"] if within else None
+        for i in items:
+            if now and now < i["position"] <= position:
+                i["position"] -= 1
+            elif i["position"] >= position and (not now or i["position"] < now):
+                i["position"] += 1
+        item["position"] = position
+        items.append(item)
+        items.sort(key=lambda i: i["position"])
 
     def writes(self):
         return [c for c in self.calls if c[0] in ("PUT", "DELETE", "POST")]
@@ -212,3 +225,73 @@ def test_a_read_back_that_does_not_match_is_unsure(canvas, capsys):
 def test_bad_arguments_stop_before_reading_canvas(canvas, args):
     assert run(*args) == 2
     assert canvas.calls == [] and canvas.guard == []
+
+
+# --- within one module (#1114) -------------------------------------------------------
+
+def _week1(canvas, *positions):
+    canvas.items[10] = [{"id": n, "title": f"Fake {n}", "type": "Page", "page_url": f"f{n}", "position": p}
+                        for n, p in enumerate(positions, 1)]
+
+
+def _order(canvas):
+    return [i["id"] for i in canvas.items[10]]
+
+
+@pytest.mark.parametrize("positions", [(1, 2, 3, 4, 5), (1, 3, 6, 7, 11)])   # Canvas keeps gaps
+@pytest.mark.parametrize("title, place, order", [
+    ("Fake 5", 2, [1, 5, 2, 3, 4]), ("Fake 5", 1, [5, 1, 2, 3, 4]), ("Fake 1", 5, [2, 3, 4, 5, 1]),
+    ("Fake 2", 3, [1, 3, 2, 4, 5]), ("Fake 4", 3, [1, 2, 4, 3, 5])])
+def test_an_item_moves_within_its_module_in_one_change(canvas, capsys, positions, title, place, order):
+    _week1(canvas, *positions)
+    assert run("--title", title, "--from-module", "Week 1", "--to-module", "Week 1",
+               "--position", str(place), "--apply") == 0
+    assert _order(canvas) == order and len(canvas.writes()) == 1
+    assert list(canvas.writes()[0][2]) == ["module_item[position]"]   # nothing else of the item
+    assert f"at position {place} in module Week 1" in capsys.readouterr().out
+
+
+def test_the_preview_says_the_old_place_the_new_one_and_its_neighbors(canvas, capsys):
+    _week1(canvas, 1, 2, 3)
+    assert run("--title", "Fake 3", "--from-module", "Week 1", "--to-module", "10", "--position", "2") == 0
+    out = capsys.readouterr().out
+    assert "from position 3 to position 2, after 'Fake 1' and before 'Fake 2'" in out
+    assert canvas.writes() == []
+
+
+def test_already_there_sends_nothing(canvas, capsys):
+    _week1(canvas, 1, 4, 9)
+    assert run("--title", "Fake 2", "--from-module", "Week 1", "--to-module", "Week 1", "--position", "2", "--apply") == 0
+    assert canvas.writes() == [] and "Nothing to change" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("to, place, count", [("Week 1", "4", "3"), ("Reserves", "3", "2")])
+def test_a_place_the_module_doesnt_have_is_refused(canvas, capsys, to, place, count):
+    _week1(canvas, 1, 2, 3)
+    assert run("--title", "Fake 1", "--from-module", "Week 1", "--to-module", to, "--position", place, "--apply") == 2
+    assert canvas.writes() == [] and f"has {count} item(s)" in capsys.readouterr().out
+
+
+def test_another_module_with_gaps_gets_the_item_in_the_place_shown(canvas):
+    canvas.items[20] = [{"id": n, "title": f"R{n}", "type": "SubHeader", "position": p} for n, p in ((1, 2), (2, 7), (3, 9))]
+    assert run("--title", "Read me", "--from-module", "Week 1", "--to-module", "Reserves", "--position", "3", "--apply") == 0
+    assert [i["id"] for i in canvas.items[20]] == [1, 2, 101, 3]
+
+
+def test_canvas_not_moving_it_is_said(canvas, capsys):
+    canvas.ignore_writes = True
+    _week1(canvas, 1, 2, 3)
+    assert run("--title", "Fake 3", "--from-module", "Week 1", "--to-module", "Week 1", "--position", "1", "--apply") == 1
+    assert "at position 3, not 1" in capsys.readouterr().err
+
+
+def test_the_other_items_changing_order_is_said(canvas, capsys, monkeypatch):
+    _week1(canvas, 1, 2, 3, 4)
+    real = canvas.insert_at
+
+    def shuffled(items, item, position, within):
+        real(items, item, position, within)
+        items[2], items[3] = items[3], items[2]
+    monkeypatch.setattr(canvas, "insert_at", shuffled)
+    assert run("--title", "Fake 2", "--from-module", "Week 1", "--to-module", "Week 1", "--position", "1", "--apply") == 1
+    assert "same order as before" in capsys.readouterr().err

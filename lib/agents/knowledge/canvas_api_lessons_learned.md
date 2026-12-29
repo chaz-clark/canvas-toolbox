@@ -967,6 +967,16 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 **Provenance:** observed 2026-12-23 on a live Master course with no students. 17 Classic Quiz reserve versions had been set with `quiz_assign_to.py --clear --apply` (read back: `only_visible_to_overrides` true, no overrides). `canvas_sync.py --update` then sent 22 quiz files whose only change was the description. After a refresh, `assign_to_report.py` showed the 15 reserves with dates as assigned to everyone, no overrides; the 2 whose dates were all null stayed hidden. Cause, from Canvas's source (`instructure/canvas-lms`, `lib/api/v1/assignment.rb`, `update_api_assignment` → `handle_only_visible_to_overrides!`, read 2026-12-23 at commit `2c4207c`): it returns early unless `params["due_at"].present?` and the flag is on; then `visibility_unchanged = params["only_visible_to_overrides"] == assignment.only_visible_to_overrides`, and `should_reset = !visibility_unchanged || (!dates_unchanged && !param_only_visible)`. A missing parameter is `nil`, never equal to `true`, so the flag is reset whatever the dates. The form-encoded string `"true"` doesn't equal `true` either, so the setting must go as a JSON boolean. `lib/api/v1/quiz.rb` (`update_api_quiz`) has no such reset. Confirmed live on 2026-12-23, on the same course: one reserve assigned only to its Assign-to cards, with no overrides, was updated with only an invisible description change (a trailing space). The update reported OK, and `assign_to_report.py` afterwards still showed it assigned only to the students in its overrides.
 
+### L66 — A module item's position is Canvas's own number, not its place in the module
+
+**What Canvas does:** `module_item[position]` (on create and update) and the `position` it returns are described as 1-based, but removing an item can leave a gap in the numbers and nothing closes it: four items can read 1, 3, 5, 6. Sending `position` puts the item at that number and shifts the ones between.
+
+**Why it matters:** in a module with gaps, "put it third" sent as `3` can land it second, and Canvas answers 200.
+
+**How the toolkit handles it:** `module_item_move.py` and `canvas_shell_create.py` count places in the order Canvas lists the items, send the number of the item now in that place (for the end of another module, the last number plus one), and read the module back to compare the order (#1114).
+
+**Provenance:** local Canvas, 2026-12-29, in a transaction that was undone: six text headers, two deleted, then moved and inserted. Source: `gems/acts_as_list/lib/active_record/acts/list.rb`, `insert_at`.
+
 ---
 
 ## References

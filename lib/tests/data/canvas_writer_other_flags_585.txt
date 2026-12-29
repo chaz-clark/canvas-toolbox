@@ -37,6 +37,7 @@ canvas_shell_create.py --draft
 canvas_shell_create.py --json
 canvas_shell_create.py --module-id
 canvas_shell_create.py --place
+canvas_shell_create.py --position
 canvas_shell_create.py --publish
 canvas_shell_create.py --target
 canvas_shell_create.py --title
