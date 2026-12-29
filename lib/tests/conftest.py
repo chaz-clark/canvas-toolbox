@@ -93,7 +93,7 @@ def _no_real_canvas(request, monkeypatch, tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def _no_real_window(monkeypatch):
-    """#1111: a test opened the real token window on the maintainer's screen and waited for
+    """#1111: a test opened the real token popup on the maintainer's screen and waited for
     an answer. Starting one now fails the test; stub subprocess.run or the ask functions."""
     class Popen(subprocess.Popen):
         def __init__(self, args, *a, **k):

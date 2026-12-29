@@ -683,6 +683,8 @@ def parse_course(text: str) -> tuple[str, str]:
 def set_course(env_path: Path, course: str) -> bool:
     """Say in this folder's .env which course it's for. False when it's another one's."""
     now = read_env_file(env_path).get("CANVAS_COURSE_ID", "")
+    if now and now != course and not (env_path.parent / ".canvas" / "index.json").exists():
+        now = ""   # nothing brought in yet, so it was a mistyped number
     if now and now != course:
         print(f"  ✗ This folder is already for course {now}, not {course}. One folder holds one course.")
         print("    AGENT: ask the instructor which is right. For the new course, set up in a new, empty folder.")
@@ -698,10 +700,10 @@ def set_course(env_path: Path, course: str) -> bool:
 
 
 def get_credentials(course_root: Path, popup: bool, base_url: str = "") -> bool:
-    """No working token yet: open the token window and wait (--popup), or say what to do."""
+    """No working token yet: open the token popup and wait (--popup), or say what to do."""
     if popup:
         from cb_enter_token import cmd_popup
-        print("  A window is open on this computer for the instructor's Canvas token (Canvas →")
+        print("  A window is opening on this computer for the instructor's Canvas token (Canvas →")
         print("  Account → Settings → New Access Token). AGENT: tell them now; setup goes on when")
         print("  they click Save.", flush=True)
         if cmd_popup(base_url or None) == 0:
@@ -752,6 +754,12 @@ def step_3_env_stub(*, course_root: Path, auto_yes: bool, check_only: bool,
         print("  ⚠ Migration declined — creating new .env stub instead.")
 
     number, base_url = course or ("", "")
+    if resolved and base_url:
+        saved = _resolved_credentials(course_root).get("CANVAS_BASE_URL", "")
+        if urlparse(base_url).netloc.lower() != saved.split("://")[-1].strip("/ ").lower():
+            print(f"Step 3/14: ✗ that course is at {base_url}, but the saved token is for {saved}.")
+            print("    AGENT: nothing was changed. Ask the instructor which Canvas this course is in.")
+            return False
     if env_path.exists():
         if number and not check_only and not set_course(env_path, number):
             return False
@@ -1304,10 +1312,13 @@ USER_GROUP = ("https://engage.cloud.microsoft/main/org/byui.edu/groups/"
               "eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg5NDQ4MzUxNzQ0In0")
 
 
-INSTALL_COMMAND = (
-    'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/'
-    'chaz-clark/canvas-toolbox/main/scripts/install.ps1 | iex"' if platform.system() == "Windows" else
-    "curl -fsSL https://raw.githubusercontent.com/chaz-clark/canvas-toolbox/main/scripts/install.sh | bash")
+def install_command(course: tuple[str, str] | None) -> str:
+    scripts = "https://raw.githubusercontent.com/chaz-clark/canvas-toolbox/main/scripts/install."
+    given = (f"{course[1]}/courses/{course[0]}" if course[1] else course[0]) if course else ""
+    if platform.system() == "Windows":
+        first = f"Set-Item env:CB_COURSE '{given}'; " if given else ""
+        return f'powershell -NoProfile -ExecutionPolicy Bypass -Command "{first}irm {scripts}ps1 | iex"'
+    return f"curl -fsSL {scripts}sh | bash" + (f" -s -- '{given}'" if given else "")
 
 
 def copied_into_course_folder(repo_root: Path) -> bool:
@@ -1335,7 +1346,7 @@ def print_welcome(base_url: str, grading: bool) -> None:
     print("    NEXT STEP — FOR THE AGENT, NOT THE INSTRUCTOR:")
     print("      1. Tell the instructor the course's name, that it's in this folder" +
           (" and ready to grade," if grading else ","))
-    print("         and ask if it's the right course. If not, start again in a new starter folder.")
+    print("         and ask if it's the right course. If not, start again in a new, empty folder.")
     n = 2
     if is_byui(base_url):
         print("      2. Ask them to join the Canvas Toolbox user group in Teams, in these words:")
@@ -1404,14 +1415,14 @@ def main() -> int:
     )
     parser.add_argument(
         "--popup", action="store_true",
-        help="When Canvas needs a token, open the token window and wait for it, "
+        help="When Canvas needs a token, open the token popup and wait for it, "
              "instead of stopping (#1111).",
     )
     args = parser.parse_args()
     if args.popup and copied_into_course_folder(REPO_ROOT):
         print("Setup stopped: the toolkit was copied straight into this folder, " + str(REPO_ROOT) + ".")
         print("A course folder keeps it in a folder of its own inside, canvas-toolbox/.")
-        print("AGENT: run this from the same folder; it moves the copy there and sets up: " + INSTALL_COMMAND)
+        print("AGENT: run this from the same folder; it moves the copy there and sets up: " + install_command(args.course))
         return 1
 
     cwd = Path.cwd()

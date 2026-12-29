@@ -231,7 +231,11 @@ def canvas_address(text: str) -> str:
     u = urlparse(text if "://" in text else "https://" + text)
     host = u.hostname or ""
     ok = u.scheme in ("http", "https") and "." in host and not re.search(r"[^\w.-]", host)
-    return f"{u.scheme}://{u.netloc.rpartition('@')[2]}" if ok else ""
+    if not ok:
+        return ""
+    # Always https: the token is sent there. (http only to this computer, for trials.)
+    scheme = u.scheme if host == "127.0.0.1" else "https"
+    return f"{scheme}://{u.netloc.rpartition('@')[2]}"
 
 
 def save_token(path: Path, token: str, base_url: str | None) -> bool:

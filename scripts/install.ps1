@@ -108,22 +108,35 @@ function Ensure-Uv {
 # instructor opened (#1111). It belongs one level down, so move that copy there: only what
 # git tracks, nothing deleted, everything else in the folder left where it is.
 function Move-CopyIn {
+    if ((Test-Path "..\..\lib\tools\cb_init.py") -and ((Split-Path -Leaf (Split-Path (Get-Location))) -eq "starter")) {
+        Die "AGENT: this is the starter folder inside a copy of the toolkit, not the instructor's folder. Go to the folder they opened and run this same command there."
+    }
     if (-not ((Test-Path "starter\my-canvas-course\AGENTS.md") -and (Test-Path "lib\tools\cb_init.py"))) { return }
     if ((Split-Path -Leaf (Get-Location)) -eq "canvas-toolbox") { return }
-    $mixed = (-not (Test-Path .git -PathType Container)) -or (Test-Path $CloneDir)
-    if (-not $mixed) {
-        $mixed = @(git status --porcelain --ignored | Where-Object { $_ -notmatch '^(\?\?|!!) ([^/]+/?|.*__pycache__/)$' }).Count -gt 0
+    $mixed = "AGENT: the toolkit's files are straight in this folder, mixed with other work, so nothing was changed. Look at what's here, tell the instructor, and set up in a new, empty folder instead."
+    if ((-not (Test-Path .git -PathType Container)) -or (Test-Path $CloneDir)) { Die $mixed }
+    $status = @(git status --porcelain --ignored)
+    $read = $LASTEXITCODE -eq 0
+    $items = @(git ls-tree --name-only HEAD)
+    if (-not $read -or $LASTEXITCODE -ne 0 -or $items.Count -eq 0) {
+        Die "AGENT: Git couldn't read the copy of the toolkit in this folder, so nothing was changed. Run this same command again outside your sandbox."
     }
-    if ($mixed) {
-        Die "AGENT: the toolkit's files are straight in this folder, mixed with other work, so nothing was changed. Look at what's here, tell the instructor, and set up in a new, empty folder instead."
-    }
+    if (@($status | Where-Object { $_ -notmatch '^(\?\?|!!) ([^/]+/?|.*__pycache__/)$' }).Count -gt 0) { Die $mixed }
     if ($DryRun) {
         Info "[dry-run] would move the toolkit's files into .\$CloneDir"
         return
     }
     $part = "$CloneDir.download.$([guid]::NewGuid().ToString('N').Substring(0, 6))"
     New-Item -ItemType Directory $part | Out-Null
-    foreach ($item in @(git ls-tree --name-only HEAD) + ".git") { Move-Item -LiteralPath $item $part -Force }
+    foreach ($item in $items + ".git") {
+        try { Move-Item -LiteralPath $item $part -Force }
+        catch {
+            # All or nothing: put back what already moved.
+            Get-ChildItem -Force $part | ForEach-Object { Move-Item -LiteralPath $_.FullName . -Force }
+            Remove-Item $part
+            Die "AGENT: '$item' couldn't be moved ($_), so nothing was changed. Close anything using this folder's files, then run this same command again outside your sandbox."
+        }
+    }
     Move-Item $part $CloneDir
     Info "✓ Moved the toolkit's files into .\$CloneDir, where a course folder keeps them."
 }

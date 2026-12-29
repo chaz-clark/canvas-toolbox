@@ -258,12 +258,24 @@ def test_a_closed_window_stops_with_what_to_do_and_keeps_the_course(new_folder, 
     assert step(None, popup=False) is False and len(asked) == 1  # no window unless asked for
 
 
-def test_a_folder_never_changes_course(new_folder, capsys):
+def test_a_mistyped_number_is_corrected_but_a_folder_never_changes_course(new_folder, capsys):
     step, _, _, env = new_folder
-    step(("12345", ""))
+    step(("1234", ""))
+    assert step(("12345", "")) is True
+    (env.parent / ".canvas").mkdir()
+    (env.parent / ".canvas" / "index.json").write_text("{}")   # the course is here now
     assert step(("999", "")) is False
     assert "already for course 12345" in capsys.readouterr().out
     assert cb_init.read_env_file(env)["CANVAS_COURSE_ID"] == "12345"
+
+
+@pytest.mark.parametrize("link, ok", [("https://a.edu", True), ("https://b.edu", False)])
+def test_a_link_to_another_canvas_than_the_saved_token_stops(new_folder, monkeypatch, capsys, link, ok):
+    step, _, _, env = new_folder
+    monkeypatch.setattr(cb_init, "credentials_already_resolve", lambda root: (True, "the token file"))
+    monkeypatch.setattr(cb_init, "_resolved_credentials", lambda root: {"CANVAS_BASE_URL": "https://A.edu/"})
+    assert step(("5", link)) is ok
+    assert env.exists() is ok and ("which Canvas" in capsys.readouterr().out) is not ok
 
 
 def test_a_token_canvas_refuses_opens_the_window_again(monkeypatch, tmp_path):
@@ -277,7 +289,7 @@ def test_a_token_canvas_refuses_opens_the_window_again(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("typed, address", [
     ("https://school.instructure.com/courses/5?x=1", "https://school.instructure.com"), ("school.instructure.com", "https://school.instructure.com"),
-    ("https://", ""), ("", ""), ("my school", ""), ("https://me@evil.example", "https://evil.example")])
+    ("https://", ""), ("", ""), ("my school", ""), ("http://a.edu", "https://a.edu"), ("https://me@evil.example", "https://evil.example")])
 def test_the_canvas_address_is_read_from_what_they_paste(typed, address):
     from cb_enter_token import canvas_address
     assert canvas_address(typed) == address
@@ -315,7 +327,7 @@ def test_a_course_folders_copy_leaves_out_the_note_about_the_repo(tmp_path):
 def copied(tmp_path, toolkit):
     """What an AI tool often does first: the whole repo cloned into the instructor's folder."""
     kit = tmp_path / "kit"
-    for name in ("starter/my-canvas-course/AGENTS.md", "lib/tools/cb_init.py", "AGENTS.md"):
+    for name in ("starter/my-canvas-course/AGENTS.md", "lib/tools/cb_init.py", "AGENTS.md", ".agents/skills/a.md"):
         (kit / name).parent.mkdir(parents=True, exist_ok=True)
         (kit / name).write_text("toolkit")
     for args in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "y"]):
@@ -342,3 +354,37 @@ def test_a_copy_mixed_with_other_work_is_left_alone(tmp_path, toolkit, copied, t
     assert code == 1 and "nothing was changed" in out
     assert (copied / theirs).read_text() == "mine" and (copied / ".git").is_dir()
     assert not (copied / "canvas-toolbox").exists()
+
+
+def test_many_files_of_other_work_still_count_as_mixed(tmp_path, toolkit, copied):
+    for n in range(1500):
+        (copied / "lib" / f"a-rather-long-file-name-to-fill-a-pipe-{n:05d}.txt").touch()
+    assert _install(tmp_path, **toolkit)[0] == 1 and not (copied / "canvas-toolbox").exists()
+
+
+def test_a_move_that_fails_partway_is_put_back(tmp_path, toolkit, copied):
+    _program(tmp_path / "bin", "mv", '[ "$1" != lib ] || exit 1; exec /bin/mv "$@"')
+    before = sorted(p.name for p in copied.iterdir())
+    code, out = _install(tmp_path, **toolkit)
+    assert code == 1 and "outside the sandbox" in out
+    assert sorted(p.name for p in copied.iterdir()) == before and (copied / ".agents/skills/a.md").exists()
+
+
+def test_a_copy_git_cant_read_is_left_alone(tmp_path, toolkit, copied):
+    (copied / ".git" / "HEAD").unlink()
+    code, out = _install(tmp_path, **toolkit)
+    assert code == 1 and "nothing was changed" in out and (copied / "lib").is_dir()
+
+
+def test_it_doesnt_set_up_the_starter_folder_inside_a_copy(tmp_path, toolkit, copied):
+    done = subprocess.run(["/bin/bash", str(INSTALL)], cwd=copied / "starter" / "my-canvas-course", capture_output=True, text=True,
+                          env={"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "HOME": str(tmp_path), **toolkit})
+    assert done.returncode == 1 and "folder they opened" in done.stderr
+
+
+def test_codex_not_letting_the_skills_folder_move_doesnt_stop_it(tmp_path, toolkit, copied):
+    _program(tmp_path / "bin", "mv", '[ "$1" != .agents ] || exit 1; exec /bin/mv "$@"')
+    _program(tmp_path / "bin", "rmdir", 'exit 1')
+    assert _install(tmp_path, **toolkit)[0] == 0
+    assert (copied / "canvas-toolbox" / ".agents" / "skills" / "a.md").exists()
+    assert not list((copied / ".agents").iterdir())

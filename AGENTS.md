@@ -7,7 +7,7 @@ license: MIT
 ---
 
 <!-- canvas-toolbox:toolkit-only (for a copy of the toolkit itself; a course folder's copy leaves this out) -->
-> **Here because an instructor typed `setup` and this repo's address?** Follow [`starter/my-canvas-course/AGENTS.md`](starter/my-canvas-course/AGENTS.md) from the folder they opened: one command does all of it. If you copied this repo straight into that folder, leave it; the command moves it where it belongs.
+> **Here because an instructor typed `setup` and this repo's address?** Follow [`starter/my-canvas-course/AGENTS.md`](starter/my-canvas-course/AGENTS.md) from the folder they opened (never from `starter/`): one command does all of it. If you copied this repo straight into that folder, leave it; the command moves it where it belongs.
 <!-- /canvas-toolbox:toolkit-only -->
 
 # Canvas Toolbox

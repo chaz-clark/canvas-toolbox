@@ -126,7 +126,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
-      CB_NO_POPUP: "1"  # no one is there to answer the token window
+      CB_NO_POPUP: "1"  # no one is there to answer the token popup
     steps:
       - uses: actions/checkout@v7
       # #687: setup starts on each computer, installing uv first if

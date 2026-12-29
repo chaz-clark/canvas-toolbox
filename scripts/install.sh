@@ -144,22 +144,42 @@ ensure_uv() {
 # instructor opened (#1111). It belongs one level down, so move that copy there: only what
 # git tracks, nothing deleted, everything else in the folder left where it is.
 tuck_in_copy() {
+    if [ -f ../../lib/tools/cb_init.py ] && [ "$(basename "$(dirname "$PWD")")" = "starter" ]; then
+        die "AGENT: this is the starter folder inside a copy of the toolkit, not the instructor's folder. Go to the folder they opened and run this same command there."
+    fi
     [ -f starter/my-canvas-course/AGENTS.md ] && [ -f lib/tools/cb_init.py ] || return 0
     [ "$(basename "$PWD")" != "canvas-toolbox" ] || return 0
-    if [ ! -d .git ] || [ -e "$CLONE_DIR" ] ||
-        git status --porcelain --ignored | grep -Evq '^(\?\?|!!) ([^/]+/?|.*__pycache__/)$'; then
-        die "AGENT: the toolkit's files are straight in this folder, mixed with other work, so nothing was changed. Look at what's here, tell the instructor, and set up in a new, empty folder instead."
+    local mixed="AGENT: the toolkit's files are straight in this folder, mixed with other work, so nothing was changed. Look at what's here, tell the instructor, and set up in a new, empty folder instead."
+    local status items part item
+    if [ ! -d .git ] || [ -e "$CLONE_DIR" ]; then die "$mixed"; fi
+    # Read in full first: a pipe into grep can fail for a reason that isn't "no match".
+    if ! status=$(git status --porcelain --ignored) || ! items=$(git ls-tree --name-only HEAD) || [ -z "$items" ]; then
+        die "AGENT: Git couldn't read the copy of the toolkit in this folder, so nothing was changed. Run this same command again outside your sandbox."
     fi
+    if grep -Evq '^(\?\?|!!) ([^/]+/?|.*__pycache__/)$' <<< "${status:-!! none}"; then die "$mixed"; fi
     if [ "$DRY_RUN" = "1" ]; then
         info "[dry-run] would move the toolkit's files into ./$CLONE_DIR"
         return
     fi
-    local part item
     part=$(mktemp -d "$CLONE_DIR.download.XXXXXX")
-    git ls-tree --name-only HEAD | while IFS= read -r item; do mv "$item" "$part/"; done
-    mv .git "$part/"
+    while IFS= read -r item; do
+        if ! move_item "$item" "$part"; then
+            # All or nothing: put back what already moved.
+            (cd "$part" && ls -A) | while IFS= read -r item; do (cd "$part" && move_item "$item" ..); done
+            rmdir "$part"
+            die "AGENT: '$item' couldn't be moved, so nothing was changed. Your sandbox probably protects it: run this same command again outside the sandbox."
+        fi
+    done <<< "$items
+.git"
     mv "$part" "$CLONE_DIR"
     info "✓ Moved the toolkit's files into ./$CLONE_DIR, where a course folder keeps them."
+}
+
+# Codex's sandbox lets .agents change but not move, so what's in it moves instead.
+move_item() {
+    if [ "$1" != ".agents" ]; then mv "$1" "$2/"; return; fi
+    mkdir -p "$2/.agents" && mv .agents/* "$2/.agents/" || return 1
+    rmdir .agents 2>/dev/null || true
 }
 
 clone_repo() {
