@@ -987,7 +987,7 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 **Why it matters:** removing a group from a quiz can lose questions the instructor kept, and getting students a changed question can show a hidden quiz to the whole course.
 
-**How the toolkit handles it:** an update from the questions file moves questions first, reads the quiz again, and removes a group only when none of the file's questions is still in it (#1115). `_quiz_rebuild` reads the assignment first and sends the limit with the unpublish when only the assignment has it; if the assignment can't be read, the quiz isn't republished and the next update tries again. An ordinary update of a quiz's description or dates doesn't check this yet.
+**How the toolkit handles it:** an update from the questions file moves questions first, reads the quiz again, and removes a group only when none of the file's questions is still in it (#1115). `_quiz_rebuild` reads the assignment first and sends the limit with the unpublish when only the assignment has it; if the assignment can't be read, the quiz isn't republished and the next update tries again. An ordinary update reads it first too and sends the setting with the quiz (`canvas_sync`; `blueprint_sync` and `course_mirror` through `_assign_to_limit.py`, for assignments as well, L65); if Canvas can't be read, that item isn't sent.
 
 **Provenance:** local Canvas, 2026-12-29, fake quizzes with file upload questions, hidden three ways, each with and without a due date. Source: `quiz_questions_controller.rb` (`update`), `quiz_group.rb`, `quiz.rb`.
 

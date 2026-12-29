@@ -42,6 +42,7 @@ What is NOT synced (Canvas API limitation or by design):
 """
 
 import argparse
+import _assign_to_limit
 import _folders  # #826: the course folder's folders, old names or new
 from _typed_answer import typed_answer
 import hashlib
@@ -808,6 +809,12 @@ def cmd_push():
                     "unlock_at": data.get("unlock_at"),
                 }
             }
+            limit = _assign_to_limit.keep(_get, bp_id, "assignments", bp_canvas_id)
+            if limit is None:
+                print(f"    {_assign_to_limit.CANT_READ}")
+                not_done_list.append(master_fp)
+                continue
+            payload["assignment"].update(limit)
             r = _put(f"/courses/{bp_id}/assignments/{bp_canvas_id}", payload)
             ok = not r.get("error")
             if not ok:
@@ -837,6 +844,12 @@ def cmd_push():
                     "unlock_at": data.get("unlock_at"),
                 }
             }
+            limit = _assign_to_limit.keep(_get, bp_id, "quizzes", bp_canvas_id)
+            if limit is None:
+                print(f"    {_assign_to_limit.CANT_READ}")
+                not_done_list.append(master_fp)
+                continue
+            payload["quiz"].update(limit)
             r = _put(f"/courses/{bp_id}/quizzes/{bp_canvas_id}", payload)
             ok = not r.get("error")
             if not ok:

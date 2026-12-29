@@ -42,6 +42,8 @@ class _Canvas:
     def put(self, endpoint, payload):
         self.puts.append((endpoint, payload))
         sent = payload.get("assignment") or {}
+        if endpoint.endswith("/quizzes/7"):  # it copies the quiz's own setting, off here (L67)
+            self.hidden = payload["quiz"].get("only_visible_to_overrides", False)
         if endpoint.endswith("/assignments/17") and sent.get("due_at"):
             if "only_visible_to_overrides" in sent and self.keeps:
                 self.hidden = sent["only_visible_to_overrides"]
@@ -225,3 +227,45 @@ def test_hidden_new_quiz_keeps_its_setting(monkeypatch, tmp_path):
     f.write_text(json.dumps(DATES))
     assert cs._push_newquiz_dates(f, {"canvas_id": 17}) is True
     assert canvas.puts[-1][1]["assignment"]["only_visible_to_overrides"] is True
+
+
+# --- the Blueprint and copied courses ------------------------------------------------
+
+import _assign_to_limit  # noqa: E402
+import pytest  # noqa: E402
+
+
+def _get_from(items):
+    def get(endpoint, params=None):
+        found = items.get(endpoint.split("/courses/1/")[1])
+        if isinstance(found, Exception):
+            raise found
+        return found
+    return get
+
+
+LIMIT = {"only_visible_to_overrides": True}
+OPEN = {"only_visible_to_overrides": False}
+DOWN = _assign_to_limit.requests.ConnectionError("down")
+
+
+@pytest.mark.parametrize("kind, items, want", [
+    ("assignments", {"assignments/9": LIMIT}, LIMIT),
+    ("assignments", {"assignments/9": OPEN}, {}),
+    ("assignments", {"assignments/9": None}, None),
+    ("assignments", {"assignments/9": DOWN}, None),
+    ("quizzes", {"quizzes/9": {**OPEN, "assignment_id": 3}, "assignments/3": LIMIT}, LIMIT),
+    ("quizzes", {"quizzes/9": {**OPEN, "assignment_id": 3}, "assignments/3": OPEN}, {}),
+    ("quizzes", {"quizzes/9": {**OPEN, "assignment_id": 3}, "assignments/3": DOWN}, None),
+    ("quizzes", {"quizzes/9": {**LIMIT, "assignment_id": 3}}, LIMIT),
+    ("quizzes", {"quizzes/9": {**OPEN, "assignment_id": None}}, {}),
+])
+def test_what_an_update_must_send_to_keep_the_limit(kind, items, want):
+    assert _assign_to_limit.keep(_get_from(items), 1, kind, 9) == want
+
+
+def test_a_quiz_whose_assign_to_cant_be_read_isnt_sent(monkeypatch, tmp_path, capsys):
+    canvas = _Canvas(hidden=True)
+    canvas.get = lambda endpoint, params=None: []
+    assert _push_quiz(monkeypatch, tmp_path, canvas) is False
+    assert canvas.puts == [] and "Not tried" in capsys.readouterr().out

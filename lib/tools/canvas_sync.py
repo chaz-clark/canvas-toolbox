@@ -4479,6 +4479,16 @@ def _push_quiz(filepath: Path, meta: dict) -> bool:
         payload["allowed_attempts"] = data["allowed_attempts"]
     if "published" in data:
         payload["published"] = data["published"]
+    if data.get("assignment_id"):
+        # Saving a quiz copies its own Assign-to limit over its assignment's, so one held on
+        # the assignment alone would be lost (L67).
+        limited = _assign_to_cards_only(data["assignment_id"])
+        if limited is None:
+            _say(_assign_to_stop("not_checked", "Not tried: Canvas couldn't be read to check "
+                                 "its Assign to, so nothing was sent to the quiz."))
+            return False
+        if limited:
+            payload["only_visible_to_overrides"] = True
     # Canvas stores Classic Quiz grading_type on the linked Assignment, not the
     # Quiz resource. Keep quiz metadata and grading-type updates on their own API
     # endpoints so a quiz file can round-trip pass/fail grading correctly.

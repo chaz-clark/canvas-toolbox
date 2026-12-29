@@ -18,6 +18,7 @@ Env vars required:
 """
 
 import argparse
+import _assign_to_limit
 import _folders  # #826: the course folder's folders, old names or new
 from _typed_answer import typed_answer
 import json
@@ -469,6 +470,11 @@ def cmd_push():
 
         elif item_type == "Assignment" and tgt_canvas_id:
             data = json.loads(local_path.read_text())
+            limit = _assign_to_limit.keep(_get, target, "assignments", tgt_canvas_id)
+            if limit is None:
+                print(f"    {_assign_to_limit.CANT_READ}")
+                failed += 1
+                continue
             r = _put(f"/courses/{target}/assignments/{tgt_canvas_id}", {
                 "assignment": {
                     "description": data.get("description", ""),
@@ -477,6 +483,7 @@ def cmd_push():
                     "due_at": data.get("due_at"),
                     "lock_at": data.get("lock_at"),
                     "unlock_at": data.get("unlock_at"),
+                    **limit,
                 }
             })
             ok = not r.get("error")
@@ -498,12 +505,18 @@ def cmd_push():
 
         elif item_type == "Quiz" and tgt_canvas_id:
             data = json.loads(local_path.read_text())
+            limit = _assign_to_limit.keep(_get, target, "quizzes", tgt_canvas_id)
+            if limit is None:
+                print(f"    {_assign_to_limit.CANT_READ}")
+                failed += 1
+                continue
             r = _put(f"/courses/{target}/quizzes/{tgt_canvas_id}", {
                 "quiz": {
                     "description": data.get("description", ""),
                     "due_at": data.get("due_at"),
                     "lock_at": data.get("lock_at"),
                     "unlock_at": data.get("unlock_at"),
+                    **limit,
                 }
             })
             ok = not r.get("error")
