@@ -1061,7 +1061,7 @@ def _questions_note(master_index: dict) -> str:
     n = sum(1 for m in master_index.get("files", {}).values()
             if isinstance(m, dict) and m.get("questions_path"))
     return (f"  NOTE: the questions and question groups of {n} Classic Quiz(zes) aren't sent to the "
-            "Blueprint, only the quiz's settings, text and dates. Change them there in Canvas." if n else "")
+            "Blueprint, only the quiz's settings, text and dates. Copy the quiz with blueprint_copy.py." if n else "")
 
 
 def cmd_status():

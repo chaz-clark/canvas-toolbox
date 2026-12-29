@@ -688,6 +688,8 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **Why it matters:** `canvas_sync --migrate-from` into a course that wasn't empty silently mixed in duplicates. Since 2.15.2 it refuses a target that has content, unless that content came from an earlier copy of the same course. A read that fails refuses too, because an error must never look like an empty course.
 
+Copying only some items follows the same rule, item by item (L69).
+
 **Provenance:** local Canvas, 2026-11-27; issue #456.
 
 ### L42 — An upload's file is real only after its redirect; resending it with overwrite replaces it
@@ -1000,6 +1002,32 @@ A bank can be imported, though. A content export with `select[assessment_questio
 **How the toolkit handles it:** `cb_secure_token.token_expiry` finds the saved token in the list by those first characters. No match, or more than one, and nothing is said. `update_reminder --session-start` warns within a week.
 
 **Provenance:** local Canvas and a hosted one, 2026-12-29. Source: `access_token.rb` (`visible_token`), `lib/api/v1/token.rb`.
+
+### L69 — A course copy of chosen items updates them in place, but leaves some changes behind
+
+**What Canvas does:** `POST /courses/:id/content_migrations` with `course_copy_importer`, a `source_course_id` and `select` (`{"quizzes": [ids], "pages": [page ids], …}`) copies only those items.
+
+- An item an earlier copy brought is updated in place and keeps its id. Copying again adds nothing. An item with the same title that no copy brought gets a second copy.
+- Links are rewritten to the target's items, even to items not chosen, and linked files come along. Course settings and the syllabus aren't touched.
+- `GET …/content_migrations/:id/asset_id_mapping` lists every item this pair of courses shares, from this copy and earlier ones: the source's id, then the target's. It holds after a rename.
+- A new item isn't put in a module, and can land in a new "Imported Assignments" group.
+- Not carried over: a question taken out of the source's quiz, a cleared date, unpublishing. After the old question is deleted in the target, copying the quiz again sets its points and question count right, also for students.
+
+**Why it matters:** it's the only API that brings a Classic Quiz's questions and groups to another course as they are.
+
+**How the toolkit handles it:** `blueprint_copy.py` finds each item's copy in the mapping, copies, sets what was left behind, and compares every item with the Master's (#1122).
+
+**Provenance:** local Canvas, 2026-12-29, fake courses. Not checked with New Quizzes.
+
+### L70 — Any copy assigns hidden work to everyone, and so does the Blueprint's update of a Course Section
+
+**What Canvas does:** an item assigned to no one, or only through its Assign-to cards (`only_visible_to_overrides`), arrives assigned to everyone: in a course copy, and the first time a Blueprint updates a Course Section, though it stays hidden in the Blueprint. Assign-to cards aren't copied. Hidden by hand in the target, it stays hidden through later copies and updates, also when its dates or publishing change. An unpublished item arrives unpublished. For a page or an ungraded discussion only `GET …/date_details` says it's hidden: lists leave it out.
+
+**Why it matters:** a reserve quiz or a make-up exam shows to a whole Course Section.
+
+**How the toolkit handles it:** `blueprint_copy.py` hides each such item again right after the copy, and names them before the Course Sections are updated, with the safe order: unpublished in the Blueprint, update, hide in each Course Section, publish, update again. `canvas_sync --migrate-from` copies a whole course and doesn't do this.
+
+**Provenance:** local Canvas, 2026-12-29: assignments and Classic Quizzes in a Blueprint and one Course Section; pages and discussions in a course copy only.
 
 ---
 

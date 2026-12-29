@@ -77,6 +77,10 @@ _Avoid_: Push, content push, sync (alone), upload, deploy
 Carrying content and settings from Master → Blueprint → Course Sections.
 _Avoid_: Blueprint sync, propagate
 
+**Copy to the Blueprint**:
+Bringing chosen items from the Master to the Blueprint with Canvas's own course copy, a Classic Quiz's questions included. Updating the Blueprint changes only the text, settings and dates of items it already has.
+_Avoid_: Migrate, import, selective copy
+
 **Blueprint exception**:
 A Course Section's local change to content the Blueprint locks.
 _Avoid_: Exception (unqualified), override

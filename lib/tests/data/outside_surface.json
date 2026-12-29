@@ -175,7 +175,9 @@
    "L66 — A module item's position is Canvas's own number, not its place in the module",
    "L67 — Classic Quiz question groups: a delete takes its questions, and republishing a quiz can assign it to everyone",
    "L68 — A token can read its own expiry date",
+   "L69 — A course copy of chosen items updates them in place, but leaves some changes behind",
    "L7 — Discussions use `todo_date`, not `due_at`",
+   "L70 — Any copy assigns hidden work to everyone, and so does the Blueprint's update of a Course Section",
    "L8 — NewQuiz / ExternalTool items use a separate REST surface",
    "L9 — Workaround: `GET /assignments?include[]=rubric` works for student tokens",
    "Out of Scope",
@@ -903,6 +905,25 @@
       "summary"
      ],
      "id": "assign-to-report",
+     "skill": "course-build"
+    },
+    "blueprint-copy": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/blueprint_copy.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-copy",
      "skill": "course-build"
     },
     "blueprint-exception-report": {
@@ -3234,6 +3255,24 @@
   "bloom_verbs.py": {
    "exit_codes": [],
    "flags": []
+  },
+  "blueprint_copy.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--all-changed",
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--module",
+    "--plan",
+    "--second-copy",
+    "--title",
+    "--version"
+   ]
   },
   "blueprint_exception_report.py": {
    "exit_codes": [

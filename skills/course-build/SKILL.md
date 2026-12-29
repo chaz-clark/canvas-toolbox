@@ -18,6 +18,7 @@ is lost. Work on the course folder, then update Canvas with the approved changes
 | **Different versions of a question** for each student, or a quiz that picks questions at random (question groups) | [question-groups.md](references/question-groups.md) |
 | **A new question bank**, or a quiz that draws from one | [question-banks.md](references/question-banks.md) |
 | A run that **isn't a plan** ended **Not done** or **Unsure**, or Canvas stopped answering | [after-a-dropped-connection.md](references/after-a-dropped-connection.md) |
+| **Copying items from the Master to the Blueprint**, a quiz with its questions included | [copy-to-blueprint.md](references/copy-to-blueprint.md) |
 | **Quiz points, New Quizzes, external tools, the late policy**, or updating Course Sections from the Blueprint **again** | [canvas-limits.md](references/canvas-limits.md) |
 | The course comes as an **`.imscc` file**, with no connection to Canvas | [offline.md](references/offline.md) |
 
@@ -291,6 +292,7 @@ assignment isn't visible to students until it's also a module item.
 | "Refresh a named reference Master into its own folder" | Set a named `*_REFERENCE` course ID in `.env`, then run `canvas_sync.py --pull-reference <NAME> --destination <folder>`. This reads Canvas into a separate local mirror and never changes the session's primary course ID or writes to Canvas. |
 | "Update Canvas with my changes" | `canvas_sync.py --update --summary "<one line: what changed>"` |
 | "Update the Blueprint from the Master" | `blueprint_sync.py` |
+| "Copy this quiz / this module to the Blueprint", "what's missing from the Blueprint?" | `blueprint_copy.py` |
 | "Fix module prerequisites" | `module_settings_sync.py` |
 | "Fix the broken link in a quiz question" | `question_bank_find.py --find "<old link>" --replace-with "<new link>"`: for each match it shows where it is, the text before and after, and a link that opens the question in Canvas. No Canvas API changes a bank question, so give the instructor those changes to make there; one change in the bank reaches every quiz drawing from it the next time a student starts it, with no quiz to save (#888). Offer this first. If the instructor wants it done for them, `question_bank_update.py` imports a corrected copy and moves the quizzes, but each quiz students have taken must then be saved in Canvas (L57) |
 | "A student can't see / open an assignment" | `assign_to_report.py` first: an override's dates win over the assignment's own, so its own Until isn't when students' work closes |
@@ -305,6 +307,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 |---|---|---|---|
 | `assign_to_dates.py` | Sets the Until (and due) date on chosen assignments and on every override, through the course folder for an assignment it holds, so the dates students get are the ones asked for. | directly in Canvas | yes |
 | `assign_to_report.py` | Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them. | doesn't | no |
+| `blueprint_copy.py` | Copies chosen items from the Master to the Blueprint with Canvas's course copy, a Classic Quiz's questions and question groups included, and reads each one back. | in another course | yes |
 | `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | directly in Canvas | yes |
 | `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | doesn't | no |
 | `blueprint_sync.py` | Updates the Blueprint so it matches the Master's course folder. | in another course | yes |

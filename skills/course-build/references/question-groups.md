@@ -31,8 +31,8 @@ question becomes version A, and version B is added.
   changing which bank a group draws from are done in Canvas.
 - A published quiz no student has taken is republished so students get the change. One students
   have taken is named: the instructor opens it in Canvas and clicks Save.
-- The Blueprint doesn't get questions or groups from the Master. Say so, and make the change
-  there in Canvas.
+- Updating the Blueprint doesn't send questions or groups. Copy the quiz there:
+  [copy-to-blueprint.md](copy-to-blueprint.md).
 
 **A retake.** The draw doesn't remember earlier attempts, so a student can get the same version
 twice (L59). Give the quiz and its retake separate groups, with no version in both.
