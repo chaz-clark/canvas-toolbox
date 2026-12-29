@@ -1377,7 +1377,7 @@ def _pull_quiz_questions(course_id: str, quiz_id) -> Optional[dict]:
 
 
 _QUESTIONS_KEYS = ("questions_path", "questions_hash", "questions_canvas_hash",
-                   "questions_format", "questions_unsure")
+                   "questions_format", "questions_unsure", "questions_outline")
 
 
 def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[dict],
@@ -1417,6 +1417,7 @@ def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[d
     entry["questions_path"] = str(qp)
     entry["questions_hash"] = _file_hash(qp)
     entry["questions_canvas_hash"] = _text_hash(canvas_text)
+    entry["questions_outline"] = _qq.outline(data)  # what a preview compares with (#1115)
     entry["questions_format"] = _qq.FORMAT
 
 
@@ -1512,6 +1513,7 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
     if _qq.nothing_to_do(p):
         entry["questions_hash"] = _file_hash(qp)  # Canvas already has them
         entry["questions_canvas_hash"] = _text_hash(now_text)
+        entry["questions_outline"] = _qq.outline(now)
         entry["questions_format"] = _qq.FORMAT
         entry.pop("questions_unsure", None)
         if unsure_before:
@@ -1545,8 +1547,8 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         return False
 
     grouping = bool(p["group_create"] or p["group_update"] or p["group_delete"] or p["into"])
-    if grouping:
-        for line in _qq.group_lines(local):
+    if grouping or p["delete"]:
+        for line in _qq.group_lines(local, now):
             print(f"    {line}")
     base = f"{CANVAS_BASE_URL}/api/v1/courses/{cid}/quizzes/{qid}/questions"
     groups_url = base.removesuffix("questions") + "groups"
@@ -1679,6 +1681,7 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
                for q in p["create"] if not q.get("id")]
     after_text = json.dumps(after, indent=2, default=str)
     entry["questions_canvas_hash"] = _text_hash(after_text)  # this update's doing (#992)
+    entry["questions_outline"] = _qq.outline(after)
     entry["questions_format"] = _qq.FORMAT
     entry.pop("questions_unsure", None)
     if dropped:
@@ -1751,6 +1754,13 @@ def _for_students(quiz, label: str, run: dict, entry: dict) -> bool:
             print("    Students get the new questions now: the quiz was unpublished and "
                   "published again, since no student has taken it.")
             return True
+        if rebuilt is None:
+            entry[_REBUILD_MARK] = True
+            print("    Not done: students don't have the new questions yet. Canvas couldn't be read to "
+                  "check who the quiz is assigned to, so it wasn't published again. The next update "
+                  "tries again.")
+            run["failed"].append(label)
+            return False
         why = "Canvas wouldn't unpublish this quiz to rebuild it (a student may have just started it)"
     print(f"    {why}, so Canvas keeps giving the questions as they were published until you "
           f"open it in Canvas and click Save. Past attempts aren't changed.")
@@ -3960,7 +3970,7 @@ def cmd_status() -> None:
         for label, fp in special:
             print(f"  M  {fp}  [{label}]")
             if label == "Quiz questions":
-                for line in _questions_file_groups(Path(fp)):
+                for line in _questions_file_groups(Path(fp), index):
                     print(f"       {line}")
 
     if changed:
@@ -3979,13 +3989,16 @@ def cmd_status() -> None:
     print(f"\nRun --update to sync changes to Canvas.")
 
 
-def _questions_file_groups(path: Path) -> list:
-    """The question groups a changed questions file holds, in plain words (#1115)."""
+def _questions_file_groups(path: Path, index: dict) -> list:
+    """What a changed questions file does to its quiz's groups, and the questions it
+    removes, in plain words (#1115)."""
     try:
         local = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    return _qq.group_lines(local) if isinstance(local, dict) else []
+    was = next((m.get("questions_outline") for m in index.get("files", {}).values()
+                if isinstance(m, dict) and m.get("questions_path") == str(path)), None)
+    return _qq.group_lines(local, was) if isinstance(local, dict) else []
 
 
 def _print_unindexed_markdown(paths: list) -> None:

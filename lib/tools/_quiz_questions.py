@@ -188,13 +188,13 @@ def group_payload(g: dict) -> dict:
 
 def _group_problem(g: dict) -> str:
     """Why a new or changed group can't be sent, or ""."""
-    named = f"group {_name(g)!r}" if _name(g) else "a new group"
+    named = f"group {_name(g)!r}" if _name(g) else f"group id {g['id']}" if g.get("id") else "a new group"
     pick, points = _number(g.get("pick_count", 1)), _number(g.get("question_points"))
     if not _name(g):
         return f"{named} has no name."
-    if pick is None or pick < 1 or pick != int(pick):
+    if pick is None or not 1 <= pick < 1e6 or pick != int(pick):
         return f"{named} needs a pick_count that is a whole number, 1 or more."
-    if points is None or points < 0:
+    if points is None or not 0 <= points < 1e9:
         return f"{named} needs question_points: the points for each question picked (0 is fine)."
     if g.get("id") is None and g.get("assessment_question_bank_id"):
         return (f"{named} is new and draws from a question bank, which an update can't make yet. "
@@ -208,34 +208,57 @@ def _named_group(name, groups: list) -> tuple:
     if len(found) == 1:
         return found[0], ""
     return None, (f"names the group {str(name)!r}, and "
-                  + ("the file has no group with that name." if not found
+                  + ("there is no group with that name." if not found
                      else f"{len(found)} groups have that name. Give each its own."))
 
 
-def _held(local: dict, group: dict) -> list:
-    """The questions the file puts in a group."""
-    return [q for q in local.get("questions") or [] if isinstance(q, dict) and (
-        str(q["group"]).strip() == _name(group) if q.get("group")
-        else group.get("id") is not None and q.get("quiz_group_id") == group["id"])]
+def outline(data: dict) -> dict:
+    """What a preview needs to remember of Canvas's questions: each group, and each
+    question's id, name and group."""
+    return {"groups": [{k: g.get(k) for k in ("id", *GROUP_SETTINGS, "assessment_question_bank_id")}
+                       for g in data.get("groups") or []],
+            "questions": [{k: q.get(k) for k in ("id", "question_name", "quiz_group_id")}
+                          for q in data.get("questions") or []]}
 
 
-def group_lines(local: dict) -> list:
-    """The file's groups in plain words, for a preview: what each picks, its points, its
-    questions, and a warning when it picks more than it holds."""
+def _dicts(value) -> list:
+    return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def group_lines(local: dict, canvas: dict | None) -> list:
+    """What an update does to a quiz's groups, in plain words, before it's sent: what each
+    picks, its points and its questions, a warning when it picks more than it holds, and
+    every group and question it removes. `canvas`: Canvas's questions, or their `outline`
+    from the last refresh; None when the course folder has none yet."""
+    was = {g["id"]: g for g in _dicts((canvas or {}).get("groups"))}
+    were = {q["id"]: q for q in _dicts((canvas or {}).get("questions"))}
+    qs = _dicts(local.get("questions"))
+    groups = list(was.values()) if local.get("groups") is None else _dicts(local["groups"])
     out = []
-    for g in local.get("groups") or []:
-        if not isinstance(g, dict):
-            continue
-        head = f"group {_name(g)!r}{' (new, at the end of the quiz)' if g.get('id') is None else ''}: picks {g.get('pick_count', 1)}"
+    for g in groups:
+        gid = g.get("id")
+        g = {**was.get(gid, {}), **{k: v for k, v in g.items() if v is not None}}
+        # Left out, or null, a question's group stays the one it has in Canvas.
+        held = [str(q.get("question_name") or f"question {q.get('id') or '(new)'}") for q in qs if (
+            str(q["group"]).strip() == _name(g) if q.get("group") else gid is not None
+            and (q.get("quiz_group_id") or were.get(q.get("id"), {}).get("quiz_group_id")) == gid)]
+        pick = g.get("pick_count", 1)
+        head = f"group {_name(g)!r}{' (new, at the end of the quiz)' if gid is None else ''}: picks {pick}"
         points = f"{g.get('question_points')} point(s) each"
         if g.get("assessment_question_bank_id"):
             out.append(f"{head} from a question bank, {points}")
             continue
-        names = [str(q.get("question_name") or f"question {q.get('id') or '(new)'}") for q in _held(local, g)]
-        out.append(f"{head} of {len(names)}, {points}: {', '.join(names) or 'no questions'}")
-        if (_number(g.get("pick_count", 1)) or 0) > len(names):
+        out.append(f"{head} of {len(held)}, {points}: {', '.join(held) or 'no questions'}")
+        if (_number(pick) or 0) > len(held):
             out.append(f"⚠ group {_name(g)!r} picks more questions than it holds, so students get "
-                       f"{len(names)}.")
+                       f"{len(held)}.")
+    kept_groups, kept = {g.get("id") for g in groups}, {q.get("id") for q in qs}
+    out += [f"⚠ REMOVES group {_name(g)!r}" for i, g in was.items() if i not in kept_groups]
+    gone = [str(q.get("question_name") or f"question {i}") for i, q in were.items() if i not in kept]
+    if gone:
+        out.append(f"⚠ REMOVES {len(gone)} question(s) from the quiz: {', '.join(gone)}")
+    if canvas is None:
+        out.append("A question or group taken out of the file isn't named here until the next refresh.")
     return out
 
 

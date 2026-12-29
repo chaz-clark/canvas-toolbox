@@ -27,12 +27,13 @@ def _published(url: str, headers: dict) -> bool | None:
         return None
 
 
-def rebuild(api: str, headers: dict, quiz: dict, left_unpublished: type[Exception]) -> bool:
+def rebuild(api: str, headers: dict, quiz: dict, left_unpublished: type[Exception]) -> bool | None:
     """Unpublish and publish a quiz no student has taken, so students get its changes
-    (L57), and keep who it's assigned to. Each step is checked by reading the quiz back: the API doesn't report
-    unpublished changes, and a cut reply says nothing. False if Canvas wouldn't
-    unpublish it (a student started it meanwhile): it stays published and needs saving
-    in Canvas. Raises `left_unpublished` if it can't be read back as published again."""
+    (L57), and keep who it's assigned to (L67). Each step is checked by reading the quiz
+    back: the API doesn't report unpublished changes, and a cut reply says nothing. False
+    if Canvas wouldn't unpublish it (a student started it meanwhile): it stays published
+    and needs saving in Canvas. None if Canvas couldn't say who it's assigned to: nothing
+    was sent. Raises `left_unpublished` if it can't be read back as published again."""
     url = f"{api}/quizzes/{quiz['id']}"
     hidden = (f'Quiz "{quiz.get("title")}" was unpublished to rebuild it and may not be '
               "published again, so students may not see it. Check it in Canvas right away "
@@ -45,7 +46,7 @@ def rebuild(api: str, headers: dict, quiz: dict, left_unpublished: type[Exceptio
             limited = _call("GET", f"{api}/assignments/{quiz['assignment_id']}", headers).json().get(
                 "only_visible_to_overrides")
         except (requests.RequestException, ValueError):
-            return False  # can't tell who it's assigned to, so leave it as it is
+            return None
         if limited:
             form["quiz[only_visible_to_overrides]"] = "true"
     try:

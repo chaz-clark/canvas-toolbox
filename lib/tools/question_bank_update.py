@@ -501,7 +501,7 @@ class LeftUnpublished(Stop):
     """A quiz unpublished to rebuild it may not be published again."""
 
 
-def rebuild(api: str, headers: dict, quiz: dict) -> bool:
+def rebuild(api: str, headers: dict, quiz: dict) -> bool | None:
     """Unpublish and publish a quiz no student has taken (L57); see _quiz_rebuild."""
     return _quiz_rebuild.rebuild(api, headers, quiz, LeftUnpublished)
 
@@ -716,8 +716,13 @@ def _apply(p: dict, api: str, base: str, cid: str, headers: dict, build, check) 
             move_quiz(api, headers, qz, bank["id"], nb["id"], done.append)
             unsure = ""
             if qz.get("published") and qz.get("can_unpublish"):
-                if rebuild(api, headers, qz):
+                rebuilt = rebuild(api, headers, qz)
+                if rebuilt:
                     done.append(f'Published "{qz.get("title")}" again so students get it.')
+                elif rebuilt is None:
+                    done.append(f'"{qz.get("title")}" wasn\'t published again, because Canvas couldn\'t '
+                                "be read to check who it's assigned to, so it needs saving in Canvas.")
+                    to_save.append(qz)
                 else:
                     done.append(f'Canvas wouldn\'t unpublish "{qz.get("title")}" (a student '
                                 "may have started it), so it needs saving in Canvas.")

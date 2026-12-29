@@ -259,7 +259,7 @@ def test_what_stops_the_file_before_anything_is_sent(quiz, capsys, change, why):
 
 
 def test_picking_more_than_it_holds_is_warned():
-    lines = qq.group_lines({"groups": [{**GROUP, "pick_count": 3}], "questions": [{"question_name": "A", "group": GROUP["name"]}]})
+    lines = qq.group_lines({"groups": [{**GROUP, "pick_count": 3}], "questions": [{"question_name": "A", "group": GROUP["name"]}]}, {})
     assert any(line.startswith("⚠") and "picks more questions than it holds, so students get 1" in line for line in lines)
 
 
@@ -306,3 +306,79 @@ def test_a_rebuild_keeps_who_the_quiz_is_assigned_to(monkeypatch, quiz_limited, 
     quiz = {"id": 21, "title": "Q (fake)", "assignment_id": 9, "only_visible_to_overrides": quiz_limited}
     assert _quiz_rebuild.rebuild("http://c", {}, quiz, RuntimeError) is True
     assert ("quiz[only_visible_to_overrides]" in puts[0]) is sent
+
+
+def _status(monkeypatch, capsys, qp, entry):
+    monkeypatch.setattr(cs, "_load_index", lambda: {"files": {str(qp.with_name("quiz-1.json")): {**entry, "type": "Quiz"}}})
+    capsys.readouterr()
+    cs.cmd_status()
+    return capsys.readouterr().out
+
+
+def test_a_removal_is_shown_before_it_is_sent(grouped, monkeypatch, capsys):
+    """Review: a removed group and its questions were in no preview."""
+    fake, qp, entry = grouped
+    edit(qp, lambda d: d.update(groups=[], questions=[q for q in d["questions"] if not q["quiz_group_id"]]))
+    said = ("REMOVES group 'Versions (fake)'", "REMOVES 2 question(s) from the quiz: A (fake), B (fake)")
+    status = _status(monkeypatch, capsys, qp, entry)
+    assert all(s in status for s in said) and fake.calls == []
+    assert push(entry)[0] is True
+    out = capsys.readouterr().out
+    assert all(out.index(s) < out.index("OK (") for s in said)
+
+
+def test_a_course_folder_from_before_says_it_cant_name_removals(grouped, monkeypatch, capsys):
+    fake, qp, entry = grouped
+    entry.pop("questions_outline")
+    edit(qp, lambda d: d.update(groups=[]))
+    assert "isn't named here until the next refresh" in _status(monkeypatch, capsys, qp, entry)
+
+
+@pytest.mark.parametrize("change", [lambda d: d["groups"][0].pop("pick_count"), lambda d: d.pop("groups"),
+                                    lambda d: [q.pop("quiz_group_id") for q in d["questions"]],
+                                    lambda d: [q.update(quiz_group_id=None) for q in d["questions"]]])
+def test_the_preview_fills_in_what_the_file_leaves_out(grouped, change):
+    fake, qp, entry = grouped
+    d = json.loads(qp.read_text())
+    change(d)
+    [line] = qq.group_lines(d, entry["questions_outline"])
+    assert "picks 1 of 2" in line and "A (fake), B (fake)" in line
+
+
+def test_odd_groups_stop_the_file_and_not_the_preview(quiz):
+    fake, qp, entry = quiz
+    for odd in (5, ["x"], [{**GROUP, "pick_count": float("nan")}], [{**GROUP, "question_points": float("inf")}]):
+        edit(qp, lambda d, odd=odd: d.update(groups=odd))
+        qq.group_lines(json.loads(qp.read_text()), entry["questions_outline"])
+        ok, run = push(entry)
+        assert ok is False and run["invalid"] and fake.calls == []
+
+
+def test_a_move_canvas_says_yes_to_but_doesnt_make_is_not_done(quiz, monkeypatch, capsys):
+    fake, qp, entry = quiz
+    real = fake.http
+
+    def ignores_the_group(method, url, json=None, **kw):
+        if method == "PUT" and "/questions/" in url:
+            json = {"question": {k: v for k, v in json["question"].items() if k != "quiz_group_id"}}
+        return real(method, url, json=json, **kw)
+    monkeypatch.setattr(cs, "_http", ignores_the_group)
+    edit(qp, two_versions)
+    assert push(entry)[0] is False
+    assert "Canvas doesn't have A (fake)" in capsys.readouterr().out
+
+
+def test_when_canvas_cant_say_who_its_assigned_to_the_next_update_tries_again(monkeypatch, capsys):
+    sent = []
+
+    def request(method, url, **kw):
+        sent.append(method)
+        raise _quiz_rebuild.requests.ConnectionError("down")
+    monkeypatch.setattr(_quiz_rebuild._cr, "request", request)
+    entry: dict = {}
+    run = {"failed": []}
+    quiz = {"id": 21, "title": "Q (fake)", "assignment_id": 9, "published": True, "can_unpublish": True}
+    assert cs._for_students(quiz, "q", run, entry) is False
+    assert "PUT" not in sent and entry[cs._REBUILD_MARK] is True and run["failed"] == ["q"]
+    out = capsys.readouterr().out
+    assert "The next update tries again" in out and "student may have" not in out
