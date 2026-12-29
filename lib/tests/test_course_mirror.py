@@ -246,7 +246,7 @@ def test_push_mapped_assignment_puts_body_dates_and_points(course, monkeypatch, 
                      "due_at": "2026-01-02T00:00:00Z", "lock_at": None, "unlock_at": None})
     _write_index({fp: {"title": "HW", "type": "Assignment"}})
     _write_mirror({fp: {"target_canvas_id": 42}})
-    fake = FakeRequests()
+    fake = FakeRequests(gets={"/assignments/42": {"id": 42, "only_visible_to_overrides": False}})
 
     _push(monkeypatch, fake)
 
@@ -292,7 +292,7 @@ def test_push_quiz_sends_only_description_and_dates(course, monkeypatch):
     _write_item(fp, {"description": "d", "due_at": "D", "points_possible": 99})
     _write_index({fp: {"title": "Q", "type": "Quiz"}})
     _write_mirror({fp: {"target_canvas_id": 3}})
-    fake = FakeRequests()
+    fake = FakeRequests(gets={"/quizzes/3": {"id": 3, "assignment_id": None}})
 
     _push(monkeypatch, fake)
 
@@ -301,13 +301,34 @@ def test_push_quiz_sends_only_description_and_dates(course, monkeypatch):
                                        "lock_at": None, "unlock_at": None}}
 
 
+@pytest.mark.parametrize("kind, key, gets", [
+    ("Assignment", "assignments", {"/assignments/3": {"only_visible_to_overrides": True}}),
+    ("Quiz", "quizzes", {"/quizzes/3": {"assignment_id": 9, "only_visible_to_overrides": False},
+                         "/assignments/9": {"only_visible_to_overrides": True}})])
+def test_hidden_work_stays_hidden_and_isnt_sent_when_unreadable(course, monkeypatch, capsys, kind, key, gets):
+    fp = "course/w1/x.json"
+    _write_item(fp, {"description": "d", "due_at": "D"})
+    _write_index({fp: {"title": "X", "type": kind}})
+    _write_mirror({fp: {"target_canvas_id": 3}})
+    fake = FakeRequests(gets=gets)
+    _push(monkeypatch, fake)
+    (put,) = [c for c in fake.writes() if f"/{key}/" in c[1]]
+    assert next(iter(put[2]["json"].values()))["only_visible_to_overrides"] is True
+    capsys.readouterr()
+    fake = FakeRequests()  # every read answers 404
+    _push(monkeypatch, fake)
+    assert not [c for c in fake.writes() if f"/{key}/" in c[1]]
+    out = capsys.readouterr().out
+    assert "Nothing was sent to it" in out and "1 failed" in out
+
+
 def test_push_failed_put_is_counted_failed(course, monkeypatch, capsys):
     fp = "course/w1/hw.json"
     _write_item(fp, {"description": "x"})
     _write_index({fp: {"title": "HW", "type": "Assignment"}})
     _write_mirror({fp: {"target_canvas_id": 42}})
 
-    _push(monkeypatch, FakeRequests(put_status=500))
+    _push(monkeypatch, FakeRequests(gets={"/assignments/42": {"id": 42, "only_visible_to_overrides": False}}, put_status=500))
 
     assert "0 updated, 0 skipped, 1 failed" in capsys.readouterr().out
 

@@ -58,6 +58,7 @@ def test_published_absent_is_not_sent(monkeypatch, tmp_path):
 
 
 def test_pass_fail_is_sent_to_linked_assignment(monkeypatch, tmp_path):
+    monkeypatch.setattr(canvas_sync, "_get", lambda *a, **k: {"id": 17, "only_visible_to_overrides": False})
     ok, fake = _push(monkeypatch, tmp_path, {
         "title": "Q", "assignment_id": 17, "grading_type": "pass_fail",
     })

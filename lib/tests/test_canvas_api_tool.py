@@ -141,10 +141,34 @@ def test_insert_module_item_payload_and_item_id(canvas):
 
 def test_update_module_item_published_only_sent_when_given(canvas):
     T.update_module_item(7, 8, "Renamed")
-    assert canvas.calls[0]["json"] == {"module_item": {"title": "Renamed"}}
-    assert canvas.calls[0]["method"] == "PUT" and canvas.calls[0]["url"].endswith("/modules/7/items/8")
+    assert canvas.calls[-1]["json"] == {"module_item": {"title": "Renamed"}}
+    assert canvas.calls[-1]["method"] == "PUT" and canvas.calls[-1]["url"].endswith("/modules/7/items/8")
     T.update_module_item(7, 8, "Renamed", published=False)
-    assert canvas.calls[1]["json"] == {"module_item": {"title": "Renamed", "published": False}}
+    assert canvas.calls[-1]["json"] == {"module_item": {"title": "Renamed", "published": False}}
+
+
+def test_renaming_a_hidden_quizs_item_sets_the_limit_on_the_quiz_first(monkeypatch):
+    """L67: the rename saves the quiz, which assigned it to everyone."""
+    sent, readable = [], [True]
+
+    def request(method, endpoint, payload=None):
+        if method == "PUT":
+            sent.append((endpoint, payload))
+            return {"success": True}
+        if "/items/" in endpoint:
+            return {"type": "Quiz", "content_id": 3}
+        if "/quizzes/" in endpoint:
+            return {"assignment_id": 9, "only_visible_to_overrides": False}
+        return {"only_visible_to_overrides": True} if readable[0] else {"error": "no", "status_code": 500}
+    monkeypatch.setattr(T, "CANVAS_API_TOKEN", "t")
+    monkeypatch.setattr(T, "CANVAS_COURSE_ID", "42")
+    monkeypatch.setattr(T, "_canvas_request", request)
+    T.update_module_item(7, 8, "Renamed")
+    assert sent == [("/courses/42/quizzes/3", {"quiz": {"only_visible_to_overrides": True}}),
+                    ("/courses/42/modules/7/items/8", {"module_item": {"title": "Renamed"}})]
+    sent.clear()
+    readable[0] = False
+    assert "error" in T.update_module_item(7, 8, "Renamed") and sent == []
 
 
 # ---------------------------------------------------------------- reads

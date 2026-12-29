@@ -333,11 +333,13 @@ def send_through_folder(root: Path, fp: str, step: dict, allow_enrolled: bool) -
 
 # --- applying -------------------------------------------------------------------
 
-def _form(step: dict, a: dict) -> list[tuple[str, object]]:
+def _body(step: dict, a: dict) -> dict:
     if step["target"] == "assignment":
-        # The date trio goes together (L3): each date as it is, the new ones set.
-        return [(f"assignment[{k}]", step["set"].get(k, a.get(k)) or "") for k in LABEL]
-    return build_touch_payload({**step["override"], **step["set"]})
+        # The date trio goes together (L3): each date as it is, the new ones set. JSON,
+        # because Canvas keeps the Assign-to limit only when it's sent as a true (L65).
+        limit = {"only_visible_to_overrides": True} if a.get("only_visible_to_overrides") else {}
+        return {"json": {"assignment": {**{k: step["set"].get(k, a.get(k)) for k in LABEL}, **limit}}}
+    return {"data": build_touch_payload({**step["override"], **step["set"]})}
 
 
 def apply_step(api: str, headers: dict, a: dict, step: dict) -> str:
@@ -351,7 +353,7 @@ def apply_step(api: str, headers: dict, a: dict, step: dict) -> str:
     try:
         r = _cr.request(method, url, headers=headers, timeout=_TIMEOUT, safe_to_repeat=True,
                         client=requests,
-                        **({} if method == "DELETE" else {"data": _form(step, a)}))
+                        **({} if method == "DELETE" else _body(step, a)))
     except _cr.UnsureWrite:
         return "unsure"
     except requests.RequestException:

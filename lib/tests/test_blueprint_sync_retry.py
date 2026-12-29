@@ -330,3 +330,39 @@ def test_a_refused_change_starts_the_count_again(monkeypatch, tmp_path, capsys):
     pages = {u for m, u in calls if m == "PUT" and "/pages/" in u}
     assert len(pages) == 6 and "Update stopped" not in out
 
+
+
+@pytest.mark.parametrize("readable", [True, False])
+@pytest.mark.parametrize("kind, key", [("Assignment", "assignments"), ("Quiz", "quizzes")])
+def test_hidden_work_stays_hidden_in_the_blueprint(monkeypatch, tmp_path, capsys, kind, key, readable):
+    """L65, L67: a due date sent without the setting assigned the work to everyone."""
+    _course(monkeypatch, tmp_path, mapped=0)
+    fp = "course/mod-1/x.json"
+    (tmp_path / fp).write_text(json.dumps({"description": "d", "due_at": "2027-01-10T06:59:00Z"}))
+    (tmp_path / ".canvas" / "index.json").write_text(json.dumps({"files": {fp: {"type": kind, "title": "X"}}}))
+    (tmp_path / ".canvas" / "blueprint_index.json").write_text(json.dumps(
+        {"mappings": {fp: {"type": kind, "blueprint_canvas_id": 3}}}))
+    for folder, item in (("course", {"published": True}), ("blueprint_course", {"published": False, "module_item_id": 5})):
+        f = tmp_path / folder / "mod-1" / "_module.json"
+        f.write_text(json.dumps({**json.loads(f.read_text()), "items": [{"title": "X", "type": kind, **item}]}))
+    sent, published = [], []
+
+    def route(method, url, kwargs):
+        if method == "PUT" and "/items/5" in url:
+            published.append(kwargs.get("data"))
+        if method == "PUT" and url.endswith(f"/{key}/3"):
+            sent.append(kwargs["json"])
+        if method == "GET" and "/quizzes/3" in url:
+            return _Resp(200, {"assignment_id": 9, "only_visible_to_overrides": False})
+        if method == "GET" and "/assignments/" in url:
+            return _Resp(200, {"only_visible_to_overrides": True}) if readable else _Resp(404)
+        return _Resp(200, [] if method == "GET" else {})
+    _canvas(monkeypatch, route)
+    bs.cmd_push()
+    out = capsys.readouterr().out
+    if readable:
+        assert next(iter(sent[0].values()))["only_visible_to_overrides"] is True
+    else:
+        assert sent == [] and "Nothing was sent to it" in out and "1 not done" in out
+    # publishing a quiz's module item saves the quiz, so not one that couldn't be read (L67)
+    assert bool(published) is (readable or kind == "Assignment")
