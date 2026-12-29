@@ -25,12 +25,16 @@ def _iso(when):
 def _canvas(monkeypatch, listed):
     asked = []
 
-    def urlopen(req, timeout=None):
+    class Opener:
+        def open(self, req, timeout=None):
+            return urlopen(req)
+
+    def urlopen(req):
         asked.append(req)
         if isinstance(listed, Exception):
             raise listed
         return io.BytesIO(json.dumps(listed).encode())
-    monkeypatch.setattr(cst.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(cst.urllib.request, "build_opener", lambda *a: Opener())
     return asked
 
 
@@ -58,10 +62,12 @@ def saved(tmp_path, monkeypatch):
     config = tmp_path / "config"
     config.write_text(f"export CANVAS_API_TOKEN={TOKEN}\nexport CANVAS_BASE_URL=https://canvas.invalid\n")
     monkeypatch.setattr(cet, "GLOBAL_CONFIG", config)
+    monkeypatch.delenv("CANVAS_API_TOKEN", raising=False)
+    monkeypatch.chdir(tmp_path)
     return config
 
 
-@pytest.mark.parametrize("days, said", [(3, True), (6.9, True), (8, False), (60, False)])
+@pytest.mark.parametrize("days, said", [(3, True), (6.9, True), (8, False), (60, False), (-1, False)])
 def test_the_note_comes_in_the_last_week(saved, monkeypatch, days, said):
     when = datetime.now(timezone.utc) + timedelta(days=days)
     _canvas(monkeypatch, [{"visible_token": "fakeA...", "expires_at": _iso(when)}])
@@ -76,6 +82,33 @@ def test_no_saved_token_asks_canvas_nothing(saved, monkeypatch):
     saved.write_text("export CANVAS_API_TOKEN=\n")
     asked = _canvas(monkeypatch, [])
     assert cet.expiry_note() is None and asked == []
+
+
+def test_a_course_with_its_own_token_isnt_told_about_the_saved_one(saved, monkeypatch):
+    asked = _canvas(monkeypatch, [{"visible_token": "fakeA...", "expires_at": _iso(SOON)}])
+    Path(".env").write_text("CANVAS_API_TOKEN=another-fake-one\n")
+    assert cet.expiry_note() is None and asked == []
+    Path(".env").write_text("CANVAS_API_TOKEN=\n")
+    assert cet.expiry_note()
+
+
+def test_the_token_never_follows_a_redirect_elsewhere():
+    req = cst.urllib.request.Request("https://canvas.invalid/a", headers={"Authorization": "Bearer x"})
+    go = cst._SameHost().redirect_request
+    assert go(req, None, 302, "", {}, "https://elsewhere.invalid/a") is None
+    assert go(req, None, 302, "", {}, "https://canvas.invalid/b").full_url.endswith("/b")
+
+
+def test_the_console_is_made_ready_for_the_note(monkeypatch):
+    """The note has an arrow, which a Windows console can't print by itself (#123)."""
+    import _env_loader
+    ready = []
+    monkeypatch.setattr(_env_loader, "force_utf8_console", lambda: ready.append(1))
+    monkeypatch.setattr(ur, "question", lambda **k: None)
+    monkeypatch.setattr(ur, "codex_trust_note", lambda p: None)
+    monkeypatch.setattr(cet, "expiry_note", lambda: None)
+    ur.main(["--session-start"])
+    assert ready
 
 
 def test_the_session_start_says_it_and_check_doesnt(monkeypatch, capsys):

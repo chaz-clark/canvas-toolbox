@@ -13,7 +13,7 @@ counted, not listed. The full record is CHANGELOG.md.
 -->
 
 ## 3.2.6
-- Your assistant tells you when your Canvas token is about to expire, up to a week ahead, and can open the window to replace it right then.
+- Your assistant tells you when your Canvas token is about to expire, up to a week ahead, and can open the token popup to replace it right then.
 
 ## 3.2.5
 - Make a new question bank for Classic Quizzes from the course folder, and have a quiz draw from it. Ask your assistant for "a question bank with these questions, and a quiz that picks two of them for each student".

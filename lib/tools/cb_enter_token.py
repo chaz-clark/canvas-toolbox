@@ -147,11 +147,15 @@ def expiry_note() -> str | None:
     None otherwise, and when Canvas can't say; it never holds a session up for long."""
     values = _values(GLOBAL_CONFIG)
     token, base = values.get("CANVAS_API_TOKEN"), values.get("CANVAS_BASE_URL")
-    when = token_expiry(token, base, timeout=5) if token and base else None
-    if when is None or when - datetime.now(timezone.utc) > timedelta(days=WARN_DAYS):
+    # A course can have a token of its own, which the popup wouldn't replace.
+    own = os.environ.get("CANVAS_API_TOKEN") or _values(Path(".env")).get("CANVAS_API_TOKEN")
+    if not token or not base or (own and own != token):
+        return None
+    when = token_expiry(token, base, timeout=5)
+    if when is None or not timedelta(0) < when - datetime.now(timezone.utc) <= timedelta(days=WARN_DAYS):
         return None
     return (f"The saved Canvas token expires on {_day(when)}. Ask the instructor: \"Your Canvas token "
-            f"expires on {_day(when)}. Want to replace it now?\" On a yes, tell them a window is opening "
+            f"expires on {_day(when)}. Want to replace it now?\" On a yes, tell them a popup is opening "
             "for the new token (Canvas: Account → Settings → New Access Token), then run "
             f"cb_enter_token.py --popup --base-url {base} in the background. On a no, go on: it's "
             "asked again next session.")

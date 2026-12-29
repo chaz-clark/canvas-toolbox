@@ -285,6 +285,8 @@ def main(argv: list[str] | None = None) -> int:
     if argv == ["--hook"]:
         return run_hook()
     from __toolbox_version__ import __version__
+    from _env_loader import force_utf8_console
+    force_utf8_console()
     ap = argparse.ArgumentParser(description="Remind the instructor to update Canvas when "
                                              "course changes are waiting.", allow_abbrev=False)
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")

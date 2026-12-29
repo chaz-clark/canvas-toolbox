@@ -35,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -75,6 +76,15 @@ def verify_token(token: str, base_url: str) -> bool:
         return False
 
 
+class _SameHost(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect to another address: urllib would send the token along."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def token_expiry(token: str, base_url: str, timeout: float = 15) -> datetime | None:
     """When Canvas stops taking this token, from the user's own list of tokens (read-only).
     None when it never expires, or Canvas can't say. Canvas shows only each token's first
@@ -86,7 +96,7 @@ def token_expiry(token: str, base_url: str, timeout: float = 15) -> datetime | N
     try:
         req = urllib.request.Request(base + "/api/v1/users/self/user_generated_tokens?per_page=100",
                                      headers={"Authorization": f"Bearer {token}"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.build_opener(_SameHost).open(req, timeout=timeout) as resp:
             listed = json.load(resp)
         mine = []
         for t in listed:
