@@ -12,6 +12,9 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.7
+- New Quizzes nobody edited no longer show as waiting for Canvas in a course last refreshed before late September 2026.
+
 ## 3.2.6
 - Your assistant tells you when your Canvas token is about to expire, up to a week ahead, and can open the token popup to replace it right then.
 
