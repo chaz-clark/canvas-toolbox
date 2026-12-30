@@ -12,6 +12,13 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.11
+
+- **Updating the Blueprint now really publishes and unpublishes its modules.** Until now it said OK
+  but changed nothing. So your next Blueprint update can publish or unpublish a module to match
+  the Master: check that each module in the Master is as you want it first. What's in a module isn't
+  published along with it. The same goes for updating a second Canvas course.
+
 ## 3.2.10
 
 - **You can unpublish work assigned to no one in the Blueprint, in one go, and publish it again

@@ -20,6 +20,7 @@ Env vars required:
 import argparse
 import _assign_to_limit
 import _folders  # #826: the course folder's folders, old names or new
+import _module_state
 from _typed_answer import typed_answer
 import json
 import os
@@ -29,6 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
+from requests import RequestException
 
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
@@ -575,15 +577,25 @@ def cmd_push():
             print(f"    WARNING: '{master_title}' has {len(master_items)} item(s) but none can be sent "
                   f"through the API (all NewQuiz/ExternalTool) — module will be empty in target course")
 
-        state = "active" if master_mod.get("published", True) else "unpublished"
-        r = requests.put(
-            f"{BASE}/api/v1/courses/{target}/modules/{tgt_mod_id}",
-            headers={k: v for k, v in _h().items() if k != "Content-Type"},
-            data={"module[workflow_state]": state},
-            timeout=20,
-        )
-        ok = r.status_code < 400
-        print(f"    {master_title}: published={master_mod.get('published', True)} → {'OK' if ok else 'FAILED'}")
+        publish = bool(master_mod.get("published", True))
+        wanted = "published" if publish else "unpublished"
+        if tgt_mod.get("published") is publish:
+            print(f"    {master_title}: already {wanted}")
+        else:
+            try:
+                r = requests.put(
+                    f"{BASE}/api/v1/courses/{target}/modules/{tgt_mod_id}",
+                    headers={k: v for k, v in _h().items() if k != "Content-Type"},
+                    data=_module_state.form(publish),
+                    timeout=20,
+                )
+                why = (f"HTTP {r.status_code}" if r.status_code >= 400 else
+                       _module_state.problem(_get(f"/courses/{target}/modules/{tgt_mod_id}"), publish))
+            except RequestException:
+                why = _module_state.UNSURE
+            print(f"    {master_title}: {wanted} → "
+                  f"{('Unsure: ' if why == _module_state.UNSURE else 'Not done: ') + why if why else 'Done'}")
+            failed += bool(why)
 
         if "sprint" in master_slug or "project" in master_slug:
             sprint_target_mod_ids.append(tgt_mod_id)

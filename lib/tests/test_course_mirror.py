@@ -12,6 +12,7 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
 import pytest
+import requests
 
 import course_mirror as cm
 
@@ -455,10 +456,36 @@ def test_push_module_structure_publish_state_items_and_sprint_prereqs(course, mo
     form = [(c[1].removeprefix(f"{BASE}/api/v1/courses/{TARGET}"), c[2]["data"])
             for c in fake.writes() if "data" in c[2]]
     assert form == [
-        ("/modules/10", {"module[workflow_state]": "unpublished"}),
+        ("/modules/10", {"module[published]": "false", "module[skip_content_tags]": "true"}),
         ("/modules/10/items/100", {"module_item[published]": "true", "module_item[position]": 2}),
-        ("/modules/20", {"module[workflow_state]": "active"}),
+        ("/modules/20", {"module[published]": "true", "module[skip_content_tags]": "true"}),
         ("/modules/20", {"module[prerequisite_module_ids][]": 10}),
     ]
     # form-encoded writes must not claim a JSON content type
     assert all("Content-Type" not in c[2]["headers"] for c in fake.writes() if "data" in c[2])
+
+
+@pytest.mark.parametrize("after, said, failed", [
+    ({"published": False}, "unpublished → Done", 0),
+    ({"published": True}, "Not done: Canvas answered OK, but didn't change it", 1),
+    (None, "Unsure: it couldn't be read back", 1),
+    (requests.ConnectionError("down"), "Unsure: it couldn't be read back", 1),
+])
+def test_a_modules_published_state_is_read_back(course, monkeypatch, capsys, after, said, failed):
+    """#1128: Canvas ignored the setting this used to send, and it said OK."""
+    _write_item("course/a/_module.json", {"title": "Week 1", "published": False, "items": []})
+    _write_index({"x": {"type": "NewQuiz"}})
+    _write_mirror({"x": {}})
+    fake = FakeRequests(gets={"/modules": [{"id": 10, "name": "Week 1", "published": True, "items": []}],
+                              "/modules/10": after if isinstance(after, dict) else Resp(500, None)})
+    if isinstance(after, Exception):
+        get = fake.get
+
+        def drops(url, **kw):
+            if url.endswith("/modules/10"):
+                raise after
+            return get(url, **kw)
+        fake.get = drops
+    _push(monkeypatch, fake)
+    out = capsys.readouterr().out
+    assert said in out and f"{failed} failed" in out

@@ -76,13 +76,13 @@ Each lesson follows the same structure: **what Canvas does** (the behavior), **w
 
 ### L2 — Module published state is form-encoded too
 
-**What Canvas does:** Same JSON-vs-form-encoded silent-no-op as L1, for `module[workflow_state]`.
+**What Canvas does:** a module is published with `module[published]`, and its items go with it. `PUT /courses/:id/modules/:id` reads only that field. It ignores `module[workflow_state]` and still answers 200. A module's JSON has `published`, never a `workflow_state`. Publishing or unpublishing a module does the same to everything in it, unless `module[skip_content_tags]` is true.
 
-**Why it matters:** Modules appear published in API responses (the JSON state is reflected) but Canvas's gating logic uses a different code path that respects only the form-encoded write.
+**Why it matters:** this lesson taught `module[workflow_state]` until 3.2.11. A Blueprint update printed OK for each module and changed none, and the Blueprint copy recorded every module as published. Sending `published` alone would have published reserve quizzes.
 
-**How the toolkit handles it:** `data={"module[workflow_state]": "active"|"unpublished"}`.
+**How the toolkit handles it:** `_module_state.py` builds the change with the skip, and checks the module read back. `blueprint_sync.py` and `course_mirror.py` use it.
 
-**Provenance:** `module_settings_sync.py`, `blueprint_sync.py`. Same pattern as L1.
+**Provenance:** local Canvas, 2026-12-30; `context_modules_api_controller.rb` (`update`). Issue #1128.
 
 ### L3 — Semester due-date updates fail without `lock_at: null` and `unlock_at: null`
 
