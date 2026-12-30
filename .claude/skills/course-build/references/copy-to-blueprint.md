@@ -17,7 +17,8 @@ changes the text, settings and dates of items the Blueprint has, never a quiz's 
      (`--second-copy "<title>"` only when they ask for a second one), New Quizzes, text headers,
      links and files in a module
    - what's in the Blueprint but no longer in the Master, and modules with another title. Those
-     stay; to take an item out of a module, `module_item_move.py --course-id <Blueprint>`
+     stay; to take an item out of a module, `module_item_move.py --course-id <Blueprint>`; to
+     give a module the Master's title, `--rename-module "<the Master's title>"`, by itself
 4. **Run the line it prints,** with `--apply --plan <code>`. If a course changed since, it stops:
    show them the new preview.
 5. **Report each item** it reads back: done, or what isn't right.

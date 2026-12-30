@@ -1761,6 +1761,10 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
     if name == "blueprint_section_hide.py":
         return ("Assign the items in the preview to no one, in the Course Sections it names.",
                 "Students there stop seeing them within about 5 minutes. Assign-to cards stay as they are.")
+    if name == "blueprint_copy.py" and given("--rename-module"):
+        return ("Rename the modules in the preview in the Blueprint course, to the titles they have in the Master.",
+                "Students in the Course Sections see the new titles only after the Course Sections are "
+                "updated from the Blueprint.")
     if name == "blueprint_copy.py":
         return ("Copy the items in the preview from the Master course to the Blueprint course. It replaces the "
                 "Blueprint's versions, and deletes the quiz questions the preview names.",

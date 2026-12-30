@@ -65,3 +65,13 @@ def test_a_module_without_the_field_is_never_taken_as_right():
 def test_with_two_modules_of_that_title_neither_is_changed(update):
     sent, out = update(False, {"id": 5, "name": "W1", "published": True}, others=[{"id": 6, "name": "W1", "published": True}])
     assert sent == [] and "W1: the Blueprint has 2 modules with this title" in out and "1 not done" in out
+
+
+def test_a_renamed_modules_old_folder_never_catches_another_module(update, monkeypatch):
+    """#1127: after a rename and a refresh, the Blueprint copy holds the module under both titles.
+    The Master's new "W1" isn't it."""
+    monkeypatch.setattr(bs, "_copied_modules", lambda: {})
+    (bs.BLUEPRINT_DIR / "w1-start").mkdir()
+    bs._save_json(bs.BLUEPRINT_DIR / "w1-start" / "_module.json", {"title": "W1: Start", "canvas_id": 5, "items": []})
+    sent, out = update(False, {"id": 5, "name": "W1: Start", "published": True})
+    assert sent == [] and "SKIP module (it isn't in the Blueprint" in out

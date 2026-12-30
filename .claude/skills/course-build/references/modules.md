@@ -23,11 +23,13 @@
   name the module by its new title in the same update, and a chain of renames (Week 2
   to Week 3, Week 1 to Week 2) goes through one update and one refresh.
   A rename in the Master doesn't reach the Blueprint: updating the Blueprint from the
-  Master finds each module by title and skips one it can't find. No tool renames the
-  Blueprint's module yet (the Blueprint copy is `blueprint_sync`'s, which doesn't send
-  titles), so rename it in Canvas, or offer to request that as an enhancement. Then
-  refresh the Blueprint copy (`blueprint_sync.py --pull`) before updating the
-  Blueprint from the Master (`blueprint_sync.py --update`).
+  Master finds each module by title and skips one it can't find, saying whether it has
+  another title there or isn't there. To give the Blueprint's module the Master's title:
+  `blueprint_copy.py --rename-module "<the Master's title>"` (repeatable) previews it;
+  show the instructor, and after their yes run the line it prints. Only the title changes.
+  For a chain, name first the one whose new title is free. Then refresh the Blueprint copy
+  (`blueprint_sync.py --pull`) before updating the Blueprint from the Master
+  (`blueprint_sync.py --update`).
 
 - `module_settings_sync`'s `--yes` skips only its typed confirmation; the course check
   still runs (2.7.2). In the course folder for its course, `--apply` writes the plan

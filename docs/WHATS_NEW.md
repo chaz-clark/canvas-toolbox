@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.19
+
+- **Rename a module in the Blueprint to match the Master.** After you rename a module in the Master, ask to "give the Blueprint's module its new title". You see the old and new titles first, and nothing else in the module changes. Until then a Blueprint update skips that module, and now it tells you why.
+
 ## 3.2.18
 
 - **An update from your course folder finishes even when one file has a problem.** An assignment that opens an external tool could stop the whole update; now its dates update like any other. If something goes wrong with one file, it's listed as Not done (or Unsure, if part of it was sent) and the rest still go.

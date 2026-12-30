@@ -15,6 +15,9 @@ Then it does what Canvas's copy leaves out, and reads everything back:
 - cleared dates, publishing (not an item unpublished and assigned to no one there), the assignment group, and the place in its module
 - questions and groups taken out of a quiz in the Master are deleted from the Blueprint's
 
+--rename-module "<the Master's title>" (repeatable) does one other thing: it gives the
+Blueprint's copy of that module the title it has in the Master now, and nothing else (#1127).
+
 The Blueprint must hold an earlier copy of this Master. An item with the same title that no
 copy brought is left alone, unless --second-copy names it. New Quizzes, text headers, links
 and files in a module are named, not copied.
@@ -362,7 +365,8 @@ class Plan:
         names = {(x.get("name") or "").strip() for x in pair.m.modules}
         section("Modules in the Blueprint but not in the Master (left as they are):",
                 [x.get("name") for x in pair.b.modules if x["id"] not in theirs and (x.get("name") or "").strip() not in names])
-        section("Modules with another title in the Blueprint (left as they are):",
+        section("Modules with another title in the Blueprint (left as they are; --rename-module \"<the Master's title>\" "
+                "gives one the Master's):",
                 [f"{x.get('name')!r} is {there.get('name')!r} in the Blueprint" for x in pair.m.modules
                  if (there := pair.module(x)) and (there.get("name") or "").strip() != (x.get("name") or "").strip()])
 
@@ -593,6 +597,93 @@ def report(pair: Pair, plan: Plan, problems: dict, front: set) -> int:
     return 1 if bad else 0
 
 
+# --- Renaming a module ----------------------------------------------------------------
+
+def _module_state(blueprint: str, module: dict) -> dict:
+    """Everything about a module but its title, with its items in order."""
+    items = _read(f"/courses/{blueprint}/modules/{module['id']}/items")
+    kept = ("position", "published", "unlock_at", "require_sequential_progress", "prerequisite_module_ids")
+    return {**{k: module.get(k) for k in kept},
+            "items": [(i.get("id"), i.get("title"), i.get("published"), i.get("completion_requirement")) for i in items]}
+
+
+def _renames(master: str, blueprint: str, titles: list) -> tuple[list, list]:
+    """([(the Blueprint's module, its new title)], [titles it already has]), in the order asked."""
+    from blueprint_sync import _slug  # an update from the Master finds a module by this
+    ids = _ids(blueprint, _earlier_copy(master, blueprint)).get("modules", {})
+    mine, theirs = _read(f"/courses/{master}/modules"), _read(f"/courses/{blueprint}/modules")
+    names = {m["id"]: str(m.get("name") or "").strip() for m in theirs}
+    out, same = [], []
+    for title in dict.fromkeys(t.strip() for t in titles):
+        found = [m for m in mine if str(m.get("name") or "").strip() == title]
+        if len(found) != 1:
+            raise Stop(f"the Master has {len(found) or 'no'} module{'s' if found else ''} titled {title!r}")
+        there = next((m for m in theirs if str(m["id"]) == ids.get(str(found[0]["id"]))), None)
+        if there is None:
+            raise Stop(f"the Blueprint has no module that's a copy of the Master's {title!r}. If it isn't there at "
+                       "all, --module adds it with its items")
+        if names[there["id"]] == title:
+            same.append(title)
+            continue
+        if any(i != there["id"] and _slug(n) == _slug(title) for i, n in names.items()):
+            raise Stop(f"the Blueprint already has another module titled {title!r}, so two would have that title. "
+                       "Rename that one first")
+        names[there["id"]] = title
+        out.append((there, title))
+    return out, same
+
+
+def rename_modules(master: str, blueprint: str, titles: list, code: str | None) -> int:
+    """Preview the renames, or do exactly the previewed ones (`code`) and read each back."""
+    try:
+        todo, same = _renames(master, blueprint, titles)
+        before = {m["id"]: _module_state(blueprint, m) for m, _ in todo}
+    except (Stop, CantRead) as exc:
+        print(f"⛔ Not tried: {exc}. Nothing was renamed.", file=sys.stderr)
+        return 2
+    print(f"In the Blueprint (course {blueprint}): {len(todo)} module(s) to rename to the Master's title. Only the "
+          "title changes.")
+    for there, title in todo:
+        print(f"  ~ {there.get('name')!r} becomes {title!r}")
+    for title in same:
+        print(f"  = {title!r} has the Master's title already")
+    if not todo:
+        return 0
+    parts = [master, blueprint, *(repr((m["id"], m.get("name"), title)) for m, title in todo)]
+    now = hashlib.sha256("\n".join(parts).encode()).hexdigest()[:8]
+    if code is None:
+        print(f"\nPreview only. To rename exactly these, run it again with --apply --plan {now}")
+        return 0
+    if code != now:
+        print("⛔ Not tried: this isn't what was previewed, because a course or the choice changed since. Nothing was "
+              "renamed. Show the instructor this new list, and ask again.", file=sys.stderr)
+        return 2
+    print("\nRead back from the Blueprint:")
+    for n, (there, title) in enumerate(todo):
+        sent = _send("PUT", f"/courses/{blueprint}/modules/{there['id']}", {"module": {"name": title}})
+        try:
+            back = _read(f"/courses/{blueprint}/modules/{there['id']}")
+            after = _module_state(blueprint, back)
+        except CantRead as exc:
+            result = f"Unsure: {title}: it couldn't be read back ({exc}). Check it in Canvas"
+        else:
+            changed = [k.replace("_", " ") for k in after if after[k] != before[there["id"]][k]]
+            if str(back.get("name") or "").strip() != title:
+                result = f"Not done: {title}: it's still {back.get('name')!r} ({sent.get('error', 'Canvas answered OK')})"
+            elif changed:
+                result = f"Not done: {title}: renamed, but this changed too: {', '.join(changed)}. Check it in Canvas"
+            else:
+                print(f"  Done: {title}")
+                continue
+        print(f"  {result}.")
+        for _, other in todo[n + 1:]:
+            print(f"  Not tried: {other}.")
+        return 1
+    print("\nRefresh the Blueprint copy next (blueprint_sync.py --pull). Then updating the Blueprint from the Master "
+          "finds these modules. The Course Sections get the new titles when the instructor updates them in Canvas.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -604,12 +695,17 @@ def main(argv: list[str] | None = None) -> int:
                     help="everything missing from the Blueprint or different there")
     ap.add_argument("--second-copy", action="append", default=[], metavar="TITLE",
                     help="copy this item though the Blueprint has its own with that title, on the instructor's say-so")
+    ap.add_argument("--rename-module", action="append", default=[], metavar="TITLE",
+                    help="give the Blueprint's copy of this Master module the Master's title (repeatable; copies nothing)")
     add_write_flag(ap, "--apply", action="store_true", help="copy what the preview showed, and read it back")
     ap.add_argument("--plan", default="", help="with --apply: the code the preview printed")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="change a course with students, on the instructor's explicit say-so")
     args = ap.parse_args(argv)
-    if not (args.title or args.module or args.all_changed):
+    copying = args.title or args.module or args.all_changed
+    if args.rename_module and (copying or args.second_copy):
+        ap.error("--rename-module goes by itself: rename first, then copy")
+    if not (copying or args.rename_module):
         ap.error("choose items with --title, --module or --all-changed")
     if args.apply and not args.plan:
         ap.error("--apply needs --plan with the code the preview printed")
@@ -622,6 +718,8 @@ def main(argv: list[str] | None = None) -> int:
     guard.enforce(base_url=BASE_URL, headers=head, course_id=master, mode="read", label="Master")
     guard.enforce(base_url=BASE_URL, headers=head, course_id=blueprint, mode="write" if args.apply else "read",
                   allow_override=args.allow_enrolled, label="Blueprint")
+    if args.rename_module:
+        return rename_modules(master, blueprint, args.rename_module, args.plan if args.apply else None)
     try:
         ids = _ids(blueprint, _earlier_copy(master, blueprint))
         print("Reading both courses...")
