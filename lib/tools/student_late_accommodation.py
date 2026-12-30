@@ -116,6 +116,7 @@ import requests
 
 import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from canvas_course_guard import enforce as _course_guard  # set for an intervention (#475)
+from _student_here import not_here
 
 try:
     from dotenv import load_dotenv
@@ -778,6 +779,8 @@ def main() -> int:
               f"changed. ({type(exc).__name__})", file=sys.stderr)
         return 1
 
+    if not args.apply and (missing := not_here(base_url, course_id, uid, token)):
+        print(f"⚠️  {missing}")  # before the instructor approves it (#1098)
     mode = "REMOVE" if args.remove else "ADD"
     apply_ = "APPLY" if args.apply else "DRY-RUN"
     print(f"student user_id={uid} | scope: {scope_label} "

@@ -17,7 +17,7 @@ EXPECTED = {
     "grader_push.py": 3,           # roster comment-only, --test-user, main run
     "grader_push_comments.py": 1,
     "grader_standing.py": 1,
-    "grader_correct.py": 1,
+    "grader_correct.py": 2,        # main run, switching back to one grade per group
     "grader_letter_comments.py": 1,
 }
 

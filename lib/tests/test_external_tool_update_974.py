@@ -17,6 +17,7 @@ TOOL, ESSAY = "canvas-copy/m/a-tool.json", "canvas-copy/m/b-essay.json"
 @pytest.fixture
 def course(tmp_path, monkeypatch):
     """A changed external-tool assignment, recorded as a refresh records it, before a changed essay."""
+    monkeypatch.setattr(cs, "_UNSURE", [])  # what an earlier test left
     monkeypatch.chdir(tmp_path)
     Path("canvas-copy/m").mkdir(parents=True)
     index: dict = {"files": {}}

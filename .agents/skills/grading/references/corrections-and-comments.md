@@ -14,6 +14,22 @@ stack), every write is logged to `grading/.grade_corrections.md` (old + new valu
 grades are re-read from Canvas and verified. Test Student / inactive enrollments are refused
 (sandbox validation only: `--test-user <id>` allows exactly the course's real Test Student).
 
+**When each group shares one grade (#953),** Canvas gives a correction for one member to the
+whole group. The preview names the members it would reach and stops. Ask the instructor which
+they want, then preview that one:
+
+- **The whole group gets the grade:** `--whole-group`. The preview lists every member by user
+  ID; one yes covers them. A comment goes only to the student in the file.
+- **Just this student:** `--grade-individually`. It first switches the assignment to grading
+  each student individually. Say plainly that this applies to **every** group on the
+  assignment, not only theirs. Then it corrects only the students in the file, and says if any
+  other grade changed.
+
+If a correction fails after the switch, say that the assignment now grades individually and
+offer to switch it back: `--back-to-group-grade` (preview, then `--update`; no `--csv`). Grades
+already given stay as they are both ways (L75). Before grading that assignment again from the
+grading folder, bring its submissions in again.
+
 ## Comments
 
 - **Add or FIX comments after grading → `--comments-only`.** To attach feedback to

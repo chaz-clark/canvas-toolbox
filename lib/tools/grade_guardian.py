@@ -1426,6 +1426,20 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
         return (f"Confirm you've read the comments for {a} in {c}. Nothing is sent yet; "
                 "sending them is a separate step.\n"
                 "Allow confirms you've read them; Deny if you haven't.")
+    if kind == "correct" and re.search(r"--back-to-group-grade(?![\w-])", cmd):
+        return (f"Switch {a} in {c} back to one grade per group, for every group on it. Grades "
+                "already given stay as they are.\n"
+                "Allow switches it; Deny changes nothing.")
+    if kind == "correct" and re.search(r"--grade-individually(?![\w-])", cmd):
+        return (f"Switch {a} in {c} to grading each student individually, for every group on it, "
+                "then change the grades of only the students you gave. Students whose grades are "
+                "already posted see the change right away.\n"
+                "Allow does both; Deny changes nothing.")
+    if kind == "correct" and re.search(r"--whole-group(?![\w-])", cmd):
+        return (f"Change grades on {a} in {c} to the values you gave, up or down, for every member "
+                "of those students' groups. Students whose grades are already posted see the change "
+                "right away.\n"
+                "Allow changes them; Deny changes nothing.")
     if kind == "correct":
         return (f"Change grades on {a} in {c} to the values you gave, up or down. Students "
                 "whose grades are already posted see the change right away.\n"

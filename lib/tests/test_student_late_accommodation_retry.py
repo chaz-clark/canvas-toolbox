@@ -69,6 +69,8 @@ class _Course:
                 return _Resp(500, {})
             page = (kwargs.get("params") or {}).get("page", 1)
             return _Resp(200, list(self.assignments.values()) if page == 1 else [])
+        if path == "/courses/1/enrollments":
+            return _Resp(200, [{"enrollment_state": "active"}])
         if path.startswith("/courses/1/modules"):
             return _Resp(200, [])
         m = re.fullmatch(r"/courses/1/assignments/(\d+)", path)
