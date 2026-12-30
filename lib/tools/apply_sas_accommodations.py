@@ -61,6 +61,8 @@ from __future__ import annotations
 
 import argparse
 from _write_flag import add_write_flag  # #585: flags that change Canvas
+from _student_here import not_here
+from student_late_accommodation import resolve_user_id_from_master
 
 try:
     from _env_loader import force_utf8_console
@@ -96,6 +98,7 @@ except ImportError:
 
 
 _DEFAULT_HANDOFF = Path("grading/.sas_accommodations.yml")
+_DEFAULT_MASTER = Path("grading/.deid_master.csv")
 _DEFAULT_AUDIT_LOG = Path("grading/.sas_accommodations_applied.log")
 # Longest one tool may run before it's stopped (#506): long enough for --all on a
 # large course, short enough that a hang can't sit unnoticed.
@@ -282,6 +285,31 @@ def plan_entries(entries: list[dict], apply: bool = False) -> list[DispatchPlan]
     return out
 
 
+def not_in_course(codes: list[str], master: Path = _DEFAULT_MASTER) -> list[str]:
+    """A line for each student the preview would change who isn't in this course, or who
+    couldn't be checked. By code, never a name."""
+    base = os.environ.get("CANVAS_BASE_URL", "").rstrip("/")
+    base = base if not base or base.startswith("http") else "https://" + base
+    course, token = os.environ.get("CANVAS_COURSE_ID", ""), os.environ.get("CANVAS_API_TOKEN", "")
+    if not codes:
+        return []
+    if not (base and course and token):
+        return ["Couldn't check whether these students are in the course: the Canvas address, "
+                "course or token isn't set up in this folder."]
+    out = []
+    for n, code in enumerate(codes):
+        try:
+            why = not_here(base, course, resolve_user_id_from_master(master, code), token)
+        except (OSError, KeyError, ValueError):
+            why = "They aren't in the course's de-id list, so I couldn't check they're in the course."
+        if why:
+            out.append(f"{code}: {why}")
+        if why.startswith("Couldn't check") and n + 1 < len(codes):  # don't wait out every student
+            out.append(f"{len(codes) - n - 1} more student(s) not checked.")
+            break
+    return out
+
+
 def render_audit_line(plan: DispatchPlan, status: str,
                       timestamp: str) -> str:
     """One line for the applied-audit log. Single-line CSV-ish format
@@ -323,6 +351,10 @@ def main() -> int:
     plans = plan_entries(entries, args.apply)
     apply_ = "APPLY" if args.apply else "DRY-RUN"
     print(f"Loaded {len(plans)} planned action(s) from {args.file} | {apply_}\n")
+
+    if not args.apply:  # before the instructor approves it (#1098)
+        for line in not_in_course(sorted({p.deid_code for p in plans if p.tier == "canvas"})):
+            print(f"⚠️  {line}\n")
 
     # Print plans grouped by tier so the operator sees the checklist
     # they need to handle manually for proctoring + policy tiers.

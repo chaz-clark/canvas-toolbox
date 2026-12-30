@@ -33,6 +33,7 @@ class _Run:
         self.about: dict[str, Any] = {}
         self.changes: dict[str, dict[str, Any]] = {}
         self.notices: list[str] = []
+        self.left_out: list[tuple[str, str]] = []
         self.refused: str | None = None
         self.ready = False       # a preview that got to its end
         self.applying = False    # past every check: from here each change has a result
@@ -70,6 +71,8 @@ class _Run:
         if kind == "change_refused":
             out["reason"] = self.reason(self.refused or "stopped_before_sending")
         out["changes"] = rows
+        if self.left_out:
+            out["left_out"] = [{"id": i, "reason": self.reason(c)} for i, c in self.left_out]
         out["notices"] = [self.reason(n) for n in self.notices]
         return out
 
@@ -150,6 +153,12 @@ def change(ident: str, action: str, *, before: str | None = None, expected: str 
         _run.changes[ident] = {"id": ident, "action": action, "before": before, "expected": expected,
                                "reason": reason, "result": None, "so_far": None, "warnings": []}
     return ident
+
+
+def left_out(ident: str, code: str) -> None:
+    """A row or student this run won't send, whether or not it's one of the changes (#1099)."""
+    if _run:
+        _run.left_out.append((ident, code))
 
 
 def planned(ident: str) -> bool:

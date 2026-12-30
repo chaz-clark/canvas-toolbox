@@ -176,6 +176,8 @@ except ImportError:
 
 # --json: what a program is told, beyond the reasons every tool shares (#1057).
 _REASONS = {
+    "group_member": "The group shares one grade: this student gets it from the member the group was graded on.",
+    "no_row": "They submitted and have no grade in Canvas, but aren't in the review sheet.",
     "already_sent": "This was sent in an earlier run, so nothing was sent now.",
     "already_graded": "Canvas already has a grade for this submission, so it was left alone.",
     "no_match": "No current student's submission in Canvas matches this row.",
@@ -1011,6 +1013,35 @@ def truncate_comment_preview(text: str | None, limit: int = 240) -> str:
     return snippet
 
 
+def submitted_without_a_row(subs: list[dict], rows: list[dict], mirrors: list[dict],
+                            group_context: dict | None) -> list[int]:
+    """User IDs of students who submitted, have no grade in Canvas, and aren't in the review
+    sheet (#1099). In a group that shares one grade, a row for any member covers them all."""
+    have = {resolve_user_id(r.get("submission_file", ""), subs) for r in [*rows, *mirrors]}
+    if group_context and not group_context.get("grade_group_students_individually"):
+        for uid, ctx in (group_context.get("user_to_group") or {}).items():
+            members = ctx.get("member_user_ids") or []
+            if have & set(members):
+                have.add(int(uid))
+    return sorted(int(s["user_id"]) for s in subs
+                  if s.get("user_id") is not None and int(s["user_id"]) not in have
+                  and s.get("submitted_at") and s.get("workflow_state") != "graded"
+                  and s.get("grade") in (None, "") and s.get("score") is None)
+
+
+def print_left_out(left_out: list[tuple[str, str]]) -> None:
+    """Every row this run won't send, by code or user ID, under a plain reason (#1099)."""
+    if not left_out:
+        return
+    print(f"\nLeft out: {len(left_out)}")
+    by_reason: dict[str, list[str]] = {}
+    for ident, code in left_out:
+        by_reason.setdefault(code, []).append(ident)
+        _out.left_out(ident, code)
+    for code, ids in by_reason.items():
+        print(f"  - {len(ids)}: {_REASONS[code]} {', '.join(ids)}")
+
+
 def is_group_mirror_row(row: dict) -> bool:
     """Issue #100: a .review.csv row is a 'group mirror' if its
     `group_mirror_of` column is non-empty — it's not the representative
@@ -1117,6 +1148,7 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
                 {
                     "user_id": s["user_id"],
                     "id": s["id"],
+                    "excused": s.get("excused"),
                     "grade": s.get("grade"),
                     "score": s.get("score"),
                     "entered_score": s.get("entered_score"),  # before any late deduction
@@ -2577,6 +2609,7 @@ def _main() -> int:
     is_shared_group_mode = bool(
         group_context and not group_context.get("grade_group_students_individually")
     )
+    dropped_mirror_rows: list[dict] = []
     if is_shared_group_mode:
         rows, dropped_mirror_rows = filter_group_mirror_rows(rows, group_context)
         if dropped_mirror_rows:
@@ -2982,6 +3015,7 @@ def _main() -> int:
     pushable = [p for p in plan if p[4]]
     extra2 = (f" ({_skip_n} already done, skipped)" if _skip_n else "")
     print(f"\n{len(pushable)}/{len(plan)} ready to send to Canvas{extra2}.")
+    not_sent: list[tuple[str, str]] = [(r.get("key", ""), "group_member") for r in dropped_mirror_rows]
     for key, uid, grade, comment, ok in plan:  # --json: every row, by code
         comment_only = args.comments_only or key in hold_by_key
         in_canvas = (existing_by_uid.get(int(uid)) or {}) if uid else {}
@@ -2991,6 +3025,8 @@ def _main() -> int:
             "student_replied" if key in student_replied_latest else "no_match" if not uid
             else "no_comment" if not comment else "no_grade")
         now_grade = in_canvas.get("grade")
+        if code or problem:
+            not_sent.append((key, cast(str, code or problem)))
         _out.change(
             key, "comment" if comment_only else "grade and comment" if comment else "grade",
             before=None if now_grade in (None, "") else str(now_grade),
@@ -3002,6 +3038,10 @@ def _main() -> int:
             _out.warn(key, "recent_comment")
     for key, _comment in locked_resubmit_keys:
         _out.warn(key, "locked_resubmit")
+    if not args.comments_only:
+        not_sent += [(f"user_id {u}", "no_row") for u in submitted_without_a_row(
+            subs, rows, dropped_mirror_rows, group_context if is_shared_group_mode else None)]
+    print_left_out(not_sent)
     # #603: under the review hold, name the students who'll see this at once anyway.
     holding = grades_held(args, base, cid, headers, args.assignment_id)
     posted_keys = set(posted_ids(

@@ -34,6 +34,7 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
 | Quiz time extension (e.g. 1.5× / 2× on timed quizzes) | `student_quiz_time_extension.py --deid-code <code> --multiplier 1.5 --all-timed --apply` — covers Classic Quizzes and New Quizzes. Canvas can't be asked whether a New Quiz accommodation applied: confirm on the quiz's Moderate page or in Student View, once the student has an attempt available |
 | Time extension or extra attempt on one New Quiz | `student_quiz_time_extension.py --deid-code <code> --new-quiz-id <assignment id> --multiplier 1.5 [--extra-attempts 1] --apply` (no `--manually-unlock` / `--extend-from-end-at`: Classic Quizzes only) |
 | Extra quiz attempt / manual unlock (one quiz) | `student_quiz_time_extension.py --deid-code <code> --quiz-id <id> --extra-attempts 1 [--manually-unlock] [--extend-from-end-at <min>] --apply` — Canvas can't delete a classic submission; check the quiz's score-keeping policy (highest vs latest) to know whether the old attempt still counts |
+| What extra time and attempts a student already has | `student_quiz_time_extension.py --deid-code <code> --check` (every quiz, or one with `--quiz-id`) — only looks. New Quizzes, and time counted from a quiz's end date, can't be checked: say so, never "missing" |
 | Late-work grace / reopen past-due assignments | `student_late_accommodation.py --deid-code <code> --from-days-ago 14 --apply` |
 | SAS / disability-office accommodation dispatcher (processes letters) | `apply_sas_accommodations.py --apply` |
 | Exempt a student from an assignment by date | `exempt_by_date.py …` |
@@ -54,6 +55,8 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
 - **A `[WARN]` about a module means the student still won't see the change.** A module that opens later wins over an earlier Available from, and a module whose prerequisites the student hasn't finished stays locked (lesson L37). Canvas has no per-student module dates, so tell the instructor the two options the tool names: change the module's Lock until date for everyone, or move the item. The line "the student needs to finish …" names where a chain of locked modules starts. The change is still written; it takes effect when the module unlocks.
 - **`--apply` is the write gate.** Every tool defaults to a preview; nothing reaches
   Canvas until `--apply`. Preview first, confirm the target student + change, then apply.
+  The preview says when the student isn't in this course (#1098): stop, and ask which course
+  they're in (usually a Course Section, not the Master).
   In Claude Code the run asks the instructor (a permission prompt saying what changes for
   one student, never named). In any other AI tool, say in plain words what will change and
   wait for a plain yes in chat before running it with `--apply` (2.20.1).
@@ -91,7 +94,9 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
   way, an unconfirmed one is listed as **Unsure**: tell the instructor to check that
   quiz's Moderate page, or open it in Student View, before running it again. A read that fails
   stops the run with "Nothing was changed"; after 3 quizzes in a row get no answer it
-  stops and lists what it didn't try.
+  stops and lists what it didn't try. **Before trying an interrupted change again, run
+  `--check` (#1085)** and tell the instructor, quiz by quiz, what is done, not done or
+  unsure; then send only what's missing.
 - **Late grace and dropped connections** (since 2.21.8, #445):
   `student_late_accommodation` never sends an override twice. One whose reply was lost
   is read back from the assignment's overrides and counts as done only if this run's

@@ -182,6 +182,7 @@
    "L72 — A Classic Quiz's attempts come newest first, and its question list leaves out drawn questions",
    "L73 — A course's own dates close nothing unless it limits students to them",
    "L74 — Removing a module with its own Assign to gives its work to everyone",
+   "L75 — Switching how a group assignment is graded keeps the grades already given",
    "L8 — NewQuiz / ExternalTool items use a separate REST surface",
    "L9 — Workaround: `GET /assignments?include[]=rubric` works for student tokens",
    "Out of Scope",
@@ -4281,11 +4282,14 @@
     "--allow-change",
     "--allow-enrolled",
     "--assignment-id",
+    "--back-to-group-grade",
     "--comment-column",
     "--course-id",
     "--csv",
     "--disclosure",
     "--grade-column",
+    "--grade-individually",
+    "--json",
     "--key-column",
     "--log",
     "--post",
@@ -4293,6 +4297,7 @@
     "--test-user",
     "--update",
     "--version",
+    "--whole-group",
     "--yes"
    ]
   },
@@ -5624,6 +5629,7 @@
    "flags": [
     "--all-timed",
     "--assignment-id",
+    "--check",
     "--course-id",
     "--deid-code",
     "--extend-from-end-at",

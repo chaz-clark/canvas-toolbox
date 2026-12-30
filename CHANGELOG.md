@@ -14,6 +14,11 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Changed
+- **Previews say more before a yes (3.2.24).** Sprint 2.
+  - `student_quiz_time_extension.py`, `student_late_accommodation.py` and `apply_sas_accommodations.py` say in the preview when the student isn't in this course, or couldn't be checked (#1098).
+  - `student_quiz_time_extension.py --check` lists the extra time, attempts and unlock a student already has on each Classic Quiz, and says what can't be checked. The preview shows it beside what it would give (#1085, #1105).
+  - `grader_push.py`'s preview ends with the rows it leaves out, by code or user ID, each under a plain reason: group members on a shared grade, and students who submitted, have no grade and aren't in the review sheet, included. Also in `--json` as `left_out` (#1099).
+  - `grader_correct.py` stops before a correction reaches a whole group that shares one grade, and does what the instructor picks: `--whole-group`, or `--grade-individually` (switches the assignment first; `--back-to-group-grade` undoes the switch). Every grade is read back. It takes `--json` now (#953, L75).
 - **Start of term: dates, students' cards and old modules (3.2.23).**
   - **When the course closes (#932).** `course_dates.py` (read-only) says when the course opens and closes to students, with the time and time zone, and whether that's the course's date or the term's (L73). `assign_to_report.py` says it for work whose Until is none.
   - **A due date without an Until (#998).** `assign_to_dates.py` takes `--due` alone: every Until stays as it is, none included. A graded discussion's file is refreshed afterwards. An update from the course folder no longer sends a graded discussion a to-do date, which Canvas refuses; a file with one is Not done, with the way to set the due date.

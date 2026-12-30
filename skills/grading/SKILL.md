@@ -123,7 +123,8 @@ cannot answer either for them, and you cannot confirm the review yourself.
    drifts; consensus is the default.
 2. **Show the review surface in the conversation — mandatory, never skip it.** Present
    `feedback/_all_comments.md` + the per-student `<KEY>.md` and the **old→new grade
-   preview** right here in chat. This IS the review. Do not run
+   preview** right here in chat, with everyone in its "Left out" list and why (#1099): a
+   student there gets no grade from this update. This IS the review. Do not run
    `--mark-reviewed` until you have actually shown the comments. **Then stop and wait
    for the instructor's reply** (#610): `grade_guardian` refuses a confirm in the same
    turn the review was shown, with "Read the comments first, then tell me when you're
@@ -291,9 +292,10 @@ Does the assignment take a student submission (a file, text, a quiz)?
 - **Already graded, and the instructor gives the exact new grade:** `grader_correct.py`.
   Graded from its Canvas rubric? Then the marks change, not the total: read
   [canvas-rubric.md](references/canvas-rubric.md) first.
-  **Never for one member of a group that shares a grade:** Canvas gives that grade to the
-  whole group, and the preview lists only the one student. Ask the instructor first, as
-  [canvas-rubric.md](references/canvas-rubric.md) says under "A group member's own grade".
+  **One member of a group that shares a grade:** Canvas gives that grade to the whole group,
+  so the preview stops and says whom it would reach. Ask the instructor which they want, the
+  whole group or just that student; the tool does either. Read
+  [corrections-and-comments.md](references/corrections-and-comments.md) first.
 - **Scored, but stuck in To Do:** no grade tool, and never `--force` or `--regrade`. Read
   [quiz-stuck-in-to-do.md](references/quiz-stuck-in-to-do.md).
 - **AI-drafted feedback always goes through `grader_push.py`,** final letters included.

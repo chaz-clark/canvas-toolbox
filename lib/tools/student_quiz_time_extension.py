@@ -73,6 +73,10 @@ USAGE — dry-run by default (use --apply to actually write)
   uv run python lib/tools/student_quiz_time_extension.py \\
     --deid-code S-68BC40 --quiz-id 12345 --extra-attempts 1 --apply
 
+  # What does this student already have? Every quiz; never changes Canvas. Run it before
+  # trying an interrupted change again (#1085)
+  uv run python lib/tools/student_quiz_time_extension.py --deid-code S-68BC40 --check
+
 REQUIRES in .env: CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID
 
 Resolves SAS catalog keys: extra_time_1.5x, extra_time_2.0x
@@ -108,6 +112,7 @@ import requests
 
 import _canvas_retry as _cr  # retry through a dropped connection; never re-send an unsure create (#445)
 from canvas_course_guard import enforce as _course_guard  # set for an intervention (#475)
+from _student_here import not_here
 
 try:
     from dotenv import load_dotenv
@@ -262,8 +267,12 @@ def build_extension_payload(user_id: int,
 # ---------------------------------------------------------------------------
 
 def fetch_timed_quizzes(base_url: str, course_id: str, token: str) -> list[dict]:
-    """GET /courses/:id/quizzes (classic quizzes) and return only
-    the ones with a time_limit set.
+    """The Classic Quizzes with a time limit."""
+    return filter_timed_quizzes(fetch_classic_quizzes(base_url, course_id, token))
+
+
+def fetch_classic_quizzes(base_url: str, course_id: str, token: str) -> list[dict]:
+    """GET /courses/:id/quizzes, every page.
 
     Note: this endpoint returns CLASSIC quizzes only. New Quizzes (LTI)
     aren't returned here.
@@ -283,7 +292,7 @@ def fetch_timed_quizzes(base_url: str, course_id: str, token: str) -> list[dict]
             break
         out.extend(batch)
         page += 1
-    return filter_timed_quizzes(out)
+    return out
 
 
 def fetch_quiz(base_url: str, course_id: str, quiz_id: int,
@@ -310,6 +319,14 @@ def extension_shows(base_url: str, course_id: str, quiz_id: int, user_id: int,
             if f"quiz_extensions[][{k}]" in payload}
     if not want:
         return False
+    mine = quiz_submission(base_url, course_id, quiz_id, user_id, token)
+    return mine is not None and all(str(mine.get(k)).lower() == str(v).lower() for k, v in want.items())
+
+
+def quiz_submission(base_url: str, course_id: str, quiz_id: int, user_id: int,
+                    token: str) -> dict | None:
+    """The student's record on one Classic Quiz, where their extra time and attempts show;
+    None if there is none. Follows Canvas's `next` links. Raises if Canvas can't be asked."""
     headers = {"Authorization": f"Bearer {token}"}
     url: str | None = f"{base_url}/api/v1/courses/{course_id}/quizzes/{quiz_id}/submissions"
     params: dict | None = {"per_page": 100}
@@ -321,9 +338,59 @@ def extension_shows(base_url: str, course_id: str, quiz_id: int, user_id: int,
         body = r.json()
         for x in body.get("quiz_submissions", []) if isinstance(body, dict) else []:
             if str(x.get("user_id")) == str(user_id):
-                return all(str(x.get(k)).lower() == str(v).lower() for k, v in want.items())
+                return x
         url, params = r.links.get("next", {}).get("url"), None
-    return False
+    return None
+
+
+NOTHING = "nothing extra"
+
+
+def extras_shown(mine: dict | None) -> str:
+    """What a student already has on a Classic Quiz, in plain words (#1085)."""
+    mine = mine or {}
+    parts = []
+    if mine.get("extra_time"):
+        parts.append(f"{mine['extra_time']} extra min")
+    if mine.get("extra_attempts"):
+        parts.append(f"{mine['extra_attempts']} extra attempt(s)")
+    if mine.get("manually_unlocked"):
+        parts.append("manually unlocked")
+    return ", ".join(parts) or NOTHING
+
+
+NEW_QUIZ_CHECK = ("Canvas can't be asked: look at the quiz's Moderate page, or open it in "
+                  "Student View")
+END_AT_NOTE = ("Extra time counted from a quiz's end date doesn't show in Canvas, so it can't be "
+               "checked here: it isn't missing.")
+
+
+def check(base_url: str, course_id: str, uid: int, token: str, quizzes: list[dict],
+          listing_failed: str) -> int:
+    """List what one student already has on each quiz (#1085). Never changes Canvas."""
+    print(f"student user_id={uid} | {len(quizzes)} quiz(zes) | what they have now")
+    unread = 0
+    streak = 0
+    for q in quizzes:
+        label = f"{'New Quiz' if q.get('new_quiz') else 'quiz'} {q['id']} ({q.get('title', '')[:40]})"
+        if q.get("new_quiz"):
+            print(f"  {label}: {NEW_QUIZ_CHECK}.")
+            continue
+        if streak >= _NO_ANSWER_LIMIT:
+            unread += 1
+            print(f"  {label}: not checked (Canvas stopped answering).")
+            continue
+        try:
+            print(f"  {label}: {extras_shown(quiz_submission(base_url, course_id, q['id'], uid, token))}")
+            streak = 0
+        except (requests.RequestException, ValueError) as exc:
+            unread, streak = unread + 1, streak + 1
+            print(f"  {label}: couldn't be read from Canvas ({type(exc).__name__}).")
+    if any(not q.get("new_quiz") for q in quizzes):
+        print(f"\n{END_AT_NOTE}")
+    if not quizzes and not listing_failed:
+        print("  No quizzes in this course.")
+    return 1 if unread or listing_failed else 0
 
 
 def post_extension(base_url: str, course_id: str, quiz_id: int,
@@ -458,7 +525,10 @@ def main() -> int:
     who = ap.add_mutually_exclusive_group(required=True)
     who.add_argument("--user-id", help="bare Canvas user_id (no PII surface)")
     who.add_argument("--deid-code", help="deid_code from grading/.deid_master.csv")
-    scope = ap.add_mutually_exclusive_group(required=True)
+    ap.add_argument("--check", action="store_true",
+                    help="only list what the student already has on each quiz (all of them, or "
+                         "one with --quiz-id / --new-quiz-id); never changes Canvas (#1085)")
+    scope = ap.add_mutually_exclusive_group()
     scope.add_argument("--quiz-id", type=int, help="ONE specific Classic Quiz id")
     scope.add_argument("--new-quiz-id", type=int, metavar="ASSIGNMENT_ID",
                        help="ONE specific New Quiz, by its assignment id (#513)")
@@ -490,7 +560,13 @@ def main() -> int:
 
     attempt_opts = (args.extra_attempts is not None or args.manually_unlock
                     or args.extend_from_end_at is not None)
-    if args.multiplier is None and not attempt_opts:
+    if args.check and (args.apply or attempt_opts or args.multiplier is not None):
+        print("ERROR: --check only looks. Leave out --apply and what to give.", file=sys.stderr)
+        return 2
+    if not args.check and not (args.quiz_id or args.new_quiz_id or args.all_timed):
+        print("ERROR: say which quizzes: --quiz-id, --new-quiz-id or --all-timed.", file=sys.stderr)
+        return 2
+    if not args.check and args.multiplier is None and not attempt_opts:
         print("ERROR: give --multiplier and/or one of --extra-attempts, "
               "--manually-unlock, --extend-from-end-at.", file=sys.stderr)
         return 2
@@ -538,10 +614,14 @@ def main() -> int:
 
     listing_failed = ""
     try:
-        if args.all_timed:
-            quizzes = fetch_timed_quizzes(base_url, course_id, token)
+        every = args.check and not (args.quiz_id or args.new_quiz_id or args.all_timed)
+        if args.all_timed or every:
+            quizzes = (fetch_classic_quizzes if every else fetch_timed_quizzes)(
+                base_url, course_id, token)
             try:
-                quizzes += timed_new_quizzes(fetch_new_quizzes(base_url, course_id, token))
+                found = fetch_new_quizzes(base_url, course_id, token)
+                quizzes += ([{"id": int(q["id"]), "title": q.get("title", ""), "new_quiz": True}
+                             for q in found] if every else timed_new_quizzes(found))
             except (requests.RequestException, ValueError) as exc:
                 # Classic Quizzes still go ahead; the run is reported as failed.
                 listing_failed = f"couldn't list New Quizzes ({exc})"
@@ -551,7 +631,8 @@ def main() -> int:
             timed = timed_new_quizzes([nq])
             # Attempt grants apply to untimed quizzes too.
             quizzes = timed or ([{"id": args.new_quiz_id, "title": nq.get("title", ""),
-                                  "time_limit": None, "new_quiz": True}] if attempt_opts else [])
+                                  "time_limit": None, "new_quiz": True}]
+                                if attempt_opts or args.check else [])
             if not quizzes:
                 print(f"New Quiz {args.new_quiz_id} has no time limit, so extra time changes "
                       f"nothing. Nothing to do.")
@@ -559,12 +640,17 @@ def main() -> int:
         else:
             one = fetch_quiz(base_url, course_id, args.quiz_id, token)
             # Attempt grants apply to untimed quizzes too.
-            quizzes = [one] if attempt_opts else filter_timed_quizzes([one])
+            quizzes = [one] if attempt_opts or args.check else filter_timed_quizzes([one])
     except requests.RequestException as exc:
         # A read that fails is never "nothing there" (#445).
-        print(f"ERROR: couldn't read the quiz{'zes' if args.all_timed else ''} from Canvas. "
+        print(f"ERROR: couldn't read the quiz{'zes' if args.all_timed or every else ''} from Canvas. "
               f"Nothing was changed. ({type(exc).__name__})", file=sys.stderr)
         return 1
+
+    if not args.apply and (missing := not_here(base_url, course_id, uid, token)):
+        print(f"⚠️  {missing}")  # before the instructor approves it (#1098)
+    if args.check:
+        return check(base_url, course_id, uid, token, quizzes, listing_failed)
 
     apply_ = "APPLY" if args.apply else "DRY-RUN"
     mult = f"multiplier {args.multiplier}x" if args.multiplier else "no time change"
@@ -586,6 +672,25 @@ def main() -> int:
     def label_of(q: dict) -> str:
         kind = "New Quiz" if q.get("new_quiz") else "quiz"
         return f"{kind} {q['id']} ({q.get('title', '')[:40]})"
+
+    unread = 0
+    had_some = False
+
+    def has_now(q: dict) -> str:
+        """For the preview: what the student already has there (#1085)."""
+        nonlocal unread, had_some
+        if q.get("new_quiz"):
+            return "Canvas can't be asked"
+        if unread >= _NO_ANSWER_LIMIT:  # don't wait out every quiz (#445)
+            return "not checked"
+        try:
+            now = extras_shown(quiz_submission(base_url, course_id, q["id"], uid, token))
+            unread = 0
+            had_some = had_some or now != NOTHING
+            return now
+        except (requests.RequestException, ValueError):
+            unread += 1
+            return "couldn't be read from Canvas"
 
     for n, q in enumerate(quizzes):
         qid = q["id"]
@@ -611,7 +716,7 @@ def main() -> int:
         what = ", ".join(parts) or "nothing"
         label = label_of(q)
         if not args.apply:
-            print(f"  [DRY] {label}: would grant {what}")
+            print(f"  [DRY] {label}: would grant {what}; has now: {has_now(q)}")
             continue
         if streak >= _NO_ANSWER_LIMIT:
             # Canvas has stopped answering: don't wait out every quiz (#445).
@@ -644,6 +749,9 @@ def main() -> int:
         else:
             print(f"  [FAIL] {label}: {what}: {detail[:200]}")
             not_done.append(f"{label}: {detail[:120]}")
+
+    if had_some:
+        print("\nWhat you give replaces what the student has on that quiz now; it isn't added to it.")
 
     # Force recalculation if we applied extensions to graded quizzes
     # (practice quizzes/surveys don't have assignment_ids, so nothing to recalc)

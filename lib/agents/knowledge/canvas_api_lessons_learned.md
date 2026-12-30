@@ -1081,6 +1081,18 @@ Canvas remembers for 5 minutes which quizzes a student can see, so a card added 
 
 ---
 
+### L75 — Switching how a group assignment is graded keeps the grades already given
+
+**What Canvas does:** on an assignment with a group set, `grade_group_students_individually` decides whom a grade reaches. While it's `false`, a grade (and its rubric marks) sent for one member is given to the whole group, except a member who is excused; Canvas may finish the others a little later. `PUT /api/v1/courses/:cid/assignments/:id` can switch it either way, for every group on the assignment. Grades already given stay as they are both ways: after switching back, members can still hold different grades until the next one is sent.
+
+**Why it matters:** a correction for one student can quietly change four others, and switching back doesn't bring the group to one grade again.
+
+**How the toolkit handles it:** `grader_correct.py` stops and offers both choices: the whole group, or switch and correct one student; then it reads every grade back (#953). `grader_push.py` refuses a member's own grade on a shared group grade (#677).
+
+**Provenance:** local Canvas, 2026-12-30, fake group of two, switched on and off with grades in place, and once with an excused member.
+
+---
+
 ## References
 
 Full provenance per fact in the frontmatter's `provenance.sources` — each lesson cites its discovery issue, the production incident (if any), and the defending tool.
