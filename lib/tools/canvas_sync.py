@@ -569,6 +569,8 @@ def _how_it_ended(run: dict, writes: dict, sent: bool, not_done: list,
         stopped = "canvas_unreachable"
     elif run.get("invalid"):
         stopped = "invalid_value"
+    elif run.get("broke"):  # an unexpected error, not Canvas's answer (#974)
+        stopped = "stopped_before_sending"
     elif run["failed"] or not_done:
         stopped = "canvas_busy" if writes["busy"] else "canvas_refused"
     if unsure_files or run["unsure"]:
@@ -5337,6 +5339,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         except Exception as exc:  # noqa: BLE001 — one file never stops the rest, or the index save (#974)
             print(f"    Something unexpected went wrong with this file ({type(exc).__name__}: {exc}). "
                   "Part of it may have been sent.")
+            run.setdefault("broke", []).append(filepath_str)
             ok = False
         no_answer_in_a_row = no_answer_in_a_row + 1 if no_answer else 0
 
