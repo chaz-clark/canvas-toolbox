@@ -2858,6 +2858,8 @@ def cmd_init(discard_local: bool = False) -> None:
                 # module item, in case Canvas renamed it since.
                 old = next((fp for fp, r in prior_files.items()
                             if r.get("module_item_id") == item_canvas_id), None)
+                if old and any(i != mod["id"] and slug in Path(old).parts for i, slug in folder_of.items()):
+                    old = None  # in a folder two modules shared, now the other's: it may be its item (#961)
                 if old:
                     index["files"][old] = prior_files[old]
                     kept_path = Path(old)

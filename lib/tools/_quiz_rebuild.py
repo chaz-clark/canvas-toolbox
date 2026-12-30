@@ -3,7 +3,8 @@
 Students get the copy Canvas saved when the quiz was published. Through the API the only
 rebuild is unpublishing then publishing, which Canvas refuses once a student has taken
 it; then the instructor opens it in Canvas and clicks Save. Shared by
-`question_bank_update` (#888) and `canvas_sync`'s questions update (#996)."""
+`question_bank_update` (#888), `canvas_sync`'s questions update (#996) and
+`canvas_quiz_questions` (#905)."""
 from __future__ import annotations
 
 import requests

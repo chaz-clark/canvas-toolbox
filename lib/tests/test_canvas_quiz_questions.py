@@ -331,20 +331,33 @@ def test_a_question_not_added_is_not_done(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cqq, "guard_enforce", lambda *a, **k: None)
     monkeypatch.setattr(cqq, "_create_question", lambda *a: {"error": "fake"})
     assert _exit(lambda: cqq.cmd_push(_question_file(tmp_path))) == 1
-    assert "Not done: 1 question(s) weren't added" in capsys.readouterr().out and "students" not in order
+    assert "Not done: Canvas didn't confirm 1 question(s)" in capsys.readouterr().out and "students" not in order
 
 
 def test_a_published_quiz_is_rebuilt_or_named(monkeypatch, capsys):
-    quiz, rebuilds = {"id": 7}, []
+    quiz, rebuilds = {"id": 7, "question_count": 1, "points_possible": 2.0}, []
+    qs = [{"question_type": "essay_question", "points_possible": 2}, {"question_type": "text_only_question"}]
 
     class Resp:
         def raise_for_status(self): pass
         def json(self): return quiz
     monkeypatch.setattr(cqq._cr, "request", lambda *a, **k: Resp())
     monkeypatch.setattr(cqq._quiz_rebuild, "rebuild", lambda api, h, q, exc: rebuilds.append(q["id"]) or True)
-    assert cqq._reaches_students("1", 7) and rebuilds == []  # unpublished: nothing to do
+    assert cqq._reaches_students("1", 7, qs) and rebuilds == []  # unpublished: nothing to do
     quiz.update(published=True, can_unpublish=True)
-    assert cqq._reaches_students("1", 7) and rebuilds == [7]
+    assert cqq._reaches_students("1", 7, qs) and rebuilds == [7]
+    quiz["question_count"] = 0  # it didn't take
+    assert not cqq._reaches_students("1", 7, qs) and "Unsure: Canvas shows 0 question(s)" in capsys.readouterr().out
+    rebuilds.pop()
     quiz.update(can_unpublish=False)  # students have taken it
-    assert not cqq._reaches_students("1", 7) and rebuilds == [7]
+    assert not cqq._reaches_students("1", 7, qs) and rebuilds == [7]
     assert "click Save" in capsys.readouterr().out
+
+
+def test_a_lost_reply_is_never_a_crash_or_done(monkeypatch):
+    def lost(*a, **k):
+        raise cqq.requests.ConnectionError("fake")
+    monkeypatch.setattr(cqq.requests, "delete", lost)
+    monkeypatch.setattr(cqq.requests, "post", lost)
+    assert cqq._delete_question("1", 7, 9) is False
+    assert cqq._create_question("1", 7, {"question_type": "essay_question"})["error"]

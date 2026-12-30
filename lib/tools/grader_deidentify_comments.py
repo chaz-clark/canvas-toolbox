@@ -257,18 +257,36 @@ def build_scrub_terms(body: str, extra_names: list[str]) -> list[str]:
     return sorted((t for t in terms if t), key=len, reverse=True)
 
 
-# A pasted Canvas notification email, which names who commented (#976): from up to five words
-# before the phrase to its closing link, or to the end of the line without one.
-_NOTIFICATION_RE = re.compile(
-    r"(?:[^\s:]+[ \t]+){0,5}just made a new comment on\b"
-    r"(?:(?:(?!just made a new comment on\b).)*?click here to view[^\n.]*|[^\n]*)", re.I | re.S)
+# A pasted Canvas notification email, which names who commented and on whose work (#976).
+_NOTICE_START = re.compile(r"\bjust made a new comment on the submission for\b", re.I)
+
+
+def _drop_notices(body: str) -> tuple[str, list[str]]:
+    """The text without each notification's own line, and the commenter's name from it, to
+    remove from the rest. What the student wrote before the name stays."""
+    names: list[str] = []
+
+    lines = body.split("\n")
+    for i, line in enumerate(lines):
+        before, *notice = _NOTICE_START.split(line, maxsplit=1)
+        if not notice:
+            continue
+        words = before.split()
+        name: list[str] = []
+        while words and len(name) < 4 and words[-1][0].isupper() and not (
+                name and words[-1][-1] in ".,:;!?" and words[-1] not in ("Dr.", "Mr.", "Ms.", "Mrs.")):
+            name.insert(0, words.pop())
+        if name:
+            names.append(" ".join(name))
+        lines[i] = " ".join([*words, "[a pasted Canvas notification]"])
+    return "\n".join(lines), usable_names(names)
 
 
 def scrub_comment(body: str, extra_names: list[str]) -> tuple[str, int]:
     body = strip_ansi(body)  # BYU-311 — before the name match
-    body, k0 = _NOTIFICATION_RE.subn("[a pasted Canvas notification]", body)
-    terms = build_scrub_terms(body, extra_names)
-    n = k0
+    body, commenters = _drop_notices(body)
+    terms = build_scrub_terms(body, [*extra_names, *commenters])
+    n = len(commenters)
     for t in terms:
         body, k = name_aware_subn(body, t)
         n += k

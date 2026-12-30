@@ -147,10 +147,13 @@ def _get_questions(course_id: str, quiz_id: int) -> list:
 
 
 def _delete_question(course_id: str, quiz_id: int, question_id: int) -> bool:
-    r = requests.delete(
-        f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/quizzes/{quiz_id}/questions/{question_id}",
-        headers=_h(), timeout=20
-    )
+    try:
+        r = requests.delete(
+            f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/quizzes/{quiz_id}/questions/{question_id}",
+            headers=_h(), timeout=20
+        )
+    except requests.RequestException:
+        return False  # it may have landed; running again reads what's there
     return r.status_code in (200, 204)
 
 
@@ -222,10 +225,13 @@ def _create_question(course_id: str, quiz_id: int, q: dict) -> dict:
         if q.get(field):
             payload["question"][field] = q[field]
 
-    r = requests.post(
-        f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/quizzes/{quiz_id}/questions",
-        headers=_h(), json=payload, timeout=20
-    )
+    try:
+        r = requests.post(
+            f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/quizzes/{quiz_id}/questions",
+            headers=_h(), json=payload, timeout=20
+        )
+    except requests.RequestException:
+        return {"error": "no answer from Canvas"}
     if r.status_code >= 400:
         return {"error": r.text[:300]}
     return r.json()
@@ -343,9 +349,14 @@ def cmd_clear(file_path: str, allow_enrolled: bool = False):
         print(f"Quiz {quiz_id}: no existing questions to clear.")
         return
     print(f"Clearing {len(existing)} existing question(s) from quiz {quiz_id}...")
+    left = 0
     for q in existing:
         ok = _delete_question(course_id, quiz_id, q["id"])
+        left += not ok
         print(f"  {'OK' if ok else 'FAILED'} delete question {q['id']}: {q.get('question_name')}")
+    if left:
+        print(f"Not done: Canvas didn't confirm removing {left} question(s). Run it again.")
+        sys.exit(1)
     print("Done.")
 
 
@@ -379,7 +390,7 @@ def cmd_push(file_path: str, allow_enrolled: bool = False):
         print(f"  Clearing {len(existing)} existing question(s)...")
         kept = [q for q in existing if not _delete_question(course_id, quiz_id, q["id"])]
         if kept:  # adding now would put the new questions beside them
-            print(f"Not done: Canvas didn't remove {len(kept)} of the {len(existing)} old question(s), so "
+            print(f"Not done: Canvas didn't confirm removing {len(kept)} of the {len(existing)} old question(s), so "
                   "the new ones weren't added. Run it again.")
             sys.exit(1)
         print(f"  Cleared.\n")
@@ -397,14 +408,14 @@ def cmd_push(file_path: str, allow_enrolled: bool = False):
 
     print(f"\n{created}/{len(questions)} questions created.")
     if created != len(questions):
-        print(f"Not done: {len(questions) - created} question(s) weren't added. Run it again; it replaces "
+        print(f"Not done: Canvas didn't confirm {len(questions) - created} question(s). Run it again; it replaces "
               "them all.")
         sys.exit(1)
-    if not _reaches_students(course_id, quiz_id):
+    if not _reaches_students(course_id, quiz_id, questions):
         sys.exit(1)
 
 
-def _reaches_students(course_id: str, quiz_id: int) -> bool:
+def _reaches_students(course_id: str, quiz_id: int, questions: list) -> bool:
     """Get a published quiz's new questions to students (#905): they're given the copy Canvas
     saved when it was published (L57). True when there's nothing left to do."""
     api = f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}"
@@ -428,6 +439,20 @@ def _reaches_students(course_id: str, quiz_id: int) -> bool:
             print(f"⛔ {exc}")
             return False
     if rebuilt:
+        real = [q for q in questions if q.get("question_type") != "text_only_question"]
+        want = (len(real), sum(float(q.get("points_possible", 1)) for q in real))
+        try:
+            now = _cr.request("GET", f"{api}/quizzes/{quiz_id}", client=requests, headers=auth, timeout=20)
+            now.raise_for_status()
+            quiz = now.json()
+            got_now = (quiz.get("question_count"), float(quiz.get("points_possible") or 0))
+        except (requests.RequestException, ValueError):
+            print(f"Unsure: the quiz was published again, but couldn't be read back. {save}")
+            return False
+        if got_now[0] != want[0] or (quiz.get("quiz_type") != "graded_survey" and abs(got_now[1] - want[1]) > 0.01):
+            print(f"Unsure: Canvas shows {got_now[0]} question(s) and {got_now[1]:g} points, not {want[0]} and "
+                  f"{want[1]:g}. {save}")
+            return False
         print("Done. Students get the new questions now: the quiz was unpublished and published again, "
               "since no student has taken it.")
         return True

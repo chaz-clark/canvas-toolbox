@@ -2,10 +2,12 @@
 only; students by user_id and code; a name never reaches the report or the screen."""
 import datetime as dt
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import grader_comment_scan as scan  # noqa: E402
+import grader_deidentify_comments as comments  # noqa: E402
 
 STUDENTS = {20, 21, 22, 23, 24, 30, 31, 99}  # the course's student list; 1 is the teacher
 PUB = {10: "Lab 3 (fake)", 11: "Lab 4 (fake)"}
@@ -174,16 +176,22 @@ def test_an_answered_question_is_not_flagged():
 
 
 NOTICE = ("Please look again. Zadie Notreal just made a new comment on the submission for Avery Quill "
-          "for Lab 3 (fake)\nNice start, Zadie\nClick here to view the comment: https://x.example/1\nThanks!")
+          "for Lab 3 (fake)\nNice start, Avery. Zadie\nClick here to view the comment\nThanks!")
 
 
 def test_a_pasted_notification_email_shows_no_name():
     """#976: its commenter may be in no list at all."""
-    text, n = scan.scrub_comment(NOTICE, [])
-    assert not {"Zadie", "Notreal", "Avery", "Quill"} & set(text.replace(",", " ").split()) and n >= 1
-    assert text.endswith("Thanks!") and "[a pasted Canvas notification]" in text
-    text, _ = scan.scrub_comment("Zadie Notreal just made a new comment on Lab 3\nI fixed cell 4.", [])
-    assert "Zadie" not in text and "I fixed cell 4." in text  # no closing link: only that line goes
+    text, n = scan.scrub_comment(NOTICE, ["Avery Quill"])
+    assert not any(w in text for w in ("Zadie", "Notreal", "Avery", "Quill")) and n >= 1
+    assert text.startswith("Please look again. [a pasted Canvas notification]\nNice start") and text.endswith("Thanks!")
+
+
+def test_a_students_own_words_stay_and_a_long_word_is_quick():
+    own = "my group member just made a new comment on our doc, can you look? click here to view"
+    assert scan.scrub_comment(own, []) == (own, 0)
+    start = time.monotonic()
+    comments._drop_notices("x" * 50_000)
+    assert time.monotonic() - start < 1
 
 
 def test_everyone_who_commented_is_a_name_to_remove():

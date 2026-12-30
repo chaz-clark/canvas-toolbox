@@ -489,3 +489,15 @@ def test_a_modules_published_state_is_read_back(course, monkeypatch, capsys, aft
     _push(monkeypatch, fake)
     out = capsys.readouterr().out
     assert said in out and f"{failed} failed" in out
+
+
+def test_two_modules_with_nearly_one_title_change_nothing(course, monkeypatch, capsys):
+    """#961: each has its own folder now, and both would match the course's one."""
+    _write_item("course/a/_module.json", {"title": "Week 1", "published": False, "items": []})
+    _write_item("course/a-2/_module.json", {"title": "Week 1!", "published": False, "items": []})
+    _write_index({"x": {"type": "NewQuiz"}})
+    _write_mirror({"x": {}})
+    fake = FakeRequests(gets={"/modules": [{"id": 10, "name": "Week 1", "published": True, "items": []}]})
+    _push(monkeypatch, fake)
+    out = capsys.readouterr().out
+    assert out.count("another module whose title differs only") == 2 and "2 failed" in out and "→ Done" not in out
