@@ -1006,10 +1006,10 @@ def cmd_push():
             bp_modules_list.append(data)
     # A renamed module's folder from before stays in the Blueprint copy: its old title mustn't
     # catch another of the Master's modules (#1127).
-    held = [m.get("canvas_id") for m in bp_modules_list]
+    folder_ids = [m.get("canvas_id") for m in bp_modules_list]
     for data in bp_modules_list:
         ident, slug = data.get("canvas_id"), _slug(data.get("title", ""))
-        if held.count(ident) > 1 and live_slugs.get(ident, slug) != slug and bp_modules_by_slug.get(slug) is data:
+        if folder_ids.count(ident) > 1 and live_slugs.get(ident, slug) != slug and bp_modules_by_slug.get(slug) is data:
             del bp_modules_by_slug[slug]
 
     unsure_modules: list[str] = []
