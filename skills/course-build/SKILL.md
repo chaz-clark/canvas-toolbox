@@ -263,8 +263,8 @@ items, and date-window problems the write may have introduced.
 The full catalog is [`lib/agents/knowledge/canvas_api_lessons_learned.md`](../../lib/agents/knowledge/canvas_api_lessons_learned.md).
 The ones that matter here:
 
-- **Module prerequisites & published state are FORM-ENCODED, not JSON** (L1, L2) —
-  a JSON payload silently no-ops.
+- **Module prerequisites are FORM-ENCODED, not JSON** (L1): a JSON payload silently no-ops.
+  Publishing a module also publishes everything in it, unless Canvas is told to skip that (L2).
 - **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); discussions use
   `todo_date`, not `due_at` (L7).
 - **Rename a module or change its settings in its `_module.json`**, then update Canvas and

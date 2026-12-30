@@ -507,7 +507,7 @@ _KIND_BUILDER = {
 
 # Modules are left out on purpose: publishing a module through the API also
 # publishes every item in it (Canvas's module update calls publish_items! unless
-# told to skip), and its state needs module[workflow_state] (L2).
+# told to skip, L2).
 _PUBLISH_KINDS = {"quiz", "assignment", "page", "discussion"}
 # The form field Canvas reads `published` from on each kind's update (PUT).
 _PUBLISH_FIELD = {"assignment": "assignment[published]", "quiz": "quiz[published]",

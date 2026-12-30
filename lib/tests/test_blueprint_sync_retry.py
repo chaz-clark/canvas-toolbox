@@ -49,6 +49,8 @@ def _canvas(monkeypatch, route):
                 known = [{"url": m["blueprint_page_url"], "published": True} for m in index["mappings"].values()
                          if m.get("blueprint_page_url")]
                 return _Resp(200, [*out.json(), *known])
+            if method == "GET" and url.endswith("/modules/7") and out.json() in ([], {}):
+                return _Resp(200, {"id": 7, "published": True})  # the module, read back
             return out
         return call
     for m in ("get", "put", "post"):

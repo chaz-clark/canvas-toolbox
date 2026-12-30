@@ -32,6 +32,8 @@ What --update syncs:
     - Syllabus body
     - Pages, Assignments, Discussions, classic Quizzes:
         content (description/body) + published state + dates (due_at, lock_at, unlock_at)
+    - Whether each module is published, without publishing what's in it (L2); and each item's
+      published state and place in its module
     - Unmapped master Pages: created new in Blueprint + added to correct module
 
 Links to the Master are pointed at the Blueprint's own item, matched by title. An item with a
@@ -47,6 +49,7 @@ What is NOT synced (Canvas API limitation or by design):
 import argparse
 import _assign_to_limit
 import _master_links
+import _module_state
 import _folders  # #826: the course folder's folders, old names or new
 from _typed_answer import typed_answer
 import hashlib
@@ -431,7 +434,7 @@ def cmd_pull():
             "canvas_id": mod.get("id"),
             "title": mod_name,
             "position": mod.get("position"),
-            "published": mod.get("workflow_state") != "unpublished",
+            "published": bool(mod.get("published")),
             "items": [],
         }
 
@@ -973,6 +976,10 @@ def cmd_push():
             bp_modules_by_slug[slug] = data
             bp_modules_list.append(data)
 
+    unsure_modules: list[str] = []
+    live_modules = _read_list(f"/courses/{bp_id}/modules") or []
+    module_states = {m.get("id"): bool(m.get("published")) for m in live_modules if "published" in m}
+
     # Walk master modules in position order, exact match only
     sprint_bp_mod_ids = []  # collect sprint module IDs for prerequisite chaining
     sprint_titles = []
@@ -981,6 +988,13 @@ def cmd_push():
         bp_mod = bp_modules_by_slug.get(_slug(master_title))
         if not bp_mod:
             print(f"    SKIP module (no exact match): {master_title}")
+            continue
+
+        same_title = sum(_slug(m.get("name", "")) == _slug(master_title) for m in live_modules)
+        if same_title > 1:
+            print(f"    Not done: {master_title}: the Blueprint has {same_title} modules with this title. Rename or "
+                  "remove one in Canvas, then refresh the Blueprint copy")
+            not_done_list.append(f"{master_title}: {same_title} modules with this title")
             continue
 
         bp_mod_id = bp_mod.get("canvas_id")
@@ -995,13 +1009,25 @@ def cmd_push():
             print(f"    WARNING: '{master_title}' has {len(master_items)} item(s) but none can be sent "
                   f"through the API (all NewQuiz/ExternalTool) — module will be empty in blueprint")
 
-        # Set module published state
-        state = "active" if master_published else "unpublished"
-        r = _put(f"/courses/{bp_id}/modules/{bp_mod_id}", form={"module[workflow_state]": state})
-        ok = not r.get("error")
-        print(f"    {master_title}: published={master_published} → "
-              f"{'OK' if ok else 'FAILED: ' + r['error'][:80]}")
-        if ok:
+        # Set module published state, unless it's already that
+        wanted = "published" if master_published else "unpublished"
+        if module_states.get(bp_mod_id) == bool(master_published):
+            print(f"    {master_title}: already {wanted}")
+            why = None
+        else:
+            why = _put(f"/courses/{bp_id}/modules/{bp_mod_id}", form=_module_state.form(master_published)).get("error")
+            if not why:
+                try:
+                    why = _module_state.problem(_get(f"/courses/{bp_id}/modules/{bp_mod_id}"), master_published)
+                except _cr.requests.RequestException:
+                    why = _module_state.problem(None, master_published)
+            print(f"    {master_title}: {wanted} → "
+                  f"{('Unsure: ' if why == _module_state.UNSURE else 'Not done: ') + why[:80] if why else 'Done'}")
+        if why is None:
+            pass
+        elif why == _module_state.UNSURE:
+            unsure_modules.append(master_title)
+        elif not why:
             pushed_files.append(f"module/{master_title}/published")
         else:
             not_done_list.append(f"{master_title}: published or not")
@@ -1067,7 +1093,7 @@ def cmd_push():
     print(f"\nUpdate stopped: Canvas didn't answer {_NO_ANSWER_LIMIT} times in a row, so "
           f"nothing more was sent." if stopped else f"\nSync complete.")
     print(f"  {pushed} updated, {skipped} skipped (unmapped/no-API), "
-          f"{len(not_done_list)} not done, {len(unsure)} unsure")
+          f"{len(not_done_list)} not done, {len(unsure) + len(unsure_modules)} unsure")
     if not_done_list:
         print(f"\nNot done: {len(not_done_list)}. Running the update again is safe; it sends "
               f"everything again:")
@@ -1081,13 +1107,16 @@ def cmd_push():
               f"by its title, a link in its module), so running it again won't duplicate them:")
         for label in unsure[:10]:
             print(f"  - {label}")
+    if unsure_modules:
+        print(f"\nUnsure: whether these modules are published as in the Master, because they couldn't be read back. "
+              f"The next update looks again: {', '.join(unsure_modules)}")
     if not_done_list:
         print(f"  NOTE: late_policy requires Canvas admin token — set manually in Blueprint Settings.")
     note = _questions_note(master_index)
     if note:
         print(note)
     _log(f"[BLUEPRINT UPDATE] {pushed} updated, {skipped} skipped, "
-         f"{len(not_done_list)} not done, {len(unsure)} unsure", pushed_files)
+         f"{len(not_done_list)} not done, {len(unsure) + len(unsure_modules)} unsure", pushed_files)
     print(f"  Logged → {BLUEPRINT_LOG}")
 
 

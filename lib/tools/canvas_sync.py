@@ -3960,7 +3960,7 @@ def _push_module_title(entry: dict, overwrite: list, used: set, run: dict,
         run.setdefault("invalid", []).append(label)
         return False
     url = f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}/modules/{entry.get('canvas_id')}"
-    try:  # form-encoded: Canvas silently ignores JSON for nested module[...] fields (L1, L2)
+    try:  # form-encoded: Canvas silently ignores JSON for nested module[...] fields (L1)
         resp = _http("PUT", url, headers={"Authorization": f"Bearer {CANVAS_API_TOKEN}"},
                      data=[("module[name]", want)], timeout=20)
         if resp.status_code >= 400:
