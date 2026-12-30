@@ -220,6 +220,8 @@ class FakeCanvas:
             entry["title"] = item.get("title") or item.get("name")
             mod["_items"].insert(int(entry["position"]) - 1, entry)
             return Resp(entry)
+        if len(rest) == 2:
+            return Resp({k: v for k, v in mod.items() if k != "_items"})
         return Resp([{**i, "position": n} for n, i in enumerate(mod["_items"], 1)])
 
 
@@ -584,3 +586,102 @@ def test_question_order_is_the_order_canvas_lists_them_not_their_position(canvas
     canvas.c[B]["questions"][theirs].reverse()  # a real difference, whatever the positions say
     bc.main(["--title", "Quiz one"])
     assert "the order of its questions" in capsys.readouterr().out
+
+
+# --- Renaming the Blueprint's module (#1127) ----------------------------------------------
+
+@pytest.fixture
+def renamed(canvas):
+    """Week 1 was copied to the Blueprint, then renamed in the Master."""
+    mine, theirs = canvas.c[M]["modules"][0], canvas.c[B]["modules"][0]
+    mine["copied_to"], mine["name"] = theirs["id"], "Week 1: Start"
+    return canvas
+
+
+NEW = ("--rename-module", "Week 1: Start")
+
+
+def test_a_module_gets_the_masters_title_and_only_that_changes(renamed, capsys):
+    items = copy.deepcopy(renamed.c[B]["modules"][0]["_items"])
+    rc, preview, report = go(capsys, *NEW)
+    assert rc == 0 and "'Week 1' becomes 'Week 1: Start'" in preview and "Done: Week 1: Start" in report
+    module = renamed.c[B]["modules"][0]
+    assert module["name"] == "Week 1: Start" and module["_items"] == items
+    assert [(m, j) for m, _, j in renamed.sent] == [("PUT", {"module": {"name": "Week 1: Start"}})]
+    renamed.sent.clear()
+    rc, preview, _ = go(capsys, *NEW)  # again: nothing to do
+    assert rc == 0 and "has the Master's title already" in preview and not renamed.sent
+
+
+def test_the_copy_preview_says_how_to_rename_it(renamed, capsys):
+    bc.main(["--all-changed"])
+    assert "'Week 1: Start' is 'Week 1' in the Blueprint" in (out := capsys.readouterr().out) and "--rename-module" in out
+
+
+@pytest.mark.parametrize("name", ["Week 1: Start", "week 1 start"])  # an update would find both
+def test_a_title_the_blueprint_already_has_is_refused(renamed, capsys, name):
+    renamed.c[B]["modules"].append({"id": 5, "name": name, "published": True, "_items": []})
+    assert bc.main(list(NEW)) == 2
+    assert "already has another module titled" in capsys.readouterr().err and not renamed.sent
+
+
+def test_a_chain_of_renames_goes_in_the_order_asked(renamed, capsys):
+    renamed.c[M]["modules"].append({"id": 8, "name": "Week 1", "published": True, "_items": [], "copied_to": 9})
+    renamed.c[B]["modules"].append({"id": 9, "name": "Week 0", "published": True, "_items": []})
+    assert bc.main(["--rename-module", "Week 1"]) == 2  # the Blueprint's Week 1 still has that title
+    capsys.readouterr()
+    rc, _, report = go(capsys, *NEW, "--rename-module", "Week 1")
+    assert rc == 0, report
+    assert [m["name"] for m in renamed.c[B]["modules"]] == ["Week 1: Start", "Week 1"]
+
+
+@pytest.mark.parametrize("title, why", [("Week 9", "has no module titled"), ("Own", "no module that's a copy")])
+def test_a_module_it_cant_place_is_refused(renamed, capsys, title, why):
+    renamed.c[M]["modules"].append({"id": 8, "name": "Own", "published": True, "_items": []})
+    assert bc.main(["--rename-module", title]) == 2
+    assert why in capsys.readouterr().err and not renamed.sent
+
+
+def test_a_changed_plan_or_a_mix_with_copying_is_refused(renamed, capsys):
+    assert bc.main([*NEW, "--apply", "--plan", "stale"]) == 2 and not renamed.sent
+    with pytest.raises(SystemExit):
+        bc.main([*NEW, "--all-changed"])
+
+
+def test_a_refused_rename_is_not_done_and_the_rest_arent_tried(renamed, capsys):
+    renamed.c[M]["modules"].append({"id": 8, "name": "Week 2 new", "published": True, "_items": [], "copied_to": 9})
+    renamed.c[B]["modules"].append({"id": 9, "name": "Week 2", "published": True, "_items": []})
+    renamed.publish_refused = True  # every module change
+    rc, _, report = go(capsys, *NEW, "--rename-module", "Week 2 new")
+    assert rc == 1 and "Not done: Week 1: Start" in report and "Not tried: Week 2 new" in report
+
+
+def test_something_else_changing_with_the_title_is_not_done(renamed, capsys, monkeypatch):
+    real = bc._send
+
+    def also_unpublishes(*a):
+        out = real(*a)
+        renamed.c[B]["modules"][0]["published"] = False
+        return out
+    monkeypatch.setattr(bc, "_send", also_unpublishes)
+    rc, _, report = go(capsys, *NEW)
+    assert rc == 1 and "this changed too: published" in report
+
+
+def test_the_approval_says_it_renames_and_copies_nothing():
+    import grade_guardian as gg
+    renames = gg._content_sentence("blueprint_copy.py", 'blueprint_copy.py --rename-module "Week 1" --apply', "ABC 101")
+    copies = gg._content_sentence("blueprint_copy.py", "blueprint_copy.py --all-changed --apply", "ABC 101")
+    assert renames[0].startswith("Rename the modules") and copies[0].startswith("Copy the items")
+
+
+@pytest.mark.parametrize("live, copied, says", [
+    ([{"id": 7, "name": "Week 1"}], {"3": "7"}, "the Blueprint calls it 'Week 1'"),
+    ([{"id": 7, "name": "Week 5"}], {}, "it isn't in the Blueprint"),
+    ([{"id": 7, "name": "Week 1"}], None, "no exact match"),            # Canvas's record couldn't be read
+    ([], {"3": "7"}, "no exact match"),                                 # nor its modules
+    ([{"id": 7, "name": "Week 1: Start"}], None, "the Blueprint copy is older"),
+])
+def test_an_update_says_why_it_found_no_module(live, copied, says):
+    import blueprint_sync as bs
+    assert says in bs._why_not_matched({"title": "Week 1: Start", "canvas_id": 3}, live, copied)

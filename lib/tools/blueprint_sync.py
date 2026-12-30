@@ -283,6 +283,32 @@ def _confirm_module_match(master_title: str, candidates: list, context: str = ""
     return None
 
 
+def _why_not_matched(master_mod: dict, live_modules: list, copied: Optional[dict]) -> str:
+    """Why an update finds no Blueprint module with a Master module's title: it has another
+    title there, or it isn't there (#1127). `copied` is Canvas's record of which module came
+    from which ({the Master's id: the Blueprint's}); None when it couldn't be read."""
+    titled = [m for m in live_modules if _slug(m.get("name") or "") == _slug(master_mod.get("title", ""))]
+    if titled:
+        return "the Blueprint has it, but the Blueprint copy is older: refresh it with --pull"
+    if copied is None or not live_modules:
+        return "no exact match"
+    there = next((m for m in live_modules if str(m.get("id")) == copied.get(str(master_mod.get("canvas_id")))), None)
+    if there:
+        return (f"the Blueprint calls it {there.get('name')!r}: blueprint_copy.py --rename-module gives it the "
+                "Master's title")
+    return "it isn't in the Blueprint: blueprint_copy.py --module adds it with its items"
+
+
+def _copied_modules() -> Optional[dict]:
+    """{the Master's module id: the Blueprint's}, from Canvas's record of its course copy."""
+    import blueprint_copy
+    try:
+        copy = blueprint_copy._earlier_copy(MASTER_COURSE_ID, BLUEPRINT_COURSE_ID)
+        return blueprint_copy._ids(BLUEPRINT_COURSE_ID, copy).get("modules", {})
+    except (blueprint_copy.Stop, blueprint_copy.CantRead, requests.RequestException):
+        return None
+
+
 def _log(message: str, files: list):
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     BLUEPRINT_LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -980,6 +1006,13 @@ def cmd_push():
     live_modules = _read_list(f"/courses/{bp_id}/modules") or []
     module_states = {m.get("id"): bool(m.get("published")) for m in live_modules if "published" in m}
 
+    copied: list = []  # read once, and only when a module has no match
+
+    def why_no_module(master_mod: dict) -> str:
+        if not copied:
+            copied.append(_copied_modules())
+        return _why_not_matched(master_mod, live_modules, copied[0])
+
     # Walk master modules in position order, exact match only
     sprint_bp_mod_ids = []  # collect sprint module IDs for prerequisite chaining
     sprint_titles = []
@@ -987,7 +1020,7 @@ def cmd_push():
         master_title = master_mod.get("title", "")
         bp_mod = bp_modules_by_slug.get(_slug(master_title))
         if not bp_mod:
-            print(f"    SKIP module (no exact match): {master_title}")
+            print(f"    SKIP module ({why_no_module(master_mod)}): {master_title}")
             continue
 
         same_title = sum(_slug(m.get("name", "")) == _slug(master_title) for m in live_modules)

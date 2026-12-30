@@ -21,6 +21,7 @@ blueprint_copy.py --all-changed
 blueprint_copy.py --allow-enrolled
 blueprint_copy.py --module
 blueprint_copy.py --plan
+blueprint_copy.py --rename-module
 blueprint_copy.py --second-copy
 blueprint_copy.py --title
 blueprint_copy.py --version

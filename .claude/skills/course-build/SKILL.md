@@ -270,7 +270,7 @@ The ones that matter here:
 - **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); discussions use
   `todo_date`, not `due_at` (L7).
 - **Rename a module or change its settings in its `_module.json`**, then update Canvas and
-  refresh. A rename in the Master doesn't reach the Blueprint. Read
+  refresh. A rename in the Master doesn't reach the Blueprint by itself. Read
   [modules.md](references/modules.md) first.
 - **Updating Course Sections from the Blueprint again can undo changes made in a Course
   Section's pages, and leave duplicate pages** (L13, L14). Say so before the yes, and read
@@ -299,6 +299,7 @@ assignment isn't visible to students until it's also a module item.
 | "Hide the reserve quizzes in my Course Sections" | `blueprint_section_hide.py` |
 | "Give these students the retake", "take the retake back from this student" | `blueprint_section_assign.py`, in a Course Section that gets updates from the Blueprint |
 | "Copy this quiz / this module to the Blueprint", "what's missing from the Blueprint?" | `blueprint_copy.py` |
+| "Give the Blueprint's module its new title" | `blueprint_copy.py --rename-module "<the Master's title>"` |
 | "Fix module prerequisites" | `module_settings_sync.py` |
 | "Fix the broken link in a quiz question" | `question_bank_find.py --find "<old link>" --replace-with "<new link>"`: for each match it shows where it is, the text before and after, and a link that opens the question in Canvas. No Canvas API changes a bank question, so give the instructor those changes to make there; one change in the bank reaches every quiz drawing from it the next time a student starts it, with no quiz to save (#888). Offer this first. If the instructor wants it done for them, `question_bank_update.py` imports a corrected copy and moves the quizzes, but each quiz students have taken must then be saved in Canvas (L57) |
 | "A student can't see / open an assignment" | `assign_to_report.py` first: an override's dates win over the assignment's own, so its own Until isn't when students' work closes |

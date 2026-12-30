@@ -3327,6 +3327,7 @@
     "--course-id",
     "--module",
     "--plan",
+    "--rename-module",
     "--second-copy",
     "--title",
     "--version"
