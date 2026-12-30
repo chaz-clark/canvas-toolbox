@@ -1466,13 +1466,17 @@ def roster_users_logged(text: str, assignment_id) -> set:
         text, re.M))
 
 
-def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -> int:
+def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, hold=None) -> int:
     """--roster-csv: post comment-only to students BY user_id — reaches non-submitters
     (a 0 / no-submission student whose empty submission object still accepts a comment).
     The file-keyed push can't see them (no submission file → no .review.csv row). Grade
     untouched; disclosure tag applied; the grade_guardian pop-up gates the write (it's a
     comment update with --update). Idempotent: a user the log records for this assignment
-    is skipped unless --force, so re-runs don't stack a second comment."""
+    is skipped unless --force, so re-runs don't stack a second comment.
+
+    `hold` makes the review hold. It's skipped when every submission is already posted: a
+    comment there shows at once whatever the setting, and the switch to manual posting
+    would only keep later grades from students (#936)."""
     path = Path(args.roster_csv)
     if not path.is_file():
         _out.refuse("comments_file_unusable")
@@ -1523,6 +1527,9 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
         except requests.RequestException:
             unread = True
             print(_CANT_TELL_POSTED)
+    all_posted = {u for u, _ in todo} <= posted_uids
+    if all_posted:
+        print("The assignment's posting setting stays as it is: every one of these is already posted.")
     print(f"Disclosure tag on comments: {DISCLOSURE_TAGS[disclosure_kind]!r} "
           f"(--disclosure {disclosure_kind}). For an instructor-written note to a "
           "non-submitter, pass --disclosure script.")
@@ -1535,6 +1542,13 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind) -
         _out.refuse("not_confirmed_by_person")
         print("Aborted.")
         return 1
+    if hold and not all_posted:
+        if not hold():
+            return 1
+        if _HOLD.get("switched"):
+            print("   Later grades on this assignment stay hidden too, until you post them. To put "
+                  f"automatic posting back: grader_post_policy.py --assignment-id {args.assignment_id} "
+                  "--restore --apply.")
     _out.applying()
     posted = 0
     sent_uids: list = []
@@ -2101,6 +2115,24 @@ def grade_problem(grade: str, existing: dict, grading_type: str, points_possible
     return "grade_cannot_compare" if verdict in ("mismatch", "unknown") else None
 
 
+def _hold_for_review(args, base: str, cid: str, headers: dict) -> bool:
+    """Hold the assignment on manual posting, so what's sent stays hidden from students
+    until the instructor posts it. False when it couldn't: nothing may be sent then."""
+    from grader_post_policy import SWITCHED, ensure_review_hold
+    held_ok, held_msg = ensure_review_hold(base, cid, headers, args.assignment_id, ".canvas")
+    if not held_ok:
+        _out.refuse("hold_failed")
+        print(f"⛔ Could not hold grades for review: {held_msg}. Nothing was written. "
+              "Fix the cause, or re-run with --publish-now to post straight to students.",
+              file=sys.stderr)
+        return False
+    if held_msg.startswith(SWITCHED):  # this run made the review hold
+        _HOLD.update(switched=True, base=base, cid=cid, headers=headers,
+                     aid=args.assignment_id, state_dir=".canvas")
+    print(f"📝 Draft mode: {held_msg}.")
+    return True
+
+
 def _drop_unused_review_hold() -> None:
     """#596 part 3: the review hold switches the assignment to MANUAL posting before
     the run's other checks, so a run they stop (a refused regrade, a review gate, a
@@ -2432,25 +2464,18 @@ def _main() -> int:
     # Review-first draft is the default: hold the assignment on MANUAL posting so what
     # we write is visible in SpeedGrader but hidden from students until released
     # (grader_post_policy.py --release). Fails closed if the policy can't be read.
-    if args.update and args.test_user is None and not (args.publish_now or args.post):
-        from grader_post_policy import SWITCHED, ensure_review_hold
-        held_ok, held_msg = ensure_review_hold(base, cid, headers, args.assignment_id, ".canvas")
-        if held_ok and held_msg.startswith(SWITCHED):  # this run made the review hold
-            _HOLD.update(switched=True, base=base, cid=cid, headers=headers,
-                         aid=args.assignment_id, state_dir=".canvas")
-        if not held_ok:
-            _out.refuse("hold_failed")
-            print(f"⛔ Could not hold grades for review: {held_msg}. Nothing was written. "
-                  "Fix the cause, or re-run with --publish-now to post straight to students.",
-                  file=sys.stderr)
-            return 1
-        print(f"📝 Draft mode: {held_msg}.")
+    # Comments by user id make it themselves, only when a comment needs hiding (#936).
+    review_first = args.update and args.test_user is None and not (args.publish_now or args.post)
+    if review_first and not args.roster_csv and not _hold_for_review(args, base, cid, headers):
+        return 1
 
     # --- roster-keyed comments (#269): reach students BY user_id, incl. non-submitters ---
     # The file-keyed .review.csv path can't see a student with no submission; this posts
     # comment-only straight to /submissions/<user_id>. Grade untouched; guardian pop-up gates it.
     if args.roster_csv:
-        return push_roster_comments(args, base, cid, headers, challenge, disclosure_kind)
+        return push_roster_comments(
+            args, base, cid, headers, challenge, disclosure_kind,
+            hold=(lambda: _hold_for_review(args, base, cid, headers)) if review_first else None)
 
     # --- one-shot Test Student validation ---
     if args.test_user is not None:

@@ -147,7 +147,7 @@ wheels = [
 
 [[package]]
 name = "canvas-toolbox"
-version = "3.2.14"
+version = "3.2.15"
 source = { virtual = "." }
 default-groups = []
 dependencies = [

@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.15
+
+- **Sending comments to students whose grades are already posted leaves the assignment's posting setting alone.** Before, it switched the assignment to manual posting, so grades you entered later stayed hidden until you posted them. If you've sent comments by themselves to students before, ask to check those assignments for hidden grades.
+
 ## 3.2.14
 
 - **Building a new course from your course folder keeps hidden work hidden.** A reserve quiz or retake that wasn't assigned to everyone is created unpublished, and you get a list of them with who each was assigned to. Set its Assign to in the new course before you publish it.
