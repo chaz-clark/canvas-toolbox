@@ -9,6 +9,7 @@ disagree. Paths are relative to the course folder (the working directory).
 from __future__ import annotations
 
 import hashlib
+import _question_banks
 import _folders  # #826: the course folder's folders, old names or new
 import json
 from pathlib import Path
@@ -230,8 +231,24 @@ def _special_file_changes(index: dict, course_path: Optional[Path] = None) -> li
     for fp, meta in (index.get("question_banks") or {}).items():  # #1002: a bank file
         if Path(fp).exists() and _file_hash(Path(fp)) != meta.get("hash"):
             changes.append(("Question bank", fp))
+    changes += [("New question bank", fp) for fp in _question_banks.new_files(COURSE_DIR, index)]  # #1115
 
     return changes
+
+def newquiz_edited(meta: dict, root: Path = Path()) -> bool:
+    """A New Quiz's content file differs from the last refresh. One refreshed before 2.0.8
+    has no record of it, so nobody can say: that isn't an edit (#1119)."""
+    side = root / (meta.get("settings_path") or "")
+    return bool(meta.get("type") == "NewQuiz" and meta.get("sidecar_hash") and side.is_file()
+                and _file_hash(side) != meta["sidecar_hash"])
+
+
+def newquizzes_not_recorded(index: dict) -> list:
+    """The New Quizzes whose content file has no record to compare with (#1119)."""
+    return [fp for fp, m in index.get("files", {}).items()
+            if m.get("type") == "NewQuiz" and not m.get("sidecar_hash")
+            and Path(m.get("settings_path") or "").is_file()]
+
 
 def pending_changes(index: Optional[dict] = None) -> dict:
     """What an update would send: {"changed": [(filepath, meta)], "missing": [filepath],
@@ -245,8 +262,6 @@ def pending_changes(index: Optional[dict] = None) -> dict:
         if not path.exists():
             missing.append(filepath_str)
         elif (_file_hash(path) != meta.get("hash") or meta.get("publish")  # #920
-              or (meta.get("type") == "NewQuiz" and meta.get("settings_path")
-                  and Path(meta["settings_path"]).exists()  # its content file, sent with it (#1057)
-                  and _file_hash(Path(meta["settings_path"])) != meta.get("sidecar_hash"))):
+              or newquiz_edited(meta)):  # its content file, sent with it (#1057)
             changed.append((filepath_str, meta))
     return {"changed": changed, "missing": missing, "special": _special_file_changes(index)}

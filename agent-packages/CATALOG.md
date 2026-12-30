@@ -11,7 +11,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - **Entry prompt:** `agent-packages/course-design/AGENT.md`
 - **Data classes:** course_configuration, course_content, course_metadata
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID, MASTER_COURSE_ID, BLUEPRINT_COURSE_ID, S1_COURSE_ID, S2_COURSE_ID, S3_COURSE_ID, CANVAS_SANDBOX_ID
-- **Tools (57):** 20 read, 7 local write, 29 Canvas content write, 1 change outside Canvas
+- **Tools (61):** 20 read, 7 local write, 33 Canvas content write, 1 change outside Canvas
 
 - `accessibility_audit.py` (audit): Checks the course's content for accessibility problems against WCAG 2.1 AA.
 - `blueprint_exception_report.py` (audit): Lists each Course Section's Blueprint exceptions.
@@ -33,8 +33,12 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `workload_audit.py` (audit): Shows how student workload is spread across the weeks of the term.
 - `assign_to_dates.py` (course-build): Sets the Until (and due) date on chosen assignments and on every override, through the course folder for an assignment it holds, so the dates students get are the ones asked for.
 - `assign_to_report.py` (course-build): Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them.
+- `blueprint_copy.py` (course-build): Copies chosen items from the Master to the Blueprint with Canvas's course copy, a Classic Quiz's questions and question groups included, and reads each one back.
 - `blueprint_orphan_pages.py` (course-build): Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them.
 - `blueprint_presync_check.py` (course-build): Checks that the Blueprint's items are locked as expected before Course Sections are updated from it.
+- `blueprint_publish.py` (course-build): Unpublishes chosen items in the Blueprint, or every item assigned to no one, and publishes them again later.
+- `blueprint_section_assign.py` (course-build): Gives hidden retake quizzes to chosen students in a Blueprint's Course Section, then publishes them, or takes one back from a student who hasn't started.
+- `blueprint_section_hide.py` (course-build): Assigns the Blueprint's hidden work to no one in its Course Sections, where Canvas's first update assigns it to everyone.
 - `blueprint_sync.py` (course-build): Updates the Blueprint so it matches the Master's course folder.
 - `canvas_change_plan.py` (course-build): Applies one reviewed plan of supported course-content changes in order, stopping at the first failure.
 - `canvas_pages.py` (course-build): Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page.
@@ -52,7 +56,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `grading_scheme_setup.py` (course-build): Creates a grading scheme in Canvas and reads it back; makes it the course's scheme through the course folder.
 - `imscc_adjust_dates.py` (course-build): Moves every date in a Common Cartridge file by a number of days, for a new term.
 - `imscc_record.py` (course-build): Writes the course folder's edits back into its Common Cartridge file.
-- `module_item_move.py` (course-build): Moves a module item to another module, or takes it out of its module while its content stays in the course.
+- `module_item_move.py` (course-build): Moves a module item to another place in its module or to another module, or takes it out of its module while its content stays in the course.
 - `module_settings_sync.py` (course-build): Sets module prerequisites and requirements through the course folder; for another course, directly.
 - `module_structure_diff.py` (course-build): Shows where the Blueprint's and the Master's module prerequisites and requirements differ.
 - `new_quiz_crud_probe.py` (course-build): Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed.

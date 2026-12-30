@@ -77,6 +77,10 @@ _Avoid_: Push, content push, sync (alone), upload, deploy
 Carrying content and settings from Master → Blueprint → Course Sections.
 _Avoid_: Blueprint sync, propagate
 
+**Copy to the Blueprint**:
+Bringing chosen items from the Master to the Blueprint with Canvas's own course copy, a Classic Quiz's questions included. Updating the Blueprint changes only the text, settings and dates of items it already has.
+_Avoid_: Migrate, import, selective copy
+
 **Blueprint exception**:
 A Course Section's local change to content the Blueprint locks.
 _Avoid_: Exception (unqualified), override
@@ -90,15 +94,19 @@ A quiz in Canvas's original engine, Classic Quizzes, which the toolkit can read 
 _Avoid_: Old quiz, legacy quiz
 
 **Question bank**:
-A Classic Quizzes store of questions in a course; a quiz's question group can draw questions from it, so a fix in the bank reaches every quiz drawing from it. The toolkit can read and search banks (`question_bank_find`). It can't change a bank's question in place, because Canvas has no API for that (L56). It can import a corrected copy and move the quizzes to it (`question_bank_update`). A New Quizzes item bank is a different thing.
+A Classic Quizzes store of questions in a course; a quiz's question group can draw questions from it, so a fix in the bank reaches every quiz drawing from it. The toolkit can read and search banks (`question_bank_find`). It can't change a bank's question in place, because Canvas has no API for that (L56). It can import a corrected copy and move the quizzes to it (`question_bank_update`), and make a new bank from a file in the course folder (#1115). A New Quizzes item bank is a different thing.
 _Avoid_: Quiz bank, question pool
+
+**Question group**:
+A set of questions in a Classic Quiz from which Canvas picks some at random for each student, each worth the group's points. It holds its own questions, or draws from a question bank. A group with its own questions can be made, changed and removed in the quiz's questions file (#1115).
+_Avoid_: Quiz group (students have groups too), pool, random block
 
 **Questions file**:
 A Classic Quiz's questions, in a file beside the quiz's own file in the course folder (`<quiz>.questions.json`). A refresh writes it, and an update sends the questions edited in it, each keeping its id. A questions file written by hand is kept unless it matches Canvas's questions or the instructor asks for Canvas's (#996).
 _Avoid_: Question sidecar, quiz JSON
 
 **Bank file**:
-A Classic question bank in the course folder, as Canvas's own export of it (`question_banks/<bank>.bank.xml`), which the instructor edits. A refresh writes it only when asked for banks (`--pull-banks`), for the banks this course owns that its quizzes draw from. A bank file edited since that refresh, or written by hand, is kept unless the instructor asks for Canvas's. An update sends an edited bank file as a new bank with the same name, moves the quizzes to it, and leaves the old bank to delete once taken quizzes are saved (#1002). Not the per-question search copies `question_bank_find --save` writes beside it.
+A Classic question bank in the course folder, as Canvas's own export of it (`question_banks/<bank>.bank.xml`), which the instructor edits. A refresh writes it only when asked for banks (`--pull-banks`), for the banks this course owns that its quizzes draw from. A bank file edited since that refresh, or written by hand, is kept unless the instructor asks for Canvas's. An update sends an edited bank file as a new bank with the same name, moves the quizzes to it, and leaves the old bank to delete once taken quizzes are saved (#1002). A bank file written in the course folder for a bank Canvas doesn't have makes a new bank (#1115). Not the per-question search copies `question_bank_find --save` writes beside it.
 _Avoid_: Bank export, QTI file
 
 ### Changing Canvas
@@ -218,6 +226,10 @@ _Avoid_: Semester (for the Canvas object), session
 **Published**:
 Visible to students. A course, module, or item can each be published or unpublished.
 _Avoid_: Live (for content), visible, released
+
+**Hidden work**:
+Published work that's assigned to no one, or only to the students on its Assign-to cards, such as a reserve quiz for a retake. In Canvas it isn't assigned to Everyone.
+_Avoid_: Secret, restricted, locked (for this)
 
 **Concluded**:
 A course past its end date, read-only for students: nothing more can be submitted.
@@ -489,7 +501,7 @@ _Avoid_: Course repo, consumer repo, consumer
 The small folder an instructor can download to begin a new course folder, when their AI tool can't open the setup page (README, Step 3). It holds one `AGENTS.md`; typing `setup` in it installs everything, and the toolkit's rules then replace that text (#1111). In the toolkit it's `starter/`; each release carries it as `canvas-toolbox-starter.zip`.
 
 **Canvas copy**:
-Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. For a page, don't edit it; edit the course text. An assignment, quiz, discussion or the syllabus is edited here. Its `question_banks/` folder is the exception: `question_bank_find --save` writes it, a refresh leaves it, and an update never sends it (#888). Its `homepage.html` may also be written by the home page builder (`course_homepage_build`), from the schedule; an update sends it like a refreshed one, making it the front page if Canvas has none, and a refresh keeps it until then (#912). A course folder uses the new folder names or the old ones, never both (#824).
+Canvas's own copy of the course in the course folder, as HTML (`canvas-copy/`, formerly `course/`): what a refresh writes and an update sends. For a page, don't edit it; edit the course text. An assignment, quiz, discussion or the syllabus is edited here. Its `question_banks/` folder is the exception: its bank files are written by `--pull-banks` or by hand and an update sends them (see Bank file), and the search copies `question_bank_find --save` puts there are never sent (#888). Its `homepage.html` may also be written by the home page builder (`course_homepage_build`), from the schedule; an update sends it like a refreshed one, making it the front page if Canvas has none, and a refresh keeps it until then (#912). A course folder uses the new folder names or the old ones, never both (#824).
 _Avoid_: `course/` (the old name), course mirror
 
 **Course text**:

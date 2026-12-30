@@ -28,7 +28,7 @@ there.
 
   uv run python lib/tools/cb_enter_token.py --check
       Asks Canvas whether the token works (GET /api/v1/users/self). Prints only
-      whether it worked, never the value.
+      whether it worked and when it expires, never the value.
 
 The agent never asks for the token in chat. If one is pasted there anyway, it says
 to revoke that token in Canvas and make a new one.
@@ -41,12 +41,13 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _env_loader import GLOBAL_CONFIG, GLOBAL_KEYS, force_utf8_console, global_config_problems  # noqa: E402
-from cb_secure_token import HEADER, _values, verify_token  # noqa: E402
+from cb_secure_token import HEADER, _values, token_expiry, verify_token  # noqa: E402
 
 
 # Plain editors only, never VS Code or another editor with an AI assistant in it.
@@ -133,6 +134,33 @@ def cmd_open(base_url: str | None) -> int:
     return 0
 
 
+WARN_DAYS = 7
+
+
+def _day(when: datetime) -> str:
+    day = when.astimezone()
+    return f"{day:%A, %B} {day.day}"
+
+
+def expiry_note() -> str | None:
+    """At the start of a session: what to say when the saved token expires within a week.
+    None otherwise, and when Canvas can't say; it never holds a session up for long."""
+    values = _values(GLOBAL_CONFIG)
+    token, base = values.get("CANVAS_API_TOKEN"), values.get("CANVAS_BASE_URL")
+    # A course can have a token of its own, which the popup wouldn't replace.
+    own = os.environ.get("CANVAS_API_TOKEN") or _values(Path(".env")).get("CANVAS_API_TOKEN")
+    if not token or not base or (own and own != token):
+        return None
+    when = token_expiry(token, base, timeout=5)
+    if when is None or not timedelta(0) < when - datetime.now(timezone.utc) <= timedelta(days=WARN_DAYS):
+        return None
+    return (f"The saved Canvas token expires on {_day(when)}. Ask the instructor: \"Your Canvas token "
+            f"expires on {_day(when)}. Want to replace it now?\" On a yes, tell them a popup is opening "
+            "for the new token (Canvas: Account → Settings → New Access Token), then run "
+            f"cb_enter_token.py --popup --base-url {base} in the background. On a no, go on: it's "
+            "asked again next session.")
+
+
 def cmd_check() -> int:
     for problem in global_config_problems():
         print(f"⚠ {problem}")
@@ -148,6 +176,8 @@ def cmd_check() -> int:
         return 1
     if verify_token(token, base):
         print("The Canvas token works. It was checked with Canvas and not shown.")
+        if when := token_expiry(token, base):
+            print(f"It expires on {_day(when)}.")
         return 0
     print("Canvas didn't accept the token; it has probably expired. Tell the instructor a "
           f"token popup is about to open, then run cb_enter_token.py --popup --base-url {base} "

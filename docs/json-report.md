@@ -59,6 +59,8 @@ If the options themselves are wrong, the tool prints its usual usage message and
   `canvas_not_read`), so an item can be `ready` here and still end `changed_in_canvas`.
 - With `--update`, only changed items are listed. An empty list means there was nothing to send,
   unless the notice `stopped_early` is there.
+- The notice `newquiz_edits_unknown`: some New Quizzes were last refreshed by an older version, so an
+  edit to their questions or settings here isn't listed. Refresh the course first.
 - `partly_landed` and `connection_dropped` are `unsure`: look in Canvas first.
 - Look for `needs_save`, as a reason or a warning (students get the new questions once the quiz is saved in Canvas) and
   the notice `quiz_unpublished`.
@@ -97,5 +99,7 @@ If the options themselves are wrong, the tool prints its usual usage message and
   it is. The exit code is 0, and the item is still put in the modules named.
 - A new item is always unpublished. For `create` and `publish`, `done` means Canvas was read
   afterwards and has it. For a module, it means Canvas answered that the item was added.
+  With `--position`, `expected` is the position, and `done` means Canvas was read afterwards and
+  shows the item there; `place_unconfirmed` means it was added but isn't shown there.
 - When publishing goes through the course folder, the course's update sends it, and `publish` is
   still the only change listed.

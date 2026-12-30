@@ -172,7 +172,14 @@
    "L63 — A course end date is kept only when the course limits students to its dates",
    "L64 — A Classic Quiz answer's fields come back under other names than Canvas reads",
    "L65 — An assignment update with a due date assigns the work to everyone, even when the date is unchanged",
+   "L66 — A module item's position is Canvas's own number, not its place in the module",
+   "L67 — Classic Quiz question groups: a delete takes its questions, and republishing a quiz can assign it to everyone",
+   "L68 — A token can read its own expiry date",
+   "L69 — A course copy of chosen items updates them in place, but leaves some changes behind",
    "L7 — Discussions use `todo_date`, not `due_at`",
+   "L70 — Any copy assigns hidden work to everyone, and so does the Blueprint's update of a Course Section",
+   "L71 — Updating from the Blueprint deletes a Course Section's Assign-to cards when the item's dates are locked",
+   "L72 — A Classic Quiz's attempts come newest first, and its question list leaves out drawn questions",
    "L8 — NewQuiz / ExternalTool items use a separate REST surface",
    "L9 — Workaround: `GET /assignments?include[]=rubric` works for student tokens",
    "Out of Scope",
@@ -902,6 +909,25 @@
      "id": "assign-to-report",
      "skill": "course-build"
     },
+    "blueprint-copy": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/blueprint_copy.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-copy",
+     "skill": "course-build"
+    },
     "blueprint-exception-report": {
      "approval": "none",
      "command": "lib/tools/blueprint_exception_report.py",
@@ -954,6 +980,63 @@
       "summary"
      ],
      "id": "blueprint-presync-check",
+     "skill": "course-build"
+    },
+    "blueprint-publish": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/blueprint_publish.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-publish",
+     "skill": "course-build"
+    },
+    "blueprint-section-assign": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/blueprint_section_assign.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-section-assign",
+     "skill": "course-build"
+    },
+    "blueprint-section-hide": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/blueprint_section_hide.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-section-hide",
      "skill": "course-build"
     },
     "blueprint-sync": {
@@ -3232,6 +3315,25 @@
    "exit_codes": [],
    "flags": []
   },
+  "blueprint_copy.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--all-changed",
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--module",
+    "--plan",
+    "--rename-module",
+    "--second-copy",
+    "--title",
+    "--version"
+   ]
+  },
   "blueprint_exception_report.py": {
    "exit_codes": [
     0,
@@ -3278,6 +3380,60 @@
     "--json",
     "--report",
     "--suggest-locks",
+    "--version"
+   ]
+  },
+  "blueprint_publish.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assigned-to-no-one",
+    "--assignment-id",
+    "--course-id",
+    "--plan",
+    "--publish",
+    "--title",
+    "--unpublish",
+    "--version"
+   ]
+  },
+  "blueprint_section_assign.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--available-from",
+    "--course-id",
+    "--due",
+    "--file",
+    "--plan",
+    "--remove",
+    "--section",
+    "--student-id",
+    "--title",
+    "--until",
+    "--version"
+   ]
+  },
+  "blueprint_section_hide.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--plan",
+    "--section",
+    "--title",
     "--version"
    ]
   },
@@ -3394,6 +3550,7 @@
     "--json",
     "--module-id",
     "--place",
+    "--position",
     "--publish",
     "--target",
     "--title",

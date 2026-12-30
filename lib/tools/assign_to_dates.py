@@ -73,7 +73,7 @@ except ImportError:  # pragma: no cover
 
 import _canvas_retry as _cr
 import _folders
-from _sync_state import _file_hash
+from _sync_state import _file_hash, newquiz_edited
 from _override_recalc_helper import build_touch_payload
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 from assign_to_report import (_get, _when, choose, module_assignment_ids, override_who,
@@ -288,10 +288,7 @@ def folder_problem(root: Path, index: dict, fp: str, a: dict) -> str:
     unsent = _file_hash(path) != rec.get("hash")
     side = rec.get("settings_path")
     if side and not unsent:
-        try:
-            unsent = _file_hash(root / side) != rec.get("sidecar_hash")
-        except OSError:
-            unsent = True
+        unsent = not (root / side).is_file() or newquiz_edited(rec, root)
     if unsent:
         return (f"its file in the course folder ({fp}) has changes not yet in Canvas. "
                 "Update Canvas with them, or refresh it from Canvas, then run this again")
@@ -333,11 +330,13 @@ def send_through_folder(root: Path, fp: str, step: dict, allow_enrolled: bool) -
 
 # --- applying -------------------------------------------------------------------
 
-def _form(step: dict, a: dict) -> list[tuple[str, object]]:
+def _body(step: dict, a: dict) -> dict:
     if step["target"] == "assignment":
-        # The date trio goes together (L3): each date as it is, the new ones set.
-        return [(f"assignment[{k}]", step["set"].get(k, a.get(k)) or "") for k in LABEL]
-    return build_touch_payload({**step["override"], **step["set"]})
+        # The date trio goes together (L3): each date as it is, the new ones set. JSON,
+        # because Canvas keeps the Assign-to limit only when it's sent as a true (L65).
+        limit = {"only_visible_to_overrides": True} if a.get("only_visible_to_overrides") else {}
+        return {"json": {"assignment": {**{k: step["set"].get(k, a.get(k)) for k in LABEL}, **limit}}}
+    return {"data": build_touch_payload({**step["override"], **step["set"]})}
 
 
 def apply_step(api: str, headers: dict, a: dict, step: dict) -> str:
@@ -351,7 +350,7 @@ def apply_step(api: str, headers: dict, a: dict, step: dict) -> str:
     try:
         r = _cr.request(method, url, headers=headers, timeout=_TIMEOUT, safe_to_repeat=True,
                         client=requests,
-                        **({} if method == "DELETE" else {"data": _form(step, a)}))
+                        **({} if method == "DELETE" else _body(step, a)))
     except _cr.UnsureWrite:
         return "unsure"
     except requests.RequestException:

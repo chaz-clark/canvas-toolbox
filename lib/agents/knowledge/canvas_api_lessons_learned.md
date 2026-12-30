@@ -76,13 +76,13 @@ Each lesson follows the same structure: **what Canvas does** (the behavior), **w
 
 ### L2 — Module published state is form-encoded too
 
-**What Canvas does:** Same JSON-vs-form-encoded silent-no-op as L1, for `module[workflow_state]`.
+**What Canvas does:** a module is published with `module[published]`, and its items go with it. `PUT /courses/:id/modules/:id` reads only that field. It ignores `module[workflow_state]` and still answers 200. A module's JSON has `published`, never a `workflow_state`. Publishing or unpublishing a module does the same to everything in it, unless `module[skip_content_tags]` is true.
 
-**Why it matters:** Modules appear published in API responses (the JSON state is reflected) but Canvas's gating logic uses a different code path that respects only the form-encoded write.
+**Why it matters:** this lesson taught `module[workflow_state]` until 3.2.11. A Blueprint update printed OK for each module and changed none, and the Blueprint copy recorded every module as published. Sending `published` alone would have published reserve quizzes.
 
-**How the toolkit handles it:** `data={"module[workflow_state]": "active"|"unpublished"}`.
+**How the toolkit handles it:** `_module_state.py` builds the change with the skip, and checks the module read back. `blueprint_sync.py` and `course_mirror.py` use it.
 
-**Provenance:** `module_settings_sync.py`, `blueprint_sync.py`. Same pattern as L1.
+**Provenance:** local Canvas, 2026-12-30; `context_modules_api_controller.rb` (`update`). Issue #1128.
 
 ### L3 — Semester due-date updates fail without `lock_at: null` and `unlock_at: null`
 
@@ -520,7 +520,7 @@ Every create must check title-existence first. Reference: `canvas_pages.upsert_p
 
 ### P-LL4 — Startup safety guard for writes (defends L12)
 
-Every write tool wires in `canvas_course_guard.enforce()` before any mutation. Read tools call it advisory-only. A tool that writes an intervention for one student (an accommodation, marking work Excused, a submission on their behalf) passes `per_student=True`: a course with students enrolled is its normal target, so it gets an advisory, while the wrong-folder check still refuses (#475). The session-scope check reads the same environment the tool takes its course from, so for a tool that reads `CANVAS_COURSE_ID` it can't fail. `fix_group_override_recalc` takes `--course-id` instead, so there the check does refuse a course outside the folder (#502). It passes `per_student=True` for a `--group-id` run as well: that changes a group's dates rather than one student's, but it's the same targeted change, and the tool has no `--allow-enrolled`.
+Every write tool wires in `canvas_course_guard.enforce()` before any mutation. Read tools call it advisory-only. A tool that writes an intervention for one student (an accommodation, marking work Excused, a submission on their behalf) passes `per_student=True`: a course with students enrolled is its normal target, so it gets an advisory, while the wrong-folder check still refuses (#475). The session-scope check reads the same environment the tool takes its course from, so for a tool that reads `CANVAS_COURSE_ID` it can't fail. `fix_group_override_recalc` takes `--course-id` instead, so there the check does refuse a course outside the folder (#502). It passes `per_student=True` for a `--group-id` run as well: that changes a group's dates rather than one student's, but it's the same targeted change, and the tool has no `--allow-enrolled`. `blueprint_section_hide` alone passes `hide_only=True`: a Blueprint's Course Section gets an advisory, because updates keep that setting (L70, #1128).
 
 ### P-LL5 — Plan-first, apply-second with explicit confirmation (defends every L)
 
@@ -688,6 +688,8 @@ When building a new Canvas-touching tool, run through this checklist:
 
 **Why it matters:** `canvas_sync --migrate-from` into a course that wasn't empty silently mixed in duplicates. Since 2.15.2 it refuses a target that has content, unless that content came from an earlier copy of the same course. A read that fails refuses too, because an error must never look like an empty course.
 
+Copying only some items follows the same rule, item by item (L69).
+
 **Provenance:** local Canvas, 2026-11-27; issue #456.
 
 ### L42 — An upload's file is real only after its redirect; resending it with overwrite replaces it
@@ -840,7 +842,7 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 **Why it matters:** a broken link in a banked question can be found by a tool but must be fixed in Canvas, by the instructor. A fix in the bank reaches every quiz whose question group draws from it, the next time a student starts the quiz, with no quiz to save: Canvas picks a bank's questions when an attempt starts (`AssessmentQuestionBank#select_for_submission`) and brings an older quiz copy of a question up to date (`QuizQuestion#update_from_assessment_question!`). A quiz's own question is a separate copy, kept in Canvas's "Unfiled Questions" bank too, and a fix in a bank doesn't change it. Canvas updates that Unfiled copy only while it's tied to the quiz question (`AssessmentQuestion#editable_by?`), so it can keep the old text after the quiz is fixed. A quiz's group can draw from a bank outside the course (an account's bank); the bank list for the course doesn't include it.
 
-**How the toolkit handles it:** `question_bank_find.py` reads every bank (and any outside bank a quiz draws from, if the account can) and every Classic Quiz's own questions and groups, finds text in them as stored and as a student reads it (`&amp;` as `&`), marks an Unfiled Questions hit as a quiz's copy, and links to the bank or quiz in Canvas for the fix; `--replace-with` shows each change before and after with a link opening the question (`#question_<id>_question_text`, the form Canvas's own import warnings use); `--save` writes the banks to `canvas-copy/question_banks/`, which a refresh leaves. It changes nothing in Canvas. `question_bank_update.py` imports a corrected copy of a bank under new keys (so a second fix of the same bank can't change the first copy), refusing an export holding anything but the bank and empty settings, and moves its quizzes (L57, L58). A bank the course folder keeps (`canvas_sync --pull-banks`, `<bank>.bank.xml`) is sent by an update the same way, from the edited file (`question_bank_update.package_with`). The new bank is read back by exporting it and comparing each question with the file, numbers as numbers and a lone wrapping `<p>` ignored (`_question_banks.differing`), before any quiz moves (#1002).
+**How the toolkit handles it:** `question_bank_find.py` reads every bank (and any outside bank a quiz draws from, if the account can) and every Classic Quiz's own questions and groups, finds text in them as stored and as a student reads it (`&amp;` as `&`), marks an Unfiled Questions hit as a quiz's copy, and links to the bank or quiz in Canvas for the fix; `--replace-with` shows each change before and after with a link opening the question (`#question_<id>_question_text`, the form Canvas's own import warnings use); `--save` writes the banks to `canvas-copy/question_banks/`, which a refresh leaves. It changes nothing in Canvas. `question_bank_update.py` imports a corrected copy of a bank under new keys (so a second fix of the same bank can't change the first copy), refusing an export holding anything but the bank and empty settings, and moves its quizzes (L57, L58). A bank the course folder keeps (`canvas_sync --pull-banks`, `<bank>.bank.xml`) is sent by an update the same way, from the edited file (`question_bank_update.package_with`). The new bank is read back by exporting it and comparing each question with the file, numbers as numbers and a lone wrapping `<p>` ignored (`_question_banks.differing`), before any quiz moves (#1002). A new bank is made the same way from a bank file written by hand, in a course file holding only it (`_question_banks.new_package`, #1115). Canvas adds `original_answer_ids` to each question on export, so the comparison ignores that field, and it lists a bank's questions by name, so the order is ignored too.
 
 **Provenance:** a course, 2026-12-15: a broken dataset link in a banked coding-challenge question, fixed by hand. Local Canvas, 2026-12-16, a fake bank and a quiz drawing from it: both reads worked with a fake teacher's token, and the page route answered 422 with the question unchanged. Local Canvas, 2026-12-17: banks of 2 to 11 questions across 7 types exported and imported back (all matching but the dropped `<p>`); the imported bank's `migration_id` read the same as the original bank's export key; a second fix of the same bank under new keys made a new bank and left the earlier copies unchanged. Issue #888. Local Canvas, 2026-12-18: a 105-question fake bank exported twice gave byte-identical QTI files; imported back and exported again, every question's points read `1.0` where the original read `1` (#1002). Not yet checked on a hosted Canvas: an older one may not have the groups list (the tool then says so), and whether its imports have the QTI converter.
 
@@ -959,13 +961,99 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 ### L65 — An assignment update with a due date assigns the work to everyone, even when the date is unchanged
 
-**What Canvas does:** `PUT /api/v1/courses/:cid/assignments/:aid` with a non-blank `assignment[due_at]`, on an assignment assigned only to the students in its Assign-to cards (`only_visible_to_overrides: true`), turns that setting off unless the same update sends `only_visible_to_overrides: true` too. It does so even when the due date sent is the one Canvas already has. The update answers 200. An update with no due date, or a blank one, leaves the setting alone, and so does the Classic Quiz update (`PUT …/quizzes/:id`).
+**What Canvas does:** `PUT /api/v1/courses/:cid/assignments/:aid` with a non-blank `assignment[due_at]`, on an assignment assigned only to the students in its Assign-to cards (`only_visible_to_overrides: true`), turns that setting off unless the same update sends `only_visible_to_overrides: true` too. It does so even when the due date sent is the one Canvas already has. The update answers 200. An update with no due date, or a blank one, leaves the setting alone. A Classic Quiz update (`PUT …/quizzes/:id`) keeps it only when the quiz itself holds the setting too (L67).
 
 **Why it matters:** a quiz or assignment assigned to no one, with no Assign-to cards, is assigned to every student after an update that changed only its description, because the update sends the dates the file holds, unchanged.
 
 **How the toolkit handles it:** `canvas_sync`'s `_put_assignment` (used for an assignment, a Classic Quiz's dates and a New Quiz's dates) reads the assignment first whenever it sends dates. When the setting is on, it sends `only_visible_to_overrides: true` with the update, as a JSON boolean, and reads it back; if Canvas then shows it off, the file is reported Not done, and if the read-back fails, Unsure. If Canvas can't be read first, nothing is sent (Not tried). A New Quiz's settings update (`PATCH /api/quiz/v1/…`) also carries its dates, so when it was assigned only to its Assign-to cards it is read back after that update too.
 
 **Provenance:** observed 2026-12-23 on a live Master course with no students. 17 Classic Quiz reserve versions had been set with `quiz_assign_to.py --clear --apply` (read back: `only_visible_to_overrides` true, no overrides). `canvas_sync.py --update` then sent 22 quiz files whose only change was the description. After a refresh, `assign_to_report.py` showed the 15 reserves with dates as assigned to everyone, no overrides; the 2 whose dates were all null stayed hidden. Cause, from Canvas's source (`instructure/canvas-lms`, `lib/api/v1/assignment.rb`, `update_api_assignment` → `handle_only_visible_to_overrides!`, read 2026-12-23 at commit `2c4207c`): it returns early unless `params["due_at"].present?` and the flag is on; then `visibility_unchanged = params["only_visible_to_overrides"] == assignment.only_visible_to_overrides`, and `should_reset = !visibility_unchanged || (!dates_unchanged && !param_only_visible)`. A missing parameter is `nil`, never equal to `true`, so the flag is reset whatever the dates. The form-encoded string `"true"` doesn't equal `true` either, so the setting must go as a JSON boolean. `lib/api/v1/quiz.rb` (`update_api_quiz`) has no such reset. Confirmed live on 2026-12-23, on the same course: one reserve assigned only to its Assign-to cards, with no overrides, was updated with only an invisible description change (a trailing space). The update reported OK, and `assign_to_report.py` afterwards still showed it assigned only to the students in its overrides.
+
+### L66 — A module item's position is Canvas's own number, not its place in the module
+
+**What Canvas does:** `module_item[position]` (on create and update) and the `position` it returns are described as 1-based, but removing an item can leave a gap in the numbers and nothing closes it: four items can read 1, 3, 5, 6. Sending `position` puts the item at that number and shifts the ones between.
+
+**Why it matters:** in a module with gaps, "put it third" sent as `3` can land it second, and Canvas answers 200.
+
+**How the toolkit handles it:** `module_item_move.py` and `canvas_shell_create.py` count places in the order Canvas lists the items, send the number of the item now in that place (for the end of another module, the last number plus one), and read the module back to compare the order (#1114).
+
+**Provenance:** local Canvas, 2026-12-29, in a transaction that was undone: six text headers, two deleted, then moved and inserted. Source: `gems/acts_as_list/lib/active_record/acts/list.rb`, `insert_at`.
+
+### L67 — Classic Quiz question groups: a delete takes its questions, and republishing a quiz can assign it to everyone
+
+**What Canvas does:**
+- `PUT …/quizzes/:id/questions/:id` with `question[quiz_group_id]` moves a question into that group and keeps its id. With a null group it changes nothing: a question can't be taken out this way.
+- `DELETE …/quizzes/:id/groups/:id` answers 204 and deletes every question in the group.
+- A group made without a `pick_count` picks 0. A new group goes at the end of the quiz.
+- Any save of a quiz, even one that changes only its title, or renaming or publishing its module item (moving it doesn't), copies its own `only_visible_to_overrides` over its assignment's (`Quiz#update_assignment`). A quiz limited to its Assign-to cards on the assignment alone (quiz `false`, assignment `true`) is assigned to everyone by it. Set on the quiz, or in Assign To, both hold it and it stays.
+
+**Why it matters:** removing a group from a quiz can lose questions the instructor kept, and getting students a changed question can show a hidden quiz to the whole course.
+
+**How the toolkit handles it:** an update from the questions file moves questions first, reads the quiz again, and removes a group only when none of the file's questions is still in it (#1115). `_quiz_rebuild` reads the assignment first and sends the limit with the unpublish when only the assignment has it; if the assignment can't be read, the quiz isn't republished and the next update tries again. An ordinary update reads it first too and sends the setting with the quiz (`canvas_sync`; `blueprint_sync` and `course_mirror` through `_assign_to_limit.py`, for assignments as well, L65); if Canvas can't be read, that item isn't sent, nor published in its module. `canvas_api_tool`'s module item change sets the limit on the quiz first, and `assign_to_dates` sends it with an assignment's dates (as JSON, L65).
+
+**Provenance:** local Canvas, 2026-12-29, fake quizzes with file upload questions, hidden three ways, each with and without a due date. Source: `quiz_questions_controller.rb` (`update`), `quiz_group.rb`, `quiz.rb`.
+
+### L68 — A token can read its own expiry date
+
+**What Canvas does:** `GET /api/v1/users/self/user_generated_tokens` lists the user's tokens, each with `expires_at` (null when it never expires) and `visible_token`, its first 5 characters and `...`. Nothing says which one made the request.
+
+**Why it matters:** a token that expires stops work partway, and until then Canvas gives no sign.
+
+**How the toolkit handles it:** `cb_secure_token.token_expiry` finds the saved token in the list by those first characters. No match, or more than one, and nothing is said. `update_reminder --session-start` warns within a week.
+
+**Provenance:** local Canvas and a hosted one, 2026-12-29. Source: `access_token.rb` (`visible_token`), `lib/api/v1/token.rb`.
+
+### L69 — A course copy of chosen items updates them in place, but leaves some changes behind
+
+**What Canvas does:** `POST /courses/:id/content_migrations` with `course_copy_importer`, a `source_course_id` and `select` (`{"quizzes": [ids], "pages": [page ids], …}`) copies only those items.
+
+- An item an earlier copy brought is updated in place and keeps its id. Copying again adds nothing. An item with the same title that no copy brought gets a second copy.
+- Links are rewritten to the target's items, even to items not chosen, and linked files come along. Course settings and the syllabus aren't touched.
+- `GET …/content_migrations/:id/asset_id_mapping` lists every item this pair of courses shares, from this copy and earlier ones: the source's id, then the target's. It holds after a rename.
+- A new item isn't put in a module, and can land in a new "Imported Assignments" group.
+- Not carried over: a question taken out of the source's quiz, a cleared date, unpublishing. After the old question is deleted in the target, copying the quiz again sets its points and question count right, also for students.
+
+**Why it matters:** it's the only API that brings a Classic Quiz's questions and groups to another course as they are.
+
+**How the toolkit handles it:** `blueprint_copy.py` finds each item's copy in the mapping, copies, sets what was left behind, and compares every item with the Master's (#1122).
+
+**Provenance:** local Canvas, 2026-12-29, fake courses. Not checked with New Quizzes.
+
+### L70 — Any copy assigns hidden work to everyone, and so does the Blueprint's update of a Course Section
+
+**What Canvas does:** an item assigned to no one, or only through its Assign-to cards (`only_visible_to_overrides`), arrives assigned to everyone: in a course copy, and the first time a Blueprint updates a Course Section, though it stays hidden in the Blueprint. Assign-to cards aren't copied. Hidden by hand in the target, it stays hidden through later copies and updates, also when its dates or publishing change. An unpublished item arrives unpublished. For a page or an ungraded discussion only `GET …/date_details` says it's hidden: lists leave it out. A module assigned to some students shows them the hidden work in it: `date_details` lists the module's cards too (`context_module_id`). Canvas's lists mark an item that came from the Blueprint (`is_master_course_child_content`); reading one quiz doesn't. An item the Blueprint locks can still be assigned to no one in a Course Section.
+
+**Why it matters:** a reserve quiz or a make-up exam shows to a whole Course Section.
+
+**How the toolkit handles it:** `blueprint_copy.py` hides each such item again right after the copy, and names them before the Course Sections are updated, with the safe order: unpublished in the Blueprint (`blueprint_publish.py`), update, hide in each Course Section (`blueprint_section_hide.py`), publish, update again. `blueprint_sync.py --update` and `blueprint_copy.py` don't publish an item that's unpublished and hidden in the Blueprint (#1128). `canvas_sync --migrate-from` copies a whole course and doesn't do this.
+
+**Provenance:** local Canvas, 2026-12-29: assignments and Classic Quizzes in a Blueprint and one Course Section; pages and discussions in a course copy only; module cards and locked items, 2026-12-30.
+
+### L71 — Updating from the Blueprint deletes a Course Section's Assign-to cards when the item's dates are locked
+
+**What Canvas does:** when an item's due dates or availability dates are locked in the Blueprint, and an update brings a change to that item (an edit, or the lock itself), Canvas deletes every Assign-to card on it in the Course Section: a retake's, and a student's accommodation. It answers `completed` and names nothing. The item stays published, and stays assigned to no one if it was. Unlocked, or with only its content or points locked, the cards stay, and so does its published state, also when it's unpublished, or assigned to everyone, in the Blueprint. An update that brings no change to the item leaves the cards. A quiz in either course's list says what's locked: `master_course_restrictions`.
+
+Two more, for changing a card: a `PUT` clears every date that isn't sent along, and its answer can still list a student it just took off. For a Classic Quiz a student has started but not submitted, the assignment says `has_submitted_submissions: false` and `unpublishable: true`: only the quiz's own `unpublishable` and `GET …/quizzes/:id/submissions` (`untaken`) show it.
+
+Canvas remembers for 5 minutes which quizzes a student can see, so a card added or removed can take that long to work: the student can still start a quiz taken back. `GET …/quizzes` as a student can stay out of date longer, until some quiz in the course is changed (a save that changes nothing doesn't count).
+
+**Why it matters:** a student silently loses a retake, or their later due date.
+
+**How the toolkit handles it:** `blueprint_section_assign.py` warns before giving a retake whose dates are locked, sends a card's dates each time, and never takes back a quiz a student has started (#1132). The tools for accommodations don't check for it.
+
+**Provenance:** local Canvas, 2026-12-30, Classic Quizzes in a Blueprint and one Course Section, and Canvas's own `assignment_importer.rb`.
+
+---
+
+### L72 — A Classic Quiz's attempts come newest first, and its question list leaves out drawn questions
+
+**What Canvas does:** in `GET /courses/:id/assignments/:aid/submissions?include[]=submission_history`, a Classic Quiz's `submission_history` lists attempt 2, then attempt 1. Each entry's `id` is the quiz submission's id, not the submission's, and the top level has no `submission_data`. `GET /courses/:id/quizzes/:qid/questions` lists only the quiz's own questions: a quiz that draws from a bank gives `[]`. With `quiz_submission_id` and `quiz_submission_attempt` it lists the questions that attempt got, with the ids `submission_data` uses.
+
+**Why it matters:** taking the last entry reads a student's oldest answers, so a retake is graded on the first try. A drawn question shows as "Question 1" with no text.
+
+**How the toolkit handles it:** `grader_fetch.newest_quiz_attempt` picks by attempt number, and `fetch_quiz_questions(drawn_for=…)` reads the drawn questions (#934).
+
+**Provenance:** local Canvas, 2026-12-30, a quiz drawing 2 of a bank's 105 questions, taken twice by one fake student and once by another.
 
 ---
 

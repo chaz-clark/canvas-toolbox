@@ -373,10 +373,7 @@ def cmd_push(file_path: str, allow_enrolled: bool = False):
         print(f"Quiz {quiz_id} is ready. Canvas will recalculate total points automatically.")
 
 
-_TYPES = ("multiple_choice_question", "true_false_question", "short_answer_question",
-          "multiple_answers_question", "essay_question", "matching_question", "numerical_question",
-          "fill_in_multiple_blanks_question", "multiple_dropdowns_question", "calculated_question",
-          "file_upload_question", "text_only_question")
+_TYPES = _qq.TYPES
 
 
 def check_new_questions(data) -> list[str]:
@@ -386,10 +383,11 @@ def check_new_questions(data) -> list[str]:
         return ["it has no list of questions"]
     why = []
     if data.get("groups"):
-        why.append("it has question groups, which can't be added this way")
+        why.append("it has question groups, which can't be added this way: add the questions, refresh, then add "
+                   "the group in the quiz's questions file in the course folder")
     for n, q in enumerate(questions, 1):
-        if q.get("id") or q.get("quiz_group_id"):
-            why.append(f"question {n} has an id or a group from another quiz; take it out")
+        if q.get("id") or q.get("quiz_group_id") or q.get("group"):
+            why.append(f"question {n} has an id or a group; take it out")
         if q.get("question_type") not in _TYPES:
             why.append(f"question {n} needs a question_type Canvas has, such as {_TYPES[0]}")
         if not str(q.get("question_text") or "").strip():

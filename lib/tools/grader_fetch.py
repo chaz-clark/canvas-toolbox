@@ -397,22 +397,49 @@ def fetch_discussion_view(base: str, cid: str, headers: dict, topic_id: str) -> 
     return r.json()
 
 
-def fetch_quiz_questions(base: str, cid: str, headers: dict, quiz_id: str) -> dict:
+def newest_quiz_attempt(s: dict) -> dict:
+    """The submission_history entry of a Classic Quiz's newest attempt with answers. Canvas
+    lists a quiz's attempts newest first, an assignment's oldest first (L72), so the attempt
+    number decides, never the place in the list. {} when no attempt has answers."""
+    return max((h for h in s.get("submission_history") or [] if h.get("submission_data")),
+               key=lambda h: h.get("attempt") or 0, default={})
+
+
+def _had_older_attempt(s: dict, prior_entry: dict) -> bool:
+    """Whether the quiz file already here holds an older attempt than the newest: an attempt
+    was added since, or a version before ANSWER_FILES_CHECK 3 took the last in Canvas's list."""
+    newest = newest_quiz_attempt(s).get("attempt")
+    if not newest:
+        return False
+    had = prior_entry.get("attempt")
+    if (prior_entry.get("answer_files_checked") or 0) < 3 and not prior_entry.get("newest_attempt"):
+        had = (s.get("submission_history") or [{}])[-1].get("attempt")
+        had = min(had or newest, prior_entry.get("attempt") or newest)
+    return bool(had) and had < newest
+
+
+def fetch_quiz_questions(base: str, cid: str, headers: dict, quiz_id: str,
+                         drawn_for: dict | None = None) -> dict:
     """Pull the quiz's questions (id → {question_name, question_text,
     question_type, points_possible}) so submission_data can be rendered
-    alongside the prompts the student answered. Paginated."""
+    alongside the prompts the student answered. Paginated.
+
+    The quiz's own list leaves out questions drawn from a question bank. `drawn_for`, a
+    student's attempt (`newest_quiz_attempt`), lists the ones that attempt got (#934)."""
+    drawn = ({"quiz_submission_id": drawn_for["id"], "quiz_submission_attempt": drawn_for["attempt"]}
+             if drawn_for else {})
     out: dict = {}
     page = 1
     while True:
         r = requests.get(
             f"{base}/api/v1/courses/{cid}/quizzes/{quiz_id}/questions",
             headers=headers,
-            params={"per_page": 100, "page": page},
+            params={**drawn, "per_page": 100, "page": page},
             timeout=_TIMEOUT,
         )
         r.raise_for_status()
         batch = r.json()
-        if not batch:
+        if not any(q["id"] not in out for q in batch):  # none left, or the same page again
             break
         for q in batch:
             out[q["id"]] = {
@@ -1196,8 +1223,9 @@ def render_quiz_markdown(submission_data: list[dict], questions: dict, quiz_titl
 # #883: files a student attached to a Classic Quiz answer (a file-upload question's
 # attachment_ids) or linked in an essay answer (a Canvas file link).
 # The answer-file download a fetch log entry records; raise it when the download
-# gets files an earlier one missed, so folders fetched before get them (#891).
-ANSWER_FILES_CHECK = 2
+# gets files an earlier one missed, so folders fetched before get them (#891). 3: an
+# earlier one could read an older attempt, and drawn questions had no text (#934).
+ANSWER_FILES_CHECK = 3
 # A link in an answer: <a …>…</a>. It's a file link when its href, quoted or not, or
 # Canvas's data-api-endpoint names /files/<id>; the access code is in the href.
 _ANCHOR_RE = re.compile(r"<a\b(?P<attrs>[^>]*)>.*?</a>", re.I | re.S)
@@ -2050,7 +2078,8 @@ def main() -> int:
             except Exception:
                 pass
 
-        ok = skipped = failed = test_student_count = files_failed = 0
+        ok = skipped = failed = test_student_count = files_failed = no_text = 0
+        outdated: list[str] = []  # codes whose file here held an older attempt
         for s in subs:
             if not is_actual_submission(s):
                 continue
@@ -2066,13 +2095,8 @@ def main() -> int:
             if is_test_student:
                 test_student_count += 1
 
-            # submission_data is on the most-recent submission_history attempt
-            # (or on the top-level submission for single-attempt quizzes).
-            sub_data = s.get("submission_data")
-            if not sub_data:
-                hist = s.get("submission_history") or []
-                if hist:
-                    sub_data = hist[-1].get("submission_data")
+            newest = newest_quiz_attempt(s)
+            sub_data = s.get("submission_data") or newest.get("submission_data")
 
             fname = f"{prefix}_{uid_s}.md"
             out_path = raw_dir / fname
@@ -2095,18 +2119,33 @@ def main() -> int:
                 answer_files = list(prior_entry.get("files") or [fname])[1:]
                 checked = prior_entry["answer_files_checked"]
             else:
+                was_older = out_path.exists() and _had_older_attempt(s, prior_entry)
                 # #883: each answer's files first, so the .md can point to them
                 file_lines, answer_files, n_failed = fetch_answer_files(
                     base, headers, raw_dir, prefix, uid_s, sub_data or [])
                 files_failed += n_failed
                 checked = ANSWER_FILES_CHECK if not n_failed else 0   # a failed file: retry
+                theirs = questions
+                asked = {a["question_id"] for a in sub_data or [] if a.get("question_id")}
+                if newest.get("id") and asked - questions.keys():
+                    try:
+                        theirs = {**questions, **fetch_quiz_questions(
+                            base, cid, headers, str(quiz_id), drawn_for=newest)}
+                    except requests.RequestException as e:
+                        print(f"  {uid_s}: the text of the questions drawn for this student couldn't be "
+                              f"read ({_cr.why_unread(e)})")
+                if asked - theirs.keys():
+                    no_text += 1
+                    checked = 0  # fetched again next time
                 try:
                     out_path.write_text(
-                        render_quiz_markdown(sub_data or [], questions, quiz_title,
+                        render_quiz_markdown(sub_data or [], theirs, quiz_title,
                                              file_lines),
                         encoding="utf-8",
                     )
                     ok += 1
+                    if was_older:
+                        outdated.append(_key_for(fname, prefix.upper()) if _key_for is not None else uid_s)
                     fresh_marker = ""
                     if recorded_attempt is not None:
                         fresh_marker = f" (refetched: attempt {recorded_attempt} → {remote_attempt})"
@@ -2122,6 +2161,7 @@ def main() -> int:
                 "name": display_name,
                 "files": [fname, *answer_files],
                 "answer_files_checked": checked,
+                "newest_attempt": True,  # read by attempt number (#934)
                 "answer_count": len(sub_data or []),
                 "submission_id": s.get("id"),
                 # Issue #103: record freshness signals for next-fetch comparison
@@ -2170,6 +2210,16 @@ def main() -> int:
         if files_failed:
             print(f"{files_failed} answer file(s) couldn't be downloaded; each "
                   "student's quiz file says which question, to open in SpeedGrader.")
+
+        def before_grading() -> None:
+            if no_text:
+                print(f"\n⚠ {no_text} student(s) have an answer without its question's text. Fetch "
+                      "again before grading them; if it stays, read that question in SpeedGrader.")
+            if outdated:
+                print(f"\n⚠ {len(outdated)} student(s) had answers from an older attempt here, now "
+                      f"replaced by their newest: {', '.join(outdated)}. Any AI grade or feedback "
+                      "already made for them is from the older answers: grade them again before "
+                      "sending, and check a grade already in Canvas.")
         if args.test_student_only:
             if test_student_count == 0:
                 print("WARNING: --test-student-only set but no Test Student "
@@ -2182,9 +2232,11 @@ def main() -> int:
         # Auto-chain (quiz files are .md → text adapter; answer files add theirs)
         if args.no_chain or args.deid_adapter == "none":
             print("\nChain skipped (--no-chain or --deid-adapter none).")
+            before_grading()
             return 0 if failed == 0 else 2
         chain_rc = _run_chain(args.deid_adapter if args.deid_adapter != "auto"
                               else quiz_adapters(raw_dir), cd, prefix)
+        before_grading()  # last, so it isn't lost above the chain's output
         return chain_rc if chain_rc else (0 if failed == 0 else 2)
 
     # ── Default path: regular attachment-based assignments (online_upload,

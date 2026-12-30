@@ -51,7 +51,7 @@ WHY PLAYWRIGHT
   runs the real JS, so the same code keeps working across format changes.
 
 FIRST USE (per computer)
-  The first run downloads Chromium for Playwright itself (~92 MB, once per
+  The first run downloads Chromium for Playwright itself (~300 MB, once per
   computer) and says so in plain words; setup doesn't download it (#692).
 
 FERPA / SAFETY DISCIPLINE
@@ -206,7 +206,7 @@ class FetchResult:
 
 NO_CHROMIUM = ("Playwright is installed but Chromium isn't. Run:\n"
                "  uv run playwright install chromium\n"
-               "to download it (~92 MB, one-time per machine).")
+               "to download it (~300 MB, one-time per machine).")
 CHROMIUM_DOWNLOAD_FAILED = (
     "The browser for reading shared AI chat links didn't finish downloading, so the "
     "share links in these submissions weren't read.\n"
@@ -221,7 +221,7 @@ def _ensure_chromium() -> tuple[bool, str]:
     if ok or msg != NO_CHROMIUM:
         return ok, msg
     print("Reading shared AI chat links needs a browser that isn't on this computer yet. "
-          "Downloading it now (about 92 MB, once per computer)...", file=sys.stderr)
+          "Downloading it now (about 300 MB, once per computer)...", file=sys.stderr)
     import subprocess
     try:
         failed = subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"],
@@ -245,7 +245,7 @@ def _playwright_available() -> tuple[bool, str]:
             "  uv sync\n"
             "to install the dependency, then:\n"
             "  uv run playwright install chromium\n"
-            "to download the headless browser (~92 MB, one-time per machine)."
+            "to download the headless browser (~300 MB, one-time per machine)."
         )
     try:
         from playwright.sync_api import sync_playwright

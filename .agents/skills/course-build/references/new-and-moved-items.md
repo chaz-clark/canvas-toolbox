@@ -20,6 +20,14 @@ turned off; Canvas retired that switch in 2016, so it is normally not listed and
 To is always on. Every run previews the course and quiz, and `--apply` reads the
 visibility, publication state, and targets back from Canvas.
 
+**Order in a module.** A new or placed item goes last unless you say where: add
+`--position N` (counting from 1, one `--module-id` at a time) to `--draft` or `--place`, so
+it lands among its neighbors the first time. To reorder an item already there, use
+`module_item_move.py` with its own module in both `--from-module` and `--to-module`, plus
+`--position N`: one change, and the other items keep their order. Both previews name the
+items it will sit between; tell the instructor those, not only the number (#1114). A plan's
+steps don't take `--position` yet: place the item last in the plan, then move it.
+
 To move an item to another module, `module_item_move.py --title "Exact item title"
 --from-module "Module title or ID" --to-module "Module title or ID"` (optionally
 `--position N`); `--remove` instead takes it out of the module and leaves its content in

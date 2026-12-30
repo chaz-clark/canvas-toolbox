@@ -32,15 +32,24 @@ What --update syncs:
     - Syllabus body
     - Pages, Assignments, Discussions, classic Quizzes:
         content (description/body) + published state + dates (due_at, lock_at, unlock_at)
+    - Whether each module is published, without publishing what's in it (L2); and each item's
+      published state and place in its module
     - Unmapped master Pages: created new in Blueprint + added to correct module
+
+Links to the Master are pointed at the Blueprint's own item, matched by title. An item with a
+link that has no single match isn't sent or published, and the link is named (#1122).
 
 What is NOT synced (Canvas API limitation or by design):
     - NewQuiz content (LTI-based, no standard API)
     - late_policy (requires Canvas admin token — instructor token returns 403)
     - Module structure / item order
+    - A Classic Quiz's questions and question groups (only its settings, text and dates)
 """
 
 import argparse
+import _assign_to_limit
+import _master_links
+import _module_state
 import _folders  # #826: the course folder's folders, old names or new
 from _typed_answer import typed_answer
 import hashlib
@@ -185,6 +194,18 @@ def _get(endpoint: str, params: dict = None):
     return results
 
 
+_KINDS = {"Assignment": "assignments", "Quiz": "quizzes", "Discussion": "discussion_topics", "Page": "pages"}
+
+
+def _read_list(endpoint: str) -> list | None:
+    """A whole list from Canvas, or None: a failed read never looks like an empty list."""
+    try:
+        got = _get(endpoint, params={"per_page": 100})
+    except _cr.requests.RequestException:
+        return None
+    return got if isinstance(got, list) else None
+
+
 def _put(endpoint: str, payload: dict = None, *, form: dict = None) -> dict:
     """PUT a JSON payload, or form fields (`form`). Never raises: a failure,
     including no answer from Canvas, comes back as {"error": ...}."""
@@ -260,6 +281,32 @@ def _confirm_module_match(master_title: str, candidates: list, context: str = ""
     # No exact match — never silently fuzzy-match
     print(f"  SKIP module '{master_title}': no exact match in blueprint (slug='{master_slug}')")
     return None
+
+
+def _why_not_matched(master_mod: dict, live_modules: list, copied: Optional[dict]) -> str:
+    """Why an update finds no Blueprint module with a Master module's title: it has another
+    title there, or it isn't there (#1127). `copied` is Canvas's record of which module came
+    from which ({the Master's id: the Blueprint's}); None when it couldn't be read."""
+    titled = [m for m in live_modules if _slug(m.get("name") or "") == _slug(master_mod.get("title", ""))]
+    if titled:
+        return "the Blueprint has it, but the Blueprint copy is older: refresh it with --pull"
+    if copied is None or not live_modules:
+        return "no exact match"
+    there = next((m for m in live_modules if str(m.get("id")) == copied.get(str(master_mod.get("canvas_id")))), None)
+    if there:
+        return (f"the Blueprint calls it {there.get('name')!r}: blueprint_copy.py --rename-module gives it the "
+                "Master's title")
+    return "it isn't in the Blueprint: blueprint_copy.py --module adds it with its items"
+
+
+def _copied_modules() -> Optional[dict]:
+    """{the Master's module id: the Blueprint's}, from Canvas's record of its course copy."""
+    import blueprint_copy
+    try:
+        copy = blueprint_copy._earlier_copy(MASTER_COURSE_ID, BLUEPRINT_COURSE_ID)
+        return blueprint_copy._ids(BLUEPRINT_COURSE_ID, copy).get("modules", {})
+    except (blueprint_copy.Stop, blueprint_copy.CantRead, requests.RequestException):
+        return None
 
 
 def _log(message: str, files: list):
@@ -413,7 +460,7 @@ def cmd_pull():
             "canvas_id": mod.get("id"),
             "title": mod_name,
             "position": mod.get("position"),
-            "published": mod.get("workflow_state") != "unpublished",
+            "published": bool(mod.get("published")),
             "items": [],
         }
 
@@ -567,12 +614,44 @@ def cmd_push():
     pushed = skipped = 0
     global _no_answer_in_a_row
     _no_answer_in_a_row = 0
+    unsent: set[str] = set()  # titles not sent, so not published in their module either
     not_done_list: list[str] = []  # done / not done / unsure for the closing report (#445)
     unsure: list[str] = []
 
     def not_done(label: str, why: str) -> None:
         print(f"    FAILED: {why}")
         not_done_list.append(label)
+
+    matcher = _master_links.Matcher(_read_list, MASTER_COURSE_ID, bp_id)
+
+    def for_blueprint(label: str, text: str | None) -> str | None:
+        """The text with the Master's own links pointed at the Blueprint, or None when one
+        has no match there: then the item isn't sent (#1122)."""
+        new, why = _master_links.rewrite(text, MASTER_COURSE_ID, bp_id, matcher)
+        if not why:
+            return new
+        print("    Not sent: it links to the Master, which students can't open:")
+        for w in why:
+            print(f"      {w}")
+        not_done_list.append(label)
+        unsent.add(_slug(master_index["files"].get(label, {}).get("title", "")))
+        return None
+
+    held = _assign_to_limit.Kept(_read_list, _get, bp_id)
+    kept: dict[tuple, str] = {}  # left unpublished in the Blueprint (#1128)
+
+    def publish_setting(label: str, title: str, kind: str, ref, wanted: bool) -> dict:
+        """The setting to send: as in the Master, but work that's unpublished and assigned to no
+        one in the Blueprint stays unpublished. Empty when Canvas can't say: then it isn't changed."""
+        answer = held.kept(kind, ref) if wanted else False
+        if answer is None:
+            print("    Whether it's published wasn't changed: Canvas couldn't be read to check who it's assigned to, "
+                  "or it's no longer there. Refresh the Blueprint copy")
+            not_done_list.append(f"{label} (published or not)")
+            return {}
+        if answer:
+            kept[(kind, str(ref))] = title
+        return {"published": wanted and not answer}
 
     print(f"Syncing master → blueprint course {bp_id}...\n")
 
@@ -613,10 +692,12 @@ def cmd_push():
         hp_path = Path(master_hp["filepath"])
         if hp_path.exists():
             print(f"  [Homepage] {hp_path.name}")
-            body = hp_path.read_text(encoding="utf-8")
+            body = for_blueprint("home page", hp_path.read_text(encoding="utf-8"))
             page_url = bp_hp.get("page_url", "front-page")
-            r = _put(f"/courses/{bp_id}/pages/{page_url}", {"wiki_page": {"body": body}})
-            if not r.get("error"):
+            r = {} if body is None else _put(f"/courses/{bp_id}/pages/{page_url}", {"wiki_page": {"body": body}})
+            if body is None:
+                pass
+            elif not r.get("error"):
                 print(f"    OK")
                 pushed += 1
                 pushed_files.append("homepage.html")
@@ -631,9 +712,11 @@ def cmd_push():
         syl_path = Path(master_syl["filepath"])
         if syl_path.exists():
             print(f"  [Syllabus] syllabus.html")
-            body = syl_path.read_text(encoding="utf-8")
-            r = _put(f"/courses/{bp_id}", {"course": {"syllabus_body": body}})
-            if not r.get("error"):
+            body = for_blueprint("syllabus", syl_path.read_text(encoding="utf-8"))
+            r = {} if body is None else _put(f"/courses/{bp_id}", {"course": {"syllabus_body": body}})
+            if body is None:
+                pass
+            elif not r.get("error"):
                 print(f"    OK")
                 pushed += 1
                 pushed_files.append("syllabus.html")
@@ -691,8 +774,19 @@ def cmd_push():
                     skipped += 1
                     continue
                 print(f"  [Page] NEW {master_fp}")
-                body = master_path.read_text(encoding="utf-8")
+                body = for_blueprint(master_fp, master_path.read_text(encoding="utf-8"))
+                if body is None:
+                    continue
                 published = master_meta.get("published", True)
+                same_title = held.pages_titled(title)
+                if published and same_title is None:
+                    not_done(master_fp, "Canvas couldn't be read to check whether the Blueprint keeps it unpublished")
+                    continue
+                if published and len(same_title or []) == 1:  # the update below reuses this page
+                    setting = publish_setting(master_fp, title, "pages", (same_title or [])[0], True)
+                    if not setting:
+                        continue
+                    published = setting["published"]
 
                 def page_by_title(title=title):
                     found = find_pages_by_title(CANVAS_BASE_URL, _headers(), bp_id, title,
@@ -725,6 +819,7 @@ def cmd_push():
                 if action.startswith("error"):
                     not_done(master_fp, f"upsert: {action[6:]}")
                     continue
+                matcher.added()  # the next page can link to it
                 pushed += 1
                 pushed_files.append(master_fp)
                 link = f"{master_fp} (link to module)"
@@ -784,11 +879,14 @@ def cmd_push():
         ok = False
 
         if item_type == "Page" and bp_page_url:
-            body = master_path.read_text(encoding="utf-8")
+            body = for_blueprint(master_fp, master_path.read_text(encoding="utf-8"))
+            if body is None:
+                continue
             r = _put(f"/courses/{bp_id}/pages/{bp_page_url}", {
                 "wiki_page": {
                     "body": body,
-                    "published": master_meta.get("published", True),
+                    **publish_setting(master_fp, master_meta.get("title", ""), "pages", bp_page_url,
+                                master_meta.get("published", True)),
                 }
             })
             ok = not r.get("error")
@@ -797,16 +895,26 @@ def cmd_push():
 
         elif item_type == "Assignment" and bp_canvas_id:
             data = json.loads(master_path.read_text(encoding="utf-8"))
+            text = for_blueprint(master_fp, data.get("description"))
+            if text is None:
+                continue
             payload = {
                 "assignment": {
-                    "description": data.get("description", ""),
+                    "description": text,
                     "points_possible": data.get("points_possible"),
-                    "published": data.get("published", True),
+                    **publish_setting(master_fp, master_meta.get("title", ""), "assignments", bp_canvas_id,
+                                data.get("published", True)),
                     "due_at": data.get("due_at"),
                     "lock_at": data.get("lock_at"),
                     "unlock_at": data.get("unlock_at"),
                 }
             }
+            limit = _assign_to_limit.keep(_get, bp_id, "assignments", bp_canvas_id)
+            if limit is None:
+                print(f"    {_assign_to_limit.CANT_READ}")
+                not_done_list.append(master_fp)
+                continue
+            payload["assignment"].update(limit)
             r = _put(f"/courses/{bp_id}/assignments/{bp_canvas_id}", payload)
             ok = not r.get("error")
             if not ok:
@@ -814,10 +922,14 @@ def cmd_push():
 
         elif item_type == "Discussion" and bp_canvas_id:
             data = json.loads(master_path.read_text(encoding="utf-8"))
+            text = for_blueprint(master_fp, data.get("message", data.get("description")))
+            if text is None:
+                continue
             payload = {
                 "title": data.get("title", ""),
-                "message": data.get("message", data.get("description", "")),
-                "published": data.get("published", True),
+                "message": text,
+                **publish_setting(master_fp, master_meta.get("title", ""), "discussion_topics", bp_canvas_id,
+                            data.get("published", True)),
                 "delayed_post_at": data.get("unlock_at"),
                 "lock_at": data.get("lock_at"),
             }
@@ -828,14 +940,24 @@ def cmd_push():
 
         elif item_type == "Quiz" and bp_canvas_id:
             data = json.loads(master_path.read_text(encoding="utf-8"))
+            text = for_blueprint(master_fp, data.get("description"))
+            if text is None:
+                continue
             payload = {
                 "quiz": {
-                    "description": data.get("description", ""),
+                    "description": text,
                     "due_at": data.get("due_at"),
                     "lock_at": data.get("lock_at"),
                     "unlock_at": data.get("unlock_at"),
                 }
             }
+            limit = _assign_to_limit.keep(_get, bp_id, "quizzes", bp_canvas_id)
+            if limit is None:
+                print(f"    {_assign_to_limit.CANT_READ}")
+                not_done_list.append(master_fp)
+                unsent.add(_slug(master_meta.get("title", "")))
+                continue
+            payload["quiz"].update(limit)
             r = _put(f"/courses/{bp_id}/quizzes/{bp_canvas_id}", payload)
             ok = not r.get("error")
             if not ok:
@@ -868,6 +990,9 @@ def cmd_push():
             master_modules.append(data)
     master_modules.sort(key=lambda m: m.get("position", 999))
 
+    live_modules = _read_list(f"/courses/{bp_id}/modules") or []
+    live_slugs = {m.get("id"): _slug(m.get("name") or "") for m in live_modules}
+
     # Load blueprint module metadata from blueprint_course/_module.json files
     # Build both a slug→data dict AND a flat list for _confirm_module_match
     bp_modules_by_slug = {}
@@ -879,6 +1004,23 @@ def cmd_push():
             slug = _slug(data.get("title", mod_dir.name))
             bp_modules_by_slug[slug] = data
             bp_modules_list.append(data)
+    # A renamed module's folder from before stays in the Blueprint copy: its old title mustn't
+    # catch another of the Master's modules (#1127).
+    folder_ids = [m.get("canvas_id") for m in bp_modules_list]
+    for data in bp_modules_list:
+        ident, slug = data.get("canvas_id"), _slug(data.get("title", ""))
+        if folder_ids.count(ident) > 1 and live_slugs.get(ident, slug) != slug and bp_modules_by_slug.get(slug) is data:
+            del bp_modules_by_slug[slug]
+
+    unsure_modules: list[str] = []
+    module_states = {m.get("id"): bool(m.get("published")) for m in live_modules if "published" in m}
+
+    copied: list = []  # read once, and only when a module has no match
+
+    def why_no_module(master_mod: dict) -> str:
+        if not copied:
+            copied.append(_copied_modules())
+        return _why_not_matched(master_mod, live_modules, copied[0])
 
     # Walk master modules in position order, exact match only
     sprint_bp_mod_ids = []  # collect sprint module IDs for prerequisite chaining
@@ -887,7 +1029,14 @@ def cmd_push():
         master_title = master_mod.get("title", "")
         bp_mod = bp_modules_by_slug.get(_slug(master_title))
         if not bp_mod:
-            print(f"    SKIP module (no exact match): {master_title}")
+            print(f"    SKIP module ({why_no_module(master_mod)}): {master_title}")
+            continue
+
+        same_title = sum(_slug(m.get("name", "")) == _slug(master_title) for m in live_modules)
+        if same_title > 1:
+            print(f"    Not done: {master_title}: the Blueprint has {same_title} modules with this title. Rename or "
+                  "remove one in Canvas, then refresh the Blueprint copy")
+            not_done_list.append(f"{master_title}: {same_title} modules with this title")
             continue
 
         bp_mod_id = bp_mod.get("canvas_id")
@@ -902,13 +1051,25 @@ def cmd_push():
             print(f"    WARNING: '{master_title}' has {len(master_items)} item(s) but none can be sent "
                   f"through the API (all NewQuiz/ExternalTool) — module will be empty in blueprint")
 
-        # Set module published state
-        state = "active" if master_published else "unpublished"
-        r = _put(f"/courses/{bp_id}/modules/{bp_mod_id}", form={"module[workflow_state]": state})
-        ok = not r.get("error")
-        print(f"    {master_title}: published={master_published} → "
-              f"{'OK' if ok else 'FAILED: ' + r['error'][:80]}")
-        if ok:
+        # Set module published state, unless it's already that
+        wanted = "published" if master_published else "unpublished"
+        if module_states.get(bp_mod_id) == bool(master_published):
+            print(f"    {master_title}: already {wanted}")
+            why = None
+        else:
+            why = _put(f"/courses/{bp_id}/modules/{bp_mod_id}", form=_module_state.form(master_published)).get("error")
+            if not why:
+                try:
+                    why = _module_state.problem(_get(f"/courses/{bp_id}/modules/{bp_mod_id}"), master_published)
+                except _cr.requests.RequestException:
+                    why = _module_state.problem(None, master_published)
+            print(f"    {master_title}: {wanted} → "
+                  f"{('Unsure: ' if why == _module_state.UNSURE else 'Not done: ') + why[:80] if why else 'Done'}")
+        if why is None:
+            pass
+        elif why == _module_state.UNSURE:
+            unsure_modules.append(master_title)
+        elif not why:
             pushed_files.append(f"module/{master_title}/published")
         else:
             not_done_list.append(f"{master_title}: published or not")
@@ -933,8 +1094,14 @@ def cmd_push():
             master_item_published = master_item.get("published", True)
             master_position = master_item.get("position")
             payload = {}
-            if master_item_published != bp_item.get("published"):
-                payload["module_item[published]"] = str(master_item_published).lower()
+            # Publishing a quiz's item saves the quiz, which can un-hide it (L67).
+            if master_item_published != bp_item.get("published") and item_slug not in unsent:
+                kind = _KINDS.get(bp_item.get("type", ""))
+                state = {"published": master_item_published} if not kind else publish_setting(
+                    f"{master_title}: {item_title}", item_title, kind,
+                    bp_item.get("page_url") or bp_item.get("content_id"), master_item_published)
+                if state and state["published"] != bp_item.get("published"):
+                    payload["module_item[published]"] = str(state["published"]).lower()
             if master_position and master_position != bp_item.get("position"):
                 payload["module_item[position]"] = master_position
             if payload:
@@ -961,11 +1128,14 @@ def cmd_push():
     # -----------------------------------------------------------------------
     # Done / not done / unsure (#445). Running the update again is safe: it
     # updates in place, and checks by title (and the module) before creating.
+    if kept:
+        print(f"\n  Left unpublished in the Blueprint, because they're assigned to no one there, or only through Assign-to cards: {', '.join(kept.values())}.\n"
+              "  Publish them with blueprint_publish.py once they're assigned to no one in every Course Section.")
     stopped = _no_answer_in_a_row >= _NO_ANSWER_LIMIT
     print(f"\nUpdate stopped: Canvas didn't answer {_NO_ANSWER_LIMIT} times in a row, so "
           f"nothing more was sent." if stopped else f"\nSync complete.")
     print(f"  {pushed} updated, {skipped} skipped (unmapped/no-API), "
-          f"{len(not_done_list)} not done, {len(unsure)} unsure")
+          f"{len(not_done_list)} not done, {len(unsure) + len(unsure_modules)} unsure")
     if not_done_list:
         print(f"\nNot done: {len(not_done_list)}. Running the update again is safe; it sends "
               f"everything again:")
@@ -979,16 +1149,30 @@ def cmd_push():
               f"by its title, a link in its module), so running it again won't duplicate them:")
         for label in unsure[:10]:
             print(f"  - {label}")
+    if unsure_modules:
+        print(f"\nUnsure: whether these modules are published as in the Master, because they couldn't be read back. "
+              f"The next update looks again: {', '.join(unsure_modules)}")
     if not_done_list:
         print(f"  NOTE: late_policy requires Canvas admin token — set manually in Blueprint Settings.")
+    note = _questions_note(master_index)
+    if note:
+        print(note)
     _log(f"[BLUEPRINT UPDATE] {pushed} updated, {skipped} skipped, "
-         f"{len(not_done_list)} not done, {len(unsure)} unsure", pushed_files)
+         f"{len(not_done_list)} not done, {len(unsure) + len(unsure_modules)} unsure", pushed_files)
     print(f"  Logged → {BLUEPRINT_LOG}")
 
 
 # ---------------------------------------------------------------------------
 # Status: show mapping coverage
 # ---------------------------------------------------------------------------
+
+def _questions_note(master_index: dict) -> str:
+    """#1115: said each time, because the quiz itself is updated and looks finished."""
+    n = sum(1 for m in master_index.get("files", {}).values()
+            if isinstance(m, dict) and m.get("questions_path"))
+    return (f"  NOTE: the questions and question groups of {n} Classic Quiz(zes) aren't sent to the "
+            "Blueprint, only the quiz's settings, text and dates. Copy the quiz with blueprint_copy.py." if n else "")
+
 
 def cmd_status():
     """Show what would be synced from master to blueprint."""
@@ -1030,6 +1214,9 @@ def cmd_status():
     print(f"  Skipped (no API):  {mapped - pushable} (NewQuiz/ExternalTool/etc.)")
     print(f"  Unmapped:          {total - mapped} (not found in blueprint)")
     print(f"  Items with due_at: {dated}")
+    note = _questions_note(master_index)
+    if note:
+        print(note)
 
     if blueprint_index.get("unmapped_master"):
         pushable_unmapped = [fp for fp in blueprint_index["unmapped_master"]

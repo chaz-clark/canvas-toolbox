@@ -75,12 +75,44 @@ tools:
   skill: course-build
   canvas_route: direct
   canvas_route_why: "Changes to assignment overrides are not represented in the course folder's quiz file."
+- id: blueprint-publish
+  command: lib/tools/blueprint_publish.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Unpublishes chosen items in the Blueprint, or every item assigned to no one, and publishes them again later."
+  skill: course-build
+  canvas_route: other_course
+- id: blueprint-section-assign
+  command: lib/tools/blueprint_section_assign.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Gives hidden retake quizzes to chosen students in a Blueprint's Course Section, then publishes them, or takes one back from a student who hasn't started."
+  skill: course-build
+  canvas_route: other_course
+- id: blueprint-section-hide
+  command: lib/tools/blueprint_section_hide.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Assigns the Blueprint's hidden work to no one in its Course Sections, where Canvas's first update assigns it to everyone."
+  skill: course-build
+  canvas_route: other_course
+- id: blueprint-copy
+  command: lib/tools/blueprint_copy.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Copies chosen items from the Master to the Blueprint with Canvas's course copy, a Classic Quiz's questions and question groups included, and reads each one back."
+  skill: course-build
+  canvas_route: other_course
 - id: module-item-move
   command: lib/tools/module_item_move.py
   effect: canvas_content_write
   data_class: course_content
   approval: always
-  summary: "Moves a module item to another module, or takes it out of its module while its content stays in the course."
+  summary: "Moves a module item to another place in its module or to another module, or takes it out of its module while its content stays in the course."
   skill: course-build
   canvas_route: direct
   canvas_route_why: "Updating Canvas from the course folder changes module settings, not which module an item is in; refresh the course folder afterwards."

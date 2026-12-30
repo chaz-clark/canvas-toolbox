@@ -54,6 +54,7 @@ import _folders  # #826: the course folder's folders, old names or new
 import difflib
 from _write_flag import add_write_flag  # #585: flags that change Canvas
 import hashlib
+import contextlib
 import json
 import os
 import re
@@ -82,7 +83,7 @@ from canvas_course_guard import enforce as _course_guard
 # the computer's own Python, without this tool's packages).
 from _sync_state import (_COURSE_DATE_FIELDS, _course_pushable_hash, _file_hash,  # noqa: F401
                          scheme_changed, scheme_value,
-                         _special_file_changes, pending_changes,
+                         _special_file_changes, newquiz_edited, newquizzes_not_recorded, pending_changes,
                          module_changed, module_file, module_settings,
                          module_settings_changed, module_title, module_title_changed,
                          requirement_value, settings_differ)
@@ -568,6 +569,8 @@ def _how_it_ended(run: dict, writes: dict, sent: bool, not_done: list,
         stopped = "canvas_unreachable"
     elif run.get("invalid"):
         stopped = "invalid_value"
+    elif run.get("broke"):  # an unexpected error, not Canvas's answer (#974)
+        stopped = "stopped_before_sending"
     elif run["failed"] or not_done:
         stopped = "canvas_busy" if writes["busy"] else "canvas_refused"
     if unsure_files or run["unsure"]:
@@ -607,6 +610,8 @@ _REASONS = {
     "not_compared": "The item was sent without checking whether it changed in Canvas since the last refresh.",
     # notices: about the whole run
     "canvas_not_read": "Canvas wasn't read for this list. An update checks each item there first.",
+    "newquiz_edits_unknown": "Some New Quizzes were refreshed by an older version, so edits to them here can't "
+                             "be noticed. Refresh the course first.",
     "not_refreshed": "The course folder has no items yet. Refresh it from Canvas first.",
     "quiz_unpublished": "An update left a quiz unpublished, so students can't see it. Publish it in Canvas.",
     "overwrite_unused": "A file named to replace Canvas's version had nothing to replace.",
@@ -1377,7 +1382,7 @@ def _pull_quiz_questions(course_id: str, quiz_id) -> Optional[dict]:
 
 
 _QUESTIONS_KEYS = ("questions_path", "questions_hash", "questions_canvas_hash",
-                   "questions_format", "questions_unsure")
+                   "questions_format", "questions_unsure", "questions_outline")
 
 
 def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[dict],
@@ -1417,6 +1422,7 @@ def _write_questions(quiz_file: Path, entry: dict, prior: dict, data: Optional[d
     entry["questions_path"] = str(qp)
     entry["questions_hash"] = _file_hash(qp)
     entry["questions_canvas_hash"] = _text_hash(canvas_text)
+    entry["questions_outline"] = _qq.outline(data)  # what a preview compares with (#1115)
     entry["questions_format"] = _qq.FORMAT
 
 
@@ -1448,9 +1454,58 @@ def _print_stray_questions(index: dict) -> None:
             print(f"  ?  {f}  (kept in {home})")
 
 
+def _find_group_banks(local: dict) -> list:
+    """Give each group that names its question bank (`bank`) that bank's Canvas id, in
+    place (#1115). Returns why one can't be found; nothing is sent then."""
+    groups = local.get("groups")
+    asking = [g for g in groups if isinstance(g, dict) and (g.get("bank") or (
+        g.get("id") is None and g.get("assessment_question_bank_id")))] if isinstance(groups, list) else []
+    if not asking:
+        return []
+    global _LAST_GET_ERROR
+    _LAST_GET_ERROR = ""
+    try:
+        listed = _get("/question_banks", {"context_type": "Course", "context_id": CANVAS_COURSE_ID,
+                                          "per_page": 100})
+    except _cr.requests.RequestException:
+        listed = None
+    if _LAST_GET_ERROR or not isinstance(listed, list):
+        return ["Canvas couldn't list the course's question banks, so nothing was sent."]
+    ids = {b.get("id"): b for b in listed}
+    index = _load_index()
+    # A bank file that isn't made yet: another bank in Canvas can have its name.
+    waiting = {_qb.name(Path(f).read_text(encoding="utf-8", errors="replace"))
+               for f in _qb.new_files(COURSE_DIR, index)}
+    kept = index.get("question_banks") or {}  # an edited bank's old copy has the same name
+    why = []
+    for g in asking:
+        if g.get("bank"):
+            name = str(g["bank"]).strip()
+            if name in waiting:
+                why.append(f"group {_qq._name(g)!r} draws from the question bank {name!r}, whose file in the "
+                           "course folder isn't a bank in Canvas yet. Make that bank first.")
+                continue
+            found = [m["canvas_bank_id"] for m in kept.values()
+                     if m.get("title") == name and m.get("canvas_bank_id") in ids] or [
+                         i for i, b in ids.items() if str(b.get("title")).strip() == name]
+            if len(found) != 1:
+                why.append(f"group {_qq._name(g)!r} draws from the question bank {name!r}, and this course "
+                           + (f"has {len(found)} banks with that name. Give the bank's id instead "
+                              "(assessment_question_bank_id)." if found else "has no bank with that name. "
+                              "Make the bank first, or check the name."))
+                continue
+            g["assessment_question_bank_id"] = found[0]
+        elif g["assessment_question_bank_id"] not in ids:
+            why.append(f"group {_qq._name(g)!r} draws from a question bank this course doesn't have "
+                       f"(id {g['assessment_question_bank_id']}).")
+            continue
+    return why
+
+
 def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> bool:
     """Send a Classic Quiz's edited questions file, question by question (#996 7b):
-    change the edited questions, add new ones at the end, remove those taken out.
+    change the edited questions, add new ones at the end, remove those taken out, and do
+    the same for its question groups (#1115).
     Each keeps its id. Checked first: the file is this quiz's, Canvas's questions
     haven't changed since the last refresh (unless --overwrite names the file), and the
     quiz isn't published (rebuilding it for students is 7c). Read back after. True
@@ -1499,10 +1554,25 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
                 if found is not None:
                     spare.remove(found)
                     q["id"] = found["id"]
+        named = {g.get("id") for g in local.get("groups") or [] if isinstance(g, dict)}
+        for g in local.get("groups") or []:  # and a group it added (#1115)
+            if isinstance(g, dict) and g.get("id") is None:
+                found = next((c for c in now["groups"] if c.get("id") not in named
+                              and _qq._name(c) == _qq._name(g)), None)
+                if found is not None:
+                    named.add(found["id"])
+                    g["id"] = found["id"]
+    why = _find_group_banks(local)
+    if why:
+        for w in why:
+            print(f"    Not tried: {w}")
+        run.setdefault("invalid", []).append(label)
+        return False
     p = _qq.plan(local, now)
-    if not (p["update"] or p["create"] or p["delete"] or p["problems"] or p["not_sent"]):
+    if _qq.nothing_to_do(p):
         entry["questions_hash"] = _file_hash(qp)  # Canvas already has them
         entry["questions_canvas_hash"] = _text_hash(now_text)
+        entry["questions_outline"] = _qq.outline(now)
         entry["questions_format"] = _qq.FORMAT
         entry.pop("questions_unsure", None)
         if unsure_before:
@@ -1535,7 +1605,12 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         run.setdefault("invalid", []).append(label)
         return False
 
+    grouping = bool(p["group_create"] or p["group_update"] or p["group_delete"] or p["into"])
+    if grouping or p["delete"]:
+        for line in _qq.group_lines(local, now, _qb.held(COURSE_DIR, _load_index())):
+            print(f"    {line}")
     base = f"{CANVAS_BASE_URL}/api/v1/courses/{cid}/quizzes/{qid}/questions"
+    groups_url = base.removesuffix("questions") + "groups"
     refused: list = []
     dropped: list = []  # sends the connection dropped during; the read-back decides
     created: list = []  # (the file's question, Canvas's new id)
@@ -1554,18 +1629,68 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
             return None
         return resp
 
+    def save_ids():
+        qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
+
+    def into(q):
+        """The id of the group a question goes in; None for no group. A new group that
+        isn't confirmed in Canvas gives no id, so its questions aren't sent."""
+        group = p["into"].get(id(q))
+        return group.get("id") if isinstance(group, dict) else group
+
+    def find_group(g, look):
+        known = {x.get("id") for x in now["groups"]} | {x.get("id") for x in p["group_create"]}
+        g["id"] = next((x["id"] for x in (look or {}).get("groups") or [] if x.get("id") not in known
+                        and _qq._name(x) == _qq._name(g)), None)
+
+    # Groups first, so questions can go into them; gone ones last (#1115).
+    for g in p["group_create"]:
+        resp = send("POST", groups_url, _qq.group_payload(g))
+        try:
+            made = _cr.json_of(resp) if resp is not None and resp.text else {}
+            g["id"] = made["quiz_groups"][0]["id"]
+        except (_cr.requests.RequestException, KeyError, IndexError, TypeError):
+            # Found by name among the groups new in Canvas, so it isn't added twice.
+            try:
+                find_group(g, _pull_quiz_questions(cid, qid))
+            except _cr.requests.RequestException:
+                find_group(g, None)
+        if g["id"] is not None:
+            save_ids()  # before its questions: a run cut off here knows the group it made
+    for g in p["group_update"]:
+        send("PUT", f"{groups_url}/{g['id']}", _qq.group_payload(g))
+    waiting = [q for q in p["update"] + p["create"] if id(q) in p["into"] and into(q) is None]
+    held_back = {id(q) for q in waiting}
     for q in p["update"]:
-        send("PUT", f"{base}/{q['id']}", {"question": _qq.payload(q)})
+        if id(q) not in held_back:
+            send("PUT", f"{base}/{q['id']}", {"question": _qq.payload(q, group=into(q))})
     for gone in p["delete"]:
         send("DELETE", f"{base}/{gone}")
     for q in p["create"]:
-        resp = send("POST", base, {"question": _qq.payload(q, with_group=True)})
+        if id(q) in held_back:
+            continue
+        resp = send("POST", base, {"question": _qq.payload(q, group=into(q))})
         try:
             made = _cr.json_of(resp) if resp is not None and resp.text else {}
         except _cr.requests.RequestException:
             made = {}  # its id is found by name in the read-back
         if isinstance(made, dict) and made.get("id"):
             created.append((q, made["id"]))
+    if p["group_delete"]:
+        # Canvas deletes a group's questions with it, so first check that every question
+        # the file keeps has left it.
+        kept = {q.get("id") for q in local["questions"]}
+        try:
+            left = _pull_quiz_questions(cid, qid)
+        except _cr.requests.RequestException:
+            left = None
+        for gone in p["group_delete"]:
+            if left is None or any(q.get("quiz_group_id") == gone and q.get("id") in kept
+                                   for q in left["questions"]):
+                refused.append("A group wasn't removed: a question the file keeps may still be in it, "
+                               "and Canvas would delete it too.")
+            else:
+                send("DELETE", f"{groups_url}/{gone}")
     if isinstance(quiz, dict) and quiz.get("published"):
         entry[_REBUILD_MARK] = True  # until students get it, however this run ends
     for why in refused:
@@ -1579,7 +1704,7 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         after = None
     if after is None:
         if created:
-            qp.write_text(json.dumps(local, indent=2, default=str), encoding="utf-8")
+            save_ids()
         print("    Unsure: sent, but Canvas couldn't be read back to confirm it. Check the "
               "quiz in Canvas before sending it again.")
         entry["questions_unsure"] = True  # the next update checks against Canvas
@@ -1600,12 +1725,25 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
                 created.append((q, found["id"]))
     missed = [q.get("question_name") or f"question {q.get('id')}"
               for q in p["update"] + [c for c, _ in created]
-              if not _qq._same(_qq.question(q), have.get(q.get("id")), kept_only=True)]
+              if not _qq._same(_qq.question(q), have.get(q.get("id")), kept_only=True)
+              or (id(q) in p["into"] and have[q["id"]].get("quiz_group_id") != into(q))]
+    for g in p["group_create"]:
+        if g.get("id") is None:
+            find_group(g, after)
+    groups_now = {g.get("id"): g for g in after["groups"]}
+    missed += [f"group {_qq._name(g)!r}" for g in p["group_create"] + p["group_update"]
+               if not _qq._same({**_qq.group_payload(g)["quiz_groups"][0],
+                                 **({"assessment_question_bank_id": g["assessment_question_bank_id"]}
+                                    if g in p["group_create"] and g.get("assessment_question_bank_id") else {})},
+                                groups_now.get(g.get("id")))]
+    missed += [f"removing group {_qq._name(g)!r}" for g in now["groups"]
+               if g.get("id") in p["group_delete"] and g["id"] in groups_now]
     missed += [f"removing question {i}" for i in p["delete"] if i in have]
     missed += [f"adding {q.get('question_name') or 'a new question'}"
                for q in p["create"] if not q.get("id")]
     after_text = json.dumps(after, indent=2, default=str)
     entry["questions_canvas_hash"] = _text_hash(after_text)  # this update's doing (#992)
+    entry["questions_outline"] = _qq.outline(after)
     entry["questions_format"] = _qq.FORMAT
     entry.pop("questions_unsure", None)
     if dropped:
@@ -1614,6 +1752,9 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
     for why in p["not_sent"]:
         print(f"    Not sent: {why}.")
         _FOR_PLAN["partly"] = True
+    counts = (f"{len(p['update'])} changed, {len(created)} added, {len(p['delete'])} removed"
+              + (f"; groups: {len(p['group_create'])} added, {len(p['group_update'])} changed, "
+                 f"{len(p['group_delete'])} removed" if grouping else ""))
     if missed or refused or p["not_sent"]:
         # The file keeps what wasn't sent, with the new questions' ids, so the next
         # update tries only what's still different.
@@ -1631,14 +1772,12 @@ def _push_quiz_questions(entry: dict, overwrite: list, used: set, run: dict) -> 
         # What wasn't sent was said; the file stops waiting, and the next refresh puts
         # Canvas's version back in it.
         entry["questions_hash"] = _file_hash(qp)
-        print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
-              f"{len(p['delete'])} removed). What wasn't sent stays in the file until the "
+        print(f"    OK ({counts}). What wasn't sent stays in the file until the "
               f"next refresh puts Canvas's back.")
         return _for_students(quiz, label, run, entry)
     qp.write_text(after_text, encoding="utf-8")  # everything landed: Canvas's version
     entry["questions_hash"] = _file_hash(qp)
-    print(f"    OK ({len(p['update'])} changed, {len(created)} added, "
-          f"{len(p['delete'])} removed)")
+    print(f"    OK ({counts})")
     return _for_students(quiz, label, run, entry)
 
 
@@ -1677,6 +1816,13 @@ def _for_students(quiz, label: str, run: dict, entry: dict) -> bool:
             print("    Students get the new questions now: the quiz was unpublished and "
                   "published again, since no student has taken it.")
             return True
+        if rebuilt is None:
+            entry[_REBUILD_MARK] = True
+            print("    Not done: students don't have the new questions yet. Canvas couldn't be read to "
+                  "check who the quiz is assigned to, so it wasn't published again. The next update "
+                  "tries again.")
+            run["failed"].append(label)
+            return False
         why = "Canvas wouldn't unpublish this quiz to rebuild it (a student may have just started it)"
     print(f"    {why}, so Canvas keeps giving the questions as they were published until you "
           f"open it in Canvas and click Save. Past attempts aren't changed.")
@@ -1774,9 +1920,9 @@ def cmd_pull_banks(only: Optional[Path] = None) -> int:
     todo = [mine[b] for b in sorted(drawn) if b in mine]
     if only is not None:
         rec = (index.get("question_banks") or {}).get(str(only))
-        todo = [b for b in todo if rec and b["id"] == rec.get("canvas_bank_id")]
+        todo = [b for b in own if rec and b["id"] == rec.get("canvas_bank_id")]  # drawn on yet or not
         if not todo:
-            print(f"{only} isn't a bank file this course's quizzes draw from now.")
+            print(f"{only} isn't the file of a bank this course has now.")
             return 2
     if not todo and not outside:
         print("No Classic Quiz in this course draws from a question bank, so there's no "
@@ -1787,7 +1933,7 @@ def cmd_pull_banks(only: Optional[Path] = None) -> int:
     written, failed = 0, 0
     for b in todo:
         fp = _bank_file(index, int(b["id"]), b.get("title") or "")
-        print(f"  Bank \"{b.get('title')}\" (drawn on by {len(drawn[int(b['id'])])} quiz(zes)): "
+        print(f"  Bank \"{b.get('title')}\" (drawn on by {len(drawn.get(int(b['id']), []))} quiz(zes)): "
               f"Canvas is exporting it, which can take a minute...")
         try:
             export = _qbu.export_bank(api, headers, int(b["id"]))
@@ -1948,6 +2094,98 @@ def _send_bank(index: dict, fp: str, overwrite: list, used: set, run: dict) -> b
     rec.update(canvas_bank_id=nb["id"], title=nb.get("title"), hash=_file_hash(Path(fp)),
                canvas_hash=_text_hash(got["xml"]), old_bank_ids=still)
     return True
+
+
+_IMPORT_WAIT = 30 * 60  # how long an import Canvas didn't confirm may still finish
+
+
+def _create_bank(index: dict, fp: str, run: dict) -> bool:
+    """Make a new question bank from a file written in the course folder (#1115): it's
+    imported, read back question by question, and kept up to date from then on. A bank an
+    earlier, cut-off update made from this file is used, not made again."""
+    import question_bank_find as _qbf
+    import question_bank_update as _qbu
+    print(f"  [New question bank] {fp}")
+    try:
+        mine = Path(fp).read_text(encoding="utf-8")
+        why = _qb.problems(mine)
+    except (OSError, UnicodeDecodeError):
+        mine, why = "", ["it can't be read as UTF-8 text. Save it as UTF-8"]
+    if why:
+        for w in why:
+            print(f"    Not tried: {w}.")
+        run.setdefault("invalid", []).append(fp)
+        return False
+    print(f"    {_qb.describe(mine)}")
+    name = _qb.name(mine)
+    cid, base = str(CANVAS_COURSE_ID), CANVAS_BASE_URL
+    api, headers = f"{base}/api/v1/courses/{cid}", {"Authorization": f"Bearer {CANVAS_API_TOKEN}"}
+
+    def banks() -> list:
+        return _qbf._get_all(f"{base}/api/v1/question_banks", headers,
+                             {"context_type": "Course", "context_id": cid})
+
+    def record(bank: dict, export: bytes) -> bool:
+        index.get("question_banks_sent", {}).pop(fp, None)
+        _write_bank(index, Path(fp), bank, export, take_canvas=True)
+        return True
+    errors = (_qbu.Stop, _qb.NotOneBank, _cr.requests.RequestException, ValueError)
+    try:
+        before = banks()
+        for b in before:
+            if str(b.get("title")).strip() != name:
+                continue
+            export = _qbu.export_bank(api, headers, int(b["id"]))
+            if _qb.same_bank(mine, _qb.bank_xml(export)):
+                print("    Canvas already has this bank.")
+                _FOR_PLAN["already"] = True
+                return record(b, export)
+            print(f"    Not tried: the course already has another bank named {b.get('title')!r}. Give this "
+                  f"one its own name. ({base}/courses/{cid}/question_banks/{b['id']})")
+            run.setdefault("invalid", []).append(fp)
+            return False
+        sent = (index.get("question_banks_sent") or {}).get(fp) or {}
+        if sent.get("hash") == _file_hash(Path(fp)) and time.time() - sent.get("at", 0) < _IMPORT_WAIT:
+            print("    Not tried: an earlier update sent this bank, and Canvas may still be importing it. "
+                  "Update again in half an hour; if the bank is in Canvas by then, it's used.")
+            run["not_checked"].append(fp)
+            return False
+    except errors as exc:
+        print(f"    Not tried: Canvas couldn't be read ({exc or type(exc).__name__}), so nothing was sent.")
+        run["not_checked"].append(fp)
+        return False
+    index.setdefault("question_banks_sent", {})[fp] = {"hash": _file_hash(Path(fp)), "at": time.time()}
+    _save_index(index)  # before it's sent: a run cut off here never makes the bank twice
+    try:
+        issues = _qbu.import_package(api, headers, _qb.new_package(mine),
+                                     "new-question-bank.imscc")
+        known = {b["id"] for b in before}
+        made = [b for b in banks() if b["id"] not in known and str(b.get("title")).strip() == name]
+        if len(made) != 1:
+            raise _qbu.Stop(f"the import finished, but {len(made)} new banks with that name turned up")
+        export = _qbu.export_bank(api, headers, int(made[0]["id"]))
+        off = _qb.differing(mine, _qb.bank_xml(export))
+    except _qbu.Refused as exc:
+        index["question_banks_sent"].pop(fp, None)
+        print(f"    Not done: {exc}")
+        run["failed"].append(fp)
+        return False
+    except errors as exc:
+        print(f"    Unsure: the bank was sent, but Canvas couldn't confirm it ({exc or type(exc).__name__}). "
+              "The next update looks for it before making another.")
+        run["unsure"].append(fp)
+        return False
+    for i in issues:
+        print(f"    Canvas said about the import: {i}")
+    if off:
+        index["question_banks_sent"].pop(fp, None)  # it landed: nothing is still importing
+        print(f"    Not done: Canvas has the new bank, but these questions don't read as in your file: "
+              f"{', '.join(off)}. Look at it, delete it in Canvas, and fix the file before updating again: "
+              f"{base}/courses/{cid}/question_banks/{made[0]['id']}")
+        run["failed"].append(fp)
+        return False
+    print(f"    OK (a new bank with {len(_qb.question_titles(mine))} question(s))")
+    return record(made[0], export)
 
 
 def _banks_changed(index: dict) -> list:
@@ -2494,7 +2732,9 @@ def cmd_init(discard_local: bool = False) -> None:
                         sidecar = _read(_pull_new_quiz_sidecar, course_id, content_id)
                         if sidecar:
                             sidecar_path = mod_dir / f"{item_slug}.newquiz.json"
-                            sidecar_path.write_text(json.dumps(sidecar, indent=2, default=str), encoding="utf-8")
+                            sidecar_text = json.dumps(sidecar, indent=2, default=str)
+                            _keep_unrecorded_newquiz(prior_files.get(str(filepath), {}), sidecar_path, sidecar_text)
+                            sidecar_path.write_text(sidecar_text, encoding="utf-8")
                             index_entry["quiz_engine"] = "new_quiz"
                             index_entry["settings_path"] = str(sidecar_path)
                             index_entry["sidecar_hash"] = _file_hash(sidecar_path)
@@ -3722,7 +3962,7 @@ def _push_module_title(entry: dict, overwrite: list, used: set, run: dict,
         run.setdefault("invalid", []).append(label)
         return False
     url = f"{CANVAS_BASE_URL}/api/v1/courses/{CANVAS_COURSE_ID}/modules/{entry.get('canvas_id')}"
-    try:  # form-encoded: Canvas silently ignores JSON for nested module[...] fields (L1, L2)
+    try:  # form-encoded: Canvas silently ignores JSON for nested module[...] fields (L1)
         resp = _http("PUT", url, headers={"Authorization": f"Bearer {CANVAS_API_TOKEN}"},
                      data=[("module[name]", want)], timeout=20)
         if resp.status_code >= 400:
@@ -3861,7 +4101,8 @@ def cmd_status() -> None:
     changed, missing, special = pending["changed"], pending["missing"], pending["special"]
     unindexed_md = _unindexed_markdown(index)
     for label, fp in special:
-        _out.change(_special_id(label, fp), f"update {label.lower()}",
+        _out.change(_special_id(label, fp), "create question bank" if label == "New question bank"
+                    else f"update {label.lower()}",
                     reason="nothing_to_send" if label == "Course" and not _course_sends(Path(fp), index) else None)
     for fp, meta in changed:
         _out.change(fp, _item_action(meta), reason="only_in_canvas" if meta.get("type") in METADATA_ONLY_TYPES
@@ -3874,6 +4115,7 @@ def cmd_status() -> None:
         _out.change(str(fp), "update quiz questions", reason="kept_in_another_file")
     _out.preview_ready()
     _print_stray_questions(index)
+    _newquizzes_not_recorded_note(index)
 
     if not changed and not missing and not special:
         if unindexed_md:
@@ -3885,6 +4127,11 @@ def cmd_status() -> None:
         print(f"Modified ({len(special)} course-level):")
         for label, fp in special:
             print(f"  M  {fp}  [{label}]")
+            if label == "Quiz questions":
+                for line in _questions_file_groups(Path(fp), index):
+                    print(f"       {line}")
+            if label == "New question bank":
+                print(f"       {_qb.describe(Path(fp).read_text(encoding='utf-8', errors='replace'))}")
 
     if changed:
         print(f"Modified ({len(changed)} files):")
@@ -3900,6 +4147,42 @@ def cmd_status() -> None:
         _print_unindexed_markdown(unindexed_md)
 
     print(f"\nRun --update to sync changes to Canvas.")
+
+
+def _newquizzes_not_recorded_note(index: dict, target: str | None = None) -> int:
+    n = len([fp for fp in newquizzes_not_recorded(index) if not target or _names(fp, target)])
+    if n:
+        _out.notice("newquiz_edits_unknown")
+        print(f"{n} New Quiz(zes) were last refreshed by an older version, so an edit to their questions or "
+              "settings here can't be noticed, and changing anything else in one sends those too. Refresh the "
+              "course first: that records what Canvas gives, and keeps a copy of any file that differs.")
+    return n
+
+
+def _keep_unrecorded_newquiz(meta: dict, side: Path, new: str) -> None:
+    """Before a refresh replaces a New Quiz's content file that has no record to compare
+    with: it may hold an edit nobody can see, so a file that differs is kept (#1119)."""
+    if meta.get("sidecar_hash") or not meta.get("settings_path") or not side.is_file():
+        return
+    with contextlib.suppress(ValueError):
+        if json.loads(side.read_text(encoding="utf-8", errors="replace")) == json.loads(new):
+            return
+    kept = REMOVED_DIR / side
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    side.replace(kept)
+    print(f"  Its earlier questions and settings differ from Canvas's; they're kept at {kept}")
+
+
+def _questions_file_groups(path: Path, index: dict) -> list:
+    """What a changed questions file does to its quiz's groups, and the questions it
+    removes, in plain words (#1115)."""
+    try:
+        local = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    was = next((m.get("questions_outline") for m in index.get("files", {}).values()
+                if isinstance(m, dict) and m.get("questions_path") == str(path)), None)
+    return _qq.group_lines(local, was, _qb.held(COURSE_DIR, index)) if isinstance(local, dict) else []
 
 
 def _print_unindexed_markdown(paths: list) -> None:
@@ -4222,6 +4505,25 @@ def newquiz_write_enabled() -> bool:
         "false", "0", "no", "off")
 
 
+def _only_dates_changed(filepath: Path, meta: dict) -> bool:
+    """For an item with no questions file, whose dates are all an update sends: False when the
+    file holds another edit, so it isn't recorded as sent (#974)."""
+    text = _canvas_text("NewQuiz", meta)
+    if text is None:
+        print("    Its dates were sent, but Canvas couldn't be read to check for other changes in its file.")
+        return False
+    ours, theirs = json.loads(filepath.read_text(encoding="utf-8")), json.loads(text)
+    words = {"name": "title", "description": "text", "points_possible": "points", "grading_type": "grading type",
+             "published": "published or not"}
+    unsent = [word for k, word in words.items() if k in ours and (ours[k] or None) != (theirs.get(k) or None)]
+    if unsent:
+        print(f"    Only its dates can be sent. Not sent: its {', '.join(unsent)}. Change that in Canvas, then "
+              "refresh this file.")
+        return False
+    print("    It has no questions file in the course folder, so only its dates are updated.")
+    return True
+
+
 def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
     """Reconcile a pulled New Quiz sidecar's settings and QuestionItems.
 
@@ -4237,9 +4539,10 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
     coverage is only true-false/choice/essay/numeric of the 12 writable item types.
     Deletion stays separately opt-in (`CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE=true`).
     """
+    if not meta.get("settings_path"):  # an external tool's, or its questions weren't read (#974)
+        return _only_dates_changed(filepath, meta)
     if not newquiz_write_enabled():
-        content = Path(meta.get("settings_path") or "")
-        if content.is_file() and _file_hash(content) != meta.get("sidecar_hash"):
+        if newquiz_edited(meta):
             _FOR_PLAN["partly"] = True
         print("    SKIP: New Quiz content updates disabled by "
               "CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false. Dates were still updated above.")
@@ -4362,6 +4665,7 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
 
 def _push_quiz(filepath: Path, meta: dict) -> bool:
     """Push classic quiz metadata via quizzes endpoint; dates via linked assignment endpoint."""
+    global _LAST_GET_ERROR
     canvas_id = meta.get("canvas_id")
     if not canvas_id:
         print(f"    ERROR: no canvas_id in index for {filepath}")
@@ -4380,6 +4684,18 @@ def _push_quiz(filepath: Path, meta: dict) -> bool:
         payload["allowed_attempts"] = data["allowed_attempts"]
     if "published" in data:
         payload["published"] = data["published"]
+    if data.get("assignment_id"):
+        # Saving a quiz copies its own Assign-to limit over its assignment's, so one held on
+        # the assignment alone would be lost (L67).
+        _LAST_GET_ERROR = ""
+        limited = _assign_to_cards_only(data["assignment_id"])
+        if limited is None:
+            _hint_rebind(_LAST_GET_ERROR)
+            _say(_assign_to_stop("not_checked", "Not tried: Canvas couldn't be read to check "
+                                 "its Assign to, so nothing was sent to the quiz."))
+            return False
+        if limited:
+            payload["only_visible_to_overrides"] = True
     # Canvas stores Classic Quiz grading_type on the linked Assignment, not the
     # Quiz resource. Keep quiz metadata and grading-type updates on their own API
     # endpoints so a quiz file can round-trip pass/fail grading correctly.
@@ -4578,6 +4894,7 @@ def _target_problem(target: str, index: dict) -> Optional[str]:
               if isinstance(m, dict) and m.get("questions_path")
               and Path(m["questions_path"]).exists()]
     items += [fp for fp in index.get("question_banks") or {} if Path(fp).exists()]  # #1002
+    items += _qb.new_files(COURSE_DIR, index)  # #1115
     files = {f for f in items if _names_file(f, target)}
     meta = named.get(target)
     if meta and meta.get("filepath"):
@@ -4855,6 +5172,15 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
               "course from Canvas (canvas_sync.py --pull), which moves each renamed "
               "module's folders to its new name, then run course_quality_check.py.")
 
+    # New banks before the questions files, whose groups can draw from them (#1115). An
+    # edited bank goes after: it changes the quizzes' groups in Canvas.
+    for fp in _qb.new_files(COURSE_DIR, index):
+        if target and not _names(fp, target):
+            continue
+        _item_begins(fp, "create question bank", run, pushed_course_level, read_back=True)
+        if _create_bank(index, fp, run):
+            pushed_course_level.append(f"New question bank ({Path(fp).name})")
+        _save_index(index)
     # A Classic Quiz's questions file (#996): edited, or sent while the quiz was
     # published and students don't have it yet (7c)
     owed = [m["questions_path"] for m in files.values() if isinstance(m, dict)
@@ -4907,22 +5233,18 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         if not path.exists():
             continue
         current_hash = _file_hash(path)
-        sidecar_changed = (
-            meta.get("type") == "NewQuiz"
-            and meta.get("settings_path")
-            and Path(meta["settings_path"]).exists()
-            and _file_hash(Path(meta["settings_path"])) != meta.get("sidecar_hash")
-        )
-        if current_hash != meta.get("hash") or sidecar_changed or meta.get("publish"):
+        if current_hash != meta.get("hash") or newquiz_edited(meta) or meta.get("publish"):
             push_candidates[filepath_str] = (path, meta)
 
     for fp, (_path, meta) in push_candidates.items():
         _out.change(fp, _item_action(meta))
+    unrecorded = _newquizzes_not_recorded_note(index, target)
     if not push_candidates:
         if pushed_course_level or not (run["changed"] or run["not_checked"]
                                        or run["failed"] or run["unsure"]
                                        or run.get("invalid")):
-            print(_push_summary(pushed_course_level))
+            print("Nothing else to update." if unrecorded and not pushed_course_level
+                  else _push_summary(pushed_course_level))
         _report_not_tried(run, overwrite, used)
         code = _push_exit_code(run)
         if not (code or pushed_course_level or _FOR_PLAN["already"]):
@@ -4978,34 +5300,35 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         if item_type not in _VERSION_CHECKED:
             _ITEM.clear()
             _out.ended(filepath_str, _out.NOT_DONE, "only_in_canvas")
-        if item_type in _VERSION_CHECKED:
-            _SEEN["text"] = None
-            status = _ok_to_send(filepath_str, item_type, meta, overwrite, used)
-            if status == "unchecked":
-                run["unchecked"].append(filepath_str)
-            elif status != "same":
-                run["changed" if status == "changed" else "not_checked"].append(filepath_str)
-                no_answer_in_a_row = no_answer_in_a_row + 1 if status == "no_answer" else 0
-                continue
-            # #856: with what the check read from Canvas (not with --overwrite, which
-            # doesn't read it), keep the page frame a build before 2.41.4 dropped.
-            # A page sent only to publish it (#920), its file unchanged, goes as it is.
-            frame = (_frame_check(path, meta, _SEEN["text"])
-                     if item_type == "Page" and _file_hash(path) != meta.get("hash")
-                     else "send")
-            if frame == "nothing to change":
-                index["files"][filepath_str]["hash"] = _file_hash(path)
-                run["frame_only"].append(filepath_str)
-                print("    Nothing to change in Canvas: an earlier build only rebuilt this "
-                      "page from course text nobody edited, dropping its stylesheet and "
-                      "layout. Not sent; its local copy is Canvas's again.")
-                continue
-            if frame == "framed":
-                print("    Kept the page's stylesheet and layout from Canvas (its page frame).")
-
         ok = False
         _ASSIGN_TO["outcome"] = None
+        writes_before = dict(_cr.WRITES)
         try:
+            if item_type in _VERSION_CHECKED:
+                _SEEN["text"] = None
+                status = _ok_to_send(filepath_str, item_type, meta, overwrite, used)
+                if status == "unchecked":
+                    run["unchecked"].append(filepath_str)
+                elif status != "same":
+                    run["changed" if status == "changed" else "not_checked"].append(filepath_str)
+                    no_answer_in_a_row = no_answer_in_a_row + 1 if status == "no_answer" else 0
+                    continue
+                # #856: with what the check read from Canvas (not with --overwrite, which
+                # doesn't read it), keep the page frame a build before 2.41.4 dropped.
+                # A page sent only to publish it (#920), its file unchanged, goes as it is.
+                frame = (_frame_check(path, meta, _SEEN["text"])
+                         if item_type == "Page" and _file_hash(path) != meta.get("hash")
+                         else "send")
+                if frame == "nothing to change":
+                    index["files"][filepath_str]["hash"] = _file_hash(path)
+                    run["frame_only"].append(filepath_str)
+                    print("    Nothing to change in Canvas: an earlier build only rebuilt this "
+                          "page from course text nobody edited, dropping its stylesheet and "
+                          "layout. Not sent; its local copy is Canvas's again.")
+                    continue
+                if frame == "framed":
+                    print("    Kept the page's stylesheet and layout from Canvas (its page frame).")
+
             if item_type == "Page":
                 ok = _push_page(path, meta)
             elif item_type == "Assignment":
@@ -5032,6 +5355,14 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             print(f"    Canvas didn't answer ({type(exc).__name__})")
             ok = False
             no_answer = True
+        except Exception as exc:  # noqa: BLE001 — one file never stops the rest, or the index save (#974)
+            print(f"    Something unexpected went wrong with this file ({type(exc).__name__}: {exc}).")
+            if any(_cr.WRITES[k] > writes_before[k] for k in ("landed", "unsure")):
+                print("    Unsure: part of it was sent.")
+                _ASSIGN_TO["outcome"] = "unsure"  # listed at the end with the others to check
+            else:
+                run.setdefault("broke", []).append(filepath_str)
+            ok = False
         no_answer_in_a_row = no_answer_in_a_row + 1 if no_answer else 0
 
         if ok:
@@ -5046,7 +5377,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                     index["files"][filepath_str]["published"] = sent_state
             if item_type == "NewQuiz" and meta.get("settings_path"):
                 sidecar = Path(meta["settings_path"])
-                if sidecar.exists():
+                if sidecar.exists() and newquiz_write_enabled():  # only what was sent
                     index["files"][filepath_str]["sidecar_hash"] = _file_hash(sidecar)
             before = _record_canvas_version(item_type, index["files"][filepath_str])
             _share_canvas_version(index, item_type, index["files"][filepath_str], before)
@@ -5442,6 +5773,7 @@ def cmd_pull(target: str):
             entry["markdown_hash"] = _md_body_hash(md_text)
         if sidecar is not None:
             side = Path(meta["settings_path"])
+            _keep_unrecorded_newquiz(meta, side, sidecar)
             side.write_text(sidecar, encoding="utf-8")
             entry["sidecar_hash"] = _file_hash(side)
             entry["sidecar_canvas_hash"] = _text_hash(sidecar)
