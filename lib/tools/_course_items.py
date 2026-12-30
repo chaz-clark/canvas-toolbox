@@ -255,9 +255,9 @@ def differences(master: Course, blueprint: Course, kind: str, mid: str, bid: str
 
 
 def _order(questions: list, groups: list) -> list:
-    """The questions every student gets, in order. A group's come at random anyway."""
-    return [q.get("question_name") for q in sorted(questions, key=lambda q: q.get("position") or 0)
-            if not q.get("quiz_group_id")]
+    """The questions every student gets, in order: Canvas lists them that way, and their
+    `position` can be empty or out of date (L58). A group's come at random anyway."""
+    return [q.get("question_name") for q in questions if not q.get("quiz_group_id")]
 
 
 def _worth(questions: list, groups: list) -> float:
