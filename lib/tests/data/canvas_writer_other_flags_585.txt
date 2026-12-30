@@ -17,6 +17,13 @@ assign_to_dates.py --remove-whole-course-override
 assign_to_dates.py --title-prefix
 assign_to_dates.py --until
 assign_to_dates.py --version
+assign_to_student_cards.py --allow-enrolled
+assign_to_student_cards.py --assignment-id
+assign_to_student_cards.py --course-id
+assign_to_student_cards.py --include-groups
+assign_to_student_cards.py --include-sections
+assign_to_student_cards.py --title-prefix
+assign_to_student_cards.py --version
 blueprint_copy.py --all-changed
 blueprint_copy.py --allow-enrolled
 blueprint_copy.py --module
@@ -339,6 +346,10 @@ module_item_move.py --remove
 module_item_move.py --title
 module_item_move.py --to-module
 module_item_move.py --version
+module_remove.py --allow-enrolled
+module_remove.py --course-id
+module_remove.py --module
+module_remove.py --version
 canvas_change_plan.py --json
 canvas_quiz_questions.py --add
 canvas_quiz_questions.py --title

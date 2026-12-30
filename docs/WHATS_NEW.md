@@ -12,6 +12,13 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.23
+
+- **Ask "when does my course close?"** You get the date, time and time zone, and whether it comes from your course or the term.
+- **Move a due date and leave the Until alone.** An Until of none stays none. It works for graded discussions too.
+- **Get last term's course ready for a new one.** The AI can list the dates and exceptions given to individual students, and remove them once you say yes.
+- **Remove a whole old module.** The assignments, quizzes and pages in it stay in your course.
+
 ## 3.2.22
 
 - **The report of student comments leaves out staff names too.** Teachers' and TAs' names are now removed, including in a Canvas email a student pasted into a comment.

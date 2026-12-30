@@ -243,7 +243,7 @@ reaches Canvas.
 | Master → Blueprint propagation | `blueprint_sync.py` |
 | Validate a blueprint sync | `validate_blueprint_sync.py` + `blueprint_exception_report.py` |
 | Module prerequisites / completion | `module_settings_sync.py` |
-| Keep assignments open: set the Until (and due) date on them AND every override | `assign_to_dates.py --title-prefix "2 --" --until 2026-12-17` (preview) → `--apply`; a student's or group's date never gets earlier; `--only-later` keeps every later date; `--remove-whole-course-override` drops an override covering everyone; same `--allow-enrolled` rule |
+| Keep assignments open, or move a due date: set the Until, the due date or both on them AND every override | `assign_to_dates.py --title-prefix "2 --" --until 2026-12-17` (preview) → `--apply`; `--due` alone leaves Until as it is, a graded discussion too; a student's or group's date never gets earlier; `--only-later` keeps every later date; `--remove-whole-course-override` drops an override covering everyone; same `--allow-enrolled` rule |
 | Fix a question bank through the course folder | `canvas_sync.py --pull-banks` writes `question_banks/<bank>.bank.xml` for each bank the quizzes draw from; edit it, then `--update` imports it as a new bank, moves the quizzes, and lists the old bank to delete once taken quizzes are saved (#1002) |
 | Fix text in a question bank the course folder doesn't keep: import a corrected copy, move the quizzes to it | `question_bank_update.py --bank-id <id> --find "<old>" --replace-with "<new>"` (preview) → `--apply`; a taken quiz still needs Save in Canvas, and the old bank stays until then (L57); same `--allow-enrolled` rule |
 | Find text (a broken link) in question banks and quizzes, and save the banks (read-only) | `question_bank_find.py --find "<text>" [--replace-with "<new>"] [--save]` |
@@ -267,8 +267,9 @@ The ones that matter here:
 
 - **Module prerequisites are FORM-ENCODED, not JSON** (L1): a JSON payload silently no-ops.
   Publishing a module also publishes everything in it, unless Canvas is told to skip that (L2).
-- **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); discussions use
-  `todo_date`, not `due_at` (L7).
+- **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); an ungraded
+  discussion uses `todo_date`, not `due_at` (L7). A graded one has a due date: set it with
+  `assign_to_dates.py --due`.
 - **Rename a module or change its settings in its `_module.json`**, then update Canvas and
   refresh. A rename in the Master doesn't reach the Blueprint by itself. Read
   [modules.md](references/modules.md) first.
@@ -303,6 +304,9 @@ assignment isn't visible to students until it's also a module item.
 | "Fix module prerequisites" | `module_settings_sync.py` |
 | "Fix the broken link in a quiz question" | `question_bank_find.py --find "<old link>" --replace-with "<new link>"`: for each match it shows where it is, the text before and after, and a link that opens the question in Canvas. No Canvas API changes a bank question, so give the instructor those changes to make there; one change in the bank reaches every quiz drawing from it the next time a student starts it, with no quiz to save (#888). Offer this first. If the instructor wants it done for them, `question_bank_update.py` imports a corrected copy and moves the quizzes, but each quiz students have taken must then be saved in Canvas (L57) |
 | "A student can't see / open an assignment" | `assign_to_report.py` first: an override's dates win over the assignment's own, so its own Until isn't when students' work closes |
+| "When does my course close?", or before moving dates for a new term | `course_dates.py`: the date, time and time zone, and whether it's the course's or the term's |
+| "Get last term's course ready to copy", after a course copy, or at the end of a term | offer `assign_to_student_cards.py`: it lists each Assign-to card besides the Everyone card; `--apply` removes the ones for individual students, which can't be brought back |
+| "Remove this old module" | `module_remove.py --module "<exact title>"`: the work in it stays in the course; refresh afterwards |
 | "Keep these open through Wednesday night" | `assign_to_dates.py ... --until <date>`: changing only the assignment's own Until (as `canvas_sync` does) leaves an override's earlier Until in place |
 
 <!-- canvas-toolbox:tools (generated from agent-packages/*/manifest.yaml by package_catalog.py: edit the manifests, not this table) -->
@@ -312,8 +316,9 @@ What each tool does for the course, how it changes Canvas (from the course folde
 
 | Tool | What it does | How it changes Canvas | Asks first, every time |
 |---|---|---|---|
-| `assign_to_dates.py` | Sets the Until (and due) date on chosen assignments and on every override, through the course folder for an assignment it holds, so the dates students get are the ones asked for. | directly in Canvas | yes |
+| `assign_to_dates.py` | Sets the Until date, the due date or both on chosen assignments and on every override, through the course folder for an assignment it holds, so the dates students get are the ones asked for. | directly in Canvas | yes |
 | `assign_to_report.py` | Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them. | doesn't | no |
+| `assign_to_student_cards.py` | Lists every Assign-to card besides the Everyone card, counting students, and removes the students' cards before a course is used for a new term. | directly in Canvas | yes |
 | `blueprint_copy.py` | Copies chosen items from the Master to the Blueprint with Canvas's course copy, a Classic Quiz's questions and question groups included, and reads each one back. | in another course | yes |
 | `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | directly in Canvas | yes |
 | `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | doesn't | no |
@@ -330,6 +335,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `cb_snapshot.py` | Saves one dated zip of the course, Canvas's export plus the course folder, that Canvas can restore from. | directly in Canvas | yes |
 | `clo_catalog_import.py` | Reads the course's learning outcomes from the institution's catalog and creates them as outcomes in Canvas. | directly in Canvas | yes |
 | `content_fetch.py` | Reads a page or module as a student would see it, with answer keys left out. | doesn't | no |
+| `course_dates.py` | Says when the course opens and closes to students, and whether that comes from the course or its term. | doesn't | no |
 | `course_homepage_build.py` | Builds the course home page from a schedule file into the course folder, and updates Canvas with it. | from the course folder | yes |
 | `course_mirror.py` | Makes a second Canvas course match this course folder, matching items by title. | in another course | yes |
 | `export_imscc.py` | Exports the course from Canvas as a Common Cartridge file. | directly in Canvas | yes |
@@ -338,6 +344,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `imscc_adjust_dates.py` | Moves every date in a Common Cartridge file by a number of days, for a new term. | doesn't | no |
 | `imscc_record.py` | Writes the course folder's edits back into its Common Cartridge file. | doesn't | no |
 | `module_item_move.py` | Moves a module item to another place in its module or to another module, or takes it out of its module while its content stays in the course. | directly in Canvas | yes |
+| `module_remove.py` | Removes one whole module from a course, while the work in it stays in the course. | directly in Canvas | yes |
 | `module_settings_sync.py` | Sets module prerequisites and requirements through the course folder; for another course, directly. | directly in Canvas | yes |
 | `module_structure_diff.py` | Shows where the Blueprint's and the Master's module prerequisites and requirements differ. | doesn't | no |
 | `new_quiz_crud_probe.py` | Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed. | directly in Canvas | yes |

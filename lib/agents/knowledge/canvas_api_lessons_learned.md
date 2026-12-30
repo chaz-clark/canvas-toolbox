@@ -136,7 +136,7 @@ questions (L26).
 
 ### L7 — Discussions use `todo_date`, not `due_at`
 
-**What Canvas does:** Documented date semantics (covered in `canvas_api_knowledge.md` D5). The lesson is that the toolkit had to learn this through 400 errors before reading the docs.
+**What Canvas does:** An ungraded discussion takes `todo_date`; a graded one takes its assignment's `due_at`, and Canvas refuses a `todo_date` on it (#998). Documented date semantics (covered in `canvas_api_knowledge.md` D5). The lesson is that the toolkit had to learn this through 400 errors before reading the docs.
 
 **Why it matters:** `PUT /discussion_topics/:id` with `due_at` either no-ops silently or returns a confusing 400.
 
@@ -1054,6 +1054,30 @@ Canvas remembers for 5 minutes which quizzes a student can see, so a card added 
 **How the toolkit handles it:** `grader_fetch.newest_quiz_attempt` picks by attempt number, and `fetch_quiz_questions(drawn_for=…)` reads the drawn questions (#934).
 
 **Provenance:** local Canvas, 2026-12-30, a quiz drawing 2 of a bank's 105 questions, taken twice by one fake student and once by another.
+
+---
+
+### L73 — A course's own dates close nothing unless it limits students to them
+
+**What Canvas does:** which dates let students take part comes from one place: the section's, when it has `restrict_enrollments_to_section_dates`; else the course's, when it has `restrict_enrollments_to_course_dates`; else the term's (`EnrollmentDateBuilder#build`). `GET /api/v1/courses/:id` still returns `start_at` and `end_at` when they limit no one. The term comes with `include[]=term`. A term can hold other dates for students, which only account admins can read.
+
+**Why it matters:** "when does my course close?" answered from `end_at` alone can be wrong, or "never" for a course that follows its term. Work whose Until is none closes then.
+
+**How the toolkit handles it:** `course_dates.py` says the date, time, time zone and where it comes from; `assign_to_report.py` adds it when an Until is none (#932).
+
+**Provenance:** read in Canvas's source on a local Canvas, 2026-12-30: `lib/canvas/builders/enrollment_date_builder.rb`.
+
+---
+
+### L74 — Removing a module with its own Assign to gives its work to everyone
+
+**What Canvas does:** a module can have its own Assign to (`GET` or `PUT /api/v1/courses/:cid/modules/:id/assignment_overrides`), which limits the work in it without changing each item: the assignment reads `only_visible_to_overrides: false` and `visible_to_everyone: false`. `DELETE /api/v1/courses/:cid/modules/:id` removes the module, keeps the work, and takes that limit away, so every student gets the work. Other modules lose it as a prerequisite. Deleting an assignment's last override leaves `only_visible_to_overrides: true`: it's assigned to no one.
+
+**Why it matters:** removing an old module can show hidden work to a whole class.
+
+**How the toolkit handles it:** `module_remove.py` refuses a module with its own Assign to (#1031). `assign_to_student_cards.py` says when work will be assigned to no one (#991).
+
+**Provenance:** local Canvas, 2026-12-30, fake course: an assignment in a module assigned to one fake student was visible to that student only; after the module was deleted, both students saw it.
 
 ---
 

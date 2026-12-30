@@ -107,7 +107,7 @@ def test_dates_changed_in_canvas_since_the_refresh_stop_the_run(folder, monkeypa
 
 
 @pytest.mark.parametrize("change, why", [
-    ({"submission_types": ["discussion_topic"]}, "a graded discussion's file"),
+    ({"submission_types": ["discussion_topic"], "discussion_topic": {"id": 8}}, "has no file for it"),
     ({"id": 150, "_no_file": True}, "has no file for it"),
 ])
 def test_what_the_folder_cant_hold_goes_directly(folder, monkeypatch, capsys, change, why):

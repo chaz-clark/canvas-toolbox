@@ -139,6 +139,19 @@ CONTENT = {
          "overrides, only where the new date is later, and remove overrides that cover every "
          "student; an assignment's own dates go through the course folder when it has the "
          "item.", "Students see the new dates right away."),
+    "assign_to_dates.py --assignment-id 1 --due 2026-12-17 --apply":
+        ("Change the due date of the chosen assignments in ABC 101 and of their overrides; "
+         "an assignment's own dates go through the course folder when it has the item.",
+         "Students see the new dates right away."),
+    "module_remove.py --module 'Week 9' --apply":
+        ("Remove the module 'Week 9' from ABC 101. The work in it stays in the course; its text headers, "
+         "links and external tools are deleted with it. It can't be brought back.",
+         "Students stop seeing the module right away, and may be able to open published work that the "
+         "module kept closed."),
+    "assign_to_student_cards.py --include-groups --apply":
+        ("Remove individual students' and groups' Assign-to cards from all graded work in ABC 101. They "
+         "can't be brought back.", "Students in them get the Everyone card's dates right away. Work assigned "
+         "only through Assign-to cards is taken from them, and a student exempted by one gets the work back."),
     "module_settings_sync.py --apply":
         ("Change module prerequisites and requirements in the Master course.",
          "Students see the new requirements right away."),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set the Until (and due) date on chosen assignments and on every override (#886).
+"""Set the Until, the due date, or both on chosen assignments and on every override (#886).
 
 An override's dates win over the assignment's own: a section override that covers
 every student, carried over by a course copy, can keep work closed while the
@@ -16,6 +16,9 @@ Unsure for each.
   uv run python lib/tools/assign_to_dates.py --assignment-id 150 --until 2026-12-17 \\
       --due 2026-12-17 --remove-whole-course-override --apply
 
+  uv run python lib/tools/assign_to_dates.py --assignment-id 150 --due 2026-12-17
+
+Give --until, --due or both; a date not given stays as it is, an Until of none too (#998).
 Dates are in the course's time zone; a date alone means 11:59 PM.
   --only-later                    never moves a date earlier (a student's later grace
                                   stays; an Until of none, never closing, stays)
@@ -35,8 +38,8 @@ dates (its Everyone card) are written into its file there and sent with canvas_s
 --update, so a later update doesn't put the old ones back; its other copies (one per
 module) are refreshed from Canvas after, and so is a file whose new dates Canvas doesn't
 show. A quiz's dates go directly and its files are refreshed after, since a quiz's
-update sends more than its dates. Overrides, a graded discussion's dates and an item not
-in a module go directly. The preview says which way each goes. It stops, changing
+update sends more than its dates, and so do a graded discussion's. Overrides and an item
+not in a module go directly. The preview says which way each goes. It stops, changing
 nothing, when an item's file has changes not yet in Canvas or its dates were changed in
 Canvas since the last refresh. When the update doesn't send an assignment's own dates,
 that assignment is left as it was, overrides too (Not tried).
@@ -148,11 +151,11 @@ def _covers_everyone(o: dict, secs: dict, course_students: int | None) -> bool:
     return False
 
 
-def plan(a: dict, until: str, due: str | None, only_later: bool, remove_whole: bool,
+def plan(a: dict, until: str | None, due: str | None, only_later: bool, remove_whole: bool,
          secs: dict, course_students: int | None) -> list[dict]:
     """Every change for one assignment: {"target", "id", "who", "action", "set", "now",
     "note"}; action is "edit", "remove", "keep" or "conflict"."""
-    wanted = {**({"due_at": due} if due else {}), "lock_at": until}
+    wanted = {**({"due_at": due} if due else {}), **({"lock_at": until} if until else {})}
     base_set = {k: v for k, w in wanted.items() if (v := _new_value(a.get(k), w, only_later))}
     base_after = {**{k: a.get(k) for k in LABEL}, **base_set}
     steps = [{"target": "assignment", "id": a["id"], "who": "the assignment's own dates",
@@ -207,10 +210,10 @@ def _check(step: dict, after: dict, changed: bool) -> None:
     if not changed or lock is None:
         return
     if due and lock < due:
-        step.update(action="conflict", note="the Until it would get closes it before it's "
-                    "due (give --due too, or --only-later to keep a later date)")
+        step.update(action="conflict", note="its Until would close it before it's due (give "
+                    "both --until and --due, or --only-later to keep a later date)")
     elif unlock and lock <= unlock:
-        step.update(action="conflict", note="the Until it would get closes it before it opens")
+        step.update(action="conflict", note="its Until would close it before it opens")
 
 
 def _less(k: str, now: dict, new: str | None) -> str:
@@ -263,12 +266,12 @@ def course_folder(cid: str) -> tuple[Path | None, dict, str]:
 def folder_files(index: dict, a: dict) -> tuple[list[str], str, str]:
     """(the item's files in the course folder, their type, "") or ([], "", why its own
     dates go directly). An assignment or New Quiz by its id; a Classic Quiz by its
-    quiz_id. An item in two modules has a file in each."""
-    if "discussion_topic" in (a.get("submission_types") or []):
-        return [], "", "a graded discussion's file doesn't hold its due date"
+    quiz_id; a graded discussion by its topic. An item in two modules has a file in each."""
+    topic = (a.get("discussion_topic") or {}).get("id")
     found = [(fp, r["type"]) for fp, r in (index.get("files") or {}).items()
              if isinstance(r, dict) and (
-                 (r.get("type") in ("Assignment", "NewQuiz") and r.get("canvas_id") == a["id"])
+                 (r.get("type") in ("Assignment", "NewQuiz") and not topic and r.get("canvas_id") == a["id"])
+                 or (r.get("type") == "Discussion" and topic and r.get("canvas_id") == topic)
                  or (r.get("type") == "Quiz" and a.get("quiz_id")
                      and r.get("canvas_id") == a["quiz_id"]))]
     if not found:
@@ -292,6 +295,8 @@ def folder_problem(root: Path, index: dict, fp: str, a: dict) -> str:
     if unsent:
         return (f"its file in the course folder ({fp}) has changes not yet in Canvas. "
                 "Update Canvas with them, or refresh it from Canvas, then run this again")
+    if rec.get("type") == "Discussion":  # its due date isn't in its file; the card's record is
+        d = (d.get("assign_to") or {}).get("everyone_card_dates") or a
     if any(not _same(d.get(k), a.get(k)) for k in LABEL):
         return (f"its dates were changed in Canvas since the course folder's last refresh. "
                 f"Refresh it from Canvas (canvas_sync --pull {fp}), then run this again")
@@ -394,9 +399,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="a module's title or id (repeat for more)")
     ap.add_argument("--title-prefix", action="append", default=[],
                     help="assignments whose title starts with this (repeat for more)")
-    ap.add_argument("--until", required=True,
+    ap.add_argument("--until", default=None,
                     help='the new Until: "2026-12-17 23:59" or 2026-12-17 (11:59 PM), course time zone')
-    ap.add_argument("--due", default=None, help="also set the due date (same forms as --until)")
+    ap.add_argument("--due", default=None, help="the new due date (same forms); without --until, Until stays as it is")
     ap.add_argument("--only-later", action="store_true", help="never move a date earlier")
     ap.add_argument("--remove-whole-course-override", action="store_true",
                     help="remove an override that covers every student instead of editing it")
@@ -415,6 +420,13 @@ def main(argv: list[str] | None = None) -> int:
     if not (ids or args.module or args.title_prefix):
         print("⛔ Choose the assignments: --assignment-id, --module or --title-prefix. "
               "Nothing was changed.", file=sys.stderr)
+        return 2
+    if not (args.until or args.due):
+        print("⛔ Give the new date: --until, --due or both. Nothing was changed.", file=sys.stderr)
+        return 2
+    if args.remove_whole_course_override and not args.until:
+        print("⛔ Removing an override also changes the Until its students have, so "
+              "--remove-whole-course-override needs --until. Nothing was changed.", file=sys.stderr)
         return 2
     tok, env_cid, base = _env_canvas()
     cid = args.course_id or env_cid
@@ -445,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception:  # noqa: BLE001 - an unknown zone reads dates as UTC
         tz = None
     try:
-        until = parse_when(args.until, tz)
+        until = parse_when(args.until, tz) if args.until else None
         due = parse_when(args.due, tz) if args.due else None
     except ValueError:
         print('⛔ A date couldn\'t be read: use "2026-12-17 23:59" or 2026-12-17'
@@ -490,9 +502,12 @@ def main(argv: list[str] | None = None) -> int:
             steps[0]["note"] = f"through the course folder: {files[0]}{others}"
         else:  # a quiz's file sends its settings (and a New Quiz's, its questions) too
             route[a["id"]] = ("refresh", files)
-            steps[0]["note"] = ("directly, since a quiz's update sends more than its dates; "
+            why = ("a graded discussion's due date isn't in its file" if ftype == "Discussion"
+                   else "a quiz's update sends more than its dates")
+            steps[0]["note"] = (f"directly, since {why}; "
                                 f"its file is refreshed from Canvas after: {files[0]}{others}")
-    print(f"New Until {_when(until, tz)}" + (f", new Due {_when(due, tz)}" if due else "")
+    print(", ".join(f"new {label} {_when(v, tz)}" for label, v in (("Until", until), ("Due", due)) if v)
+          .replace("new", "New", 1) + ("" if until else "; each Until stays as it is")
           + (" (only where it's later)" if args.only_later else "") + ".\n")
     print("\n\n".join(describe(a, steps, tz) for a, steps in plans))
     if any("external_tool" in (a.get("submission_types") or [])
