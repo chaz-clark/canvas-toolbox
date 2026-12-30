@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.13
+
+- **Give a hidden retake quiz to only the students who need it.** Works in a Course Section that gets updates from the Blueprint, for one quiz or a whole quiz day at once. You see who gets what and the dates first. The students are added and checked before the quiz is published, so nobody else sees it. It can also take a retake back from a student who hasn't started.
+- **Worth knowing about locked dates:** if a quiz's due or availability dates are locked in the Blueprint, an update that brings a change to that quiz deletes every Assign-to card on it in the Course Section, a student's later due date included. The preview warns you.
+
 ## 3.2.12
 
 - **Hidden work can be assigned to no one in your Course Sections for you.** The first time Canvas updates a Course Section from the Blueprint, it assigns a reserve quiz to everyone there. Ask to "hide the reserve quizzes in my Course Sections": you see the list for each one first. An item a student already has an Assign-to card for, or one with student work, is named and left alone.

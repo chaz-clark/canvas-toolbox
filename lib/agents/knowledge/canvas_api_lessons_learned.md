@@ -1029,6 +1029,20 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 **Provenance:** local Canvas, 2026-12-29: assignments and Classic Quizzes in a Blueprint and one Course Section; pages and discussions in a course copy only; module cards and locked items, 2026-12-30.
 
+### L71 — Updating from the Blueprint deletes a Course Section's Assign-to cards when the item's dates are locked
+
+**What Canvas does:** when an item's due dates or availability dates are locked in the Blueprint, and an update brings a change to that item (an edit, or the lock itself), Canvas deletes every Assign-to card on it in the Course Section: a retake's, and a student's accommodation. It answers `completed` and names nothing. The item stays published, and stays assigned to no one if it was. Unlocked, or with only its content or points locked, the cards stay, and so does its published state, also when it's unpublished, or assigned to everyone, in the Blueprint. An update that brings no change to the item leaves the cards. A quiz in either course's list says what's locked: `master_course_restrictions`.
+
+Two more, for changing a card: a `PUT` clears every date that isn't sent along, and its answer can still list a student it just took off. For a Classic Quiz a student has started but not submitted, the assignment says `has_submitted_submissions: false` and `unpublishable: true`: only the quiz's own `unpublishable` and `GET …/quizzes/:id/submissions` (`untaken`) show it.
+
+Canvas remembers for 5 minutes which quizzes a student can see, so a card added or removed can take that long to work: the student can still start a quiz taken back. `GET …/quizzes` as a student can stay out of date longer, until some quiz in the course is changed (a save that changes nothing doesn't count).
+
+**Why it matters:** a student silently loses a retake, or their later due date.
+
+**How the toolkit handles it:** `blueprint_section_assign.py` warns before giving a retake whose dates are locked, sends a card's dates each time, and never takes back a quiz a student has started (#1132). The tools for accommodations don't check for it.
+
+**Provenance:** local Canvas, 2026-12-30, Classic Quizzes in a Blueprint and one Course Section, and Canvas's own `assignment_importer.rb`.
+
 ---
 
 ## References

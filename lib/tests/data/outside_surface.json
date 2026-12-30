@@ -178,6 +178,7 @@
    "L69 — A course copy of chosen items updates them in place, but leaves some changes behind",
    "L7 — Discussions use `todo_date`, not `due_at`",
    "L70 — Any copy assigns hidden work to everyone, and so does the Blueprint's update of a Course Section",
+   "L71 — Updating from the Blueprint deletes a Course Section's Assign-to cards when the item's dates are locked",
    "L8 — NewQuiz / ExternalTool items use a separate REST surface",
    "L9 — Workaround: `GET /assignments?include[]=rubric` works for student tokens",
    "Out of Scope",
@@ -997,6 +998,25 @@
       "summary"
      ],
      "id": "blueprint-publish",
+     "skill": "course-build"
+    },
+    "blueprint-section-assign": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/blueprint_section_assign.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-section-assign",
      "skill": "course-build"
     },
     "blueprint-section-hide": {
@@ -3376,6 +3396,27 @@
     "--publish",
     "--title",
     "--unpublish",
+    "--version"
+   ]
+  },
+  "blueprint_section_assign.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--available-from",
+    "--course-id",
+    "--due",
+    "--file",
+    "--plan",
+    "--remove",
+    "--section",
+    "--student-id",
+    "--title",
+    "--until",
     "--version"
    ]
   },

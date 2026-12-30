@@ -83,6 +83,14 @@ tools:
   summary: "Unpublishes chosen items in the Blueprint, or every item assigned to no one, and publishes them again later."
   skill: course-build
   canvas_route: other_course
+- id: blueprint-section-assign
+  command: lib/tools/blueprint_section_assign.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Gives hidden retake quizzes to chosen students in a Blueprint's Course Section, then publishes them, or takes one back from a student who hasn't started."
+  skill: course-build
+  canvas_route: other_course
 - id: blueprint-section-hide
   command: lib/tools/blueprint_section_hide.py
   effect: canvas_content_write
