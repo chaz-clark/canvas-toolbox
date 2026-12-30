@@ -133,10 +133,18 @@ def _sub(uid, **k):
 def test_who_submitted_and_isnt_in_the_sheet():
     subs = [_sub(1), _sub(2), _sub(3, grade="4", workflow_state="graded"), _sub(4, submitted_at=None), _sub(5)]
     rows = [{"submission_file": "fake_1_11_lab.txt"}]
-    assert gp.submitted_without_a_row(subs, rows, [], None) == [2, 5]
+    assert gp.submitted_without_a_row(subs, rows, [], None, {1}) == [(2, "no_row"), (5, "no_row")]
     group = {"grade_group_students_individually": False,
              "user_to_group": {"1": {"member_user_ids": [1, 2]}, "2": {"member_user_ids": [1, 2]}}}
-    assert gp.submitted_without_a_row(subs, rows, [], group) == [5]
+    assert gp.submitted_without_a_row(subs, rows, [], group, {1}) == [(5, "no_row")]
+    assert gp.submitted_without_a_row(subs, rows, [], group, set()) == [(2, "group_not_sent"), (5, "no_row")]
+
+
+@pytest.mark.parametrize("going, why, said", [
+    ({"FK-1"}, {}, "group_member"), (set(), {"FK-1": "no_grade"}, "group_not_sent"),
+    (set(), {}, "group_not_sent"), (set(), {"FK-1": "already_sent"}, "already_sent")])
+def test_a_member_gets_the_groups_grade_only_when_one_is_going(going, why, said):
+    assert gp.why_member_left_out("FK-1", why, going) == said
 
 
 def test_the_left_out_list_is_by_reason_and_never_looks_like_a_row(capsys):
@@ -265,6 +273,43 @@ def test_a_correction_that_fails_after_the_switch_says_so(group):
     code, out, err = group["go"]("1,3.3\n", "--grade-individually", *SEND)
     assert code == 1 and "Unsure user 1" in err
     assert "now grades each student individually" in out and "--back-to-group-grade" in out
+
+
+def test_a_lost_reply_leaves_the_whole_group_unsure(group):
+    real = requests.put
+
+    def lost(*a, **k):
+        real(*a, **k)
+        raise requests.ConnectionError("x")
+    requests.put = lost
+    try:
+        code, out, err = group["go"]("1,3.3\n", "--whole-group", "--json", *SEND)
+    finally:
+        requests.put = real
+    assert code == 1 and {c["result"] for c in json.loads(out)["changes"]} == {"unsure"}
+    assert "[1, 2, 3] have the new grade" in err and "wasn't being corrected" not in err
+
+
+RUBRIC = [{"id": "c1", "description": "Clarity", "points": 4, "criterion_use_range": True,
+           "ratings": [{"id": "r1", "description": "Clear", "points": 4},
+                       {"id": "r2", "description": "Thin", "points": 0}]}]
+
+
+def _reach(marks, whole, subs, rows=(1,)):
+    plan = [{"uid": u, "grade": "3", "change": "same"} for u in rows]
+    groups = {u: {"group_id": 5, "member_user_ids": [1, 2]} for u in (1, 2)}
+    return plan, gc.gg.groups_reached(
+        plan, groups, subs, gc._same_grade, gc.comparable_current, whole, marks,
+        lambda f, s: bool(gc.marks_landed(f, s.get("rubric_assessment"), RUBRIC)))
+
+
+def test_a_groupmates_different_marks_are_still_sent():
+    subs = {u: {"score": 3, "rubric_assessment": {"c1": {"points": p}}} for u, p in ((1, 3), (2, 2))}
+    marks = {1: {"fields": {"rubric_assessment[c1][points]": "3"}}}
+    plan, (reached, stops) = _reach(marks, True, subs)
+    assert plan[0]["change"] == "changed" and [m for m, _ in reached[0]["others"]] == [2] and stops == []
+    subs[2]["rubric_assessment"]["c1"]["points"] = 3
+    assert _reach(marks, True, subs)[1] == ([], [])
 
 
 def test_another_grade_that_changed_is_said(group):

@@ -380,7 +380,7 @@ def switch_back(base, cid, headers, aid, meta, args) -> int:
           "already given stay as they are; the next grade sent for any member goes to the whole group.")
     if not args.update:
         _out.preview_ready()
-        print("\nDry run — nothing written. Add --update to write.")
+        print("\nPreview only — nothing written. Add --update to write.")
         return 0
     with _out.refusing("course_refused"):
         guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
@@ -446,10 +446,10 @@ def _main() -> int:
                        help="switch the assignment back to one grade per group; takes no --csv (#953)")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     args = ap.parse_args()
+    note_old_flag()
     if bool(args.csv) == args.back_to_group_grade:
         ap.error("--back-to-group-grade takes no --csv" if args.csv else "--csv is required")
     _out.start(args.json)
-    note_old_flag()
 
     tok, env_cid, base = _env_canvas()
     cid = args.course_id or env_cid
@@ -545,11 +545,19 @@ def _main() -> int:
         groups_on_it = len({g["group_id"] for g in group_map.values()})
         if not switching:
             reached, group_stops = gg.groups_reached(
-                plan, group_map, current, _same_grade, comparable_current, args.whole_group)
+                plan, group_map, current, _same_grade, comparable_current, args.whole_group,
+                marks_by_uid, lambda fields, sub: bool(
+                    marks_landed(fields, sub.get("rubric_assessment"), rubric)))
     others = {uid: g["grade"] for g in reached for uid, _now in g["others"]}
     # A groupmate's different grade is replaced too, so it needs --allow-change as well.
     replaced = {uid for g in reached for uid in g["rows"] for _uid, now in g["others"]
                 if normalize_grade(now)[0] != "empty" and not _same_grade(now, g["grade"])}
+    for g in reached:  # a groupmate's rubric marks count as a grade too (#583)
+        sent = next((marks_by_uid[u]["fields"] for u in g["rows"] if u in marks_by_uid), None)
+        for uid, _now in g["others"]:
+            has = (current[uid] or {}).get("rubric_assessment")
+            if sent and has and marks_landed(sent, has, rubric):
+                replaced |= set(g["rows"])
 
     if by_rubric and args.whole_group:  # the others need the marks, not only the grade
         for g in reached:
@@ -682,12 +690,24 @@ def _main() -> int:
                           "I couldn't confirm how the assignment grades groups now (check \"Assign "
                           "grades to each student individually\" on it in Canvas)")
                   + ", so no grade was sent.", file=sys.stderr)
+            if how == "unsure":
+                print("If it did switch, each group can share one grade again: --back-to-group-grade.",
+                      file=sys.stderr)
             return 1
         _out.ended("group-setting", _out.DONE)
         _out.notice("grades_individually_now")
         print("  switched: the assignment grades each student individually now")
     pushed, failed = 0, 0
     pushed_uids: set = set()
+    maybe: dict = {}  # {uid: grade} sent, but Canvas's answer was lost or was an error of its own
+
+    def rest_of_group(uid):
+        return [(g, other, now) for g in reached if uid in g["rows"] for other, now in g["others"]]
+
+    def unsure_about(p):
+        for who in [p["uid"]] + [other for _g, other, _now in rest_of_group(p["uid"])]:
+            maybe[who] = p["grade"]
+            _out.so_far(f"user-{who}", _out.UNSURE, "connection_dropped")
     with log.open("a", encoding="utf-8") as lg:
         for p in writes:
             uid = p["uid"]
@@ -705,11 +725,14 @@ def _main() -> int:
             except requests.RequestException as exc:
                 print(f"  Unsure user {uid}: Canvas didn't answer ({type(exc).__name__}). Look at "
                       "it in SpeedGrader before running this again.", file=sys.stderr)
-                _out.ended(f"user-{uid}", _out.UNSURE, "connection_dropped")
+                unsure_about(p)
                 failed += 1
                 break
-            if resp.status_code >= 400:
+            if resp.status_code >= 500:
+                unsure_about(p)
+            elif resp.status_code >= 400:
                 _out.ended(f"user-{uid}", _out.NOT_DONE, "canvas_refused")
+            if resp.status_code >= 400:
                 print(f"  ⛔ user {uid}: HTTP {resp.status_code} {resp.text[:120]}",
                       file=sys.stderr)
                 failed += 1
@@ -726,12 +749,10 @@ def _main() -> int:
                 lg.write(f"- {key}: rubric marks {m['before']} → {m['shown']} on assignment "
                          f"{aid} at {stamp}\n")
             _out.so_far(f"user-{uid}", _out.UNSURE, "not_confirmed")
-            for g in reached:
-                if uid in g["rows"]:
-                    for other, now in g["others"]:
-                        lg.write(f"- {ledger_key(other)}: grade correction {now or '—'} → {p['grade']} "
-                                 f"(with group {g['group_id']}) on assignment {aid} at {stamp}\n")
-                        _out.so_far(f"user-{other}", _out.UNSURE, "not_confirmed")
+            for g, other, now in rest_of_group(uid):
+                lg.write(f"- {ledger_key(other)}: grade correction {now or '—'} → {p['grade']} "
+                         f"(with group {g['group_id']}) on assignment {aid} at {stamp}\n")
+                _out.so_far(f"user-{other}", _out.UNSURE, "not_confirmed")
             pushed += 1
             pushed_uids.add(uid)
             if not p["comment"]:
@@ -756,8 +777,13 @@ def _main() -> int:
                 print(f"    kept the correction note {k_id}: "
                       + ("it's on an earlier attempt" if earlier else "I couldn't tell its attempt"))
             for s_key, s_id in replace:
-                d = requests.delete(f"{url}/comments/{s_id}", headers=headers,
-                                    timeout=_TIMEOUT)
+                try:
+                    d = requests.delete(f"{url}/comments/{s_id}", headers=headers,
+                                        timeout=_TIMEOUT)
+                except requests.RequestException:
+                    print(f"    Unsure: the earlier correction comment {s_id} may still be there. "
+                          "Look at it in SpeedGrader.", file=sys.stderr)
+                    continue
                 if d.status_code < 400 or d.status_code == 404:
                     lg.write(f"- {key}: comment {s_id} retracted from assignment {aid} "
                              "(superseded by correction)\n")
@@ -809,8 +835,14 @@ def _main() -> int:
     for uid in sorted(pushed_uids | got):
         wrong = uid in bad or uid in missed
         _out.ended(f"user-{uid}", _out.UNSURE if wrong else _out.DONE, "grade_differs" if wrong else None)
+    maybe = {u: g for u, g in maybe.items() if u not in pushed_uids | got}
+    there = [u for u in sorted(maybe) if u in after and landed(after[u], maybe[u])]
+    if maybe:
+        print(f"Canvas's answer was lost for user(s) {sorted(maybe)}. Read back: "
+              + (f"{there} have the new grade" if there else "none has the new grade")
+              + ". Check them in SpeedGrader before running this again.")
     if shared and args.test_user is None:
-        moved = [u for u in sorted(after) if u in current and u not in pushed_uids | got
+        moved = [u for u in sorted(after) if u in current and u not in pushed_uids | got | set(maybe)
                  and not all(_same_grade(current[u].get(k), after[u].get(k)) for k in ("grade", "score"))]
         if moved:
             _out.notice("other_grades_changed")

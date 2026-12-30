@@ -52,7 +52,7 @@ If the options themselves are wrong, the tool prints its usual usage message and
   `group_members`: Canvas gives the grade and comment to the others too.
 - `left_out` (3.2.24) lists every row or student that won't be sent: `id` and `reason`. It's there
   only when something is left out. A group member who gets the shared grade has the reason
-  `group_member`; count those for how many. A student who submitted, has no grade and isn't in the
+  `group_member`, or `group_not_sent` when no grade is going to the group at all. A student who submitted, has no grade and isn't in the
   review sheet has `no_row`, and an `id` of `user_id ` and the Canvas user ID.
 - Look for the notice `grades_hidden`: the grades are in Canvas, but students can't see them yet.
 
@@ -62,7 +62,8 @@ If the options themselves are wrong, the tool prints its usual usage message and
   group and one per student.
 - The refusal `group_shared_grade`: each group shares one grade, so the correction would reach
   members who aren't in the file. `groups` lists each group's `group_id` and the `user_ids` it
-  would reach, and each of those changes has the warning `group_shared_grade`.
+  would reach. Only the students in the file are in `changes`, with the warning
+  `group_shared_grade`; with `--whole-group`, every member it reaches is.
 - A student Canvas already has right is listed with the reason `unchanged`.
 - Look for the notices `grades_individually_now` and `other_grades_changed`.
 

@@ -292,9 +292,9 @@ Does the assignment take a student submission (a file, text, a quiz)?
 - **Already graded, and the instructor gives the exact new grade:** `grader_correct.py`.
   Graded from its Canvas rubric? Then the marks change, not the total: read
   [canvas-rubric.md](references/canvas-rubric.md) first.
-  **One member of a group that shares a grade:** Canvas gives that grade to the whole group,
-  so the preview stops and says whom it would reach. Ask the instructor which they want, the
-  whole group or just that student; the tool does either. Read
+  **Never for one member of a group that shares a grade** until the instructor has chosen:
+  Canvas gives that grade to the whole group, so the preview stops and says whom it would
+  reach. Ask which they want, the whole group or just that student; the tool does either. Read
   [corrections-and-comments.md](references/corrections-and-comments.md) first.
 - **Scored, but stuck in To Do:** no grade tool, and never `--force` or `--regrade`. Read
   [quiz-stuck-in-to-do.md](references/quiz-stuck-in-to-do.md).

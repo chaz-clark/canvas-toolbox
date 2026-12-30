@@ -32,13 +32,15 @@ def read_groups(base: str, headers: dict, meta: dict) -> dict[int, dict]:
 
 def groups_reached(plan: list[dict], group_map: dict[int, dict], current: dict[int, dict],
                    same: Callable[[Any, Any], bool], held: Callable[[dict, str], Any],
-                   whole_group: bool) -> tuple[list[dict], list[str]]:
+                   whole_group: bool, marks: dict[int, dict] | None = None,
+                   marks_differ: Callable[[dict, dict], bool] = lambda fields, sub: False) -> tuple[list[dict], list[str]]:
     """The groups a correction would reach, and what stops the run.
 
     Each is {"group_id", "members", "rows", "grade", "others": [(uid, grade now)]}: `others`
     are the members with no row of their own. A group of one is left out: its student is
     the whole group. A row that changes nothing reaches nobody, unless the whole group was
-    asked for and another member's grade differs."""
+    asked for and another member's grade or rubric marks differ. `marks`: the rubric marks
+    each row gives ({uid: {"fields": …}}); they reach the whole group too."""
     by_group: dict[int, list[dict]] = {}
     for p in plan:
         ctx = group_map.get(p["uid"])
@@ -48,6 +50,7 @@ def groups_reached(plan: list[dict], group_map: dict[int, dict], current: dict[i
     for gid, rows in by_group.items():
         members = [m for m in group_map[rows[0]["uid"]]["member_user_ids"] if m in current]
         listed = {p["uid"] for p in rows}
+        given = [marks[p["uid"]]["fields"] for p in rows if marks and p["uid"] in marks]
         grade = rows[0]["grade"]
         # Canvas leaves an excused member alone when the group is graded (L75).
         others = [(m, held(current[m], grade)) for m in members
@@ -56,13 +59,15 @@ def groups_reached(plan: list[dict], group_map: dict[int, dict], current: dict[i
         if len(members) < 2:
             continue
         if all(p["change"] == "same" for p in rows):
-            if not whole_group or all(same(now, grade) for _, now in others):
+            if not whole_group or all(same(now, grade) and not (given and marks_differ(given[0], current[m]))
+                                      for m, now in others):
                 continue
-            rows[0]["change"] = "changed"  # sent, so that the others get it
+            sender = next((p for p in rows if marks and p["uid"] in marks), rows[0])
+            sender["change"] = "changed"  # sent, so that the others get it
         who = ", ".join(str(m) for m in members)
-        if any(not same(p["grade"], grade) for p in rows):
+        if any(not same(p["grade"], grade) for p in rows) or any(f != given[0] for f in given):
             stops.append(f"group {gid} ({who}) shares one grade, but the file gives its members "
-                         "different ones.")
+                         "different ones, or different rubric marks.")
         elif others and not whole_group:
             stops.append(f"group {gid} shares one grade: a correction for user "
                          f"{', '.join(str(p['uid']) for p in rows)} would reach all "

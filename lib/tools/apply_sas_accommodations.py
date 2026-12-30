@@ -301,7 +301,7 @@ def not_in_course(codes: list[str], master: Path = _DEFAULT_MASTER) -> list[str]
         try:
             why = not_here(base, course, resolve_user_id_from_master(master, code), token)
         except (OSError, KeyError, ValueError):
-            why = "They aren't in the course's de-id list, so I couldn't check they're in the course."
+            why = "This code isn't in the course's de-id master, so I couldn't check they're in the course."
         if why:
             out.append(f"{code}: {why}")
         if why.startswith("Couldn't check") and n + 1 < len(codes):  # don't wait out every student
