@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.21
+
+- **Check quizzes students could take more than once.** When a student took a Classic Quiz more than once, the AI could be given their first try instead of their newest. New downloads use the newest. If you graded such a quiz with the AI's help, ask to "download the quiz again and tell me whose answers changed", then check those students' grades.
+- When a quiz draws questions from a question bank, the AI now sees the text of the questions each student got.
+
 ## 3.2.20
 
 - The next time you have shared AI chat links read, the browser that reads them is downloaded again (about 300 MB, once per computer).
