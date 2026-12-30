@@ -4505,6 +4505,25 @@ def newquiz_write_enabled() -> bool:
         "false", "0", "no", "off")
 
 
+def _only_dates_changed(filepath: Path, meta: dict) -> bool:
+    """For an item with no questions file, whose dates are all an update sends: False when the
+    file holds another edit, so it isn't recorded as sent (#974)."""
+    text = _canvas_text("NewQuiz", meta)
+    if text is None:
+        print("    Its dates were sent, but Canvas couldn't be read to check for other changes in its file.")
+        return False
+    ours, theirs = json.loads(filepath.read_text(encoding="utf-8")), json.loads(text)
+    words = {"name": "title", "description": "text", "points_possible": "points", "grading_type": "grading type",
+             "published": "published or not"}
+    unsent = [word for k, word in words.items() if k in ours and (ours[k] or None) != (theirs.get(k) or None)]
+    if unsent:
+        print(f"    Only its dates can be sent. Not sent: its {', '.join(unsent)}. Change that in Canvas, then "
+              "refresh this file.")
+        return False
+    print("    It has no questions file in the course folder, so only its dates are updated.")
+    return True
+
+
 def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
     """Reconcile a pulled New Quiz sidecar's settings and QuestionItems.
 
@@ -4521,8 +4540,7 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
     Deletion stays separately opt-in (`CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE=true`).
     """
     if not meta.get("settings_path"):  # an external tool's, or its questions weren't read (#974)
-        print("    It has no questions file in the course folder, so only its dates were updated.")
-        return True
+        return _only_dates_changed(filepath, meta)
     if not newquiz_write_enabled():
         if newquiz_edited(meta):
             _FOR_PLAN["partly"] = True
@@ -5282,34 +5300,35 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         if item_type not in _VERSION_CHECKED:
             _ITEM.clear()
             _out.ended(filepath_str, _out.NOT_DONE, "only_in_canvas")
-        if item_type in _VERSION_CHECKED:
-            _SEEN["text"] = None
-            status = _ok_to_send(filepath_str, item_type, meta, overwrite, used)
-            if status == "unchecked":
-                run["unchecked"].append(filepath_str)
-            elif status != "same":
-                run["changed" if status == "changed" else "not_checked"].append(filepath_str)
-                no_answer_in_a_row = no_answer_in_a_row + 1 if status == "no_answer" else 0
-                continue
-            # #856: with what the check read from Canvas (not with --overwrite, which
-            # doesn't read it), keep the page frame a build before 2.41.4 dropped.
-            # A page sent only to publish it (#920), its file unchanged, goes as it is.
-            frame = (_frame_check(path, meta, _SEEN["text"])
-                     if item_type == "Page" and _file_hash(path) != meta.get("hash")
-                     else "send")
-            if frame == "nothing to change":
-                index["files"][filepath_str]["hash"] = _file_hash(path)
-                run["frame_only"].append(filepath_str)
-                print("    Nothing to change in Canvas: an earlier build only rebuilt this "
-                      "page from course text nobody edited, dropping its stylesheet and "
-                      "layout. Not sent; its local copy is Canvas's again.")
-                continue
-            if frame == "framed":
-                print("    Kept the page's stylesheet and layout from Canvas (its page frame).")
-
         ok = False
         _ASSIGN_TO["outcome"] = None
+        writes_before = dict(_cr.WRITES)
         try:
+            if item_type in _VERSION_CHECKED:
+                _SEEN["text"] = None
+                status = _ok_to_send(filepath_str, item_type, meta, overwrite, used)
+                if status == "unchecked":
+                    run["unchecked"].append(filepath_str)
+                elif status != "same":
+                    run["changed" if status == "changed" else "not_checked"].append(filepath_str)
+                    no_answer_in_a_row = no_answer_in_a_row + 1 if status == "no_answer" else 0
+                    continue
+                # #856: with what the check read from Canvas (not with --overwrite, which
+                # doesn't read it), keep the page frame a build before 2.41.4 dropped.
+                # A page sent only to publish it (#920), its file unchanged, goes as it is.
+                frame = (_frame_check(path, meta, _SEEN["text"])
+                         if item_type == "Page" and _file_hash(path) != meta.get("hash")
+                         else "send")
+                if frame == "nothing to change":
+                    index["files"][filepath_str]["hash"] = _file_hash(path)
+                    run["frame_only"].append(filepath_str)
+                    print("    Nothing to change in Canvas: an earlier build only rebuilt this "
+                          "page from course text nobody edited, dropping its stylesheet and "
+                          "layout. Not sent; its local copy is Canvas's again.")
+                    continue
+                if frame == "framed":
+                    print("    Kept the page's stylesheet and layout from Canvas (its page frame).")
+
             if item_type == "Page":
                 ok = _push_page(path, meta)
             elif item_type == "Assignment":
@@ -5337,9 +5356,12 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             ok = False
             no_answer = True
         except Exception as exc:  # noqa: BLE001 — one file never stops the rest, or the index save (#974)
-            print(f"    Something unexpected went wrong with this file ({type(exc).__name__}: {exc}). "
-                  "Part of it may have been sent.")
-            run.setdefault("broke", []).append(filepath_str)
+            print(f"    Something unexpected went wrong with this file ({type(exc).__name__}: {exc}).")
+            if any(_cr.WRITES[k] > writes_before[k] for k in ("landed", "unsure")):
+                print("    Unsure: part of it was sent.")
+                _ASSIGN_TO["outcome"] = "unsure"  # listed at the end with the others to check
+            else:
+                run.setdefault("broke", []).append(filepath_str)
             ok = False
         no_answer_in_a_row = no_answer_in_a_row + 1 if no_answer else 0
 

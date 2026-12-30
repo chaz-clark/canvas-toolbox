@@ -14,7 +14,7 @@ counted, not listed. The full record is CHANGELOG.md.
 
 ## 3.2.18
 
-- **An update from your course folder finishes even when one file has a problem.** An assignment that opens an outside tool could stop the whole update; now its dates update like any other. If something goes wrong with one file, it's listed as Not done and the rest still go.
+- **An update from your course folder finishes even when one file has a problem.** An assignment that opens an external tool could stop the whole update; now its dates update like any other. If something goes wrong with one file, it's listed as Not done (or Unsure, if part of it was sent) and the rest still go.
 
 ## 3.2.17
 
