@@ -323,7 +323,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `blueprint_sync.py` | Updates the Blueprint so it matches the Master's course folder. | in another course | yes |
 | `canvas_change_plan.py` | Applies one reviewed plan of supported course-content changes in order, stopping at the first failure. | directly in Canvas | yes |
 | `canvas_pages.py` | Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page. | in another course | yes |
-| `canvas_quiz_questions.py` | Adds questions to a new Classic Quiz, or replaces or lists a quiz's questions, from a questions file in the course folder. | directly in Canvas | yes |
+| `canvas_quiz_questions.py` | Adds questions to a new Classic Quiz, or replaces or lists a quiz's questions from a questions file, briefly unpublishing a published one no student has taken. | directly in Canvas | yes |
 | `canvas_refresh.py` | Refreshes the course folder from Canvas, or lists its changes that aren't in Canvas yet; it only reads Canvas. | doesn't | no |
 | `canvas_shell_create.py` | Creates an assignment, quiz, page or discussion that isn't in Canvas yet, places one in modules, or publishes it (through the course folder when it has the item). | directly in Canvas | yes |
 | `canvas_sync.py` | Refreshes the course folder from Canvas, or updates Canvas from it, leaving alone anything changed in Canvas since the last refresh. | from the course folder | yes |

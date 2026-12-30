@@ -2,10 +2,12 @@
 only; students by user_id and code; a name never reaches the report or the screen."""
 import datetime as dt
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import grader_comment_scan as scan  # noqa: E402
+import grader_deidentify_comments as comments  # noqa: E402
 
 STUDENTS = {20, 21, 22, 23, 24, 30, 31, 99}  # the course's student list; 1 is the teacher
 PUB = {10: "Lab 3 (fake)", 11: "Lab 4 (fake)"}
@@ -129,12 +131,13 @@ def test_the_run_prints_counts_only_and_never_asks_for_read_state(tmp_path, monk
     monkeypatch.setattr(scan, "_env_canvas", lambda: ("tok", "5", "https://canvas.example"))
     monkeypatch.setattr(scan, "guard_enforce", lambda *a, **k: None)
     monkeypatch.setattr(scan, "fetch_roster", lambda *a: [{"user_id": 20, "display_name": "Avery Quill"}])
+    monkeypatch.setattr(scan, "fetch_staff_names", lambda *a: ["Tatum Fakerson"])
 
     def get_all(url, headers, params):
         calls.append((url, params))
         if url.endswith("/assignments"):
             return [{"id": 10, "name": "Lab 3 (fake)", "published": True}]
-        return [_sub(10, 20, _c(20, "Avery Quill: I clicked the wrong option.",
+        return [_sub(10, 20, _c(20, "Avery Quill: I clicked the wrong option. Tatum Fakerson said to ask.",
                                 "2026-12-02T00:00:00Z", attachments=[{"id": 1}]))]
     monkeypatch.setattr(scan, "_get_all", get_all)
     assert scan.main([]) == 0
@@ -144,6 +147,7 @@ def test_the_run_prints_counts_only_and_never_asks_for_read_state(tmp_path, monk
     assert all("read_state" not in str(p) for _u, p in calls)
     report = next((tmp_path / "grading" / "comment_scan").glob("*.md")).read_text()
     assert "Avery" not in report and "Quill" not in report and "wrong option" in report
+    assert "Tatum" not in report and "Fakerson" not in report  # a TA's name too (#976)
 
 
 def test_a_waiting_question_is_flagged_and_listed_first(tmp_path):
@@ -169,3 +173,27 @@ def test_an_answered_question_is_not_flagged():
     subs = [_sub(10, 20, _c(20, "Can I resubmit?", "2026-12-01T00:00:00Z"),
                  _c(1, "Yes.", "2026-12-02T00:00:00Z"))]
     assert scan.threads(subs, STUDENTS, None, PUB) == []
+
+
+NOTICE = ("Please look again. Zadie Notreal just made a new comment on the submission for Avery Quill "
+          "for Lab 3 (fake)\nNice start, Avery. Zadie\nClick here to view the comment\nThanks!")
+
+
+def test_a_pasted_notification_email_shows_no_name():
+    """#976: its commenter may be in no list at all."""
+    text, n = scan.scrub_comment(NOTICE, ["Avery Quill"])
+    assert not any(w in text for w in ("Zadie", "Notreal", "Avery", "Quill")) and n >= 1
+    assert text.startswith("Please look again. [a pasted Canvas notification]\nNice start") and text.endswith("Thanks!")
+
+
+def test_a_students_own_words_stay_and_a_long_word_is_quick():
+    own = "my group member just made a new comment on our doc, can you look? click here to view"
+    assert scan.scrub_comment(own, []) == (own, 0)
+    start = time.monotonic()
+    comments._drop_notices("x" * 50_000)
+    assert time.monotonic() - start < 1
+
+
+def test_everyone_who_commented_is_a_name_to_remove():
+    subs = [{"submission_comments": [{"author_name": "Tatum Fakerson"}, {"author_name": None}, {"author_name": "Al"}]}]
+    assert scan.comment_authors(subs) == ["Tatum Fakerson"]

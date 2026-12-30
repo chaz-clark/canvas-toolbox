@@ -418,17 +418,26 @@ def test_a_module_file_refreshes_on_its_own(folder, capsys):
     assert "Nothing to update" in _status(capsys)
 
 
-def test_modules_sharing_a_folder_keep_no_settings(folder, capsys):
+def test_modules_with_nearly_the_same_title_each_have_a_folder(folder, capsys):
+    """#961: they shared one, and the second's file replaced the first's."""
     folder.mods[28] = {"id": 28, "name": "Week 2 (fake)!", "position": 3, "published": True,
                        "prerequisite_module_ids": [26], "require_sequential_progress": True,
                        "requirement_type": "all", "items": []}
     capsys.readouterr()
     canvas_sync.cmd_init()
-    assert "share the folder" in capsys.readouterr().out
+    root = Path("canvas-copy")
+
+    def ids():
+        return {d.name: json.loads((d / "_module.json").read_text())["canvas_id"]
+                for d in root.iterdir() if (d / "_module.json").exists()}
+    assert ids()["week-2-fake"] == 27 and ids()["week-2-fake-2"] == 28
     assert "Nothing to update" in _status(capsys)
-    _edit(lambda d: d.update(require_sequential_progress=False))
-    canvas_sync.cmd_push()
-    assert folder.sent == []
+    folder.mods = dict(sorted(folder.mods.items(), key=lambda kv: -kv[0]))  # Canvas's order changes
+    canvas_sync.cmd_init()
+    assert ids()["week-2-fake"] == 27 and ids()["week-2-fake-2"] == 28  # each keeps its own
+    del folder.mods[27]
+    canvas_sync.cmd_init()
+    assert ids()["week-2-fake"] == 28  # no clash now: it takes its own name
 
 
 def test_a_large_module_is_read_page_by_page(folder):

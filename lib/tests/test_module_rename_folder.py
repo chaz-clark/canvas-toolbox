@@ -158,7 +158,7 @@ def test_a_title_another_module_has_is_refused(canvas, capsys):
 def test_a_title_giving_another_modules_folder_is_refused(canvas, capsys):
     _retitle("WEEK 1 (fake)!")
     code, out = _push(capsys)
-    assert canvas.sent == [] and "same folder name as \"Week 1 (fake)\"" in out and code == 1
+    assert canvas.sent == [] and "differs from \"Week 1 (fake)\" only in punctuation" in out and code == 1
 
 
 @pytest.mark.parametrize("title", ["", "   ", "!!!", 7])
@@ -255,15 +255,14 @@ def test_one_module_file_refreshed_gets_canvas_title_back(canvas, capsys):
     assert "Nothing to update" in _status(capsys)
 
 
-def test_modules_sharing_a_folder_send_no_title(canvas, capsys):
+def test_a_title_goes_to_its_own_module_beside_a_near_twin(canvas, capsys):  # #961
     canvas.mods[28] = {"id": 28, "name": "Week 2 (fake)!", "position": 3, "published": True,
                        "prerequisite_module_ids": [], "require_sequential_progress": False,
                        "requirement_type": "all", "items": []}
     canvas_sync.cmd_init()
     _retitle("Week 2: Wrap-Up (fake)")
-    assert "Nothing to update" in _status(capsys)
     canvas_sync.cmd_push()
-    assert canvas.sent == []
+    assert canvas.sent == [("/courses/29/modules/27", [("module[name]", "Week 2: Wrap-Up (fake)")])]
 
 
 def test_an_update_naming_the_module_file_sends_only_its_title(canvas, capsys):
@@ -383,3 +382,15 @@ def test_a_kept_item_follows_its_module_to_the_new_folder(canvas, capsys):
     kept = index["files"]["canvas-copy/week-1-renamed-fake/lab-1-fake.json"]
     assert kept["module_slug"] == "week-1-renamed-fake"
     assert kept["markdown_path"] == "course-text/week-1-renamed-fake/lab-1-fake.md"
+
+
+@pytest.mark.parametrize("mods, prior, want", [
+    ([(1, "Week 2"), (2, "Week 2!")], {}, {1: "week-2", 2: "week-2-2"}),
+    ([(1, "Week 2"), (2, "Week 2!")], {1: "week-2", 2: "week-2"}, {1: "week-2", 2: "week-2-2"}),  # shared before
+    ([(2, "Week 2!"), (1, "Week 2")], {1: "week-2", 2: "week-2-2"}, {1: "week-2", 2: "week-2-2"}),
+    ([(1, "Week"), (2, "Week!"), (3, "Week 2")], {}, {1: "week", 2: "week-3", 3: "week-2"}),  # never another's name
+    ([(1, "Week")], {1: "week-2"}, {1: "week"}),  # renamed from "Week 2"
+    ([(1, "!!!")], {}, {1: "module-1"}),
+])
+def test_each_module_gets_its_own_folder_name(mods, prior, want):
+    assert canvas_sync._module_slugs([{"id": i, "name": n} for i, n in mods], prior) == want

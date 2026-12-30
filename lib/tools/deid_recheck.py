@@ -69,7 +69,7 @@ except ImportError:
 # copies (USERPATH_RE, HANDLE_URL_RE, VERIFIER_RE, the name scrub). Maintainers: bump it in the
 # same PR as such a change, so every course folder's next toolkit update checks its
 # copies once. test_deid_recheck_858.py pins those patterns and fails until you do.
-SCRUB_VERSION = "2.42.31"  # 2.42.31: names in any alphabet, 2-letter, run together, unaccented
+SCRUB_VERSION = "3.2.22"  # 2.42.48's author rule and preferred names, not counted until now (#1005)
 # In grading/, the local-only area that holds the copies (its .gitignore is `*`),
 # so the record is there whenever there are copies, in every layout.
 MARKER = ".canvas-toolbox-deid-checked"

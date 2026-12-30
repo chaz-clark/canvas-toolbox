@@ -269,3 +269,11 @@ def test_a_value_canvas_changed_because_of_this_update_isnt_blamed_on_canvas(fak
     canvas_sync.cmd_push()
     out = capsys.readouterr().out
     assert "changed in Canvas" not in out and fake.course["end_at"] == "2027-04-27T06:00:00Z"
+
+
+def test_a_settings_refresh_brings_every_field(fake, capsys):
+    """#977: the name and published state stayed as they were."""
+    fake.course.update(name="New name (fake)", course_code="NEW 101", workflow_state="available")
+    canvas_sync.cmd_pull(str(COURSE))
+    assert json.loads(COURSE.read_text()) == canvas_sync._canvas_course_now()
+    assert "Nothing to update" in _status(capsys)

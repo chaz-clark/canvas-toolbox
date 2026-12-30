@@ -162,7 +162,7 @@ def test_an_update_canvas_didnt_keep_leaves_no_plan_waiting(tool, monkeypatch, c
     assert "Nothing to update" in capsys.readouterr().out
 
 
-def test_modules_sharing_a_folder_are_written_directly(tool, monkeypatch, capsys):
+def test_modules_with_nearly_the_same_title_go_through_the_folder(tool, monkeypatch, capsys):  # #961
     tool.mods[28] = {"id": 28, "name": "Week 2 (fake)!", "position": 3, "published": True,
                      "prerequisite_module_ids": [], "require_sequential_progress": False,
                      "requirement_type": "all", "items": []}
@@ -170,12 +170,11 @@ def test_modules_sharing_a_folder_are_written_directly(tool, monkeypatch, capsys
     capsys.readouterr()
     _main(monkeypatch, "--apply", "--yes")
     out = capsys.readouterr().out
-    assert "Directly in Canvas" in out and "shares its folder" in out
+    assert "Through the course folder" in out and "Directly in Canvas" not in out
     assert tool.mods[27]["prerequisite_module_ids"] == [26]
 
 
 def test_a_prerequisite_title_two_modules_share_is_written_directly(tool, monkeypatch, capsys):
-    # Two modules with one title always share a folder too, so either reason sends it directly.
     tool.mods[24] = {"id": 24, "name": "Week 1 (fake)", "position": 5, "published": True,
                      "prerequisite_module_ids": [], "require_sequential_progress": False,
                      "requirement_type": "all", "items": []}

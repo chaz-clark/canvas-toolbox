@@ -75,3 +75,12 @@ def test_a_renamed_modules_old_folder_never_catches_another_module(update, monke
     bs._save_json(bs.BLUEPRINT_DIR / "w1-start" / "_module.json", {"title": "W1: Start", "canvas_id": 5, "items": []})
     sent, out = update(False, {"id": 5, "name": "W1: Start", "published": True})
     assert sent == [] and "SKIP module (it isn't in the Blueprint" in out
+
+
+def test_two_master_modules_with_nearly_one_title_change_nothing(update):
+    """#961: each has its own folder now, and both would match the Blueprint's one."""
+    bs_dir = bs.MASTER_DIR / "w1-2"
+    bs_dir.mkdir()
+    bs._save_json(bs_dir / "_module.json", {"title": "W1!", "canvas_id": 6, "published": True, "items": []})
+    sent, out = update(False, {"id": 5, "name": "W1", "published": True})
+    assert sent == [] and out.count("the Master has another module whose title differs only") == 2

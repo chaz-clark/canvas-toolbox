@@ -1032,6 +1032,12 @@ def cmd_push():
             print(f"    SKIP module ({why_no_module(master_mod)}): {master_title}")
             continue
 
+        if sum(_slug(m.get("title", "")) == _slug(master_title) for m in master_modules) > 1:
+            print(f"    Not done: {master_title}: the Master has another module whose title differs only in "
+                  "punctuation or capitals. Rename one in the Master, then refresh both copies")
+            not_done_list.append(f"{master_title}: another module has nearly the same title")
+            continue
+
         same_title = sum(_slug(m.get("name", "")) == _slug(master_title) for m in live_modules)
         if same_title > 1:
             print(f"    Not done: {master_title}: the Blueprint has {same_title} modules with this title. Rename or "

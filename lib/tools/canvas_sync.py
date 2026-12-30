@@ -2593,7 +2593,8 @@ def cmd_init(discard_local: bool = False) -> None:
     module_titles = {m.get("id"): m.get("name", f"module-{m['id']}") for m in modules}
     # A renamed module's folders take its new name before anything is written, so its
     # files carry over instead of being left in the old folder.
-    moved = _follow_renamed_modules(modules, prior_slugs)
+    folder_of = _module_slugs(modules, prior_slugs)
+    moved = _follow_renamed_modules(modules, prior_slugs, folder_of)
     if moved:
         prior_hashes = {_moved_path(fp, moved): h for fp, h in prior_hashes.items()}
         prior_md = {_moved_path(fp, moved) for fp in prior_md}
@@ -2607,7 +2608,7 @@ def cmd_init(discard_local: bool = False) -> None:
 
     for mod in modules:
         mod_title = mod.get("name", f"module-{mod['id']}")
-        mod_slug = _slug(mod_title)
+        mod_slug = folder_of[mod["id"]]
         mod_dir = COURSE_DIR / mod_slug
         mod_dir.mkdir(exist_ok=True)
 
@@ -2857,6 +2858,8 @@ def cmd_init(discard_local: bool = False) -> None:
                 # module item, in case Canvas renamed it since.
                 old = next((fp for fp, r in prior_files.items()
                             if r.get("module_item_id") == item_canvas_id), None)
+                if old and any(i != mod["id"] and slug in Path(old).parts for i, slug in folder_of.items()):
+                    old = None  # in a folder two modules shared, now the other's: it may be its item (#961)
                 if old:
                     index["files"][old] = prior_files[old]
                     kept_path = Path(old)
@@ -2901,20 +2904,6 @@ def cmd_init(discard_local: bool = False) -> None:
         mod_index_entry["module_file"] = str(mod_dir / "_module.json")
         mod_index_entry["settings"] = module_settings(module_json)  # what Canvas has (#956)
         index["modules"].append(mod_index_entry)
-
-    # #956: two modules whose titles make the same folder share one _module.json, so
-    # neither's settings can be kept there: no record, so an update never sends them.
-    _by_file: dict = {}
-    for m in index["modules"]:
-        _by_file.setdefault(m.get("module_file"), []).append(m)
-    for f, same in _by_file.items():
-        if f and len(same) > 1:
-            for m in same:
-                m.pop("settings", None)
-            print(f"  Note: {len(same)} modules share the folder {Path(f).parent} ("
-                  + ", ".join(f'"{m.get("title")}"' for m in same) + "), so their settings "
-                  "aren't kept in the course folder. Change them in Canvas, or give the "
-                  "modules titles that differ by more than punctuation.")
 
     if kept:
         print(f"  Canvas didn't give {len(kept)} item(s), so their copies in the course "
@@ -3129,7 +3118,7 @@ def cmd_init(discard_local: bool = False) -> None:
         tracked_paths.add(index["syllabus"]["filepath"])
     tracked_paths.add(str(COURSE_DIR / "_course.json"))
     deleted = _cleanup_stale_files(COURSE_DIR, tracked_paths, meta_paths)
-    _drop_old_module_files(modules, prior_slugs)  # a renamed module's, left behind
+    _drop_old_module_files(folder_of, prior_slugs)  # a renamed module's, left behind
     _print_stray_questions(index)  # a quiz renamed or moved leaves its old one (#996)
     moved_md = _move_aside_stale_markdown(prior_md, _markdown_paths(index["files"]))
     unindexed_md = _unindexed_markdown(index)
@@ -3179,7 +3168,29 @@ def cmd_init(discard_local: bool = False) -> None:
 _PATH_FIELDS = ("markdown_path", "questions_path", "settings_path", "filepath")
 
 
-def _follow_renamed_modules(modules: list, prior_slugs: dict) -> dict:
+def _module_slugs(modules: list, prior_slugs: dict) -> dict:
+    """{module id: its folder's name}, each its own (#961). Two titles that differ only in
+    punctuation or capitals make the same name, so the second gets "-2". A module keeps the
+    folder it had while the clash lasts."""
+    base = {m["id"]: _slug(m.get("name") or "") or f"module-{m['id']}" for m in modules}
+    wanted = list(base.values())
+    out: dict = {}
+    for mid, name in base.items():  # the folders already theirs
+        was = prior_slugs.get(mid)
+        if was and was not in out.values() and (was == name or (
+                wanted.count(name) > 1 and was not in wanted
+                and re.fullmatch(re.escape(name) + r"-\d+", was))):
+            out[mid] = was
+    for mid, name in base.items():
+        n, slug = 1, name
+        while mid not in out and (slug in out.values() or (n > 1 and slug in wanted)):
+            n += 1
+            slug = f"{name}-{n}"
+        out.setdefault(mid, slug)
+    return out
+
+
+def _follow_renamed_modules(modules: list, prior_slugs: dict, slugs: dict) -> dict:
     """Move the folders of each module renamed since the last refresh (in Canvas, or
     by an update) to the name its new title gives, in the Canvas copy and the course
     text, before a refresh writes them. Otherwise its files were written to a new
@@ -3189,10 +3200,10 @@ def _follow_renamed_modules(modules: list, prior_slugs: dict) -> dict:
     renames (Week 2 to Week 3, Week 1 to Week 2) moves every folder. A module whose
     new name stays taken (a folder already there, or two modules swapping names) is
     left where it is. Returns {old: new} for each folder moved."""
-    slugs = [_slug(m.get("name", f"module-{m['id']}")) for m in modules]
-    waiting = [(m, prior_slugs.get(m.get("id")), new) for m, new in zip(modules, slugs)
-               if prior_slugs.get(m.get("id")) not in (None, new) and new
-               and slugs.count(new) == 1]
+    had = list(prior_slugs.values())  # a folder two modules shared before #961 isn't moved
+    waiting = [(m, prior_slugs.get(m.get("id")), slugs[m["id"]]) for m in modules
+               if prior_slugs.get(m.get("id")) not in (None, slugs[m["id"]])
+               and had.count(prior_slugs[m["id"]]) == 1]
     moved: dict = {}
     progress = True
     while waiting and progress:
@@ -3244,11 +3255,10 @@ def _moved_path(fp: str, moved: dict) -> str:
     return fp
 
 
-def _drop_old_module_files(modules: list, prior_slugs: dict) -> None:
+def _drop_old_module_files(now: dict, prior_slugs: dict) -> None:
     """After a refresh, remove a renamed module's _module.json from the folder it
     was in, when that folder couldn't be moved: the refresh wrote the module's own in
     its new folder. An old folder left empty is removed too."""
-    now = {m.get("id"): _slug(m.get("name", f"module-{m['id']}")) for m in modules}
     for mid, was in prior_slugs.items():
         if mid not in now or now[mid] == was or was in now.values():
             continue
@@ -3902,8 +3912,8 @@ def _module_title_problems(title, mod: dict, modules: list) -> list:
             return [f'another module is already called "{title}". The course folder tells '
                     "modules apart by title, so give this one a title no other module has."]
         if _slug(m.get("name") or "") == _slug(title):
-            return [f'"{title}" would get the same folder name as "{m.get("name")}" '
-                    "(titles that differ only in punctuation or capitals share a folder). "
+            return [f'"{title}" differs from "{m.get("name")}" only in punctuation or '
+                    "capitals, so an update of the Blueprint couldn't tell them apart. "
                     "Give it a title that differs by more."]
     return []
 
@@ -5683,10 +5693,9 @@ def cmd_pull(target: str):
             d = {}
         d = {**{k: v for k, v in (index.get("course") or {}).items()
                 if k in _course_record({}, {})}, **d}
-        sent = ["late_policy", *_COURSE_DATE_FIELDS, "grading_standard_id"]
-        d.update({k: now[k] for k in sent})
+        d.update(now)  # every field, its name and published state too (#977)
         course_file.write_text(json.dumps(d, indent=2), encoding="utf-8")
-        index["course"] = {**(index.get("course") or {}), **{k: now[k] for k in sent}}
+        index["course"] = {**(index.get("course") or {}), **now}
         index["course_hash"] = _course_pushable_hash(course_file)
         _save_index(index)
         print("  Course settings refreshed from Canvas.")

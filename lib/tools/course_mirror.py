@@ -559,6 +559,11 @@ def cmd_push():
     for master_mod in master_modules:
         master_title = master_mod.get("title", "")
         master_slug = _slug(master_title)
+        if sum(_slug(m.get("title", "")) == master_slug for m in master_modules) > 1:
+            print(f"    Not done: {master_title}: this course folder has another module whose title differs only "
+                  "in punctuation or capitals. Rename one, then refresh")
+            failed += 1
+            continue
         tgt_mod = _confirm_module_match(
             master_title, target_mods_full,
             context=f"Syncing published state + item order for this module."

@@ -14,7 +14,8 @@
   and update Canvas (`canvas_sync.py --update <module folder>/_module.json`). The
   status check lists it as `[Module title]`. The update sends it after every module's
   settings, reads it back, and says Done / Not done / Unsure / Not tried. It isn't
-  tried when another module has that title or would get the same folder name, or when
+  tried when another module has that title or one that differs only in punctuation or
+  capitals (an update of the Blueprint couldn't tell them apart), or when
   the module was renamed in Canvas since the last refresh (`--overwrite` on the
   instructor's say-so). Afterwards refresh the course (`canvas_refresh.py`): the
   refresh moves the module's folders in the Canvas copy and the course text to the

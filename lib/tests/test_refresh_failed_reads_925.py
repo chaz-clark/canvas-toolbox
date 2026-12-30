@@ -148,3 +148,38 @@ def test_a_new_item_canvas_wont_give_isnt_called_kept(folder, capsys):
     canvas_sync.cmd_init()
     out = capsys.readouterr().out
     assert "no copy of yet" in out and "lab-2-fake.json" in out and "kept as they were" not in out
+
+
+def test_a_folder_two_modules_shared_never_mixes_their_items(folder, capsys, monkeypatch):
+    """#961: before 3.2.22 both labs were one file, the second's. When Canvas doesn't give the
+    second on the refresh that splits them, its record isn't put on the first's file."""
+    real = folder.__call__
+
+    def with_twin(method, url, **kw):
+        if method == "GET" and "/assignments/9" in url and "/courses/29/assignments/9" not in folder.refuse:
+            r = real(method, url.replace("/assignments/9", "/assignments/7"), **kw)
+            r.body.update(id=9, description="<p>Twin</p>")
+            return r
+        return real(method, url, **kw)
+    monkeypatch.setattr(canvas_sync, "_http", with_twin)
+    folder.mods[28] = {**folder.mods[27], "id": 28, "name": "Week 1 (fake)!", "position": 3, "items": [
+        {"id": 60, "type": "Assignment", "title": "Lab 1 (fake)", "position": 1, "content_id": 9,
+         "completion_requirement": None, "content_details": {"points_possible": 10.0}}]}
+    with monkeypatch.context() as old:
+        old.setattr(canvas_sync, "_module_slugs", lambda mods, prior: {
+            m["id"]: canvas_sync._slug(m["name"]) for m in mods})
+        canvas_sync.cmd_init()
+    assert "Twin" in LAB.read_text()
+    index = json.loads(Path(".canvas/index.json").read_text())
+    for m in index["modules"]:  # older versions kept no settings for modules sharing a folder
+        if m["canvas_id"] in (26, 28):
+            m.pop("settings", None)
+    Path(".canvas/index.json").write_text(json.dumps(index))
+    folder.refuse.add("/courses/29/assignments/9")
+    canvas_sync.cmd_init()
+    entry = json.loads(Path(".canvas/index.json").read_text())["files"][str(LAB)]
+    assert entry["canvas_id"] == 7 and "Twin" not in LAB.read_text()
+    folder.refuse.clear()
+    canvas_sync.cmd_init()
+    assert "Twin" in Path("canvas-copy/week-1-fake-2/lab-1-fake.json").read_text()
+    assert "Twin" not in LAB.read_text()

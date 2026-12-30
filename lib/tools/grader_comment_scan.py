@@ -25,8 +25,8 @@ would mark the student's submission as read (lib/api/v1/submission.rb).
 
 FERPA. Students appear by Canvas user ID and, when the course's de-id master exists,
 their de-id code; never by name. Comment text goes through the same scrub as
-grader_deidentify_comments (the course's students, with preferred names, plus
-grading/.known_names.txt), then a leak check; a comment where a name survives keeps
+grader_deidentify_comments (the course's students, with preferred names, its teachers,
+TAs and designers, everyone who commented, plus grading/.known_names.txt), then a leak check; a comment where a name survives keeps
 no text. Only counts are printed. The report, with names removed (AI-readable), is
 written to grading/comment_scan/<date>.md, a folder that keeps itself out of git.
 Read the text from the report, never from Canvas directly.
@@ -54,7 +54,7 @@ import requests
 import _canvas_retry as _cr
 from canvas_course_guard import enforce as guard_enforce
 from grader_push import _env_canvas
-from grader_deidentify_comments import leak_count, scrub_comment
+from grader_deidentify_comments import comment_authors, fetch_staff_names, leak_count, scrub_comment
 from grader_fetch import fetch_roster
 
 try:
@@ -288,6 +288,7 @@ def main(argv: list[str] | None = None) -> int:
                      for a in assignments if a.get("published")}
         peer_reviewed = {a["id"] for a in assignments if a.get("peer_reviews")}
         roster = fetch_roster(base, cid, headers)
+        staff = fetch_staff_names(base, headers, cid)
         # Never include[]=read_state: it marks the submission as read (#857).
         subs = _get_all(f"{api}/students/submissions", headers,
                         {"student_ids[]": "all", "include[]": "submission_comments"})
@@ -296,7 +297,7 @@ def main(argv: list[str] | None = None) -> int:
               f"{_cr.next_step(e)}", file=sys.stderr)
         return 2
 
-    names = [r["display_name"] for r in roster]
+    names = [r["display_name"] for r in roster] + staff + comment_authors(subs)  # #976
     known = Path("grading") / ".known_names.txt"
     if known.is_file():
         names += [ln.strip() for ln in known.read_text(encoding="utf-8").splitlines()

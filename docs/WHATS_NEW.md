@@ -12,6 +12,14 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.22
+
+- **The report of student comments leaves out staff names too.** Teachers' and TAs' names are now removed, including in a Canvas email a student pasted into a comment.
+- **Your next toolkit update may ask to check older de-identified work again.** Work de-identified before December 18 may still show an author's name. Say yes to have those copies made again.
+- **Two modules with nearly the same title now each get their own folder** in the course folder, so neither replaces the other. Refresh the course from Canvas once to get both.
+- **When a published quiz's questions are replaced, students get the new ones.** If students have already taken it, you're told to open it in Canvas and click Save.
+- Plus 1 fix.
+
 ## 3.2.21
 
 - **Check quizzes students could take more than once.** When a student took a Classic Quiz more than once, the AI could be given their first try instead of their newest. New downloads use the newest. If you graded such a quiz with the AI's help, ask to "download the quiz again": it names, by code, the students whose answers here were from an older try, so you can have them graded again and check the grades in Canvas.
