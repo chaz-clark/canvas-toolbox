@@ -61,7 +61,9 @@ Notes:
     - --update always clears existing questions first (fully idempotent)
     - Classic quizzes only. NewQuiz questions use the separate `/api/quiz/v1`
       surface and are managed by the New Quiz sync workstream instead.
-    - After pushing questions, Canvas recalculates points_possible on the quiz automatically.
+    - Canvas works out the quiz's points from its questions. A published quiz no student has
+      taken is unpublished and published again, so students get the new questions (#905);
+      one they've taken must be opened in Canvas and saved, and the tool says so (exit 1).
     - Formatted feedback: use "incorrect_comments_html" / "correct_comments_html" /
       "neutral_comments_html" (and "answer_comment_html" per answer; the plural
       "answer_comments_html" in Canvas's docs is read too, #999). The plain
@@ -84,6 +86,7 @@ import requests
 import _canvas_retry as _cr
 import _change_result as _result  # tells a plan how this change ended (#1055)
 import _quiz_questions as _qq
+import _quiz_rebuild
 from canvas_course_guard import enforce as guard_enforce
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
@@ -118,14 +121,23 @@ def _load_file(path: str) -> dict:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+class ReadFailed(Exception):
+    """Canvas didn't give the quiz's questions; never the same as "it has none" (#905)."""
+
+
+class LeftUnpublished(Exception):
+    """A quiz unpublished to rebuild it couldn't be read back as published."""
+
+
 def _get_questions(course_id: str, quiz_id: int) -> list:
     url: str | None = f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}/quizzes/{quiz_id}/questions"
     results = []
     while url:
-        r = requests.get(url, headers=_h(), params={"per_page": 50}, timeout=20)
-        if r.status_code >= 400:
-            print(f"ERROR fetching questions: {r.status_code} {r.text[:150]}")
-            return []
+        try:
+            r = _cr.request("GET", url, client=requests, headers=_h(), params={"per_page": 50}, timeout=20)
+            r.raise_for_status()
+        except requests.RequestException as exc:
+            raise ReadFailed(f"the quiz's questions couldn't be read ({_cr.why_unread(exc)})") from exc
         results.extend(r.json())
         url = None
         for part in r.headers.get("Link", "").split(","):
@@ -228,7 +240,11 @@ def cmd_list(file_path: str, mode: str = "instructor_view", emit_json: bool = Fa
         print("ERROR: canvas_quiz_id and course_id required in question file.", file=sys.stderr)
         sys.exit(2)
 
-    questions = _get_questions(course_id, quiz_id)
+    try:
+        questions = _get_questions(course_id, quiz_id)
+    except ReadFailed as exc:
+        print(f"Nothing to show: {exc}.", file=sys.stderr)
+        sys.exit(1)
 
     if not questions:
         if emit_json:
@@ -318,7 +334,11 @@ def cmd_clear(file_path: str, allow_enrolled: bool = False):
     guard_enforce(CANVAS_BASE_URL, _h(), course_id, mode="write",
                   allow_override=allow_enrolled, label="quiz questions")
 
-    existing = _get_questions(course_id, quiz_id)
+    try:
+        existing = _get_questions(course_id, quiz_id)
+    except ReadFailed as exc:
+        print(f"Not tried: {exc}, so nothing was changed.")
+        sys.exit(1)
     if not existing:
         print(f"Quiz {quiz_id}: no existing questions to clear.")
         return
@@ -350,11 +370,18 @@ def cmd_push(file_path: str, allow_enrolled: bool = False):
     print(f"Sending {len(questions)} question(s) to quiz {quiz_id} in course {course_id}...\n")
 
     # Clear existing questions first (idempotent)
-    existing = _get_questions(course_id, quiz_id)
+    try:
+        existing = _get_questions(course_id, quiz_id)
+    except ReadFailed as exc:
+        print(f"Not tried: {exc}, so nothing was changed.")
+        sys.exit(1)
     if existing:
         print(f"  Clearing {len(existing)} existing question(s)...")
-        for q in existing:
-            _delete_question(course_id, quiz_id, q["id"])
+        kept = [q for q in existing if not _delete_question(course_id, quiz_id, q["id"])]
+        if kept:  # adding now would put the new questions beside them
+            print(f"Not done: Canvas didn't remove {len(kept)} of the {len(existing)} old question(s), so "
+                  "the new ones weren't added. Run it again.")
+            sys.exit(1)
         print(f"  Cleared.\n")
 
     # Create questions in order
@@ -369,8 +396,43 @@ def cmd_push(file_path: str, allow_enrolled: bool = False):
             created += 1
 
     print(f"\n{created}/{len(questions)} questions created.")
-    if created == len(questions):
-        print(f"Quiz {quiz_id} is ready. Canvas will recalculate total points automatically.")
+    if created != len(questions):
+        print(f"Not done: {len(questions) - created} question(s) weren't added. Run it again; it replaces "
+              "them all.")
+        sys.exit(1)
+    if not _reaches_students(course_id, quiz_id):
+        sys.exit(1)
+
+
+def _reaches_students(course_id: str, quiz_id: int) -> bool:
+    """Get a published quiz's new questions to students (#905): they're given the copy Canvas
+    saved when it was published (L57). True when there's nothing left to do."""
+    api = f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}"
+    auth = {"Authorization": f"Bearer {CANVAS_API_TOKEN}"}  # form-encoded, so no JSON type (L1)
+    save = "Open the quiz in Canvas and click Save, so students get the new questions."
+    try:
+        got = _cr.request("GET", f"{api}/quizzes/{quiz_id}", client=requests, headers=auth, timeout=20)
+        got.raise_for_status()
+        quiz = got.json()
+    except (requests.RequestException, ValueError):
+        print(f"Unsure: the questions are in Canvas, but the quiz couldn't be read. If it's published: {save}")
+        return False
+    if not quiz.get("published"):
+        print("Done. Canvas works out the points when the quiz is published.")
+        return True
+    rebuilt: bool | None = False
+    if quiz.get("can_unpublish"):
+        try:
+            rebuilt = _quiz_rebuild.rebuild(api, auth, quiz, LeftUnpublished)
+        except LeftUnpublished as exc:
+            print(f"⛔ {exc}")
+            return False
+    if rebuilt:
+        print("Done. Students get the new questions now: the quiz was unpublished and published again, "
+              "since no student has taken it.")
+        return True
+    print(f"Not done: students still get the old questions. {save}")
+    return False
 
 
 _TYPES = _qq.TYPES

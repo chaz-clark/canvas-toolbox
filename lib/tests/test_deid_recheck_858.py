@@ -16,6 +16,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import deid_recheck as dr  # noqa: E402
 import grader_deidentify_databricks as scrub_src  # noqa: E402
+import grader_deidentify_text as text_src  # noqa: E402
 import grader_name_leak_check as lc  # noqa: E402
 
 # Visibly fake login and names (fake names).
@@ -320,7 +321,7 @@ def test_scan_says_the_same_as_the_name_check(tmp_path):
 # changed it: bump deid_recheck.SCRUB_VERSION to the new toolkit version, so every
 # course folder's next update checks its copies, then put the new fingerprint here.
 SCRUB_FINGERPRINT = {"2.30.1": "44ebf9f16478e51d", "2.42.11": "c9bd4d7048a325ac",
-                     "2.42.31": "14adcedeb61d04c9"}
+                     "2.42.31": "14adcedeb61d04c9", "3.2.22": "4dc0bf6159511d49"}
 
 
 def test_a_change_to_the_scrub_bumps_scrub_version():
@@ -333,7 +334,10 @@ def test_a_change_to_the_scrub_bumps_scrub_version():
            + scrub_src._UNSPACED.pattern + repr(sorted(scrub_src._FOLD.items()))
            + repr(sorted(scrub_src._COMMON_TWO))
            + inspect.getsource(scrub_src.expand_name_terms)
-           + inspect.getsource(scrub_src.scrub))
+           + inspect.getsource(scrub_src.scrub)
+           + text_src._AUTHOR_HEADING.pattern + text_src._AUTHOR_KEY.pattern  # the author (#1005)
+           + inspect.getsource(text_src.redact_authors_html)
+           + inspect.getsource(text_src.redact_author_lines))
     got = hashlib.sha256(src.encode()).hexdigest()[:16]
     assert SCRUB_FINGERPRINT.get(dr.SCRUB_VERSION) == got, (
         "The way names are removed changed: bump deid_recheck.SCRUB_VERSION and pin "

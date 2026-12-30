@@ -42,7 +42,7 @@ writes the plan into the matched modules' _module.json files and sends each with
 course's update (canvas_sync --update), which checks Canvas first and reads the
 settings back (#956). It stops first, sending nothing, if those modules have other
 changes not yet in Canvas, or if the course folder doesn't keep their settings yet.
-A module that shares its folder with another, or a prerequisite whose title another
+A module that shares its folder with another (one not refreshed since 3.2.22), or a prerequisite whose title another
 module shares, can't be kept in the folder: then the run writes directly, as before,
 and says why. A module whose update didn't fully land gets Canvas's settings back in
 its file, so the plan isn't left waiting there. For another course (the Blueprint, a

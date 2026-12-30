@@ -260,6 +260,7 @@ def _stub_canvas(monkeypatch, order):
     monkeypatch.setattr(cqq, "_get_questions", lambda c, q: [{"id": 9, "question_name": "old"}])
     monkeypatch.setattr(cqq, "_delete_question", lambda *a: order.append("delete") or True)
     monkeypatch.setattr(cqq, "_create_question", lambda *a: order.append("create") or {"id": 1})
+    monkeypatch.setattr(cqq, "_reaches_students", lambda *a: order.append("students") or True)
 
 
 def test_clear_runs_the_course_check_before_deleting(monkeypatch, tmp_path):
@@ -292,3 +293,58 @@ def test_a_refused_course_check_changes_nothing(monkeypatch, tmp_path):
         with _pytest.raises(SystemExit):
             run(_question_file(tmp_path))
     assert order == []
+
+
+# --- #905: students get the new questions, and a failed step never looks done ---
+
+def _exit(run):
+    import pytest as _pytest
+    with _pytest.raises(SystemExit) as stop:
+        run()
+    return stop.value.code
+
+
+def test_questions_that_cant_be_read_are_never_added_beside_the_old(monkeypatch, tmp_path, capsys):
+    order = []
+    _stub_canvas(monkeypatch, order)
+    monkeypatch.setattr(cqq, "guard_enforce", lambda *a, **k: None)
+
+    def unread(*a):
+        raise cqq.ReadFailed("fake")
+    monkeypatch.setattr(cqq, "_get_questions", unread)
+    assert _exit(lambda: cqq.cmd_push(_question_file(tmp_path))) == 1
+    assert _exit(lambda: cqq.cmd_clear(_question_file(tmp_path))) == 1
+    assert order == [] and "Not tried" in capsys.readouterr().out
+
+
+def test_an_old_question_canvas_keeps_stops_the_new_ones(monkeypatch, tmp_path):
+    order = []
+    _stub_canvas(monkeypatch, order)
+    monkeypatch.setattr(cqq, "guard_enforce", lambda *a, **k: None)
+    monkeypatch.setattr(cqq, "_delete_question", lambda *a: False)
+    assert _exit(lambda: cqq.cmd_push(_question_file(tmp_path))) == 1 and order == []
+
+
+def test_a_question_not_added_is_not_done(monkeypatch, tmp_path, capsys):
+    order = []
+    _stub_canvas(monkeypatch, order)
+    monkeypatch.setattr(cqq, "guard_enforce", lambda *a, **k: None)
+    monkeypatch.setattr(cqq, "_create_question", lambda *a: {"error": "fake"})
+    assert _exit(lambda: cqq.cmd_push(_question_file(tmp_path))) == 1
+    assert "Not done: 1 question(s) weren't added" in capsys.readouterr().out and "students" not in order
+
+
+def test_a_published_quiz_is_rebuilt_or_named(monkeypatch, capsys):
+    quiz, rebuilds = {"id": 7}, []
+
+    class Resp:
+        def raise_for_status(self): pass
+        def json(self): return quiz
+    monkeypatch.setattr(cqq._cr, "request", lambda *a, **k: Resp())
+    monkeypatch.setattr(cqq._quiz_rebuild, "rebuild", lambda api, h, q, exc: rebuilds.append(q["id"]) or True)
+    assert cqq._reaches_students("1", 7) and rebuilds == []  # unpublished: nothing to do
+    quiz.update(published=True, can_unpublish=True)
+    assert cqq._reaches_students("1", 7) and rebuilds == [7]
+    quiz.update(can_unpublish=False)  # students have taken it
+    assert not cqq._reaches_students("1", 7) and rebuilds == [7]
+    assert "click Save" in capsys.readouterr().out

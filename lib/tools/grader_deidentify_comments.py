@@ -221,6 +221,22 @@ def build_role_map(base: str, headers: dict, cid: str) -> dict[int, str]:
     return role
 
 
+def fetch_staff_names(base: str, headers: dict, cid: str) -> list[str]:
+    """The names of everyone in the course who isn't a student, past or present, to remove
+    from comment text (#976): a student may paste a TA's reply. For the scrub only, never
+    shown or saved. A one-word name under 3 letters is left out, as fetch_roster does."""
+    rows = _get_paged(base, headers, f"/courses/{cid}/users", params={
+        "enrollment_type[]": ["teacher", "ta", "designer", "observer"],
+        "enrollment_state[]": ["active", "invited", "inactive", "completed"]})
+    return usable_names(n for u in rows for n in (u.get("name"), u.get("short_name")))
+
+
+def usable_names(names) -> list[str]:
+    """Each name once, without blanks and one-word names under 3 letters."""
+    clean = dict.fromkeys((n or "").strip() for n in names)
+    return [n for n in clean if " " in n or len(n) >= 3]
+
+
 def classify_author(author_id: int | None, owner_user_id: int | None,
                     role_map: dict[int, str]) -> str:
     if author_id is None:
@@ -241,10 +257,18 @@ def build_scrub_terms(body: str, extra_names: list[str]) -> list[str]:
     return sorted((t for t in terms if t), key=len, reverse=True)
 
 
+# A pasted Canvas notification email, which names who commented (#976): from up to five words
+# before the phrase to its closing link, or to the end of the line without one.
+_NOTIFICATION_RE = re.compile(
+    r"(?:[^\s:]+[ \t]+){0,5}just made a new comment on\b"
+    r"(?:(?:(?!just made a new comment on\b).)*?click here to view[^\n.]*|[^\n]*)", re.I | re.S)
+
+
 def scrub_comment(body: str, extra_names: list[str]) -> tuple[str, int]:
     body = strip_ansi(body)  # BYU-311 — before the name match
+    body, k0 = _NOTIFICATION_RE.subn("[a pasted Canvas notification]", body)
     terms = build_scrub_terms(body, extra_names)
-    n = 0
+    n = k0
     for t in terms:
         body, k = name_aware_subn(body, t)
         n += k
@@ -282,6 +306,13 @@ def fetch_submissions(base: str, headers: dict, cid: str, aid: int,
     if include_comments:
         params["include[]"] = "submission_comments"
     return _get_paged(base, headers, f"/courses/{cid}/assignments/{aid}/submissions", params=params)
+
+
+def comment_authors(submissions: list[dict]) -> list[str]:
+    """The names of everyone who commented, to remove from comment text (#976): an account
+    admin isn't in the course's list of people."""
+    return usable_names(c.get("author_name") for s in submissions
+                        for c in s.get("submission_comments") or [])
 
 
 def read_known_names(path: Path) -> list[str]:
@@ -427,6 +458,7 @@ def main() -> int:
     role_map = build_role_map(base, headers, cid)
 
     rows = fetch_submissions(base, headers, cid, args.assignment_id, include_comments=True)
+    roster = roster + fetch_staff_names(base, headers, cid) + comment_authors(rows)  # #976
 
     records: list[dict] = []
     role_counts: dict[str, int] = {}
