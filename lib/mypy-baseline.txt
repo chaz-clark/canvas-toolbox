@@ -102,7 +102,6 @@ lib/tools/formative_variety_audit.py: [type-var] Value of type variable "Support
 lib/tools/formative_variety_audit.py: [type-var] Value of type variable "SupportsRichComparisonT" of "min" cannot be "datetime | None"
 lib/tools/grade_guardian.py: [arg-type] Argument 3 to "zone2_read" has incompatible type "Zone2Matcher"; expected "Pattern[Any]"
 lib/tools/grade_guardian.py: [assignment] Incompatible types in assignment (expression has type "Match[str] | bool", variable has type "bool")
-lib/tools/grade_guardian.py: [assignment] Incompatible types in assignment (expression has type "Match[str]", variable has type "bool")
 lib/tools/grade_guardian.py: [misc] Cannot infer type of lambda
 lib/tools/grade_guardian.py: [var-annotated] Need type annotation for "invalid" (hint: "invalid: list[<type>] = ...")
 lib/tools/grader_audit_workflow.py: [arg-type] Argument 6 to "repost_grade" has incompatible type "str | None"; expected "str"
