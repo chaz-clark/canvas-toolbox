@@ -8,6 +8,8 @@ symptom of a shifted CSV) must all be caught BEFORE any write.
 import sys
 from pathlib import Path
 
+import pytest
+
 _TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
 if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
@@ -142,8 +144,14 @@ def test_a_points_column_and_a_letter_in_the_file_still_compare_as_they_did():
     assert (changed["status"], changed["current"]) == ("write", "A-")
 
 
-def test_no_grade_yet_is_a_write():
-    plan, _ = plan_writes([("1001", "0")], INDEX, ACTIVE, {1001: {"grade": None, "score": None}}, 100, 20)
+@pytest.mark.parametrize("current, new", [
+    ({"grade": None, "score": None}, "0"),
+    ({"grade": None, "score": None}, "EX"),                       # no grade yet isn't excused
+    ({"grade": "45", "score": 45.0, "entered_score": 45.0}, "45%"),  # of 50 points: 22.5
+    ({"grade": "90", "score": 90.0, "entered_score": 100.0}, "90"),  # 90 only after a deduction
+])
+def test_a_grade_that_would_change_is_never_called_unchanged(current, new):
+    plan, _ = plan_writes([("1001", new)], INDEX, ACTIVE, {1001: current}, 100, 20)
     assert plan[0]["status"] == "write"
 
 

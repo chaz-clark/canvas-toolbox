@@ -14,7 +14,7 @@ counted, not listed. The full record is CHANGELOG.md.
 
 ## 3.2.16
 
-- **Updating "your grade" when the column shows letters now lists only the students whose grade changes.** Before, the preview showed the whole class as changed, even for one student's update.
+- **Updating "your grade" when the column shows letters now changes only the students whose grade is different.** The preview marks the rest as unchanged. Before, it marked the whole class as changed and sent every grade again, even for one student's update.
 
 ## 3.2.15
 

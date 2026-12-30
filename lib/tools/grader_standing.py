@@ -79,7 +79,6 @@ from canvas_course_guard import enforce as guard_enforce
 from grader_push import (
     _env_canvas,
     fetch_submissions,
-    grade_landed,
     post_after_update,
 )
 
@@ -231,7 +230,9 @@ def plan_writes(rows, index, active, current_by_uid, points_possible, swing_thre
         cur = current_by_uid.get(uid, {})
         cur_grade, cur_score = cur.get("grade"), cur.get("score")
         # points against points: a letter-grade column shows its letter as the grade (#975)
-        same = str(cur_grade or "").strip() == grade or grade_landed(cur, grade)
+        points = cur.get("entered_score", cur_score)
+        same = (points == new_score if new_score is not None and points is not None
+                else str(cur_grade or "").strip() == grade)
         status = "same" if same else "write"
         if status == "write" and cur_score is not None and new_score is not None \
                 and (cur_score - new_score) > swing_threshold:
