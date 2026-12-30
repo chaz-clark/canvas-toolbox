@@ -121,6 +121,32 @@ def test_plan_unchanged_value_is_a_noop():
     assert plan[0]["status"] == "same"
 
 
+def test_a_letter_grade_column_compares_points_with_points():
+    """#975: Canvas shows the letter as the grade, so every student looked changed."""
+    current = {1001: {"grade": "A", "score": 100.0}, 1002: {"grade": "A-", "score": 90.0}}
+    index = {"1001": 1001, "1002": 1002}
+    plan, problems = plan_writes([("1001", "100"), ("1002", "90")], index, ACTIVE, current, 100, 20)
+    assert [p["status"] for p in plan] == ["same", "same"] and problems == []
+    plan, _ = plan_writes([("1001", "100"), ("1002", "100")], index, ACTIVE, current, 100, 20)
+    assert [p["status"] for p in plan] == ["same", "write"]
+    assert plan[1]["current"] == "90 (A-)"
+
+
+def test_a_points_column_and_a_letter_in_the_file_still_compare_as_they_did():
+    points = {1001: {"grade": "90", "score": 90.0}}
+    assert plan_writes([("1001", "90.0")], INDEX, ACTIVE, points, 100, 20)[0][0]["status"] == "same"
+    changed = plan_writes([("1001", "95")], INDEX, ACTIVE, points, 100, 20)[0][0]
+    assert (changed["status"], changed["current"]) == ("write", "90")
+    letters = {1001: {"grade": "A-", "score": 90.0}}
+    changed = plan_writes([("1001", "A")], INDEX, ACTIVE, letters, 100, 20)[0][0]
+    assert (changed["status"], changed["current"]) == ("write", "A-")
+
+
+def test_no_grade_yet_is_a_write():
+    plan, _ = plan_writes([("1001", "0")], INDEX, ACTIVE, {1001: {"grade": None, "score": None}}, 100, 20)
+    assert plan[0]["status"] == "write"
+
+
 def test_plan_normal_write_resolves_and_marks_write():
     plan, problems = plan_writes([("l99", "B")], INDEX, ACTIVE, {}, None, 20)
     assert problems == []

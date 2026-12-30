@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.16
+
+- **Updating "your grade" when the column shows letters now lists only the students whose grade changes.** Before, the preview showed the whole class as changed, even for one student's update.
+
 ## 3.2.15
 
 - **A list of comments for chosen students no longer changes the assignment's posting policy when their work is already posted.** Before, it switched the assignment to manual posting, so grades you entered later were held until you posted them. If you've sent comments that way (to students who didn't submit, say), ask to check those assignments for held grades.
