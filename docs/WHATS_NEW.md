@@ -14,7 +14,7 @@ counted, not listed. The full record is CHANGELOG.md.
 
 ## 3.2.15
 
-- **Sending comments to students whose grades are already posted leaves the assignment's posting setting alone.** Before, it switched the assignment to manual posting, so grades you entered later stayed hidden until you posted them. If you've sent comments by themselves to students before, ask to check those assignments for hidden grades.
+- **A list of comments for chosen students no longer changes the assignment's posting policy when their work is already posted.** Before, it switched the assignment to manual posting, so grades you entered later were held until you posted them. If you've sent comments that way (to students who didn't submit, say), ask to check those assignments for held grades.
 
 ## 3.2.14
 

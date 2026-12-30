@@ -27,6 +27,6 @@ grades are re-read from Canvas and verified. Test Student / inactive enrollments
   sends a comment only, straight to `/submissions/<user_id>`; their empty submission
   object still accepts it. Grade untouched, and the permission prompt still asks. For an
   instructor-written note there, pass `--disclosure script` (it's not AI-drafted).
-  If every one of those students' work is already posted, the assignment's posting setting
-  stays as it is; otherwise the run holds it for review first, and later grades stay hidden too
+  If every one of those students' work is already posted, the assignment's posting policy
+  stays as it is; otherwise the run holds it for review first, and later grades are held too
   until they're posted.

@@ -1,6 +1,6 @@
-"""Tests — sending comments by user id keeps the posting setting when it can (#936).
+"""Tests — sending comments by user id keeps the posting policy when it can (#936).
 
-A comment on a submission that's already posted shows at once whatever the setting, so the
+A comment on a submission that's already posted shows at once whatever the policy, so the
 switch to manual posting hid nothing there and kept every later grade from students.
 """
 import sys
@@ -54,15 +54,15 @@ def run(monkeypatch, tmp_path, capsys):
 def test_all_already_posted_leaves_the_posting_setting_alone_and_says_so(run):
     code, order, out = run([POSTED, POSTED], "--update")
     assert code == 0 and order == ["comment", "comment"]
-    assert "posting setting stays as it is" in out and "MANUAL" not in out
+    assert "posting policy stays as it is" in out and "MANUAL" not in out
 
 
 @pytest.mark.parametrize("posted", [[POSTED, None], [None, None], [POSTED], None])
 def test_one_not_posted_or_not_known_still_holds_before_sending(run, posted):
     code, order, out = run(posted, "--update")
     assert order == ["hold", "comment", "comment"]
-    assert "Later grades on this assignment stay hidden too" in out and "--restore --apply" in out
-    assert "posting setting stays as it is" not in out
+    assert "Later grades on this assignment are held too" in out and "--restore --apply" in out
+    assert "posting policy stays as it is" not in out
 
 
 def test_nothing_is_sent_when_it_cant_hold(run):
@@ -72,7 +72,7 @@ def test_nothing_is_sent_when_it_cant_hold(run):
 
 def test_the_preview_says_it_too_and_changes_nothing(run):
     code, order, out = run([POSTED, POSTED])
-    assert code == 0 and order == [] and "posting setting stays as it is" in out
+    assert code == 0 and order == [] and "posting policy stays as it is" in out
 
 
 def test_publish_now_never_holds(run, monkeypatch):

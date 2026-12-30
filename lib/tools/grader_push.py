@@ -1475,7 +1475,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, h
     is skipped unless --force, so re-runs don't stack a second comment.
 
     `hold` makes the review hold. It's skipped when every submission is already posted: a
-    comment there shows at once whatever the setting, and the switch to manual posting
+    comment there shows at once whatever the policy, and the switch to manual posting
     would only keep later grades from students (#936)."""
     path = Path(args.roster_csv)
     if not path.is_file():
@@ -1529,7 +1529,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, h
             print(_CANT_TELL_POSTED)
     all_posted = {u for u, _ in todo} <= posted_uids
     if all_posted:
-        print("The assignment's posting setting stays as it is: every one of these is already posted.")
+        print("The assignment's posting policy stays as it is: every one of these is already posted.")
     print(f"Disclosure tag on comments: {DISCLOSURE_TAGS[disclosure_kind]!r} "
           f"(--disclosure {disclosure_kind}). For an instructor-written note to a "
           "non-submitter, pass --disclosure script.")
@@ -1546,7 +1546,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, h
         if not hold():
             return 1
         if _HOLD.get("switched"):
-            print("   Later grades on this assignment stay hidden too, until you post them. To put "
+            print("   Later grades on this assignment are held too, until you post them. To put "
                   f"automatic posting back: grader_post_policy.py --assignment-id {args.assignment_id} "
                   "--restore --apply.")
     _out.applying()
@@ -2129,7 +2129,7 @@ def _hold_for_review(args, base: str, cid: str, headers: dict) -> bool:
     if held_msg.startswith(SWITCHED):  # this run made the review hold
         _HOLD.update(switched=True, base=base, cid=cid, headers=headers,
                      aid=args.assignment_id, state_dir=".canvas")
-    print(f"📝 Draft mode: {held_msg}.")
+    print(f"📝 Review hold: {held_msg}.")
     return True
 
 
