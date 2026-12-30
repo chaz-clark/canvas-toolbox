@@ -29,6 +29,13 @@ blueprint_orphan_pages.py --apply-write
 blueprint_orphan_pages.py --report
 blueprint_orphan_pages.py --scope-titles
 blueprint_orphan_pages.py --version
+blueprint_publish.py --allow-enrolled
+blueprint_publish.py --assigned-to-no-one
+blueprint_publish.py --plan
+blueprint_publish.py --publish
+blueprint_publish.py --title
+blueprint_publish.py --unpublish
+blueprint_publish.py --version
 blueprint_sync.py --allow-enrolled
 blueprint_sync.py --pull
 blueprint_sync.py --status

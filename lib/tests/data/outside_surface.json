@@ -980,6 +980,25 @@
      "id": "blueprint-presync-check",
      "skill": "course-build"
     },
+    "blueprint-publish": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/blueprint_publish.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-publish",
+     "skill": "course-build"
+    },
     "blueprint-sync": {
      "approval": "always",
      "canvas_route": "other_course",
@@ -3320,6 +3339,24 @@
     "--json",
     "--report",
     "--suggest-locks",
+    "--version"
+   ]
+  },
+  "blueprint_publish.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assigned-to-no-one",
+    "--assignment-id",
+    "--course-id",
+    "--plan",
+    "--publish",
+    "--title",
+    "--unpublish",
     "--version"
    ]
   },

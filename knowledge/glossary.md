@@ -227,6 +227,10 @@ _Avoid_: Semester (for the Canvas object), session
 Visible to students. A course, module, or item can each be published or unpublished.
 _Avoid_: Live (for content), visible, released
 
+**Hidden work**:
+Published work that's assigned to no one, or only to the students on its Assign-to cards, such as a reserve quiz for a retake. In Canvas it isn't assigned to Everyone.
+_Avoid_: Secret, restricted, locked (for this)
+
 **Concluded**:
 A course past its end date, read-only for students: nothing more can be submitted.
 _Avoid_: Archived, closed, ended

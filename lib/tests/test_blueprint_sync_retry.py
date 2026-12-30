@@ -43,6 +43,12 @@ def _canvas(monkeypatch, route):
             out = route(method, url, kwargs)
             if isinstance(out, Exception):
                 raise out
+            if method == "GET" and url.endswith("/courses/2/pages") and out.status_code == 200 \
+                    and "search_term" not in (kwargs.get("params") or {}):  # the whole list, read once
+                index = json.loads(Path(".canvas/blueprint_index.json").read_text())
+                known = [{"url": m["blueprint_page_url"], "published": True} for m in index["mappings"].values()
+                         if m.get("blueprint_page_url")]
+                return _Resp(200, [*out.json(), *known])
             return out
         return call
     for m in ("get", "put", "post"):
@@ -151,7 +157,9 @@ class _BlueprintCanvas:
         if method == "GET" and url.endswith("/courses/2/pages"):
             if self.lookup_status:
                 return _Resp(self.lookup_status, {"errors": "x"})
-            want = kwargs["params"]["search_term"]
+            want = kwargs["params"].get("search_term")
+            if want is None:  # the whole list, read once to see what's unpublished
+                return _Resp(200, self.pages)
             seen = [] if self.search_lags else [p for p in self.pages if p["title"] == want]
             return _Resp(200, seen)
         if method == "GET" and url.endswith("/modules/7/items"):
@@ -208,7 +216,8 @@ def test_a_lookup_that_gets_an_error_never_leads_to_a_create(monkeypatch, tmp_pa
     bs.cmd_push()
     out = capsys.readouterr().out
     assert not any(m == "POST" for m, _ in calls) and len(canvas.pages) == 1
-    assert "Not done: 1" in out and "new-page.html" in out.split("Not done: 1")[1]
+    # The page, and whether the mapped one is published: its list couldn't be read either.
+    assert "Not done: 2" in out and "new-page.html" in out.split("Not done: 2")[1]
 
 
 def test_an_unsure_module_link_is_settled_or_reported_and_never_doubled(monkeypatch, tmp_path, capsys):
@@ -251,7 +260,9 @@ def test_the_update_stops_when_canvas_reads_but_takes_no_changes(monkeypatch, tm
         if method == "GET" and url.endswith("/courses/2/modules"):
             return _Resp(200, [{"id": 7, "name": "Mod 1"}])
         if method == "GET" and url.endswith("/courses/2/pages"):  # each page exists already
-            title = kwargs["params"]["search_term"]
+            title = kwargs["params"].get("search_term")
+            if title is None:
+                return _Resp(200, [])
             return _Resp(200, [{"title": title, "url": title.lower().replace(" ", "-")}])
         if method == "GET":
             return _Resp(200, [])
@@ -342,7 +353,7 @@ def test_hidden_work_stays_hidden_in_the_blueprint(monkeypatch, tmp_path, capsys
     (tmp_path / ".canvas" / "index.json").write_text(json.dumps({"files": {fp: {"type": kind, "title": "X"}}}))
     (tmp_path / ".canvas" / "blueprint_index.json").write_text(json.dumps(
         {"mappings": {fp: {"type": kind, "blueprint_canvas_id": 3}}}))
-    for folder, item in (("course", {"published": True}), ("blueprint_course", {"published": False, "module_item_id": 5})):
+    for folder, item in (("course", {"published": True}), ("blueprint_course", {"published": False, "module_item_id": 5, "content_id": 3})):
         f = tmp_path / folder / "mod-1" / "_module.json"
         f.write_text(json.dumps({**json.loads(f.read_text()), "items": [{"title": "X", "type": kind, **item}]}))
     sent, published = [], []
@@ -352,6 +363,8 @@ def test_hidden_work_stays_hidden_in_the_blueprint(monkeypatch, tmp_path, capsys
             published.append(kwargs.get("data"))
         if method == "PUT" and url.endswith(f"/{key}/3"):
             sent.append(kwargs["json"])
+        if method == "GET" and url.endswith(f"/courses/2/{key}"):
+            return _Resp(200, [{"id": 3, "published": True}])
         if method == "GET" and "/quizzes/3" in url:
             return _Resp(200, {"assignment_id": 9, "only_visible_to_overrides": False})
         if method == "GET" and "/assignments/" in url:

@@ -23,13 +23,8 @@ changes the text, settings and dates of items the Blueprint has, never a quiz's 
 5. **Report each item** it reads back: done, or what isn't right.
 6. Refresh the Blueprint copy (`blueprint_sync.py --pull`).
 
-**⚠ Hidden work and the Course Sections.** Work assigned to no one stays so in the Blueprint. But
-the first time Canvas updates a Course Section, it assigns that work to **everyone** there. When the
-tool names such items, tell the instructor before they update the Course Sections. The safe order:
-
-1. Unpublish those items in the Blueprint, and update the Course Sections.
-2. In each Course Section, assign them to no one. Later updates keep that.
-3. Publish them in the Blueprint, and update the Course Sections again.
+**⚠ Hidden work and the Course Sections.** When the tool names items assigned to no one, tell the
+instructor before they update the Course Sections, and follow [hidden-work.md](hidden-work.md).
 
 **When it stops partway,** preview again. It shows what's still different, and copying again adds
 nothing twice.

@@ -12,6 +12,14 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.10
+
+- **You can unpublish work assigned to no one in the Blueprint, in one go, and publish it again
+  later.** Do that before your first Course Section update, so Canvas doesn't show a reserve quiz
+  to everyone. You see the list first, and each item is read back.
+- **Updating the Blueprint no longer publishes such work too early.** An item that's unpublished
+  and assigned to no one in the Blueprint stays unpublished until you publish it there.
+
 ## 3.2.9
 
 - **You can copy chosen items from the Master to the Blueprint, quizzes with their questions
