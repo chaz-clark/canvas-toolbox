@@ -990,6 +990,9 @@ def cmd_push():
             master_modules.append(data)
     master_modules.sort(key=lambda m: m.get("position", 999))
 
+    live_modules = _read_list(f"/courses/{bp_id}/modules") or []
+    live_slugs = {m.get("id"): _slug(m.get("name") or "") for m in live_modules}
+
     # Load blueprint module metadata from blueprint_course/_module.json files
     # Build both a slug→data dict AND a flat list for _confirm_module_match
     bp_modules_by_slug = {}
@@ -1001,9 +1004,15 @@ def cmd_push():
             slug = _slug(data.get("title", mod_dir.name))
             bp_modules_by_slug[slug] = data
             bp_modules_list.append(data)
+    # A renamed module's folder from before stays in the Blueprint copy: its old title mustn't
+    # catch another of the Master's modules (#1127).
+    held = [m.get("canvas_id") for m in bp_modules_list]
+    for data in bp_modules_list:
+        ident, slug = data.get("canvas_id"), _slug(data.get("title", ""))
+        if held.count(ident) > 1 and live_slugs.get(ident, slug) != slug and bp_modules_by_slug.get(slug) is data:
+            del bp_modules_by_slug[slug]
 
     unsure_modules: list[str] = []
-    live_modules = _read_list(f"/courses/{bp_id}/modules") or []
     module_states = {m.get("id"): bool(m.get("published")) for m in live_modules if "published" in m}
 
     copied: list = []  # read once, and only when a module has no match
