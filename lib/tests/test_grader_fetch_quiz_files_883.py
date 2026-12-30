@@ -159,7 +159,8 @@ def quiz_fetch(monkeypatch, tmp_path):
 
     def go(meta, subs=(), files=None):
         monkeypatch.setattr(gf, "fetch_assignment_metadata", lambda *a: meta)
-        monkeypatch.setattr(gf, "fetch_quiz_questions", lambda *a, **k: {})
+        monkeypatch.setattr(gf, "fetch_quiz_questions",
+                            lambda *a, **k: {d["question_id"]: {} for d in DATA if d.get("question_id")})
         monkeypatch.setattr(gf, "fetch_submissions", lambda *a: list(subs))
         _files(monkeypatch, files or {})
         monkeypatch.setattr(sys, "argv", ["grader_fetch.py", "--challenge-dir", str(cd),
