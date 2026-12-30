@@ -110,7 +110,7 @@ def test_only_the_update_goes_from_the_folder():
     other = {t["command"].rsplit("/", 1)[-1] for pkg in pc.load_packages(ROOT)
              for t in pkg["tools"] if t.get("canvas_route") == "other_course"}
     assert folder == {"canvas_sync.py", "course_homepage_build.py"}
-    assert other == {"blueprint_copy.py", "blueprint_publish.py", "blueprint_sync.py", "course_mirror.py", "sync_to_new.py",
+    assert other == {"blueprint_copy.py", "blueprint_publish.py", "blueprint_section_hide.py", "blueprint_sync.py", "course_mirror.py", "sync_to_new.py",
                      "canvas_pages.py"}
 
 

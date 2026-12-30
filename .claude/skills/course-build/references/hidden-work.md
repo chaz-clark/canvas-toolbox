@@ -11,9 +11,13 @@ arrives unpublished. So keep to this order:
    `--title "<exact title>"` for chosen items (repeatable). Show the instructor the whole preview
    and get their yes, then run the line it prints. Report each item it reads back.
 2. **The instructor updates the Course Sections** in Canvas.
-3. **In each Course Section, assign those items to no one.** The instructor does this in Canvas, in
-   the item's Assign To: remove "Everyone". Leave a card a student already has. Later updates keep
-   that. Check every Course Section before the next step.
+3. **In every Course Section, assign those items to no one:** `blueprint_section_hide.py`. It covers
+   the Course Sections in this folder's settings (`--section S1` for one). Show the instructor the
+   whole preview, naming each Course Section, get their yes, then run the line it prints. Later
+   updates keep the change. Go on only when it says to publish next: it names what it left (an item
+   with an Assign-to card, one published there with student work, or a published New Quiz) and any Course Section that
+   isn't in the settings. The instructor does those in Canvas, in the item's Assign To: remove
+   "Everyone", and leave a card a student already has.
 4. **Publish it in the Blueprint:** the same tool with `--publish`. It leaves out what isn't
    published in the Master either.
 5. The instructor updates the Course Sections again.
@@ -22,6 +26,8 @@ arrives unpublished. So keep to this order:
 - Until step 4, updating the Blueprint from the course folder leaves these items unpublished and
   says so. An item assigned to **everyone** isn't kept back: the next update publishes it again if
   it's published in the Master. The preview warns about those.
+- **A module assigned to some students** shows them everything in it, also work assigned to no one.
+  Step 3 names those items.
 - **A Course Section that isn't published yet** shows students nothing. If none of them is, the
   instructor can update them, do step 3, and publish them after that: steps 1, 4 and 5 aren't
   needed.

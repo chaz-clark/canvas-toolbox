@@ -587,7 +587,7 @@ def report(pair: Pair, plan: Plan, problems: dict, front: set) -> int:
         print(f"\n⚠ BEFORE the Course Sections are updated: Canvas assigns these to EVERYONE in a Course Section the "
               f"first time it updates it, though they're assigned to no one here: {', '.join(hidden)}.\n"
               "  The safe order: unpublish them in the Blueprint (blueprint_publish.py --unpublish), update the Course Sections, assign them to no one in "
-              "each Course Section, then publish them in the Blueprint and update again.")
+              "each Course Section (blueprint_section_hide.py), then publish them in the Blueprint and update again.")
     print("\nNothing was sent to the Course Sections: the instructor does that in Canvas. The course folder still "
           "belongs to the Master. Refresh the Blueprint copy next (blueprint_sync.py --pull).")
     return 1 if bad else 0

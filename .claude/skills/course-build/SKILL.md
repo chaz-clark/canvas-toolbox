@@ -157,7 +157,8 @@ write one. These hold whichever tool you use:
   instructor's explicit say-so, but one that is still **unpublished** goes ahead with a
   note (students can't see it yet). A **Blueprint child** course is refused even when
   unpublished: a change there can be overwritten when it's updated from the Blueprint.
-  A per-student change (an accommodation) gets a note instead of a refusal.
+  A per-student change (an accommodation) gets a note instead of a refusal, and so does
+  assigning the Blueprint's hidden work to no one (`blueprint_section_hide.py`), which updates keep.
 
 ## Dropped connections
 
@@ -294,6 +295,7 @@ assignment isn't visible to students until it's also a module item.
 | "Update Canvas with my changes" | `canvas_sync.py --update --summary "<one line: what changed>"` |
 | "Update the Blueprint from the Master" | `blueprint_sync.py` |
 | "Keep the reserve quizzes hidden", "unpublish these in the Blueprint" | `blueprint_publish.py` |
+| "Hide the reserve quizzes in my Course Sections" | `blueprint_section_hide.py` |
 | "Copy this quiz / this module to the Blueprint", "what's missing from the Blueprint?" | `blueprint_copy.py` |
 | "Fix module prerequisites" | `module_settings_sync.py` |
 | "Fix the broken link in a quiz question" | `question_bank_find.py --find "<old link>" --replace-with "<new link>"`: for each match it shows where it is, the text before and after, and a link that opens the question in Canvas. No Canvas API changes a bank question, so give the instructor those changes to make there; one change in the bank reaches every quiz drawing from it the next time a student starts it, with no quiz to save (#888). Offer this first. If the instructor wants it done for them, `question_bank_update.py` imports a corrected copy and moves the quizzes, but each quiz students have taken must then be saved in Canvas (L57) |
@@ -313,6 +315,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | directly in Canvas | yes |
 | `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | doesn't | no |
 | `blueprint_publish.py` | Unpublishes chosen items in the Blueprint, or every item assigned to no one, and publishes them again later. | in another course | yes |
+| `blueprint_section_hide.py` | Assigns the Blueprint's hidden work to no one in its Course Sections, where Canvas's first update assigns it to everyone. | in another course | yes |
 | `blueprint_sync.py` | Updates the Blueprint so it matches the Master's course folder. | in another course | yes |
 | `canvas_change_plan.py` | Applies one reviewed plan of supported course-content changes in order, stopping at the first failure. | directly in Canvas | yes |
 | `canvas_pages.py` | Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page. | in another course | yes |

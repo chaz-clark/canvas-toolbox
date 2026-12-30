@@ -138,12 +138,13 @@ def _without(these: list, those: list) -> list:
 
 
 class Course:
-    """One course, read once: `items[kind][id]`, `modules` (with their items) and `groups`."""
+    """One course, read once: `items[kind][id]`, `modules` (with their items; none with
+    modules=False) and `groups`."""
 
-    def __init__(self, read: Callable, course_id):
+    def __init__(self, read: Callable, course_id, modules: bool = True):
         self.read, self.id = read, str(course_id)
         base = f"/courses/{course_id}"
-        self.modules = read(f"{base}/modules")
+        self.modules = read(f"{base}/modules") if modules else []
         for m in self.modules:
             m["items"] = read(f"{base}/modules/{m['id']}/items")
         self.groups = {g["id"]: g.get("name") for g in read(f"{base}/assignment_groups")}
