@@ -568,3 +568,19 @@ def test_everything_names_missing_headers_and_the_blueprints_own_modules(canvas,
     canvas.c[B]["modules"].append({"id": 77, "name": "Old week", "published": True, "_items": []})
     preview = go(capsys, "--all-changed")[1]
     assert "Part 2 (a SubHeader in module 'Week 1')" in preview and "- Old week" in preview
+
+
+@pytest.mark.parametrize("positions", [(1, None, 4), (None, None, None), (3, 1, 2)])
+def test_question_order_is_the_order_canvas_lists_them_not_their_position(canvas, capsys, positions):
+    """#1126, L58: an empty position moved a question to the front, a false alarm no copy cleared."""
+    mine, theirs = (canvas.titled(c, "quizzes", "Quiz one")[0]["id"] for c in (M, B))
+    for name, position in zip("abc", positions):
+        question(canvas, mine, name)
+        question(canvas, theirs, name, c=B)
+        canvas.c[M]["questions"][mine][-1]["position"] = position
+        canvas.c[B]["questions"][theirs][-1]["position"] = "abc".index(name) + 1
+    bc.main(["--title", "Quiz one"])
+    assert "the order of its questions" not in capsys.readouterr().out
+    canvas.c[B]["questions"][theirs].reverse()  # a real difference, whatever the positions say
+    bc.main(["--title", "Quiz one"])
+    assert "the order of its questions" in capsys.readouterr().out

@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.17
+
+- Plus 1 fix.
+
 ## 3.2.16
 
 - **Updating "your grade" when the column shows letters now changes only the students whose grade is different.** The preview marks the rest as unchanged. Before, it marked the whole class as changed and sent every grade again, even for one student's update.
