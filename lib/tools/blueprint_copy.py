@@ -12,7 +12,7 @@ prints the --plan code that --apply needs, so what runs is what was previewed.
 
 Then it does what Canvas's copy leaves out, and reads everything back:
 - work assigned to no one, or only through its Assign-to cards, isn't assigned to everyone
-- cleared dates, publishing, the assignment group, and the place in its module
+- cleared dates, publishing (not an item unpublished and assigned to no one there), the assignment group, and the place in its module
 - questions and groups taken out of a quiz in the Master are deleted from the Blueprint's
 
 The Blueprint must hold an earlier copy of this Master. An item with the same title that no
@@ -138,6 +138,14 @@ class Pair:
         # A link names a page by its address, not its id.
         self.links = ci.Links(master.id, {**ids, "modules/items": ids.get("module_items", {}), "pages": {urls[0][a]: urls[1][b] for a, b in ids.get("pages", {}).items()
                                           if a in urls[0] and b in urls[1]}})
+
+        # Unpublished and assigned to no one in the Blueprint: left so, whatever the Master's is.
+        # Published, Canvas would show it to everyone in a Course Section (L70, #1128).
+        self.kept = [(k, a) for k in ci.KINDS for a, b in ids.get(k, {}).items()
+                     if a in master.items[k] and b in blueprint.items[k] and master.items[k][a].get("published")
+                     and not blueprint.items[k][b].get("published") and blueprint.hidden(k, b)]
+        for k, a in self.kept:
+            master.items[k][a]["published"] = False
 
     def copy_of(self, item: Item) -> str | None:
         kind, mid = item
@@ -338,6 +346,8 @@ class Plan:
         hidden = [pair.m.title(*i) for i in self.go if pair.m.hidden(*i)]
         section("Assigned to no one, or only through Assign-to cards: it'll be assigned to no one in the Blueprint "
                 "(Assign-to cards aren't copied):", hidden)
+        section("Published in the Master, but unpublished and assigned to no one in the Blueprint (left that way; "
+                "blueprint_publish.py publishes it):", [pair.m.title(*i) for i in pair.kept])
         section("Assigned to no one in the Blueprint, though not in the Master (left that way):",
                 [pair.m.title(*i) for i in self.go if (b := pair.copy_of(i)) and pair.b.hidden(i[0], b)
                  and not pair.m.hidden(*i)])
@@ -576,7 +586,7 @@ def report(pair: Pair, plan: Plan, problems: dict, front: set) -> int:
     if hidden:
         print(f"\n⚠ BEFORE the Course Sections are updated: Canvas assigns these to EVERYONE in a Course Section the "
               f"first time it updates it, though they're assigned to no one here: {', '.join(hidden)}.\n"
-              "  The safe order: unpublish them in the Blueprint, update the Course Sections, assign them to no one in "
+              "  The safe order: unpublish them in the Blueprint (blueprint_publish.py --unpublish), update the Course Sections, assign them to no one in "
               "each Course Section, then publish them in the Blueprint and update again.")
     print("\nNothing was sent to the Course Sections: the instructor does that in Canvas. The course folder still "
           "belongs to the Master. Refresh the Blueprint copy next (blueprint_sync.py --pull).")
@@ -640,9 +650,10 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(f"\n⚠ Stopped partway: {exc}.\nPreview again before anything else: it shows what's still different, "
               "and copying again adds nothing twice.", file=sys.stderr)
-        if hidden := [plan.pair.m.title(*i) for i in plan.go if plan.pair.m.hidden(*i)]:
-            print(f"⚠ Until then these may be assigned to EVERYONE in the Blueprint: {', '.join(hidden)}. Don't update the "
-                  "Course Sections.", file=sys.stderr)
+        pair = plan.pair
+        if hidden := [pair.m.title(*i) for i in plan.go if pair.m.hidden(*i) or i in pair.kept]:
+            print(f"⚠ Until then these may be published and assigned to EVERYONE in the Blueprint: {', '.join(hidden)}. "
+                  "Don't update the Course Sections.", file=sys.stderr)
         return 1
 
 

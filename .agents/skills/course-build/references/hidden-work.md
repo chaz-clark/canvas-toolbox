@@ -1,0 +1,30 @@
+# Work assigned to no one, and the Course Sections
+
+**Read this when** the Blueprint has work assigned to no one (a reserve quiz, a retake, a make-up
+exam) and its Course Sections are about to be updated.
+
+The first time Canvas updates a Course Section from the Blueprint, it assigns that work to
+**everyone** there, though it's still assigned to no one in the Blueprint (L70). Unpublished work
+arrives unpublished. So keep to this order:
+
+1. **Unpublish it in the Blueprint:** `blueprint_publish.py --unpublish --assigned-to-no-one`, or
+   `--title "<exact title>"` for chosen items (repeatable). Show the instructor the whole preview
+   and get their yes, then run the line it prints. Report each item it reads back.
+2. **The instructor updates the Course Sections** in Canvas.
+3. **In each Course Section, assign those items to no one.** The instructor does this in Canvas, in
+   the item's Assign To: remove "Everyone". Leave a card a student already has. Later updates keep
+   that. Check every Course Section before the next step.
+4. **Publish it in the Blueprint:** the same tool with `--publish`. It leaves out what isn't
+   published in the Master either.
+5. The instructor updates the Course Sections again.
+
+- An item with student work, and the home page, can't be unpublished. The preview names them.
+- Until step 4, updating the Blueprint from the course folder leaves these items unpublished and
+  says so. An item assigned to **everyone** isn't kept back: the next update publishes it again if
+  it's published in the Master. The preview warns about those.
+- **A Course Section that isn't published yet** shows students nothing. If none of them is, the
+  instructor can update them, do step 3, and publish them after that: steps 1, 4 and 5 aren't
+  needed.
+- **A Course Section added later** gets this work assigned to everyone too. Keep that Course Section
+  unpublished until step 3 is done there. Don't unpublish the work in the Blueprint again for it:
+  that reaches the other Course Sections, where a student may be using it.

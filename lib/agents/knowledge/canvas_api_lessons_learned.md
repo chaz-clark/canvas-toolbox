@@ -1025,7 +1025,7 @@ A bank can be imported, though. A content export with `select[assessment_questio
 
 **Why it matters:** a reserve quiz or a make-up exam shows to a whole Course Section.
 
-**How the toolkit handles it:** `blueprint_copy.py` hides each such item again right after the copy, and names them before the Course Sections are updated, with the safe order: unpublished in the Blueprint, update, hide in each Course Section, publish, update again. `canvas_sync --migrate-from` copies a whole course and doesn't do this.
+**How the toolkit handles it:** `blueprint_copy.py` hides each such item again right after the copy, and names them before the Course Sections are updated, with the safe order: unpublished in the Blueprint (`blueprint_publish.py`), update, hide in each Course Section, publish, update again. `blueprint_sync.py --update` and `blueprint_copy.py` don't publish an item that's unpublished and hidden in the Blueprint (#1128). `canvas_sync --migrate-from` copies a whole course and doesn't do this.
 
 **Provenance:** local Canvas, 2026-12-29: assignments and Classic Quizzes in a Blueprint and one Course Section; pages and discussions in a course copy only.
 

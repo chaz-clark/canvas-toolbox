@@ -92,7 +92,8 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     sent = {}
     for name, value in {"MASTER_COURSE_ID": "30", "BLUEPRINT_COURSE_ID": "31", "_check_env": lambda: None,
-                        "_read_list": lambda p: LISTS.get(p), "_get": lambda *a, **k: [],
+                        "_read_list": lambda p: LISTS.get(p, []) + [
+                            {"id": 9, "url": "p", "published": True}], "_get": lambda *a, **k: [],
                         "_log": lambda *a: None}.items():
         monkeypatch.setattr(bs, name, value)
     monkeypatch.setattr(bs._assign_to_limit, "keep", lambda *a: {})
@@ -152,7 +153,8 @@ def test_an_unsent_item_isnt_published_in_its_module(folder, monkeypatch):
         (root / "w1").mkdir()
         bs._save_json(root / "w1" / "_module.json", {
             "title": "W1", "canvas_id": 5, "published": True,
-            "items": [{"title": t, "type": t, "module_item_id": n, "published": published}
+            "items": [{"title": t, "type": t, "module_item_id": n, "published": published, "content_id": 9,
+                       **({"page_url": "p"} if t == "Page" else {})}
                       for n, t in enumerate(("Page", "Assignment", "Quiz", "Discussion"))]})
     build(bad)
     assert not [p for p, form in forms if "/items/" in p]

@@ -191,6 +191,9 @@ def _get(endpoint: str, params: dict = None):
     return results
 
 
+_KINDS = {"Assignment": "assignments", "Quiz": "quizzes", "Discussion": "discussion_topics", "Page": "pages"}
+
+
 def _read_list(endpoint: str) -> list | None:
     """A whole list from Canvas, or None: a failed read never looks like an empty list."""
     try:
@@ -605,6 +608,22 @@ def cmd_push():
         unsent.add(_slug(master_index["files"].get(label, {}).get("title", "")))
         return None
 
+    held = _assign_to_limit.Kept(_read_list, _get, bp_id)
+    kept: dict[tuple, str] = {}  # left unpublished in the Blueprint (#1128)
+
+    def publish_setting(label: str, title: str, kind: str, ref, wanted: bool) -> dict:
+        """The setting to send: as in the Master, but work that's unpublished and assigned to no
+        one in the Blueprint stays unpublished. Empty when Canvas can't say: then it isn't changed."""
+        answer = held.kept(kind, ref) if wanted else False
+        if answer is None:
+            print("    Whether it's published wasn't changed: Canvas couldn't be read to check who it's assigned to, "
+                  "or it's no longer there. Refresh the Blueprint copy")
+            not_done_list.append(f"{label} (published or not)")
+            return {}
+        if answer:
+            kept[(kind, str(ref))] = title
+        return {"published": wanted and not answer}
+
     print(f"Syncing master → blueprint course {bp_id}...\n")
 
     # -----------------------------------------------------------------------
@@ -730,6 +749,15 @@ def cmd_push():
                 if body is None:
                     continue
                 published = master_meta.get("published", True)
+                same_title = held.pages_titled(title)
+                if published and same_title is None:
+                    not_done(master_fp, "Canvas couldn't be read to check whether the Blueprint keeps it unpublished")
+                    continue
+                if published and len(same_title or []) == 1:  # the update below reuses this page
+                    setting = publish_setting(master_fp, title, "pages", (same_title or [])[0], True)
+                    if not setting:
+                        continue
+                    published = setting["published"]
 
                 def page_by_title(title=title):
                     found = find_pages_by_title(CANVAS_BASE_URL, _headers(), bp_id, title,
@@ -828,7 +856,8 @@ def cmd_push():
             r = _put(f"/courses/{bp_id}/pages/{bp_page_url}", {
                 "wiki_page": {
                     "body": body,
-                    "published": master_meta.get("published", True),
+                    **publish_setting(master_fp, master_meta.get("title", ""), "pages", bp_page_url,
+                                master_meta.get("published", True)),
                 }
             })
             ok = not r.get("error")
@@ -844,7 +873,8 @@ def cmd_push():
                 "assignment": {
                     "description": text,
                     "points_possible": data.get("points_possible"),
-                    "published": data.get("published", True),
+                    **publish_setting(master_fp, master_meta.get("title", ""), "assignments", bp_canvas_id,
+                                data.get("published", True)),
                     "due_at": data.get("due_at"),
                     "lock_at": data.get("lock_at"),
                     "unlock_at": data.get("unlock_at"),
@@ -869,7 +899,8 @@ def cmd_push():
             payload = {
                 "title": data.get("title", ""),
                 "message": text,
-                "published": data.get("published", True),
+                **publish_setting(master_fp, master_meta.get("title", ""), "discussion_topics", bp_canvas_id,
+                            data.get("published", True)),
                 "delayed_post_at": data.get("unlock_at"),
                 "lock_at": data.get("lock_at"),
             }
@@ -997,7 +1028,12 @@ def cmd_push():
             payload = {}
             # Publishing a quiz's item saves the quiz, which can un-hide it (L67).
             if master_item_published != bp_item.get("published") and item_slug not in unsent:
-                payload["module_item[published]"] = str(master_item_published).lower()
+                kind = _KINDS.get(bp_item.get("type", ""))
+                state = {"published": master_item_published} if not kind else publish_setting(
+                    f"{master_title}: {item_title}", item_title, kind,
+                    bp_item.get("page_url") or bp_item.get("content_id"), master_item_published)
+                if state and state["published"] != bp_item.get("published"):
+                    payload["module_item[published]"] = str(state["published"]).lower()
             if master_position and master_position != bp_item.get("position"):
                 payload["module_item[position]"] = master_position
             if payload:
@@ -1024,6 +1060,9 @@ def cmd_push():
     # -----------------------------------------------------------------------
     # Done / not done / unsure (#445). Running the update again is safe: it
     # updates in place, and checks by title (and the module) before creating.
+    if kept:
+        print(f"\n  Left unpublished in the Blueprint, because they're assigned to no one there, or only through Assign-to cards: {', '.join(kept.values())}.\n"
+              "  Publish them with blueprint_publish.py once they're assigned to no one in every Course Section.")
     stopped = _no_answer_in_a_row >= _NO_ANSWER_LIMIT
     print(f"\nUpdate stopped: Canvas didn't answer {_NO_ANSWER_LIMIT} times in a row, so "
           f"nothing more was sent." if stopped else f"\nSync complete.")
