@@ -12,6 +12,8 @@ which win over the assignment's own. This report shows, for each chosen assignme
   - each override: who (a section by name with its student count, a group, a number
     of students, or nobody) and its dates, with a mark on any override that closes
     before the assignment's own Until;
+  - for one whose own Until is none, when the course closes, since that's the real
+    cutoff (#932; course_dates.py says more);
   - for an assignment from an external tool, a reminder that the tool's own due
     date can still close the work.
 
@@ -47,6 +49,7 @@ except ImportError:  # pragma: no cover
         pass
 
 import _canvas_retry as _cr
+import _course_dates
 from _assign_to_cards import override_who
 from canvas_course_guard import enforce as guard_enforce
 from grader_push import _env_canvas
@@ -193,7 +196,18 @@ def report(a: dict, secs: dict, tz: ZoneInfo | None = None,
     }
 
 
-def describe(r: dict, tz: ZoneInfo | None = None) -> str:
+def course_closes(course: dict, own: list[dict], tz: ZoneInfo | None) -> str:
+    """When work whose Until is none really closes; `own` is the sections with their own dates."""
+    dates = _course_dates.course_wide(course)
+    if dates["end"]:
+        says = f"it closes with the course, {_when(dates['end'], tz)} (from {dates['from']})"
+    else:
+        says = "the course has no closing date, so students can keep submitting"
+    names = ", ".join(f'"{s.get("name")}"' for s in own)
+    return says + (f"; {names} has its own dates (course_dates.py shows them)" if own else "")
+
+
+def describe(r: dict, tz: ZoneInfo | None = None, closes: str = "") -> str:
     """One assignment's report in plain words."""
     n = len(r["overrides"])
     lines = [f'"{r["title"]}" (assignment {r["id"]}{", unpublished" if not r["published"] else ""}): '
@@ -201,6 +215,8 @@ def describe(r: dict, tz: ZoneInfo | None = None) -> str:
              + (f", with {n} override{'' if n == 1 else 's'}" if n else ", no overrides")]
     own = ", ".join(f"{label} {_when(r.get(k), tz)}" for k, label in DATES)
     lines.append(f"  Its own dates{' (for everyone not in an override)' if r['assigned_to'] == 'everyone' else ''}: {own}")
+    if closes and not r.get("lock_at"):
+        lines.append(f"  Its own Until is none: {closes}.")
     for o in r["overrides"]:
         dates = ", ".join(f"{label} {_when(o[k], tz)}" for k, label in DATES if k in o)
         lines.append(f"  Override for {o['who']}: {dates or 'the assignment’s own dates'}"
@@ -251,7 +267,9 @@ def main(argv: list[str] | None = None) -> int:
         chosen = choose(assignments, ids, args.title_prefix)
         secs = sections(api, headers) if any(
             o.get("course_section_id") for a in chosen for o in a.get("overrides") or []) else {}
-        course = _get(api, headers, {"include[]": "total_students"})
+        course = _get(api, headers, {"include[]": ["total_students", "term"]})
+        own = _course_dates.own_sections(_get_all(f"{api}/sections", headers)) if any(
+            not a.get("lock_at") for a in chosen) else []
         tz_name, course_students = course.get("time_zone"), course.get("total_students")
     except requests.RequestException as e:
         print(f"⛔ Canvas couldn't be read ({_cr.why_unread(e)}). "
@@ -271,7 +289,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.format == "json":
         print(json.dumps(reports, indent=2, ensure_ascii=False))
     else:
-        print("\n\n".join(describe(r, tz) for r in reports) if reports
+        closes = course_closes(course, own, tz)
+        print("\n\n".join(describe(r, tz, closes) for r in reports) if reports
               else "No assignment matched.")
         flagged = sum(1 for r in reports for o in r["overrides"] if o["closes_earlier"])
         if flagged:

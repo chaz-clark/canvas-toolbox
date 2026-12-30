@@ -1593,6 +1593,7 @@ CANVAS_WRITERS = {
     "canvas_change_plan.py": ("--apply",),
     "canvas_shell_create.py": ("--apply",), "cb_snapshot.py": (),
     "quiz_assign_to.py": ("--apply",), "module_item_move.py": ("--apply",),
+    "module_remove.py": ("--apply",), "assign_to_student_cards.py": ("--apply",),
     "assign_to_dates.py": ("--apply",), "question_bank_update.py": ("--apply",),
     "canvas_sync.py": ("--apply",) + _U + ("--upload", "--set-todo-dates"),
     "clo_catalog_import.py": ("--write",), "course_homepage_build.py": ("--apply",),
@@ -1793,13 +1794,28 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
         return (f"Change module prerequisites and requirements in {c}.",
                 "Students see the new requirements right away.")
     if name == "assign_to_dates.py":
-        dates = "Until and due dates" if given("--due") else "Until date"
+        dates = ("Until date" if not given("--due") else "Until and due dates" if given("--until")
+                 else "due date")
         gone = (", and remove overrides that cover every student"
                 if given("--remove-whole-course-override") else "")
         later = ", only where the new date is later" if given("--only-later") else ""
         return (f"Change the {dates} of the chosen assignments in {c} and of their "
                 f"overrides{later}{gone}; an assignment's own dates go through the course "
                 "folder when it has the item.", "Students see the new dates right away.")
+    if name == "module_remove.py":
+        # The whole title, spaces included: _flag stops at the first one.
+        words = _words(seg) or []
+        which = next((w.partition("=")[2] or "".join(words[i + 1:i + 2]) for i, w in enumerate(words)
+                      if w == "--module" or w.startswith("--module=")), "")
+        return (f"Remove {f'the module {which!r}' if which else 'a module'} from {c}. The work in it stays in the "
+                "course; its text headers, links and external tools are deleted with it. It can't be "
+                "brought back.", "Students stop seeing the module right away.")
+    if name == "assign_to_student_cards.py":
+        more = [w for f, w in (("--include-groups", "groups'"), ("--include-sections", "sections'")) if given(f)]
+        whose = " and ".join(["individual students'", *more])
+        which = "the chosen work" if given("--assignment-id") or given("--title-prefix") else "all graded work"
+        return (f"Remove {whose} Assign-to cards from {which} in {c}. They can't be brought back.",
+                "Students in them lose those dates right away and get the Everyone card's.")
     if name == "course_quality_check.py":
         return (f"Delete duplicate items in {c}, keeping one of each; a deleted duplicate "
                 "assignment takes its submissions and grades with it.",

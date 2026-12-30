@@ -3256,11 +3256,12 @@ def _moved_path(fp: str, moved: dict) -> str:
 
 
 def _drop_old_module_files(now: dict, prior_slugs: dict) -> None:
-    """After a refresh, remove a renamed module's _module.json from the folder it
-    was in, when that folder couldn't be moved: the refresh wrote the module's own in
-    its new folder. An old folder left empty is removed too."""
+    """After a refresh, remove the _module.json of a module that's no longer in Canvas
+    (#1031), or a renamed module's from the folder it was in, when that folder couldn't be
+    moved: the refresh wrote the module's own in its new folder. An old folder left empty is
+    removed too."""
     for mid, was in prior_slugs.items():
-        if mid not in now or now[mid] == was or was in now.values():
+        if now.get(mid) == was or was in now.values():
             continue
         old = COURSE_DIR / was / "_module.json"
         try:
@@ -4751,10 +4752,15 @@ def _push_discussion(filepath: Path, meta: dict) -> bool:
         print(f"    ERROR: no canvas_id in index for {filepath}")
         return False
     data = json.loads(filepath.read_text(encoding="utf-8"))
+    graded = isinstance(data.get("assign_to"), dict)  # only graded work has Assign-to cards here
+    if graded and data.get("todo_date"):
+        print("    Not done: a graded discussion has a due date, not a to-do date, so nothing was sent. Take "
+              "todo_date out of its file, and set the due date with assign_to_dates.py --due (#998).")
+        return False
     result = _put(f"/courses/{CANVAS_COURSE_ID}/discussion_topics/{canvas_id}", {
         "title": data.get("title", ""),
         "message": data.get("message") or "",
-        "todo_date": data.get("todo_date"),
+        **({} if graded else {"todo_date": data.get("todo_date")}),
         "published": data.get("published", True),
     })
     if result.get("error"):

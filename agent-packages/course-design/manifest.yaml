@@ -116,6 +116,15 @@ tools:
   skill: course-build
   canvas_route: direct
   canvas_route_why: "Updating Canvas from the course folder changes module settings, not which module an item is in; refresh the course folder afterwards."
+- id: module-remove
+  command: lib/tools/module_remove.py
+  effect: canvas_content_write
+  data_class: course_content
+  approval: always
+  summary: "Removes one whole module from a course, while the work in it stays in the course."
+  skill: course-build
+  canvas_route: direct
+  canvas_route_why: "Updating Canvas from the course folder never deletes a module; refresh the course folder afterwards."
 - id: course-mirror
   command: lib/tools/course_mirror.py
   effect: canvas_content_write
@@ -288,6 +297,13 @@ tools:
   approval: none
   summary: "Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them."
   skill: course-build
+- id: course-dates
+  command: lib/tools/course_dates.py
+  effect: read
+  data_class: course_configuration
+  approval: none
+  summary: "Says when the course opens and closes to students, and whether that comes from the course or its term."
+  skill: course-build
 - id: question-bank-find
   command: lib/tools/question_bank_find.py
   effect: local_write
@@ -309,10 +325,19 @@ tools:
   effect: canvas_content_write
   data_class: course_configuration
   approval: always
-  summary: "Sets the Until (and due) date on chosen assignments and on every override, through the course folder for an assignment it holds, so the dates students get are the ones asked for."
+  summary: "Sets the Until date, the due date or both on chosen assignments and on every override, through the course folder for an assignment it holds, so the dates students get are the ones asked for."
   skill: course-build
   canvas_route: direct
   canvas_route_why: "The course folder doesn't hold overrides, and a quiz's update sends more than its dates, so only an assignment's Everyone card goes through it (#972)."
+- id: assign-to-student-cards
+  command: lib/tools/assign_to_student_cards.py
+  effect: canvas_content_write
+  data_class: course_configuration
+  approval: always
+  summary: "Lists every Assign-to card besides the Everyone card, counting students, and removes the students' cards before a course is used for a new term."
+  skill: course-build
+  canvas_route: direct
+  canvas_route_why: "The course folder records Assign-to cards but an update never sends them; refresh the course folder afterwards."
 - id: module-settings-sync
   command: lib/tools/module_settings_sync.py
   effect: canvas_content_write

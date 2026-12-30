@@ -180,6 +180,8 @@
    "L70 — Any copy assigns hidden work to everyone, and so does the Blueprint's update of a Course Section",
    "L71 — Updating from the Blueprint deletes a Course Section's Assign-to cards when the item's dates are locked",
    "L72 — A Classic Quiz's attempts come newest first, and its question list leaves out drawn questions",
+   "L73 — A course's own dates close nothing unless it limits students to them",
+   "L74 — Removing a module with its own Assign to gives its work to everyone",
    "L8 — NewQuiz / ExternalTool items use a separate REST surface",
    "L9 — Workaround: `GET /assignments?include[]=rubric` works for student tokens",
    "Out of Scope",
@@ -909,6 +911,26 @@
      "id": "assign-to-report",
      "skill": "course-build"
     },
+    "assign-to-student-cards": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/assign_to_student_cards.py",
+     "data_class": "course_configuration",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "assign-to-student-cards",
+     "skill": "course-build"
+    },
     "blueprint-copy": {
      "approval": "always",
      "canvas_route": "other_course",
@@ -1298,6 +1320,23 @@
      "id": "course-audit",
      "skill": "audit"
     },
+    "course-dates": {
+     "approval": "none",
+     "command": "lib/tools/course_dates.py",
+     "data_class": "course_configuration",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "course-dates",
+     "skill": "course-build"
+    },
     "course-homepage-build": {
      "approval": "always",
      "canvas_route": "folder",
@@ -1570,6 +1609,26 @@
       "summary"
      ],
      "id": "module-item-move",
+     "skill": "course-build"
+    },
+    "module-remove": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/module_remove.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "module-remove",
      "skill": "course-build"
     },
     "module-settings-sync": {
@@ -3293,6 +3352,22 @@
     "--version"
    ]
   },
+  "assign_to_student_cards.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--include-groups",
+    "--include-sections",
+    "--title-prefix",
+    "--version"
+   ]
+  },
   "automatic_codex.py": {
    "exit_codes": [],
    "flags": []
@@ -3852,6 +3927,17 @@
     "--report",
     "--skip",
     "--target",
+    "--version"
+   ]
+  },
+  "course_dates.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
     "--version"
    ]
   },
@@ -5171,6 +5257,20 @@
     "--remove",
     "--title",
     "--to-module",
+    "--version"
+   ]
+  },
+  "module_remove.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--module",
     "--version"
    ]
   },
