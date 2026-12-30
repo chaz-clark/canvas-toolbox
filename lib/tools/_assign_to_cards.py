@@ -8,6 +8,7 @@ what this returns goes into the course folder, which can be in git.
 from __future__ import annotations
 
 DATES = ("due_at", "unlock_at", "lock_at")
+ONLY_OTHER_CARDS = "only the students in the other Assign-to cards get this work"
 
 
 def _n(n) -> str:
@@ -72,7 +73,7 @@ def cards(a: dict, secs: dict, groups: dict | None = None) -> dict:
         other.append(card)
     return {
         "everyone_card": (
-            "only the students in the other Assign-to cards get this work"
+            ONLY_OTHER_CARDS
             if a.get("only_visible_to_overrides")
             else "every student is in another Assign-to card, so these dates apply to no one"
             if covers_everyone(a, secs)
@@ -96,3 +97,10 @@ def by_item(assignments: list[dict]) -> dict[tuple[str, int], dict]:
         if topic:
             out[("Discussion", int(topic))] = a
     return out
+
+
+def hidden(item: dict) -> bool | None:
+    """Whether the course folder's file for an item says it's hidden work (assigned only
+    through its other Assign-to cards, or to no one); None when it doesn't record that."""
+    recorded = item.get("assign_to")
+    return recorded.get("everyone_card") == ONLY_OTHER_CARDS if isinstance(recorded, dict) else None

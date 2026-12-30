@@ -53,6 +53,7 @@ Implementation plan: docs/implementation/sync_to_new.md
 from __future__ import annotations
 
 import argparse
+import _assign_to_cards
 import _folders  # #826: the course folder's folders, old names or new
 from _typed_answer import someone_there, typed_answer
 from _write_flag import add_write_flag  # #585: flags that change Canvas
@@ -682,6 +683,10 @@ def create_assignments_in_modules(
 
         assignment_data = json.load(local_path.open(encoding="utf-8"))
         description = assignment_data.get("description", "")
+        if _assign_to_cards.hidden(assignment_data):
+            # its Assign-to cards name the old course's students, so they can't come
+            # along: published, it would be assigned to everyone (#1035)
+            assignment_data["published"] = False
 
         # Rewrite file URLs if mapping provided
         if file_mapping and source_course_id:
@@ -732,6 +737,38 @@ def create_assignments_in_modules(
                 print(f"    → Linked to module: {module_slug}")
 
     return assignment_mapping
+
+
+def _saved(path: str) -> dict:
+    """An item's file in the course folder; {} when it isn't there."""
+    return json.loads(Path(path).read_text(encoding="utf-8")) if Path(path).is_file() else {}
+
+
+def hidden_work_lines(files: dict) -> list[str]:
+    """What to tell the instructor about work that isn't assigned to everyone in the
+    course folder: the new course gets it unpublished, without its Assign-to cards (#1035)."""
+    hidden, unknown = [], []
+    for path, meta in files.items():
+        if meta.get("type") not in ("Assignment", "NewQuiz"):
+            continue
+        data = _saved(path)
+        title, limited = meta.get("title", path), _assign_to_cards.hidden(data)
+        if limited:
+            who = ", ".join(c["who"] for c in data["assign_to"].get("other_cards") or []
+                            if c.get("kind") not in ("unassigned", "empty"))
+            hidden.append(f"  - {title} (was assigned to {who or 'no one'})")
+        elif limited is None and meta["type"] == "Assignment" and data.get("published"):
+            unknown.append(f"  - {title}")
+    lines = []
+    if hidden:
+        lines += [f"Hidden work ({len(hidden)}): unpublished in the new course, and not yet limited to "
+                  "anyone. Set each one's Assign to in Canvas before you publish it, or every "
+                  "student gets it:", *hidden]
+    if unknown:
+        lines += [f"The course folder doesn't say who {len(unknown)} published "
+                  f"assignment{'' if len(unknown) == 1 else 's'} went to, so the new course assigns "
+                  "them to everyone. If any was hidden, set its Assign to in Canvas:", *unknown]
+    return lines
 
 
 def create_newquizzes_in_modules(
@@ -1145,8 +1182,8 @@ def preview_restoration(course_content: dict) -> None:
     assignments = [f for f in files.values() if f.get("type") == "Assignment"]
     if assignments:
         print(f"\nAssignments ({len(assignments)}):")
-        for assignment in assignments[:10]:  # Show first 10
-            status = "✓" if assignment.get("published") else "○"
+        for path, assignment in [(p, f) for p, f in files.items() if f.get("type") == "Assignment"][:10]:
+            status = "✓" if assignment.get("published") and not _assign_to_cards.hidden(_saved(path)) else "○"
             print(f"  {status} {assignment['title']}")
         if len(assignments) > 10:
             print(f"  ... and {len(assignments) - 10} more assignments")
@@ -1164,6 +1201,9 @@ def preview_restoration(course_content: dict) -> None:
                   "(disabled by CANVAS_SYNC_ALLOW_NEWQUIZ_WRITE=false):")
             for nq in newquizzes:
                 print(f"  ○ {nq['title']}")
+
+    if hidden_lines := hidden_work_lines(files):
+        print("\n" + "\n".join(hidden_lines))
 
     print("\n" + "="*60)
     print("Re-run with --apply to create these items")
@@ -1393,6 +1433,8 @@ def main() -> int:
               f"them in Canvas before running it again:")
         for x in RESULTS["unsure"][:10]:
             print(f"    - {x}")
+    if hidden_lines := hidden_work_lines(files):
+        print("\n  " + "\n  ".join(hidden_lines))
     print(f"\nView in Canvas: {base_url}/courses/{course_id}")
 
     return 1 if problems else 0
