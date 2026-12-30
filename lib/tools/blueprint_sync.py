@@ -614,7 +614,7 @@ def cmd_push():
 
     waiting = _waiting_master_pages(master_index, blueprint_index)
     if waiting:
-        _say_waiting_master_pages(len(waiting))
+        _say_waiting_master_pages(waiting, master_index)
         print("Nothing was sent to the Blueprint.")
         sys.exit(1)
 
@@ -1204,7 +1204,7 @@ def cmd_status():
 
     waiting = _waiting_master_pages(master_index, blueprint_index)
     if waiting:
-        _say_waiting_master_pages(len(waiting))
+        _say_waiting_master_pages(waiting, master_index)
 
     mappings = blueprint_index["mappings"]
     total = len(master_index["files"])
@@ -1258,21 +1258,19 @@ def _waiting_master_pages(master_index: dict, blueprint_index: dict) -> list[str
              "Syllabus": master_index.get("syllabus")}
     special = [fp for label, fp in pending["special"]
                if sends.get(label) and master_index[label.lower()].get("hash")]
-    mappings = blueprint_index.get("mappings", {})
-    new_page_modules = set()
-    if BLUEPRINT_DIR.is_dir():
-        for mod_dir in BLUEPRINT_DIR.iterdir():
-            if (mod_dir / "_module.json").is_file():
-                data = _load_json(mod_dir / "_module.json")
-                new_page_modules.add(data.get("slug") or mod_dir.name)
+    # A page the Blueprint doesn't have yet counts too: this folder can't tell whether the
+    # Blueprint has gained its module since the last refresh.
     return special + [fp for fp, meta in changed
-            if meta.get("type") == "Page" and meta.get("hash") and Path(fp).is_file()
-            and (fp in mappings or meta.get("module_slug", "") in new_page_modules)]
+                      if meta.get("type") == "Page" and meta.get("hash") and Path(fp).is_file()]
 
 
-def _say_waiting_master_pages(count: int) -> None:
-    noun = "page has" if count == 1 else "pages have"
-    print(f"{count} {noun} changes not yet sent to the Master course; update the Master course first.")
+def _say_waiting_master_pages(waiting: list[str], master_index: dict) -> None:
+    syllabus = (master_index.get("syllabus") or {}).get("filepath") in waiting
+    pages = len(waiting) - syllabus
+    what = " and ".join(([f"{pages} page{'s' if pages != 1 else ''}"] if pages else [])
+                        + (["the syllabus"] if syllabus else []))
+    print(f"{what[0].upper()}{what[1:]} {'has' if len(waiting) == 1 else 'have'} changes not yet "
+          "sent to the Master course; update the Master course first.")
 
 
 # ---------------------------------------------------------------------------

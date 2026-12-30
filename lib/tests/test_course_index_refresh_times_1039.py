@@ -97,3 +97,45 @@ def test_moving_to_a_new_course_drops_the_old_courses_times():
     index = {"files": {}, "last_full_refresh": "x", "last_update": "y", "other": 1}
     out = apply_rebind(index, {"matched": {}, "unmatched": []}, "30")
     assert "last_full_refresh" not in out and "last_update" not in out and out["other"] == 1
+
+
+def test_a_new_item_canvas_wont_give_is_not_a_full_refresh(course):
+    _forget()
+    index = _index()
+    index["files"] = {}  # no earlier copy to keep
+    Path(".canvas/index.json").write_text(json.dumps(index))
+    course.refuse.add("/courses/29/assignments/7")
+    cs.cmd_init(discard_local=True)
+    assert "last_full_refresh" not in _index()
+
+
+@pytest.mark.parametrize("status, counts", [(500, False), (0, False), (403, True)])
+def test_an_unread_part_counts_unless_it_can_never_be_read(course, monkeypatch, status, counts):
+    _forget()
+    real = cs._read_assign_to_cards
+    monkeypatch.setattr(cs, "_read_assign_to_cards",
+                        lambda *a: cs._GET_REFUSED.append(status) or real(*a))
+    cs.cmd_init()
+    assert ("last_full_refresh" in _index()) is counts
+
+
+def test_an_unanswered_new_quiz_read_is_noted(monkeypatch):
+    def drop(*a, **k):
+        raise cs._cr.requests.ConnectionError("dropped")
+    monkeypatch.setattr(cs, "_http", drop)
+    before = len(cs._GET_REFUSED)
+    cs._get_new_quiz("/courses/29/quizzes/1")
+    assert cs._GET_REFUSED[before:] == [0]
+
+
+def test_part_of_a_failed_send_counts_as_an_update(course, monkeypatch):
+    """A quiz's settings land and its dates are refused: Canvas has changed."""
+    lab = Path("canvas-copy/week-1-fake/lab-1-fake.json")
+    lab.write_text(json.dumps({**json.loads(lab.read_text()), "name": "Lab 1 new (fake)"}))
+
+    def part(*a, **k):
+        cs._cr.count(200)
+        return False
+    monkeypatch.setattr(cs, "_push_assignment", part)
+    cs.cmd_push(overwrite=[str(lab)])
+    assert "last_update" in _index()

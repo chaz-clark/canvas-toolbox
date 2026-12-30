@@ -75,3 +75,18 @@ def test_a_waiting_home_page_or_syllabus_counts(monkeypatch, tmp_path, key):
     blueprint = json.loads(Path(".canvas/blueprint_index.json").read_text())
     blueprint["homepage"] = {"page_url": "home"}
     assert bs._waiting_master_pages(master, blueprint) == [str(special)]
+
+
+@pytest.mark.parametrize("waiting, said", [
+    (["a.html"], "1 page has"), (["a.html", "b.html"], "2 pages have"),
+    (["s.html"], "The syllabus has"), (["s.html", "a.html"], "1 page and the syllabus have")])
+def test_the_syllabus_isnt_called_a_page(capsys, waiting, said):
+    bs._say_waiting_master_pages(waiting, {"syllabus": {"filepath": "s.html"}})
+    assert capsys.readouterr().out.startswith(said + " changes not yet sent")
+
+
+def test_a_waiting_page_the_blueprint_doesnt_have_yet_counts(monkeypatch, tmp_path):
+    """Its module may have been added in the Blueprint since the last refresh."""
+    _folder(tmp_path, monkeypatch, True)
+    master = json.loads(Path(".canvas/index.json").read_text())
+    assert bs._waiting_master_pages(master, {"mappings": {}}) == ["course/mod-1/page.html"]

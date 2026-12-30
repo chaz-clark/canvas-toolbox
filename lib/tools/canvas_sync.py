@@ -174,7 +174,8 @@ _LAST_GET_ERROR = ""  # Canvas's text for the last refused GET (#646)
 _LAST_GET_STATUS = 0  # its HTTP status (#925)
 # What the check before sending read from Canvas for the item being sent (#856).
 _SEEN: dict = {"text": None}
-_GET_REFUSED: list[int] = []  # every refused GET's status, to tell a whole refresh (#1039)
+# Every refused GET's status, 0 for no answer, to tell a full refresh (#1039)
+_GET_REFUSED: list[int] = []
 
 
 def _get(endpoint: str, params: Optional[dict] = None) -> list | dict:
@@ -259,6 +260,11 @@ def _record_full_refresh(index: dict, unread: bool) -> None:
     that left something `unread`: the folder may be behind there."""
     if not unread:
         index["last_full_refresh"] = _utc_now()
+
+
+def _reached_canvas(before: dict) -> bool:
+    """Whether a change landed, or may have, since `before` (a copy of _cr.WRITES)."""
+    return any(_cr.WRITES[k] > before[k] for k in ("landed", "unsure"))
 
 
 def _record_update(index: dict, sent: bool) -> None:
@@ -1074,9 +1080,11 @@ def _get_new_quiz(path: str) -> Any:
         if resp.status_code == 404:
             return None
         if resp.status_code >= 400:
+            _GET_REFUSED.append(resp.status_code)
             return {"error": resp.text[:200], "status_code": resp.status_code}
         return resp.json()
     except (OSError, ValueError) as e:  # network or bad JSON
+        _GET_REFUSED.append(0)
         return {"error": str(e)}
 
 
@@ -2608,6 +2616,7 @@ def cmd_init(discard_local: bool = False) -> None:
         try:
             return pull(*args)
         except _cr.requests.RequestException:
+            _GET_REFUSED.append(0)
             return None
     item_cards = _read_assign_to_cards(course_id)  # #894
     print(f"Pulling {len(modules)} modules...")
@@ -3167,9 +3176,9 @@ def cmd_init(discard_local: bool = False) -> None:
         _log_push(summary, "(automatic — canvas-side changes pulled, no manual summary)", log_entries, direction="pull")
         print(f"  Changes logged to {PUSH_LOG}")
 
-    # 403 and 404 are a feature this course doesn't have or a role can't read, every time.
-    refused = any(code not in (403, 404) for code in _GET_REFUSED[refused_before:])
-    _record_full_refresh(index, bool(kept) or home_unread or refused)
+    # 401, 403 and 404: a feature this course doesn't have or this role can't read, every time.
+    refused = any(code not in (401, 403, 404) for code in _GET_REFUSED[refused_before:])
+    _record_full_refresh(index, bool(kept or not_yet) or home_unread or refused)
     _save_index(index)
     print(f"\nPull complete. {total} files tracked in .canvas/index.json")
     print(f"  {len(index['modules'])} modules, {total} content files")
@@ -4991,6 +5000,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     # otherwise push prints "Nothing to push" in the same breath as pushing the
     # syllabus, and the operator cannot tell whether the write landed.
     pushed_course_level: list = []
+    sent_before = dict(_cr.WRITES)
 
     # Check homepage separately — tracked under index["homepage"], not index["files"]
     homepage_meta = index.get("homepage")
@@ -5266,8 +5276,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         else:
             run.setdefault("left_unpublished", []).append(entry[_HIDDEN_MARK])
 
-    if pushed_course_level or run["unsure"]:  # the run can end before the files (#1039)
-        _record_update(index, True)
+    if pushed_course_level or run["unsure"] or _reached_canvas(sent_before):
+        _record_update(index, True)  # here too: the run can end before the files (#1039)
         _save_index(index)
     push_candidates = {}
     for filepath_str, meta in files.items():
@@ -5402,7 +5412,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             no_answer = True
         except Exception as exc:  # noqa: BLE001 — one file never stops the rest, or the index save (#974)
             print(f"    Something unexpected went wrong with this file ({type(exc).__name__}: {exc}).")
-            if any(_cr.WRITES[k] > writes_before[k] for k in ("landed", "unsure")):
+            if _reached_canvas(writes_before):
                 print("    Unsure: part of it was sent.")
                 _ASSIGN_TO["outcome"] = "unsure"  # listed at the end with the others to check
             else:
@@ -5448,7 +5458,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 not_done.append(filepath_str)
 
     _items_end()
-    _record_update(index, bool(pushed or unsure_files or run["unsure"]))
+    _record_update(index, bool(pushed or unsure_files or run["unsure"]
+                                or _reached_canvas(sent_before)))
     _save_index(index)
     left_alone = set(run["changed"]) | set(run["not_checked"]) | set(run["frame_only"])
     _log_push(summary, comment, [f for f in push_candidates if f not in left_alone],

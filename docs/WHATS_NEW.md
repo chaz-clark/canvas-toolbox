@@ -15,7 +15,7 @@ counted, not listed. The full record is CHANGELOG.md.
 ## 3.2.25
 
 - **The Blueprint can't get ahead of the Master.** If pages, the home page or the syllabus have changes you haven't sent to the Master course yet, a Blueprint update now stops and says how many. Update the Master course first.
-- **The course folder remembers when it was last refreshed from Canvas,** even when the refresh found nothing new.
+- Plus 2 behind-the-scenes changes.
 
 ## 3.2.24
 
