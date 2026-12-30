@@ -9,6 +9,10 @@ with the module; the preview counts those.
 It refuses a module with its own Assign to: without the module, Canvas gives its work to
 every student (L74). Set Assign to on each item, clear the module's in Canvas, then run it.
 
+A module can also keep its work closed: while it's unpublished, until its unlock date, or until
+its prerequisites are met. Without it, published work in it may open to students (L37), and so
+may a later module that required this one. The preview says when that applies.
+
 Preview by default; --apply removes the module and reads the course back: the module is gone
 and what was in it is still there.
 
@@ -29,11 +33,19 @@ import argparse
 import os
 import sys
 from collections import Counter
+from datetime import datetime, timezone
 
 import requests
 
+try:
+    from _env_loader import force_utf8_console, load_env
+    load_env()
+except ImportError:  # pragma: no cover
+    def force_utf8_console() -> None:
+        pass
+
 import _canvas_retry as _cr
-import module_item_move as mim  # loads the course's settings too
+import module_item_move as mim
 from _write_flag import add_write_flag
 
 try:
@@ -51,8 +63,12 @@ def own_assign_to(api: str, module_id: int) -> bool:
     return bool(r.json())
 
 
+def _ahead(when: str | None) -> bool:
+    return when is not None and datetime.fromisoformat(when.replace("Z", "+00:00")) > datetime.now(timezone.utc)
+
+
 def main(argv: list[str] | None = None) -> int:
-    mim.force_utf8_console()
+    force_utf8_console()
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     ap.add_argument("--module", required=True, help="exact title or ID of the module to remove")
@@ -101,6 +117,15 @@ def main(argv: list[str] | None = None) -> int:
     needs = [m.get("name") for m in modules if module["id"] in (m.get("prerequisite_module_ids") or [])]
     if needs:
         print("No longer a prerequisite of: " + ", ".join(map(str, needs)))
+    locks = [why for held, why in (
+        (not module.get("published"), "it's unpublished"),
+        (_ahead(module.get("unlock_at")), f"it's locked until {module.get('unlock_at')}"),
+        (module.get("prerequisite_module_ids"), "it has prerequisites"),
+        (module.get("require_sequential_progress"), "its items must be done in order")) if held]
+    if locks and stay:
+        print(f"⚠️ This module may be what keeps its work closed: {', '.join(locks)}. Once it's removed, "
+              "students may be able to open any published work in it. Unpublish or lock that work first if "
+              "they shouldn't.")
     if not args.apply:
         print("Preview only. --apply removes this module. It can't be brought back.")
         return 0
@@ -126,7 +151,7 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 1
     print(f"Done. Canvas no longer shows the module {module.get('name')}"
-          + (", and everything it held is still in the course." if there else "."))
+          + (", and the work it held is still in the course." if there else "."))
     return 0
 
 

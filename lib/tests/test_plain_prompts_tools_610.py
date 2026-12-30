@@ -146,10 +146,12 @@ CONTENT = {
     "module_remove.py --module 'Week 9' --apply":
         ("Remove the module 'Week 9' from ABC 101. The work in it stays in the course; its text headers, "
          "links and external tools are deleted with it. It can't be brought back.",
-         "Students stop seeing the module right away."),
+         "Students stop seeing the module right away, and may be able to open published work that the "
+         "module kept closed."),
     "assign_to_student_cards.py --include-groups --apply":
         ("Remove individual students' and groups' Assign-to cards from all graded work in ABC 101. They "
-         "can't be brought back.", "Students in them lose those dates right away and get the Everyone card's."),
+         "can't be brought back.", "Students in them get the Everyone card's dates right away. Work assigned "
+         "only through Assign-to cards is taken from them, and a student exempted by one gets the work back."),
     "module_settings_sync.py --apply":
         ("Change module prerequisites and requirements in the Master course.",
          "Students see the new requirements right away."),

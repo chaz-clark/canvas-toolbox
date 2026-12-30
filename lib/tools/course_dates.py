@@ -74,10 +74,14 @@ def describe(course: dict, sections: list[dict], tz: ZoneInfo | None, now: datet
     if course.get("workflow_state") == "unpublished":
         lines.append("The course isn't published, so students can't see it yet.")
     elif course.get("workflow_state") == "completed" or course.get("concluded"):
-        lines.append("The course has ended in Canvas, so students can't submit.")
+        lines.append("The course is concluded in Canvas, so students can't submit.")
     else:
-        lines.append("Students can submit now, where the work itself is open." if cd.open_now(course, dates, now)
-                     else "Students can't submit now.")
+        own = cd.own_sections(sections)
+        whose = "Students in other sections" if own else "Students"
+        can = {True: "can submit now, where the work itself is open.", False: "can't submit now."}
+        lines.append(f"{whose} {can[cd.open_now(course, dates, now)]}")
+        lines += [f'Students in "{s.get("name")}" {can[cd.open_now(course, {"start": s.get("start_at"), "end": s.get("end_at")}, now)]}'
+                  for s in own]
     end = cd._dt(dates["end"])
     if end and end - now < SOON:
         lines.append("Before copying this course to a new term, check it for one student's Assign-to cards "

@@ -79,10 +79,11 @@ jobs:
           echo "All CLI tools responded to --help cleanly."
 
       # ── Tier 1: pytest on the pure-logic helper suite ──
-      # `-k 'not sprint'` excludes the Canvas-API regression suite (sprint
-      # tests need CANVAS_SANDBOX_ID + a real token — out of scope here).
+      # Leaves out the Canvas-API regression suite (test_sprint*.py), which needs
+      # CANVAS_SANDBOX_ID + a real token. By file, not `-k "not sprint"`: that also
+      # skipped any other test with "sprint" in its name.
       - name: Pytest (pure-logic helpers only)
-        run: uv run pytest lib/tests/ -v -k "not sprint"
+        run: uv run pytest lib/tests/ -v --ignore-glob='*/test_sprint*.py'
 
       # ── Tier 1b: agent-package manifest validation (v2, #317 Phase 2) ──
       # --allow-empty until Phase 3 creates real agent-packages/*/manifest.yaml

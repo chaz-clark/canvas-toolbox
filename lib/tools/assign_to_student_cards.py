@@ -16,8 +16,9 @@ removed. --apply removes them, reads each item back and reports Done / Not done 
   uv run python lib/tools/assign_to_student_cards.py --include-groups --apply
 
 A removed card can't be brought back: Canvas doesn't keep it. The students in it get the
-Everyone card's dates. Work assigned only through its cards stays hidden: with its last
-card gone, it's assigned to no one. A card that takes the work away from a student
+Everyone card's dates. Work assigned only through its cards has no Everyone card to fall back
+to: a student whose card goes loses the work unless a card that stays covers them, and with the
+last card gone it's assigned to no one. A card that takes the work away from a student
 (an exemption) gives it back when removed.
 
 Not looked at: practice quizzes and ungraded surveys, ungraded discussions, pages, and a
@@ -81,8 +82,11 @@ def describe(a: dict, going: set[str], secs: dict, tz: ZoneInfo | None) -> list[
         gone = kind_of(o) in going
         note = " → removed" + (", so they get this work" if o.get("unassign_item") else "") if gone else " (stays)"
         lines.append(f"  {who[:1].upper()}{who[1:]}: {dates or 'no dates of its own'}{note}")
-    if a.get("only_visible_to_overrides") and all(kind_of(o) in going for o in cards):
-        lines.append("  It's assigned only through these cards, so afterwards it's assigned to no one.")
+    leaving = [o for o in cards if kind_of(o) in going and not o.get("unassign_item")]
+    if a.get("only_visible_to_overrides") and leaving:
+        lines.append("  ⚠️ It's assigned only through these cards, so " + (
+            "afterwards it's assigned to no one." if all(kind_of(o) in going for o in cards)
+            else "those students lose this work unless a card that stays covers them."))
     return lines
 
 
@@ -145,17 +149,17 @@ def main(argv: list[str] | None = None) -> int:
     print("\nNot looked at: practice quizzes and ungraded surveys, ungraded discussions, pages, and modules' "
           "own Assign to.")
     if not todo:
-        print("No card to remove.")
+        print("No Assign-to card to remove.")
         return 0
     if not args.apply:
-        print(f"Preview only. --apply removes {total} card(s). They can't be brought back"
+        print(f"Preview only. --apply removes {total} Assign-to card(s). They can't be brought back"
               + (", and the students in them lose these dates right away." if course.get("total_students") else "."))
         return 0
 
     done, problems, silent = 0, [], 0
     for a, cards in todo:
         if silent == 3:  # Canvas isn't answering: don't keep going
-            problems.append(f'Not tried: "{a.get("name")}": {len(cards)} card(s)')
+            problems.append(f'Not tried: "{a.get("name")}": {len(cards)} Assign-to card(s)')
             continue
         steps = [{"target": "override", "id": o["id"], "action": "remove", "override": o} for o in cards]
         sent = [apply_step(api, headers, a, s) for s in steps]
@@ -169,11 +173,11 @@ def main(argv: list[str] | None = None) -> int:
         ok = sum(landed(s, after) for s in steps)
         done += ok
         if after is None:
-            problems.append(f'Unsure: "{a.get("name")}": {len(cards)} card(s) (couldn\'t read it back)')
+            problems.append(f'Unsure: "{a.get("name")}": {len(cards)} Assign-to card(s) (couldn\'t read it back)')
         elif ok < len(cards):
             why = "Canvas refused it" if "refused" in sent else "Canvas still shows it"
-            problems.append(f'Not done: "{a.get("name")}": {len(cards) - ok} card(s) ({why})')
-    print(f"\nDone: {done} of {total} card(s) removed.")
+            problems.append(f'Not done: "{a.get("name")}": {len(cards) - ok} Assign-to card(s) ({why})')
+    print(f"\nDone: {done} of {total} Assign-to card(s) removed.")
     for line in problems:
         print(f"  - {line}")
     return 1 if problems else 0

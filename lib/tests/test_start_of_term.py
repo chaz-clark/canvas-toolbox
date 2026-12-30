@@ -163,7 +163,7 @@ def test_the_list_counts_students_and_changes_nothing(cards, capsys):
     assert asc.main([]) == 0
     out = capsys.readouterr().out
     assert cards.left() == before and cards.guard == ["read"]
-    assert "3 of 4 assignments" in out and "removes 4 card(s)" in out and "9000" not in out
+    assert "3 of 4 assignments" in out and "removes 4 Assign-to card(s)" in out and "9000" not in out
     assert "1 student: Until none → removed" in out and 'The section "Fake section" (20 students)' in out
     assert "so they get this work" in out and "afterwards it's assigned to no one" in out
 
@@ -183,7 +183,7 @@ def test_a_refused_or_unreadable_removal_is_never_done(cards, capsys):
     cards.refuse = {21}
     assert asc.main(["--apply"]) == 1
     out = capsys.readouterr().out
-    assert "Done: 3 of 4" in out and 'Not done: "Fake retake": 1 card(s) (Canvas refused it)' in out
+    assert "Done: 3 of 4" in out and 'Not done: "Fake retake": 1 Assign-to card(s) (Canvas refused it)' in out
     cards.down = True
     assert asc.main(["--apply"]) == 1 and "Unsure" in capsys.readouterr().out
 
@@ -252,3 +252,30 @@ def test_a_refresh_forgets_a_module_canvas_no_longer_has(folder):  # noqa: F811
     del folder.mods[27]
     canvas_sync.cmd_init()
     assert not old.exists() and Path("canvas-copy/week-1-fake/_module.json").exists()
+
+
+@pytest.mark.parametrize("held, said", [
+    ({"published": False}, "it's unpublished"), ({"unlock_at": "2099-01-01T00:00:00Z"}, "locked until"),
+    ({"prerequisite_module_ids": [20]}, "it has prerequisites"), ({"unlock_at": "2020-01-01T00:00:00Z"}, "")])
+def test_a_module_that_keeps_its_work_closed_says_so(course, capsys, held, said):  # L37
+    course.modules[0].update({"published": True, **held})
+    assert _remove("--module", "Week 1") == 0
+    out = capsys.readouterr().out
+    assert ("may be able to open" in out) == bool(said) and said in out
+
+
+def test_a_student_outside_the_section_that_stays_loses_the_work(cards, capsys):
+    cards.items[0]["only_visible_to_overrides"] = True
+    assert asc.main(["--title-prefix", "Fake lab"]) == 0
+    assert "those students lose this work unless a card that stays covers them" in capsys.readouterr().out
+
+
+def test_each_section_with_its_own_dates_says_if_its_students_can_submit():
+    late = [{"name": "Fake A", "restrict_enrollments_to_section_dates": True, "end_at": "2027-01-05T06:59:00Z"}]
+    out = course_dates.describe(_course(), late, DEN, dt.datetime(2026, 12, 30, tzinfo=dt.timezone.utc))
+    assert "Students in other sections can't submit now." in out and 'Students in "Fake A" can submit now' in out
+
+
+def test_a_due_date_alone_never_removes_an_override(capsys):
+    assert atd.main(["--assignment-id", "1", "--due", "2026-12-17", "--remove-whole-course-override"]) == 2
+    assert "needs --until" in capsys.readouterr().err

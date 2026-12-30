@@ -424,6 +424,10 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.until or args.due):
         print("⛔ Give the new date: --until, --due or both. Nothing was changed.", file=sys.stderr)
         return 2
+    if args.remove_whole_course_override and not args.until:
+        print("⛔ Removing an override also changes the Until its students have, so "
+              "--remove-whole-course-override needs --until. Nothing was changed.", file=sys.stderr)
+        return 2
     tok, env_cid, base = _env_canvas()
     cid = args.course_id or env_cid
     if not (tok and base and cid):

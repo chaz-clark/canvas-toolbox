@@ -267,8 +267,9 @@ The ones that matter here:
 
 - **Module prerequisites are FORM-ENCODED, not JSON** (L1): a JSON payload silently no-ops.
   Publishing a module also publishes everything in it, unless Canvas is told to skip that (L2).
-- **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); discussions use
-  `todo_date`, not `due_at` (L7).
+- **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); an ungraded
+  discussion uses `todo_date`, not `due_at` (L7). A graded one has a due date: set it with
+  `assign_to_dates.py --due`.
 - **Rename a module or change its settings in its `_module.json`**, then update Canvas and
   refresh. A rename in the Master doesn't reach the Blueprint by itself. Read
   [modules.md](references/modules.md) first.

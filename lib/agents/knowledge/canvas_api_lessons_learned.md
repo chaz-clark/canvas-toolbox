@@ -136,7 +136,7 @@ questions (L26).
 
 ### L7 — Discussions use `todo_date`, not `due_at`
 
-**What Canvas does:** Documented date semantics (covered in `canvas_api_knowledge.md` D5). The lesson is that the toolkit had to learn this through 400 errors before reading the docs.
+**What Canvas does:** An ungraded discussion takes `todo_date`; a graded one takes its assignment's `due_at`, and Canvas refuses a `todo_date` on it (#998). Documented date semantics (covered in `canvas_api_knowledge.md` D5). The lesson is that the toolkit had to learn this through 400 errors before reading the docs.
 
 **Why it matters:** `PUT /discussion_topics/:id` with `due_at` either no-ops silently or returns a confusing 400.
 
@@ -1078,6 +1078,7 @@ Canvas remembers for 5 minutes which quizzes a student can see, so a card added 
 **How the toolkit handles it:** `module_remove.py` refuses a module with its own Assign to (#1031). `assign_to_student_cards.py` says when work will be assigned to no one (#991).
 
 **Provenance:** local Canvas, 2026-12-30, fake course: an assignment in a module assigned to one fake student was visible to that student only; after the module was deleted, both students saw it.
+
 ---
 
 ## References

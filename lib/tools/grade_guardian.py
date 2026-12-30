@@ -1809,13 +1809,16 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
                       if w == "--module" or w.startswith("--module=")), "")
         return (f"Remove {f'the module {which!r}' if which else 'a module'} from {c}. The work in it stays in the "
                 "course; its text headers, links and external tools are deleted with it. It can't be "
-                "brought back.", "Students stop seeing the module right away.")
+                "brought back.", "Students stop seeing the module right away, and may be able to open published "
+                "work that the module kept closed.")
     if name == "assign_to_student_cards.py":
         more = [w for f, w in (("--include-groups", "groups'"), ("--include-sections", "sections'")) if given(f)]
         whose = " and ".join(["individual students'", *more])
         which = "the chosen work" if given("--assignment-id") or given("--title-prefix") else "all graded work"
         return (f"Remove {whose} Assign-to cards from {which} in {c}. They can't be brought back.",
-                "Students in them lose those dates right away and get the Everyone card's.")
+                "Students in them get the Everyone card's dates right away. Work assigned only "
+                "through Assign-to cards is taken from them, and a student exempted by one gets the "
+                "work back.")
     if name == "course_quality_check.py":
         return (f"Delete duplicate items in {c}, keeping one of each; a deleted duplicate "
                 "assignment takes its submissions and grades with it.",
