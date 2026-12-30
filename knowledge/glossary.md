@@ -595,6 +595,10 @@ _Avoid_: Maintainer section, dev notes
 A loadable playbook for one operating mode (grading, course build, audit, …).
 _Avoid_: Mode file, agent
 
+**Sprint**:
+A few related bugs or enhancements to the toolkit, each a user story, built together and shipped as one version, ending with a retro. (Tests named `test_sprint…` are older and unrelated.)
+_Avoid_: Spike, iteration, milestone
+
 **Builder skill**:
 A skill for changing the toolkit itself (grilling, spec, tickets, review, retro…): an unchanged copy from another project, kept in `builder-skills/` and never offered in a course folder.
 _Avoid_: Dev skill, heavy skill

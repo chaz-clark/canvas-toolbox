@@ -36,7 +36,7 @@ grill → spec → tickets → implement (test-first) → review → retro
 | **Tickets** | The spec splits into **tracer bullets**, thin slices through every layer that can each be demoed on their own. Each states what blocks it, and each fits one fresh context window. | `to-tickets` |
 | **Implement** | Builds one ticket test-first (red → green → refactor) and never reopens the plan. | `implement`, `tdd` |
 | **Review** | Two independent reviewers (see below). | `code-review` |
-| **Retro** | Looks back at where the agent struggled and proposes a check, pointer or standard so it can't recur. | `retro` |
+| **Retro** | Looks back at where the agent struggled and proposes a check, pointer or standard so it can't recur. In this repo, once after every sprint. | `retro` |
 
 For a hard bug: `diagnosing-bugs` (build a loop that goes red on this bug → minimize → hypothesize → instrument → fix → regression test).
 
