@@ -240,7 +240,7 @@ reaches Canvas.
 | Task | Tool |
 |---|---|
 | Mirror one course (refresh/update/build) | `canvas_refresh.py` / `canvas_sync.py --update` / `--build` |
-| Master → Blueprint propagation | `blueprint_sync.py` |
+| Master → Blueprint propagation | `blueprint_sync.py`. It stops if the Master's pages, home page or syllabus have changes not yet in the Master course: update that first |
 | Validate a blueprint sync | `validate_blueprint_sync.py` + `blueprint_exception_report.py` |
 | Module prerequisites / completion | `module_settings_sync.py` |
 | Keep assignments open, or move a due date: set the Until, the due date or both on them AND every override | `assign_to_dates.py --title-prefix "2 --" --until 2026-12-17` (preview) → `--apply`; `--due` alone leaves Until as it is, a graded discussion too; a student's or group's date never gets earlier; `--only-later` keeps every later date; `--remove-whole-course-override` drops an override covering everyone; same `--allow-enrolled` rule |

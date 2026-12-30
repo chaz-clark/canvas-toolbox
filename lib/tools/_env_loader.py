@@ -275,6 +275,13 @@ def _project_flag(course_root: Path, kit: str) -> str:
     return f"--project {kit} " if (course_root / "pyproject.toml").is_file() else ""
 
 
+# #986: another program can run a toolkit copy of its own in a course folder, where this
+# check would look at the course folder's copy and print its notice into that program's
+# output. CB_UPDATE_CHECK_OFF (any value) turns the check and its notices off for the
+# process that sets it and every process it starts.
+UPDATE_CHECK_OFF = "CB_UPDATE_CHECK_OFF"
+
+
 def nested_update_notice(course_root: Path, kit: str) -> str:
     return _UPDATE_NOTICE_NESTED.format(kit=kit, project=_project_flag(course_root, kit))
 
@@ -351,6 +358,8 @@ def _check_toolkit_staleness(course_root: Path, kit: Path | None = None) -> None
     clone = course_root / ".canvas-toolbox"
     git_dir = course_root / ".git"
     notice, rules = _UPDATE_NOTICE, None
+    if os.environ.get(UPDATE_CHECK_OFF):
+        return
     try:
         if not clone.is_dir():
             # Nested (#705): this file sits in <course>/<toolkit>/lib/tools. The

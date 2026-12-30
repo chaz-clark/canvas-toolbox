@@ -119,3 +119,15 @@ If the options themselves are wrong, the tool prints its usual usage message and
   shows the item there; `place_unconfirmed` means it was added but isn't shown there.
 - When publishing goes through the course folder, the course's update sends it, and `publish` is
   still the only change listed.
+
+## Running the toolkit from another program
+
+- **Update notices.** A tool run in a course folder checks once a day whether that folder's toolkit
+  has an update, and says so on stderr. If your program runs its own copy of the toolkit, set
+  `CB_UPDATE_CHECK_OFF` to any value in the environment of the tools it runs: no check, no notice.
+  The instructor's own sessions still check. (Since 3.2.25.)
+- **When the course folder was last refreshed.** `.canvas/index.json` holds two UTC times, in ISO
+  format. `last_full_refresh` is the last refresh that got everything from Canvas; one that couldn't
+  read an item doesn't change it, and neither does refreshing one item. `last_update` is the last
+  time `canvas_sync.py --update` sent something, or may have. If `last_update` is later, refresh
+  before relying on the course folder. Either can be missing. (Since 3.2.25.)

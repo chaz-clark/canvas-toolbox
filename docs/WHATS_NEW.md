@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.25
+
+- **The Blueprint can't get ahead of the Master.** If pages, the home page or the syllabus have changes you haven't sent to the Master course yet, a Blueprint update now stops and says how many. Update the Master course first.
+- **The course folder remembers when it was last refreshed from Canvas,** even when the refresh found nothing new.
+
 ## 3.2.24
 
 - **Correct one student's grade on a group assignment.** If the group shares one grade, the AI stops and asks: change the whole group, or just that student? It does either one, and checks everyone's grade afterwards.

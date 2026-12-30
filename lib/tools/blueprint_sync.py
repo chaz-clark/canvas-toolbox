@@ -26,6 +26,9 @@ What --pull does:
     - Title-matches blueprint items to master items to build ID mapping
     - Stores blueprint canvas IDs + dates in blueprint_index.json
 
+Before --update sends anything, it checks the Master's pages, home page and syllabus. If any
+has changes not yet sent to the Master course, it stops: update the Master course first (#864).
+
 What --update syncs:
     - Course settings: grading_standard_id, show_announcements_on_home_page
     - Homepage (front_page)
@@ -51,6 +54,7 @@ import _assign_to_limit
 import _master_links
 import _module_state
 import _folders  # #826: the course folder's folders, old names or new
+from _sync_state import pending_changes
 from _typed_answer import typed_answer
 import hashlib
 import json
@@ -606,6 +610,12 @@ def cmd_push():
         sys.exit(1)
     if not blueprint_index.get("mappings"):
         print("ERROR: Blueprint mapping empty. Run 'blueprint_sync.py --pull' first.")
+        sys.exit(1)
+
+    waiting = _waiting_master_pages(master_index, blueprint_index)
+    if waiting:
+        _say_waiting_master_pages(len(waiting))
+        print("Nothing was sent to the Blueprint.")
         sys.exit(1)
 
     bp_id = BLUEPRINT_COURSE_ID
@@ -1192,6 +1202,10 @@ def cmd_status():
         print("Blueprint mapping not found. Run 'blueprint_sync.py --pull' first.")
         return
 
+    waiting = _waiting_master_pages(master_index, blueprint_index)
+    if waiting:
+        _say_waiting_master_pages(len(waiting))
+
     mappings = blueprint_index["mappings"]
     total = len(master_index["files"])
     mapped = sum(1 for fp in master_index["files"] if fp in mappings)
@@ -1233,6 +1247,32 @@ def cmd_status():
             for fp in pushable_unmapped:
                 t = master_index["files"].get(fp, {}).get("type", "?")
                 print(f"    [{t}] {fp}")
+
+
+def _waiting_master_pages(master_index: dict, blueprint_index: dict) -> list[str]:
+    """The Master's pages with changes not yet sent to the Master course that this run would
+    send to the Blueprint (#864): pages, the home page and the syllabus."""
+    pending = pending_changes(master_index)
+    changed = pending["changed"]
+    sends = {"Homepage": master_index.get("homepage") and blueprint_index.get("homepage"),
+             "Syllabus": master_index.get("syllabus")}
+    special = [fp for label, fp in pending["special"]
+               if sends.get(label) and master_index[label.lower()].get("hash")]
+    mappings = blueprint_index.get("mappings", {})
+    new_page_modules = set()
+    if BLUEPRINT_DIR.is_dir():
+        for mod_dir in BLUEPRINT_DIR.iterdir():
+            if (mod_dir / "_module.json").is_file():
+                data = _load_json(mod_dir / "_module.json")
+                new_page_modules.add(data.get("slug") or mod_dir.name)
+    return special + [fp for fp, meta in changed
+            if meta.get("type") == "Page" and meta.get("hash") and Path(fp).is_file()
+            and (fp in mappings or meta.get("module_slug", "") in new_page_modules)]
+
+
+def _say_waiting_master_pages(count: int) -> None:
+    noun = "page has" if count == 1 else "pages have"
+    print(f"{count} {noun} changes not yet sent to the Master course; update the Master course first.")
 
 
 # ---------------------------------------------------------------------------

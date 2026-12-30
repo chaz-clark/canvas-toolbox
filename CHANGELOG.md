@@ -14,6 +14,10 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Changed
+- **Safer updates from the course folder (3.2.25).** Sprint 3, part 1.
+  - A Blueprint update stops before sending anything when the Master's pages, home page or syllabus hold changes not yet sent to the Master course, and says how many. Its status check says it too (#864).
+  - The course index records `last_full_refresh` and `last_update`, in UTC. A refresh that couldn't read something doesn't count as full; moving the folder to a new course clears both (#1039).
+  - `CB_UPDATE_CHECK_OFF` turns the daily toolkit update check and its notice off for a program that runs its own copy of the toolkit (part of #986).
 - **Previews say more before a yes (3.2.24).** Sprint 2.
   - `student_quiz_time_extension.py`, `student_late_accommodation.py` and `apply_sas_accommodations.py` say in the preview when the student isn't in this course, or couldn't be checked (#1098).
   - `student_quiz_time_extension.py --check` lists the extra time, attempts and unlock a student already has on each Classic Quiz, and says what can't be checked. The preview shows it beside what it would give (#1085, #1105).
