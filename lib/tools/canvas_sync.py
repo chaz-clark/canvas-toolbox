@@ -4518,6 +4518,9 @@ def _push_newquiz_content(filepath: Path, meta: dict) -> bool:
     coverage is only true-false/choice/essay/numeric of the 12 writable item types.
     Deletion stays separately opt-in (`CANVAS_SYNC_ALLOW_NEWQUIZ_DELETE=true`).
     """
+    if not meta.get("settings_path"):  # an external tool's, or its questions weren't read (#974)
+        print("    It has no questions file in the course folder, so only its dates were updated.")
+        return True
     if not newquiz_write_enabled():
         if newquiz_edited(meta):
             _FOR_PLAN["partly"] = True
@@ -5331,6 +5334,10 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             print(f"    Canvas didn't answer ({type(exc).__name__})")
             ok = False
             no_answer = True
+        except Exception as exc:  # noqa: BLE001 — one file never stops the rest, or the index save (#974)
+            print(f"    Something unexpected went wrong with this file ({type(exc).__name__}: {exc}). "
+                  "Part of it may have been sent.")
+            ok = False
         no_answer_in_a_row = no_answer_in_a_row + 1 if no_answer else 0
 
         if ok:
