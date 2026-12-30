@@ -162,7 +162,9 @@ Old names: `course/`, `course_src/`, `blueprint_course/`.
 
 Maintainers, in this repo. Setup, checks, versions and layouts: [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md).
 
+- **Codex first.** *As an instructor at BYU-Idaho, where the toolkit is developed, I use Codex, so that has to be where it works best.* Develop with Codex in mind, and test in Codex before a release that changes what the AI does, asks or is allowed to do. Don't use up the maintainer's daily 5-hour Codex window: tests first, then one short run of only what changed ([how](.github/CONTRIBUTING.md#testing-in-codex)); ask before a longer one. If there's no use left, say in the PR that it wasn't tried in Codex.
 - **The loop:** [`knowledge/ai-coding-loop.md`](knowledge/ai-coding-loop.md), with the builder skills (`uv run python scripts/builder_skills.py --link`, once per clone or worktree). A grill ends in a spec issue and ticket issues before any build; each ticket is one small PR.
+- **Sprints end with a retro.** A sprint is a few related bugs or enhancements (user stories) shipped as one version. After it merges and before the next one starts, run the retro in [`builder-skills/retro/SKILL.md`](builder-skills/retro/SKILL.md): what went wrong or slowly, what the reviews and Codex found, and one to three small fixes, each a check before a rule. The maintainer picks; what they pick goes in the next sprint.
 - <a id="git--versioning"></a>**Git & versioning:** every change goes through a branch and a squash-merged PR, up to date with `main` and green. Never push to `main`. Bump the version in the PR: patch by default, minor when the toolkit's shape changes. A new major version is only on the maintainer's go. Old names and flags keep working.
 - **Tests:** `uv sync --group dev` once, then `uv run pytest lib/tests -q`.
 - **This repo is public:** nothing that identifies a student, and no private work. Secrets and runbooks go in `docs/dev/` (gitignored).
