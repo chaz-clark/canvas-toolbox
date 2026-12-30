@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.14
+
+- **Building a new course from your course folder keeps hidden work hidden.** A reserve quiz or retake that wasn't assigned to everyone is created unpublished, and you get a list of them with who each was assigned to. Set its Assign to in the new course before you publish it.
+
 ## 3.2.13
 
 - **Give a hidden retake quiz to only the students who need it.** Works in a Course Section that gets updates from the Blueprint, for one quiz or a whole quiz day at once. You see who gets what and the dates first. The students are added and checked before the quiz is published, so nobody else sees it. It can also take a retake back from a student who hasn't started.
