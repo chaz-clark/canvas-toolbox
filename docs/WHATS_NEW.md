@@ -14,7 +14,7 @@ counted, not listed. The full record is CHANGELOG.md.
 
 ## 3.2.21
 
-- **Check quizzes students could take more than once.** When a student took a Classic Quiz more than once, the AI could be given their first try instead of their newest. New downloads use the newest. If you graded such a quiz with the AI's help, ask to "download the quiz again and tell me whose answers changed", then check those students' grades.
+- **Check quizzes students could take more than once.** When a student took a Classic Quiz more than once, the AI could be given their first try instead of their newest. New downloads use the newest. If you graded such a quiz with the AI's help, ask to "download the quiz again": it names, by code, the students whose answers here were from an older try, so you can have them graded again and check the grades in Canvas.
 - When a quiz draws questions from a question bank, the AI now sees the text of the questions each student got.
 
 ## 3.2.20

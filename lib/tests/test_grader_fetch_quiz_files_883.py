@@ -159,7 +159,7 @@ def quiz_fetch(monkeypatch, tmp_path):
 
     def go(meta, subs=(), files=None):
         monkeypatch.setattr(gf, "fetch_assignment_metadata", lambda *a: meta)
-        monkeypatch.setattr(gf, "fetch_quiz_questions", lambda *a: {})
+        monkeypatch.setattr(gf, "fetch_quiz_questions", lambda *a, **k: {})
         monkeypatch.setattr(gf, "fetch_submissions", lambda *a: list(subs))
         _files(monkeypatch, files or {})
         monkeypatch.setattr(sys, "argv", ["grader_fetch.py", "--challenge-dir", str(cd),
@@ -345,8 +345,33 @@ def test_drawn_questions_that_cant_be_read_are_said_and_fetched_again(quiz_fetch
     monkeypatch.setattr(gf, "fetch_quiz_questions", questions)
     monkeypatch.setattr(gf, "fetch_submissions", lambda *a: [_retake()])
     gf.main()
-    assert "Don't grade those yet" in capsys.readouterr().out
+    assert "without its question's text" in capsys.readouterr().out
     assert json.loads((cd / ".fetch_log.json").read_text())["entries"]["900003"]["answer_files_checked"] == 0
+
+
+def test_an_answered_question_missing_from_canvas_reply_is_said_too(quiz_fetch, monkeypatch, capsys):
+    go, cd = quiz_fetch
+    go({"name": "KC3", "quiz_id": 9, "submission_types": ["online_quiz"]}, [_retake()])  # {} each time
+    assert "1 student(s) have an answer without its question's text" in capsys.readouterr().out
+    assert json.loads((cd / ".fetch_log.json").read_text())["entries"]["900003"]["answer_files_checked"] == 0
+
+
+@pytest.mark.parametrize("order, entry, said", [
+    ((2, 1), {"attempt": 2, "answer_files_checked": 2}, True),    # an earlier version read the first try
+    ((2, 1), {"attempt": 1, "answer_files_checked": 3, "newest_attempt": True}, True),   # retaken since
+    ((2, 1), {"attempt": 2, "answer_files_checked": 0, "newest_attempt": True}, False),  # only a retry
+    ((2,), {"attempt": 2, "answer_files_checked": 2}, False),
+])
+def test_who_was_graded_on_older_answers_is_named_by_code(quiz_fetch, capsys, order, entry, said):
+    go, cd = quiz_fetch
+    raw = cd / "submissions_raw"
+    raw.mkdir(parents=True)
+    (raw / "kc3_900003.md").write_text("old")
+    (cd / ".fetch_log.json").write_text(json.dumps({"entries": {"900003": entry}}))
+    go({"name": "KC3", "quiz_id": 9, "submission_types": ["online_quiz"]}, [_retake(order)])
+    out = capsys.readouterr().out
+    assert ("grade them again before" in out) is said
+    assert (key_for("kc3_900003.md", "KC3") in out) is said and "Zz Fake" not in out
 
 
 def test_the_drawn_questions_are_asked_for_by_attempt(monkeypatch):

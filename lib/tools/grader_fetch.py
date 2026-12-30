@@ -405,6 +405,19 @@ def newest_quiz_attempt(s: dict) -> dict:
                key=lambda h: h.get("attempt") or 0, default={})
 
 
+def _had_older_attempt(s: dict, prior_entry: dict) -> bool:
+    """Whether the quiz file already here holds an older attempt than the newest: an attempt
+    was added since, or a version before ANSWER_FILES_CHECK 3 took the last in Canvas's list."""
+    newest = newest_quiz_attempt(s).get("attempt")
+    if not newest:
+        return False
+    had = prior_entry.get("attempt")
+    if (prior_entry.get("answer_files_checked") or 0) < 3 and not prior_entry.get("newest_attempt"):
+        had = (s.get("submission_history") or [{}])[-1].get("attempt")
+        had = min(had or newest, prior_entry.get("attempt") or newest)
+    return bool(had) and had < newest
+
+
 def fetch_quiz_questions(base: str, cid: str, headers: dict, quiz_id: str,
                          drawn_for: dict | None = None) -> dict:
     """Pull the quiz's questions (id → {question_name, question_text,
@@ -2066,6 +2079,7 @@ def main() -> int:
                 pass
 
         ok = skipped = failed = test_student_count = files_failed = no_text = 0
+        outdated: list[str] = []  # codes whose file here held an older attempt
         for s in subs:
             if not is_actual_submission(s):
                 continue
@@ -2105,21 +2119,24 @@ def main() -> int:
                 answer_files = list(prior_entry.get("files") or [fname])[1:]
                 checked = prior_entry["answer_files_checked"]
             else:
+                was_older = out_path.exists() and _had_older_attempt(s, prior_entry)
                 # #883: each answer's files first, so the .md can point to them
                 file_lines, answer_files, n_failed = fetch_answer_files(
                     base, headers, raw_dir, prefix, uid_s, sub_data or [])
                 files_failed += n_failed
                 checked = ANSWER_FILES_CHECK if not n_failed else 0   # a failed file: retry
                 theirs = questions
-                if newest.get("id") and any(a.get("question_id") not in questions for a in sub_data or []):
+                asked = {a["question_id"] for a in sub_data or [] if a.get("question_id")}
+                if newest.get("id") and asked - questions.keys():
                     try:
                         theirs = {**questions, **fetch_quiz_questions(
                             base, cid, headers, str(quiz_id), drawn_for=newest)}
                     except requests.RequestException as e:
-                        no_text += 1
-                        checked = 0  # fetched again next time
                         print(f"  {uid_s}: the text of the questions drawn for this student couldn't be "
                               f"read ({_cr.why_unread(e)})")
+                if asked - theirs.keys():
+                    no_text += 1
+                    checked = 0  # fetched again next time
                 try:
                     out_path.write_text(
                         render_quiz_markdown(sub_data or [], theirs, quiz_title,
@@ -2127,6 +2144,8 @@ def main() -> int:
                         encoding="utf-8",
                     )
                     ok += 1
+                    if was_older:
+                        outdated.append(_key_for(fname, prefix.upper()) if _key_for is not None else uid_s)
                     fresh_marker = ""
                     if recorded_attempt is not None:
                         fresh_marker = f" (refetched: attempt {recorded_attempt} → {remote_attempt})"
@@ -2142,6 +2161,7 @@ def main() -> int:
                 "name": display_name,
                 "files": [fname, *answer_files],
                 "answer_files_checked": checked,
+                "newest_attempt": True,  # read by attempt number (#934)
                 "answer_count": len(sub_data or []),
                 "submission_id": s.get("id"),
                 # Issue #103: record freshness signals for next-fetch comparison
@@ -2190,9 +2210,16 @@ def main() -> int:
         if files_failed:
             print(f"{files_failed} answer file(s) couldn't be downloaded; each "
                   "student's quiz file says which question, to open in SpeedGrader.")
-        if no_text:
-            print(f"{no_text} student(s) have answers without their question's text. Don't grade "
-                  "those yet: run the fetch again.")
+
+        def before_grading() -> None:
+            if no_text:
+                print(f"\n⚠ {no_text} student(s) have an answer without its question's text. Fetch "
+                      "again before grading them; if it stays, read that question in SpeedGrader.")
+            if outdated:
+                print(f"\n⚠ {len(outdated)} student(s) had answers from an older attempt here, now "
+                      f"replaced by their newest: {', '.join(outdated)}. Any AI grade or feedback "
+                      "already made for them is from the older answers: grade them again before "
+                      "sending, and check a grade already in Canvas.")
         if args.test_student_only:
             if test_student_count == 0:
                 print("WARNING: --test-student-only set but no Test Student "
@@ -2205,9 +2232,11 @@ def main() -> int:
         # Auto-chain (quiz files are .md → text adapter; answer files add theirs)
         if args.no_chain or args.deid_adapter == "none":
             print("\nChain skipped (--no-chain or --deid-adapter none).")
+            before_grading()
             return 0 if failed == 0 else 2
         chain_rc = _run_chain(args.deid_adapter if args.deid_adapter != "auto"
                               else quiz_adapters(raw_dir), cd, prefix)
+        before_grading()  # last, so it isn't lost above the chain's output
         return chain_rc if chain_rc else (0 if failed == 0 else 2)
 
     # ── Default path: regular attachment-based assignments (online_upload,
