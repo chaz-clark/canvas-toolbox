@@ -179,6 +179,7 @@
    "L7 — Discussions use `todo_date`, not `due_at`",
    "L70 — Any copy assigns hidden work to everyone, and so does the Blueprint's update of a Course Section",
    "L71 — Updating from the Blueprint deletes a Course Section's Assign-to cards when the item's dates are locked",
+   "L72 — A Classic Quiz's attempts come newest first, and its question list leaves out drawn questions",
    "L8 — NewQuiz / ExternalTool items use a separate REST surface",
    "L9 — Workaround: `GET /assignments?include[]=rubric` works for student tokens",
    "Out of Scope",

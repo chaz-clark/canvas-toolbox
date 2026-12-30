@@ -1045,6 +1045,18 @@ Canvas remembers for 5 minutes which quizzes a student can see, so a card added 
 
 ---
 
+### L72 — A Classic Quiz's attempts come newest first, and its question list leaves out drawn questions
+
+**What Canvas does:** in `GET /courses/:id/assignments/:aid/submissions?include[]=submission_history`, a Classic Quiz's `submission_history` lists attempt 2, then attempt 1. Each entry's `id` is the quiz submission's id, not the submission's, and the top level has no `submission_data`. `GET /courses/:id/quizzes/:qid/questions` lists only the quiz's own questions: a quiz that draws from a bank gives `[]`. With `quiz_submission_id` and `quiz_submission_attempt` it lists the questions that attempt got, with the ids `submission_data` uses.
+
+**Why it matters:** taking the last entry reads a student's oldest answers, so a retake is graded on the first try. A drawn question shows as "Question 1" with no text.
+
+**How the toolkit handles it:** `grader_fetch.newest_quiz_attempt` picks by attempt number, and `fetch_quiz_questions(drawn_for=…)` reads the drawn questions (#934).
+
+**Provenance:** local Canvas, 2026-12-30, a quiz drawing 2 of a bank's 105 questions, taken twice by one fake student and once by another.
+
+---
+
 ## References
 
 Full provenance per fact in the frontmatter's `provenance.sources` — each lesson cites its discovery issue, the production incident (if any), and the defending tool.
