@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.12
+
+- **Hidden work can be assigned to no one in your Course Sections for you.** The first time Canvas updates a Course Section from the Blueprint, it assigns a reserve quiz to everyone there. Ask to "hide the reserve quizzes in my Course Sections": you see the list for each one first. An item a student already has an Assign-to card for, or one with student work, is named and left alone.
+
 ## 3.2.11
 
 - **Updating the Blueprint now really publishes and unpublishes its modules.** Until now it said OK

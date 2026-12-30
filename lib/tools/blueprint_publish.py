@@ -165,8 +165,8 @@ def apply(plan: Plan) -> int:
     bad = sum(map(bool, wrong.values()))
     print(f"\n{len(plan.go) - bad} of {len(plan.go)} item(s) are {'' if plan.publish else 'un'}published in the Blueprint.")
     if not plan.publish and not bad:
-        print("Next: update the Course Sections in Canvas, assign these items to no one in each Course Section, then publish "
-              "them here with --publish and update the Course Sections again.")
+        print("Next: update the Course Sections in Canvas, assign these items to no one in each Course Section "
+              "(blueprint_section_hide.py), then publish them here with --publish and update the Course Sections again.")
     print("Nothing was sent to the Course Sections.")
     return 1 if bad else 0
 

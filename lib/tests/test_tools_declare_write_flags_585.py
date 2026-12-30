@@ -95,6 +95,7 @@ NOT_A_WRITE_ON_ITS_OWN = {
     ("question_bank_update.py", "--find"): "the text to replace; replaced only with --apply",
     ("quiz_assign_to.py", "--clear"): "the requested removal; changes only with --apply",
     ("module_item_move.py", "--remove"): "removes only with --apply",
+    ("blueprint_section_hide.py", "--plan"): "the previewed plan's code; changes only with --apply",
     ("blueprint_publish.py", "--plan"): "the previewed plan's code; changes only with --apply",
     ("blueprint_publish.py", "--publish"): "chooses publishing; changes only with --apply",
     ("blueprint_publish.py", "--unpublish"): "chooses unpublishing; changes only with --apply",

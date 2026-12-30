@@ -36,6 +36,10 @@ blueprint_publish.py --publish
 blueprint_publish.py --title
 blueprint_publish.py --unpublish
 blueprint_publish.py --version
+blueprint_section_hide.py --plan
+blueprint_section_hide.py --section
+blueprint_section_hide.py --title
+blueprint_section_hide.py --version
 blueprint_sync.py --allow-enrolled
 blueprint_sync.py --pull
 blueprint_sync.py --status

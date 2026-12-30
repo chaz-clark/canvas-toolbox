@@ -999,6 +999,25 @@
      "id": "blueprint-publish",
      "skill": "course-build"
     },
+    "blueprint-section-hide": {
+     "approval": "always",
+     "canvas_route": "other_course",
+     "command": "lib/tools/blueprint_section_hide.py",
+     "data_class": "course_content",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "blueprint-section-hide",
+     "skill": "course-build"
+    },
     "blueprint-sync": {
      "approval": "always",
      "canvas_route": "other_course",
@@ -3357,6 +3376,21 @@
     "--publish",
     "--title",
     "--unpublish",
+    "--version"
+   ]
+  },
+  "blueprint_section_hide.py": {
+   "exit_codes": [
+    0,
+    1,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--plan",
+    "--section",
+    "--title",
     "--version"
    ]
   },
