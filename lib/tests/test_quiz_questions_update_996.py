@@ -66,12 +66,10 @@ def test_order_groups_and_moves_arent_sent():
     local = json.loads(json.dumps(canvas))
     local["questions"].reverse()
     local["questions"][0]["quiz_group_id"] = None      # B taken out of its group
-    local["groups"][0]["pick_count"] = 2
     p = qq.plan(local, canvas)
     assert not p["update"] and not p["problems"]
     assert any("order" in n for n in p["not_sent"])
-    assert any("its groups" in n for n in p["not_sent"])
-    assert any("into or out of a group" in n for n in p["not_sent"])
+    assert any("out of its group" in n for n in p["not_sent"])
     moved = json.loads(json.dumps(canvas))
     moved["groups"][0]["position"] = 1               # a group's place moves on its own
     assert not qq.plan(moved, canvas)["not_sent"]
@@ -86,7 +84,7 @@ def test_the_payload_uses_the_names_canvas_reads():
     assert body["answers"][0] == {"id": 7, "answer_text": "x", "answer_weight": 100,
                                   "answer_comment": "c", "answer_comment_html": "<b>h</b>",
                                   "answer_exact": 2, "answer_error_margin": 0.1}
-    assert qq.payload(q, with_group=True)["quiz_group_id"] == 5
+    assert qq.payload(q, group=5)["quiz_group_id"] == 5
     # a name Canvas reads wins over an alias for it
     both = qq.question({"answers": [{"answer_comment": "mine", "comments": "canvas"}]})
     assert both["answers"][0]["answer_comment"] == "mine"

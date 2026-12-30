@@ -111,9 +111,8 @@ def _item(fp: str, kind: str, meta: dict) -> dict:
             return {**LATER, "problem": "canvas_unreachable"}
         published = page.get("published")
         texts.append(str(published))
-    sidecar = Path(meta.get("settings_path") or "")
-    untouched = (cs._file_hash(path) == meta.get("hash") and not meta.get("publish") and not (
-        kind == "NewQuiz" and sidecar.is_file() and cs._file_hash(sidecar) != meta.get("sidecar_hash")))
+    untouched = (cs._file_hash(path) == meta.get("hash") and not meta.get("publish")
+                 and not cs.newquiz_edited(meta))
     there = untouched and known and not changed
     if not there and kind != "NewQuiz" and not meta.get("publish"):
         there = (same_html(path.read_text(encoding="utf-8"), texts[0])
@@ -168,7 +167,7 @@ def _questions(path: Path, entry: dict) -> dict:
         return {**LATER, "problem": "canvas_unreachable"}
     text = json.dumps(now, indent=2, default=str)
     plan = cs._qq.plan(json.loads(path.read_text(encoding="utf-8")), now)
-    there = not any(plan[k] for k in ("update", "create", "delete", "problems", "not_sent"))
+    there = cs._qq.nothing_to_do(plan)
     recorded = entry.get("questions_canvas_hash") if entry.get("questions_format") == cs._qq.FORMAT else None
     return _found(f"questions:{entry.get('canvas_id')}", text,
                   # students not having them yet, or an unconfirmed add, isn't finished

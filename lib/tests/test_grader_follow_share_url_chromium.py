@@ -1,6 +1,6 @@
 """The share-link reader downloads its browser the first time it's needed (#692).
 
-Setup no longer downloads Chromium (~92 MB) for every instructor, so
+Setup no longer downloads Chromium (~300 MB) for every instructor, so
 grader_follow_share_url fetches it on first use, saying so in plain words.
 No network: the download and the checks are stubbed.
 """
@@ -26,7 +26,7 @@ def test_missing_browser_is_downloaded_once_then_used(monkeypatch, capsys):
     calls = _stub(monkeypatch, [(False, g.NO_CHROMIUM), (True, "")])
     assert g._ensure_chromium() == (True, "")
     assert calls == [[sys.executable, "-m", "playwright", "install", "chromium"]]
-    assert "Downloading it now (about 92 MB, once per computer)" in capsys.readouterr().err
+    assert "Downloading it now (about 300 MB, once per computer)" in capsys.readouterr().err
 
 
 def test_a_browser_already_there_downloads_nothing(monkeypatch):

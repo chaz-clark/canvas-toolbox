@@ -861,7 +861,7 @@ def test_step10_leaves_a_courses_own_gitignore_alone(tmp_path):
 
 
 def test_instructor_setup_skips_the_toolkit_developer_steps(monkeypatch, capsys):
-    """#692: no commit checks and no 92 MB browser for an instructor at setup."""
+    """#692: no commit checks and no 300 MB browser for an instructor at setup."""
     monkeypatch.setattr(cb_init, "is_pre_commit_installed", lambda: pytest.fail("checked"))
     monkeypatch.setattr(cb_init, "is_playwright_chromium_installed",
                         lambda: pytest.fail("checked"))

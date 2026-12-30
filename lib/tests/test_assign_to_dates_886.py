@@ -86,10 +86,12 @@ def test_the_forms_keep_the_date_trio_and_the_students():
     a = _a()
     a["overrides"][1]["lock_at"] = "2026-12-12T06:59:00Z"   # a student's earlier Until
     steps = _by(atd.plan(a, UNTIL, None, False, False, SECS, 25))
-    assert atd._form(steps[("assignment", 150)], a) == [
-        ("assignment[due_at]", "2026-12-17T06:59:00Z"), ("assignment[unlock_at]", ""),
-        ("assignment[lock_at]", UNTIL)]
-    form = atd._form(steps[("override", 2)], a)
+    dates = {"due_at": "2026-12-17T06:59:00Z", "unlock_at": None, "lock_at": UNTIL}
+    assert atd._body(steps[("assignment", 150)], a) == {"json": {"assignment": dates}}
+    hidden = {**a, "only_visible_to_overrides": True}      # else Canvas assigns it to everyone (L65)
+    assert atd._body(steps[("assignment", 150)], hidden) == {
+        "json": {"assignment": {**dates, "only_visible_to_overrides": True}}}
+    form = atd._body(steps[("override", 2)], a)["data"]
     assert ("assignment_override[student_ids][]", 900003) in form
     assert ("assignment_override[lock_at]", UNTIL) in form
 

@@ -15,7 +15,11 @@ is lost. Work on the course folder, then update Canvas with the approved changes
 | **Several changes in one plan**, or new Classic Quizzes: writing, previewing, running or resuming the plan | [plans.md](references/plans.md) |
 | **Module** prerequisites, completion settings or a module's name | [modules.md](references/modules.md) |
 | **Creating, placing, publishing, hiding or moving** an item, or choosing who sees a quiz | [new-and-moved-items.md](references/new-and-moved-items.md) |
+| **Different versions of a question** for each student, or a quiz that picks questions at random (question groups) | [question-groups.md](references/question-groups.md) |
+| **A new question bank**, or a quiz that draws from one | [question-banks.md](references/question-banks.md) |
 | A run that **isn't a plan** ended **Not done** or **Unsure**, or Canvas stopped answering | [after-a-dropped-connection.md](references/after-a-dropped-connection.md) |
+| **Copying items from the Master to the Blueprint**, a quiz with its questions included | [copy-to-blueprint.md](references/copy-to-blueprint.md) |
+| **Work assigned to no one** (reserve quizzes, retakes) before Course Sections are updated from the Blueprint | [hidden-work.md](references/hidden-work.md) |
 | **Quiz points, New Quizzes, external tools, the late policy**, or updating Course Sections from the Blueprint **again** | [canvas-limits.md](references/canvas-limits.md) |
 | The course comes as an **`.imscc` file**, with no connection to Canvas | [offline.md](references/offline.md) |
 
@@ -153,7 +157,9 @@ write one. These hold whichever tool you use:
   instructor's explicit say-so, but one that is still **unpublished** goes ahead with a
   note (students can't see it yet). A **Blueprint child** course is refused even when
   unpublished: a change there can be overwritten when it's updated from the Blueprint.
-  A per-student change (an accommodation) gets a note instead of a refusal.
+  A per-student change (an accommodation) gets a note instead of a refusal, and so does
+  assigning the Blueprint's hidden work to no one (`blueprint_section_hide.py`), which updates keep,
+  and giving a hidden retake to chosen students (`blueprint_section_assign.py`).
 
 ## Dropped connections
 
@@ -224,7 +230,7 @@ defends against it, but naming the target explicitly is on you.
 |---|---|---|
 | Page | its `.md` in `course-text/` | `canvas_sync.py --build`, then update Canvas |
 | Assignment, Classic Quiz, discussion | its `.json` in `canvas-copy/` (the text is `description` or `message`) | update Canvas |
-| A Classic Quiz's questions | its `.questions.json` in `canvas-copy/` | update Canvas |
+| A Classic Quiz's questions and question groups | its `.questions.json` in `canvas-copy/`; for groups, read [question-groups.md](references/question-groups.md) first | update Canvas |
 | New Quiz | its `.newquiz.json` in `canvas-copy/` (the text is `instructions`); its dates are in the `.json` | update Canvas |
 | Syllabus | `canvas-copy/syllabus.html` | update Canvas |
 
@@ -259,12 +265,12 @@ items, and date-window problems the write may have introduced.
 The full catalog is [`lib/agents/knowledge/canvas_api_lessons_learned.md`](../../lib/agents/knowledge/canvas_api_lessons_learned.md).
 The ones that matter here:
 
-- **Module prerequisites & published state are FORM-ENCODED, not JSON** (L1, L2) —
-  a JSON payload silently no-ops.
+- **Module prerequisites are FORM-ENCODED, not JSON** (L1): a JSON payload silently no-ops.
+  Publishing a module also publishes everything in it, unless Canvas is told to skip that (L2).
 - **Date writes need the `due_at`/`lock_at`/`unlock_at` trio** (L3); discussions use
   `todo_date`, not `due_at` (L7).
 - **Rename a module or change its settings in its `_module.json`**, then update Canvas and
-  refresh. A rename in the Master doesn't reach the Blueprint. Read
+  refresh. A rename in the Master doesn't reach the Blueprint by itself. Read
   [modules.md](references/modules.md) first.
 - **Updating Course Sections from the Blueprint again can undo changes made in a Course
   Section's pages, and leave duplicate pages** (L13, L14). Say so before the yes, and read
@@ -289,6 +295,11 @@ assignment isn't visible to students until it's also a module item.
 | "Refresh a named reference Master into its own folder" | Set a named `*_REFERENCE` course ID in `.env`, then run `canvas_sync.py --pull-reference <NAME> --destination <folder>`. This reads Canvas into a separate local mirror and never changes the session's primary course ID or writes to Canvas. |
 | "Update Canvas with my changes" | `canvas_sync.py --update --summary "<one line: what changed>"` |
 | "Update the Blueprint from the Master" | `blueprint_sync.py` |
+| "Keep the reserve quizzes hidden", "unpublish these in the Blueprint" | `blueprint_publish.py` |
+| "Hide the reserve quizzes in my Course Sections" | `blueprint_section_hide.py` |
+| "Give these students the retake", "take the retake back from this student" | `blueprint_section_assign.py`, in a Course Section that gets updates from the Blueprint |
+| "Copy this quiz / this module to the Blueprint", "what's missing from the Blueprint?" | `blueprint_copy.py` |
+| "Give the Blueprint's module its new title" | `blueprint_copy.py --rename-module "<the Master's title>"` |
 | "Fix module prerequisites" | `module_settings_sync.py` |
 | "Fix the broken link in a quiz question" | `question_bank_find.py --find "<old link>" --replace-with "<new link>"`: for each match it shows where it is, the text before and after, and a link that opens the question in Canvas. No Canvas API changes a bank question, so give the instructor those changes to make there; one change in the bank reaches every quiz drawing from it the next time a student starts it, with no quiz to save (#888). Offer this first. If the instructor wants it done for them, `question_bank_update.py` imports a corrected copy and moves the quizzes, but each quiz students have taken must then be saved in Canvas (L57) |
 | "A student can't see / open an assignment" | `assign_to_report.py` first: an override's dates win over the assignment's own, so its own Until isn't when students' work closes |
@@ -303,8 +314,12 @@ What each tool does for the course, how it changes Canvas (from the course folde
 |---|---|---|---|
 | `assign_to_dates.py` | Sets the Until (and due) date on chosen assignments and on every override, through the course folder for an assignment it holds, so the dates students get are the ones asked for. | directly in Canvas | yes |
 | `assign_to_report.py` | Shows who each assignment is assigned to and the dates each override gives, counting students, never naming them. | doesn't | no |
+| `blueprint_copy.py` | Copies chosen items from the Master to the Blueprint with Canvas's course copy, a Classic Quiz's questions and question groups included, and reads each one back. | in another course | yes |
 | `blueprint_orphan_pages.py` | Finds pages left duplicated or broken in Course Sections after they were updated from the Blueprint, and repairs them. | directly in Canvas | yes |
 | `blueprint_presync_check.py` | Checks that the Blueprint's items are locked as expected before Course Sections are updated from it. | doesn't | no |
+| `blueprint_publish.py` | Unpublishes chosen items in the Blueprint, or every item assigned to no one, and publishes them again later. | in another course | yes |
+| `blueprint_section_assign.py` | Gives hidden retake quizzes to chosen students in a Blueprint's Course Section, then publishes them, or takes one back from a student who hasn't started. | in another course | yes |
+| `blueprint_section_hide.py` | Assigns the Blueprint's hidden work to no one in its Course Sections, where Canvas's first update assigns it to everyone. | in another course | yes |
 | `blueprint_sync.py` | Updates the Blueprint so it matches the Master's course folder. | in another course | yes |
 | `canvas_change_plan.py` | Applies one reviewed plan of supported course-content changes in order, stopping at the first failure. | directly in Canvas | yes |
 | `canvas_pages.py` | Keeps an update of the Blueprint or a second Canvas course from creating a duplicate page. | in another course | yes |
@@ -322,7 +337,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `grading_scheme_setup.py` | Creates a grading scheme in Canvas and reads it back; makes it the course's scheme through the course folder. | directly in Canvas | yes |
 | `imscc_adjust_dates.py` | Moves every date in a Common Cartridge file by a number of days, for a new term. | doesn't | no |
 | `imscc_record.py` | Writes the course folder's edits back into its Common Cartridge file. | doesn't | no |
-| `module_item_move.py` | Moves a module item to another module, or takes it out of its module while its content stays in the course. | directly in Canvas | yes |
+| `module_item_move.py` | Moves a module item to another place in its module or to another module, or takes it out of its module while its content stays in the course. | directly in Canvas | yes |
 | `module_settings_sync.py` | Sets module prerequisites and requirements through the course folder; for another course, directly. | directly in Canvas | yes |
 | `module_structure_diff.py` | Shows where the Blueprint's and the Master's module prerequisites and requirements differ. | doesn't | no |
 | `new_quiz_crud_probe.py` | Checks, in a sandbox course, that a New Quiz can be created, read, changed and removed. | directly in Canvas | yes |

@@ -196,6 +196,14 @@ def _as_float(s):
         return None
 
 
+def _shown(grade, score, new_score):
+    """The grade Canvas has now, for the preview: as points beside a new grade in points,
+    with the letter Canvas shows for them."""
+    if score is None or new_score is None or _as_float(grade) is not None:
+        return grade
+    return f"{score:g} ({grade})" if grade else f"{score:g}"
+
+
 def plan_writes(rows, index, active, current_by_uid, points_possible, swing_threshold):
     """Resolve every row to a user_id and classify it. Returns (plan, problems).
 
@@ -221,13 +229,17 @@ def plan_writes(rows, index, active, current_by_uid, points_possible, swing_thre
             continue
         cur = current_by_uid.get(uid, {})
         cur_grade, cur_score = cur.get("grade"), cur.get("score")
-        status = "same" if str(cur_grade or "").strip() == grade else "write"
+        # points against points: a letter-grade column shows its letter as the grade (#975)
+        points = cur.get("entered_score", cur_score)
+        same = (points == new_score if new_score is not None and points is not None
+                else str(cur_grade or "").strip() == grade)
+        status = "same" if same else "write"
         if status == "write" and cur_score is not None and new_score is not None \
                 and (cur_score - new_score) > swing_threshold:
             problems.append(("big-drop",
                              f"user {uid}: {cur_score} -> {new_score} "
                              f"(drop > {swing_threshold})"))
-        plan.append({"uid": uid, "grade": grade, "current": cur_grade,
+        plan.append({"uid": uid, "grade": grade, "current": _shown(cur_grade, cur_score, new_score),
                      "new_score": new_score, "status": status,
                      "inactive": uid not in active})
     return plan, problems

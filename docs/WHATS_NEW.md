@@ -12,6 +12,94 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.21
+
+- **Check quizzes students could take more than once.** When a student took a Classic Quiz more than once, the AI could be given their first try instead of their newest. New downloads use the newest. If you graded such a quiz with the AI's help, ask to "download the quiz again": it names, by code, the students whose answers here were from an older try, so you can have them graded again and check the grades in Canvas.
+- When a quiz draws questions from a question bank, the AI now sees the text of the questions each student got.
+
+## 3.2.20
+
+- The next time you have shared AI chat links read, the browser that reads them is downloaded again (about 300 MB, once per computer).
+- Plus 1 behind-the-scenes change.
+
+## 3.2.19
+
+- **Rename a module in the Blueprint to match the Master.** After you rename a module in the Master, ask to "give the Blueprint's module its new title". You see the old and new titles first, and nothing else in the module changes. Until then a Blueprint update skips that module, and now it tells you why.
+
+## 3.2.18
+
+- **An update from your course folder finishes even when one file has a problem.** An assignment that opens an external tool could stop the whole update; now its dates update like any other. If something goes wrong with one file, it's listed as Not done (or Unsure, if part of it was sent) and the rest still go.
+
+## 3.2.17
+
+- Plus 1 fix.
+
+## 3.2.16
+
+- **Updating "your grade" when the column shows letters now changes only the students whose grade is different.** The preview marks the rest as unchanged. Before, it marked the whole class as changed and sent every grade again, even for one student's update.
+
+## 3.2.15
+
+- **A list of comments for chosen students no longer changes the assignment's posting policy when their work is already posted.** Before, it switched the assignment to manual posting, so grades you entered later were held until you posted them. If you've sent comments that way (to students who didn't submit, say), ask to check those assignments for held grades.
+
+## 3.2.14
+
+- **Building a new course from your course folder keeps hidden work hidden.** A reserve quiz or retake that wasn't assigned to everyone is created unpublished, and you get a list of them with who each was assigned to. Set its Assign to in the new course before you publish it.
+
+## 3.2.13
+
+- **Give a hidden retake quiz to only the students who need it.** Works in a Course Section that gets updates from the Blueprint, for one quiz or a whole quiz day at once. You see who gets what and the dates first. The students are added and checked before the quiz is published, so nobody else sees it. It can also take a retake back from a student who hasn't started.
+- **Worth knowing about locked dates:** if a quiz's due or availability dates are locked in the Blueprint, an update that brings a change to that quiz deletes every Assign-to card on it in the Course Section, a student's later due date included. The preview warns you.
+
+## 3.2.12
+
+- **Hidden work can be assigned to no one in your Course Sections for you.** The first time Canvas updates a Course Section from the Blueprint, it assigns a reserve quiz to everyone there. Ask to "hide the reserve quizzes in my Course Sections": you see the list for each one first. An item a student already has an Assign-to card for, or one with student work, is named and left alone.
+
+## 3.2.11
+
+- **Updating the Blueprint now really publishes and unpublishes its modules.** Until now it said OK
+  but changed nothing. So your next Blueprint update can publish or unpublish a module to match
+  the Master: check that each module in the Master is as you want it first. What's in a module isn't
+  published along with it. The same goes for updating a second Canvas course.
+
+## 3.2.10
+
+- **You can unpublish work assigned to no one in the Blueprint, in one go, and publish it again
+  later.** Do that before your first Course Section update, so Canvas doesn't show a reserve quiz
+  to everyone. You see the list first, and each item is read back.
+- **Updating the Blueprint no longer publishes such work too early.** An item that's unpublished
+  and assigned to no one in the Blueprint stays unpublished until you publish it there.
+
+## 3.2.9
+
+- **You can copy chosen items from the Master to the Blueprint, quizzes with their questions
+  included.** Name the items or a module, or ask for everything that's missing or different. You
+  see the whole list first; afterward each item is read back and compared with the Master's.
+- **Before you update your Course Sections:** the first time, Canvas assigns work that's assigned
+  to no one to **everyone** there. The toolkit now names those items and gives you a safe order.
+
+## 3.2.8
+- Updating the Blueprint from the Master no longer sends links students can't open. Links to the Master now lead to the Blueprint's own page, assignment, quiz or file. An item with a link that has no match is left as it was, and you're told which link.
+
+## 3.2.7
+- New Quizzes nobody edited no longer show as waiting for Canvas in a course last refreshed before late September 2026.
+
+## 3.2.6
+- Your assistant tells you when your Canvas token is about to expire, up to a week ahead, and can open the token popup to replace it right then.
+
+## 3.2.5
+- Make a new question bank for Classic Quizzes from the course folder, and have a quiz draw from it. Ask your assistant for "a question bank with these questions, and a quiz that picks two of them for each student".
+
+## 3.2.4
+- Updating the Blueprint, copying a course, or changing class dates no longer assigns hidden work to everyone. An assignment or quiz assigned only to certain students, or to no one, stays that way. The same goes for a quiz in your Master that was hidden on its assignment only.
+
+## 3.2.3
+- Give each student a random version of a question: a Classic Quiz's question groups can now be made, changed and removed from the course folder, and a question already in the quiz can move into one. Ask your assistant for "two versions of this question, each student gets one".
+- Getting a changed question to students no longer risks assigning a hidden quiz to everyone, when it was hidden on its assignment only.
+
+## 3.2.2
+- An item can be moved to another place in its module in one change, and a new quiz, assignment, page or discussion can go where you want it in the module instead of last. The preview names the items it will sit between.
+
 ## 3.2.1
 - Setting up a new course is one line and one window. Open an empty folder and give your AI assistant `setup`, the toolkit's web address and your course's number (README, Step 3). A small window asks for your Canvas token, and setup carries on by itself.
 

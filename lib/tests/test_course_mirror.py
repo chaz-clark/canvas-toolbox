@@ -12,6 +12,7 @@ if str(_TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(_TOOLS_DIR))
 
 import pytest
+import requests
 
 import course_mirror as cm
 
@@ -246,7 +247,7 @@ def test_push_mapped_assignment_puts_body_dates_and_points(course, monkeypatch, 
                      "due_at": "2026-01-02T00:00:00Z", "lock_at": None, "unlock_at": None})
     _write_index({fp: {"title": "HW", "type": "Assignment"}})
     _write_mirror({fp: {"target_canvas_id": 42}})
-    fake = FakeRequests()
+    fake = FakeRequests(gets={"/assignments/42": {"id": 42, "only_visible_to_overrides": False}})
 
     _push(monkeypatch, fake)
 
@@ -292,7 +293,7 @@ def test_push_quiz_sends_only_description_and_dates(course, monkeypatch):
     _write_item(fp, {"description": "d", "due_at": "D", "points_possible": 99})
     _write_index({fp: {"title": "Q", "type": "Quiz"}})
     _write_mirror({fp: {"target_canvas_id": 3}})
-    fake = FakeRequests()
+    fake = FakeRequests(gets={"/quizzes/3": {"id": 3, "assignment_id": None}})
 
     _push(monkeypatch, fake)
 
@@ -301,13 +302,34 @@ def test_push_quiz_sends_only_description_and_dates(course, monkeypatch):
                                        "lock_at": None, "unlock_at": None}}
 
 
+@pytest.mark.parametrize("kind, key, gets", [
+    ("Assignment", "assignments", {"/assignments/3": {"only_visible_to_overrides": True}}),
+    ("Quiz", "quizzes", {"/quizzes/3": {"assignment_id": 9, "only_visible_to_overrides": False},
+                         "/assignments/9": {"only_visible_to_overrides": True}})])
+def test_hidden_work_stays_hidden_and_isnt_sent_when_unreadable(course, monkeypatch, capsys, kind, key, gets):
+    fp = "course/w1/x.json"
+    _write_item(fp, {"description": "d", "due_at": "D"})
+    _write_index({fp: {"title": "X", "type": kind}})
+    _write_mirror({fp: {"target_canvas_id": 3}})
+    fake = FakeRequests(gets=gets)
+    _push(monkeypatch, fake)
+    (put,) = [c for c in fake.writes() if f"/{key}/" in c[1]]
+    assert next(iter(put[2]["json"].values()))["only_visible_to_overrides"] is True
+    capsys.readouterr()
+    fake = FakeRequests()  # every read answers 404
+    _push(monkeypatch, fake)
+    assert not [c for c in fake.writes() if f"/{key}/" in c[1]]
+    out = capsys.readouterr().out
+    assert "Nothing was sent to it" in out and "1 failed" in out
+
+
 def test_push_failed_put_is_counted_failed(course, monkeypatch, capsys):
     fp = "course/w1/hw.json"
     _write_item(fp, {"description": "x"})
     _write_index({fp: {"title": "HW", "type": "Assignment"}})
     _write_mirror({fp: {"target_canvas_id": 42}})
 
-    _push(monkeypatch, FakeRequests(put_status=500))
+    _push(monkeypatch, FakeRequests(gets={"/assignments/42": {"id": 42, "only_visible_to_overrides": False}}, put_status=500))
 
     assert "0 updated, 0 skipped, 1 failed" in capsys.readouterr().out
 
@@ -434,10 +456,36 @@ def test_push_module_structure_publish_state_items_and_sprint_prereqs(course, mo
     form = [(c[1].removeprefix(f"{BASE}/api/v1/courses/{TARGET}"), c[2]["data"])
             for c in fake.writes() if "data" in c[2]]
     assert form == [
-        ("/modules/10", {"module[workflow_state]": "unpublished"}),
+        ("/modules/10", {"module[published]": "false", "module[skip_content_tags]": "true"}),
         ("/modules/10/items/100", {"module_item[published]": "true", "module_item[position]": 2}),
-        ("/modules/20", {"module[workflow_state]": "active"}),
+        ("/modules/20", {"module[published]": "true", "module[skip_content_tags]": "true"}),
         ("/modules/20", {"module[prerequisite_module_ids][]": 10}),
     ]
     # form-encoded writes must not claim a JSON content type
     assert all("Content-Type" not in c[2]["headers"] for c in fake.writes() if "data" in c[2])
+
+
+@pytest.mark.parametrize("after, said, failed", [
+    ({"published": False}, "unpublished → Done", 0),
+    ({"published": True}, "Not done: Canvas answered OK, but didn't change it", 1),
+    (None, "Unsure: it couldn't be read back", 1),
+    (requests.ConnectionError("down"), "Unsure: it couldn't be read back", 1),
+])
+def test_a_modules_published_state_is_read_back(course, monkeypatch, capsys, after, said, failed):
+    """#1128: Canvas ignored the setting this used to send, and it said OK."""
+    _write_item("course/a/_module.json", {"title": "Week 1", "published": False, "items": []})
+    _write_index({"x": {"type": "NewQuiz"}})
+    _write_mirror({"x": {}})
+    fake = FakeRequests(gets={"/modules": [{"id": 10, "name": "Week 1", "published": True, "items": []}],
+                              "/modules/10": after if isinstance(after, dict) else Resp(500, None)})
+    if isinstance(after, Exception):
+        get = fake.get
+
+        def drops(url, **kw):
+            if url.endswith("/modules/10"):
+                raise after
+            return get(url, **kw)
+        fake.get = drops
+    _push(monkeypatch, fake)
+    out = capsys.readouterr().out
+    assert said in out and f"{failed} failed" in out

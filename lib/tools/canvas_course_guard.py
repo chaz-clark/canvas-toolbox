@@ -268,7 +268,7 @@ def _grading_advisory(verdict: str, reasons: list[str], name: str,
 def enforce(
     base_url: str, headers: dict, course_id: str,
     mode: str, allow_override: bool = False, label: str = "course",
-    per_student: bool = False, grading: bool = False,
+    per_student: bool = False, grading: bool = False, hide_only: bool = False,
 ) -> None:
     """Run the guard. On unsafe + mode='write' + not allow_override -> exit 2.
     On unsafe + mode='read' -> advisory warning, continue.
@@ -287,7 +287,11 @@ def enforce(
     instructor's decision) a Blueprint-child Course Section, gets an advisory naming
     it and its student count, not a refusal: grades and comments stay in that course.
     The folder, reference and session-scope checks still refuse, and so does a check
-    that can't reach Canvas, which --allow-enrolled alone overrides."""
+    that can't reach Canvas, which --allow-enrolled alone overrides.
+
+    hide_only=True is for `blueprint_section_hide.py` alone (#1128): it assigns the Blueprint's
+    hidden work to no one in a Course Section. The Blueprint's updates keep that setting (L70),
+    so a Course Section, with students or not, gets an advisory. The other checks still refuse."""
     if mode not in ("read", "write"):
         raise ValueError(f"mode must be 'read' or 'write', got {mode!r}")
 
@@ -315,6 +319,11 @@ def enforce(
         print(f"ℹ️  canvas_course_guard: {label} {course_id} ('{name}') — "
               f"{'; '.join(reasons)}. An intervention for one student (or one group) is written to the "
               f"course they are enrolled in; proceeding.", file=sys.stderr)
+        return
+
+    if hide_only and verdict in (BLUEPRINT_CHILD, ENROLLED_AND_BLUEPRINT_CHILD):
+        print(f"ℹ️  canvas_course_guard: {label} {course_id} ('{name}') — {'; '.join(reasons)}. Assigning the "
+              "Blueprint's hidden work to no one is kept through its updates; proceeding.", file=sys.stderr)
         return
 
     if verdict == ERROR:
@@ -375,5 +384,6 @@ def enforce(
           f"('{name}').", file=sys.stderr)
     print(f"    Reason: {reason_str}.", file=sys.stderr)
     print(f"    {advice}", file=sys.stderr)
-    print("    To override knowingly: re-run with --allow-enrolled.", file=sys.stderr)
+    if not hide_only:  # its one tool has no such flag
+        print("    To override knowingly: re-run with --allow-enrolled.", file=sys.stderr)
     sys.exit(2)

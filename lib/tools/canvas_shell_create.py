@@ -97,6 +97,11 @@ Usage:
       --title "Project 3 Compiled Report" --module-id 456789 --module-id 456791 \\
       --apply
 
+  # put it in a certain place in the module, not last (one module at a time, #1114);
+  # --draft with --module-id takes --position too
+  uv run python lib/tools/canvas_shell_create.py --place assignment \\
+      --title "Project 3 Compiled Report" --module-id 456789 --position 4 --apply
+
   # publish an existing item once the instructor has checked it (students see it)
   uv run python lib/tools/canvas_shell_create.py --publish assignment \\
       --title "Project 3 Compiled Report" --apply
@@ -144,6 +149,7 @@ import _canvas_retry as _cr  # retry a busy Canvas or a dropped connection
 import _folders
 import canvas_course_guard as guard
 from _sync_state import _file_hash
+from module_item_move import canvas_position, place_words
 from __toolbox_version__ import __version__
 
 try:
@@ -162,6 +168,8 @@ _TIMEOUT = 20
 _REASONS = {  # --json: what each code means, in plain words
     "already_exists": "Canvas already has an item with that title. It was left as it is, and wasn't compared with this one.",
     "already_in_module": "The item is already in this module.",
+    "position_unusable": "The module doesn't have that position. The messages say how many items it has.",
+    "place_unconfirmed": "The item was added to the module, but Canvas doesn't show it at the position asked for.",
     "module_unreadable": "Canvas didn't give this module's items, so nothing was added to it.",
     # notices: about the whole run
     "not_in_a_module": "The item isn't put in a module, so refreshing the course folder won't bring it in until it is.",
@@ -499,7 +507,7 @@ _KIND_BUILDER = {
 
 # Modules are left out on purpose: publishing a module through the API also
 # publishes every item in it (Canvas's module update calls publish_items! unless
-# told to skip), and its state needs module[workflow_state] (L2).
+# told to skip, L2).
 _PUBLISH_KINDS = {"quiz", "assignment", "page", "discussion"}
 # The form field Canvas reads `published` from on each kind's update (PUT).
 _PUBLISH_FIELD = {"assignment": "assignment[published]", "quiz": "quiz[published]",
@@ -684,42 +692,72 @@ def _look(course_id: str, draft: dict, quizzes: list[dict], module_ids: list[str
             "problem": None if same else "title_taken"}
 
 
-def item_in_module(course_id: str, module_id: str, kind: str, content_id) -> bool:
-    """True if an item of this type/content already sits in this module — the
-    module-item equivalent of find_existing()'s idempotency-by-title, so placing
-    the same item into the same module twice is a no-op, not a duplicate row.
-
-    Raises ReadFailed when Canvas doesn't give the module's items (#839). A caller
+def _module_items(course_id: str, module_id: str) -> list[dict]:
+    """Raises ReadFailed when Canvas doesn't give the module's items (#839). A caller
     that may run after a change must catch it: main() reads an uncaught ReadFailed
     as a title lookup's, "stopped before changing anything"."""
+    return [i for i in _get_all(f"/courses/{course_id}/modules/{module_id}/items") if isinstance(i, dict)]
+
+
+def _place_of(items: list[dict], kind: str, content_id) -> int:
+    """This item's place among a module's items, counting from 1; 0 when it isn't there."""
     item_type = {"quiz": "Quiz", "assignment": "Assignment",
                  "page": "Page", "discussion": "Discussion"}[kind]
     field = "page_url" if kind == "page" else "content_id"
-    for it in _get_all(f"/courses/{course_id}/modules/{module_id}/items"):
-        if isinstance(it, dict) and it.get("type") == item_type and it.get(field) == content_id:
-            return True
-    return False
+    return next((n for n, it in enumerate(items, 1)
+                 if it.get("type") == item_type and it.get(field) == content_id), 0)
+
+
+def item_in_module(course_id: str, module_id: str, kind: str, content_id) -> bool:
+    """True if an item of this type/content already sits in this module — the
+    module-item equivalent of find_existing()'s idempotency-by-title, so placing
+    the same item into the same module twice is a no-op, not a duplicate row."""
+    return bool(_place_of(_module_items(course_id, module_id), kind, content_id))
+
+
+def position_problem(items: list[dict], position: int | None) -> str:
+    """Why a new item can't go at `position` among a module's items, or "". #1114"""
+    if position is None or position <= len(items) + 1:
+        return ""
+    return (f"the module has {len(items)} item(s), so a new one can go at position 1 to "
+            f"{len(items) + 1}, not {position}")
 
 
 def add_to_module(course_id: str, module_id: str, kind: str, content_id,
-                  title: str) -> tuple[str, str]:
+                  title: str, position: int | None = None) -> tuple[str, str]:
     """Returns (status, error). status is 'added', 'already_in_module', 'not_tried'
-    (the module's items couldn't be read, #839), or 'error'."""
+    (the module's items couldn't be read, #839), 'no_position' (the module is shorter), 'misplaced'
+    (added, but not shown at `position`), or 'error'."""
     try:
-        there = item_in_module(course_id, module_id, kind, content_id)
+        items = _module_items(course_id, module_id) if position else []
+        there = (_place_of(items, kind, content_id) if position
+                 else item_in_module(course_id, module_id, kind, content_id))
     except ReadFailed as e:  # #839: can't tell, so don't add a possible duplicate
         return "not_tried", f"{e}, so whether it's already there couldn't be checked"
     if there:
         return "already_in_module", ""
-    created, err = _post(f"/courses/{course_id}/modules/{module_id}/items",
-                         build_module_item_payload(kind, content_id, title))
+    problem = position_problem(items, position)
+    if problem:
+        return "no_position", problem
+    payload = build_module_item_payload(kind, content_id, title)
+    if position:
+        payload["module_item"]["position"] = canvas_position(items, position)
+    created, err = _post(f"/courses/{course_id}/modules/{module_id}/items", payload)
     if not created:
         return "error", err
+    if position:
+        try:
+            place = _place_of(_module_items(course_id, module_id), kind, content_id)
+        except ReadFailed as e:
+            return "misplaced", f"its place couldn't be checked: {e}"
+        if place != position:
+            return "misplaced", (f"Canvas shows it at position {place}, not {position}" if place
+                                 else "Canvas doesn't show it in the module yet")
     return "added", ""
 
 
 def place_in_modules(course_id: str, kind: str, content_id, title: str,
-                     module_ids: list[str]) -> bool:
+                     module_ids: list[str], position: int | None = None) -> bool:
     """Places (idempotently) into every module in module_ids — attempts all of
     them even if one fails (#355: a course-wide-per-module network hiccup
     shouldn't block placement into the OTHER modules), and prints a per-module
@@ -729,16 +767,23 @@ def place_in_modules(course_id: str, kind: str, content_id, title: str,
     for module_id in module_ids:
         change, before = _in_module(module_id), dict(_cr.WRITES)
         _out.sending(change)
-        status, err = add_to_module(course_id, module_id, kind, content_id, title)
+        status, err = add_to_module(course_id, module_id, kind, content_id, title, position)
         _out.ended(change, *((_out.DONE, None) if status == "added" else
                              (_out.DONE, "already_in_module") if status == "already_in_module" else
+                             (_out.UNSURE, "place_unconfirmed") if status == "misplaced" else
+                             (_out.NOT_DONE, "position_unusable") if status == "no_position" else
                              (_out.NOT_DONE, "module_unreadable") if status == "not_tried" else
                              _out.by_writes(before, "partly_landed")))
         if status == "added":
-            print(f"  ✓ added to module {module_id}")
+            print(f"  ✓ added to module {module_id}" + (f" at position {position}" if position else ""))
+        elif status == "misplaced":
+            print(f"  ⚠ added to module {module_id}, but {err}. Move it with module_item_move.py "
+                  "(the same module as from and to, with --position).")
+            all_ok = False
         elif status == "already_in_module":
-            print(f"  ✓ already in module {module_id} — nothing to do")
-        elif status == "not_tried":  # #839: nothing sent to this module
+            print(f"  ✓ already in module {module_id} — nothing to do"
+                  + (" (module_item_move.py moves it)" if position else ""))
+        elif status in ("not_tried", "no_position"):  # #839: nothing sent to this module
             print(f"  – Not tried for module {module_id}: {err}")
             all_ok = False
         else:
@@ -782,6 +827,10 @@ def main() -> int:
                          "and omitted, the created item is left unfiled (real in "
                          "Canvas, but invisible to canvas_sync's own tracking "
                          "until placed in a module).")
+    ap.add_argument("--position", type=int, default=None,
+                    help="Where in the module the item goes, counting from 1 (#1114). With "
+                         "exactly one --module-id. Omitted, Canvas puts it last. An item "
+                         "already in the module isn't moved: module_item_move.py does that.")
     ap.add_argument("--target", default="CANVAS_COURSE_ID",
                     help="Env var holding the course id (default CANVAS_COURSE_ID)")
     ap.add_argument("--course-id", default=None, help="Literal course id; overrides --target")
@@ -819,16 +868,21 @@ def main() -> int:
         print("ERROR: one of --draft, --place or --publish is required.")
         return 2
 
+    if args.position is not None and (args.position < 1 or args.publish or len(set(args.module_id)) != 1):
+        _out.refuse("options_unclear")
+        print("ERROR: --position is a place counting from 1, used with exactly one --module-id.")
+        return 2
+
     try:
         if args.publish:
             return _run_publish(course_id=course_id, kind=args.publish, title=args.title,
                                 apply=args.apply, allow_enrolled=args.allow_enrolled)
         if args.place:
             return _run_place(course_id=course_id, kind=args.place, title=args.title,
-                              module_ids=args.module_id, apply=args.apply,
+                              module_ids=args.module_id, position=args.position, apply=args.apply,
                               allow_enrolled=args.allow_enrolled)
         return _run_create(course_id=course_id, draft_path=args.draft,
-                           module_ids=args.module_id, apply=args.apply,
+                           module_ids=args.module_id, position=args.position, apply=args.apply,
                            allow_enrolled=args.allow_enrolled)
     except ReadFailed as e:
         _out.refuse("canvas_unreachable")
@@ -839,7 +893,7 @@ def main() -> int:
 
 
 def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list[str],
-               apply: bool, allow_enrolled: bool) -> int:
+               apply: bool, allow_enrolled: bool, position: int | None = None) -> int:
     if not title or not title.strip():
         _out.refuse("options_unclear")
         print("ERROR: --place requires --title (the exact title of the existing item).")
@@ -879,12 +933,12 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
     print(f"\n  found existing {kind} ({id_field} {ident})")
 
     if not apply:
-        return _preview_placement(course_id, kind, ident, module_ids)
+        return _preview_placement(course_id, kind, ident, module_ids, position)
 
-    _placing(module_ids)
+    _placing(module_ids, position)
     _out.notice("refresh_afterwards")
     _out.applying()
-    ok = place_in_modules(course_id, kind, ident, title, module_ids)
+    ok = place_in_modules(course_id, kind, ident, title, module_ids, position)
     if not ok:
         return 1
     print(f"\nNext: run `uv run python lib/tools/canvas_refresh.py` to track this "
@@ -892,12 +946,17 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
     return 0
 
 
-def _placing(module_ids: list[str]) -> None:
+def _expected(position: int | None) -> str | None:
+    return f"position {position}" if position else None
+
+
+def _placing(module_ids: list[str], position: int | None = None) -> None:
     for module_id in module_ids:
-        _out.change(_in_module(module_id), "add to module")
+        _out.change(_in_module(module_id), "add to module", expected=_expected(position))
 
 
-def _preview_placement(course_id: str, kind: str, content_id, module_ids: list[str]) -> int:
+def _preview_placement(course_id: str, kind: str, content_id, module_ids: list[str],
+                       position: int | None = None) -> int:
     """The preview of --place: for each module, whether --apply would add the item or
     it's already there, by the same check --apply uses (#838). Run again after
     --apply, it shows what landed. 0 when every module was checked; 3 when one couldn't
@@ -907,17 +966,27 @@ def _preview_placement(course_id: str, kind: str, content_id, module_ids: list[s
     to_add, unchecked = 0, []
     for module_id in module_ids:
         try:
-            there = item_in_module(course_id, module_id, kind, content_id)
+            items = _module_items(course_id, module_id) if position else []
+            there = (_place_of(items, kind, content_id) if position
+                     else item_in_module(course_id, module_id, kind, content_id))
         except ReadFailed as e:  # a preview: nothing has changed, so report and go on
             print(f"  ? couldn't check module {module_id}: {e}")
             unchecked.append(module_id)
             _out.change(_in_module(module_id), "add to module", reason="module_unreadable")
             continue
-        _out.change(_in_module(module_id), "add to module", reason="already_in_module" if there else None)
+        problem = "" if there else position_problem(items, position)
+        _out.change(_in_module(module_id), "add to module", expected=_expected(position),
+                    reason="already_in_module" if there else "position_unusable" if problem else None)
         if there:
-            print(f"  already in module {module_id}")
+            print(f"  already in module {module_id}"
+                  + (f", at position {there}. This doesn't move it; module_item_move.py does"
+                     if position and position != there else ""))
+        elif problem:
+            print(f"  can't add to module {module_id}: {problem}. Nothing was changed.")
+            return 2
         else:
-            print(f"  will add to module {module_id}")
+            print(f"  will add to module {module_id}"
+                  + (f" at position {position}, {place_words(items, position)}" if position else ""))
             to_add += 1
     print(f"\n--apply would make {to_add} placement(s)"
           + (f"; {len(unchecked)} module(s) couldn't be checked, so this preview isn't "
@@ -1268,7 +1337,7 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
 
 
 def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
-                apply: bool, allow_enrolled: bool) -> int:
+                apply: bool, allow_enrolled: bool, position: int | None = None) -> int:
     try:
         draft = load_draft(draft_path)
     except ValueError as e:
@@ -1337,15 +1406,15 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
               f"for that once it's tracked locally.")
         if module_ids and module_eligible:
             if not apply:
-                return _preview_placement(course_id, kind, ident, module_ids)  # #970
-            _placing(module_ids)
+                return _preview_placement(course_id, kind, ident, module_ids, position)  # #970
+            _placing(module_ids, position)
             _out.notice("refresh_afterwards")
             _out.applying()
             _out.ended("create", _out.NOT_DONE, "already_exists")
             # #355: hitting "already exists" used to short-circuit before ever
             # reaching module placement, so --module-id silently did nothing on
             # a second run. Place it (idempotently) instead of just returning.
-            ok = place_in_modules(course_id, kind, ident, draft["title"], module_ids)
+            ok = place_in_modules(course_id, kind, ident, draft["title"], module_ids, position)
             if ok:
                 _result.say(_result.DONE)
             else:
@@ -1356,7 +1425,15 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
         _out.ended("create", _out.NOT_DONE, "already_exists")
         return 0
 
-    _placing(module_ids)
+    if position:  # before creating: a new item is never left without its place
+        items = _module_items(course_id, module_ids[0])
+        problem = position_problem(items, position)
+        if problem:
+            _out.refuse("position_unusable")
+            print(f"\nStopped: {problem}. Nothing was created or placed.")
+            return 2
+        print(f"  position:        {position}, {place_words(items, position)}")
+    _placing(module_ids, position)
     if not apply:
         _out.preview_ready()
         print("\nRe-run with --apply to create it.")
@@ -1378,11 +1455,11 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
 
     place_ok = True
     if module_ids:
-        place_ok = place_in_modules(course_id, kind, ident, draft["title"], module_ids)
+        place_ok = place_in_modules(course_id, kind, ident, draft["title"], module_ids, position)
         if not place_ok:
-            print(f"\n  The {kind} exists ({id_field} {ident}) but was not placed in "
-                  f"every requested module. Add the missing one(s) manually in "
-                  f"Canvas, or re-run with --place --title {draft['title']!r} "
+            print(f"\n  The {kind} exists ({id_field} {ident}) but wasn't placed as asked "
+                  f"in every module; the lines above say what happened. If it "
+                  f"isn't in one, re-run with --place --title {draft['title']!r} "
                   f"--module-id <id>.")
 
     if module_eligible:

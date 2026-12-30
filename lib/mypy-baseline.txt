@@ -102,7 +102,6 @@ lib/tools/formative_variety_audit.py: [type-var] Value of type variable "Support
 lib/tools/formative_variety_audit.py: [type-var] Value of type variable "SupportsRichComparisonT" of "min" cannot be "datetime | None"
 lib/tools/grade_guardian.py: [arg-type] Argument 3 to "zone2_read" has incompatible type "Zone2Matcher"; expected "Pattern[Any]"
 lib/tools/grade_guardian.py: [assignment] Incompatible types in assignment (expression has type "Match[str] | bool", variable has type "bool")
-lib/tools/grade_guardian.py: [assignment] Incompatible types in assignment (expression has type "Match[str]", variable has type "bool")
 lib/tools/grade_guardian.py: [misc] Cannot infer type of lambda
 lib/tools/grade_guardian.py: [var-annotated] Need type annotation for "invalid" (hint: "invalid: list[<type>] = ...")
 lib/tools/grader_audit_workflow.py: [arg-type] Argument 6 to "repost_grade" has incompatible type "str | None"; expected "str"
@@ -126,7 +125,7 @@ lib/tools/grader_pull_ta_grades.py: [assignment] Incompatible types in assignmen
 lib/tools/grader_quiz_clear_pending.py: [arg-type] Argument 1 to "get" of "dict" has incompatible type "Any | None"; expected "str"
 lib/tools/grader_quiz_mirror.py: [index] Value of type "object" is not indexable
 lib/tools/grader_reconcile.py: [arg-type] Argument "params" to "get" has incompatible type "dict[str, object]"; expected "SupportsItems[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None] | tuple[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None], ...] | Iterable[tuple[str | bytes | int | float, str | bytes | int | float | Iterable[str | bytes | int | float] | None]] | str | bytes | None"
-lib/tools/grader_reconcile.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool, bool], None]")
+lib/tools/grader_reconcile.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str, dict[Any, Any], str, str, bool, str, bool, bool, bool], None]")
 lib/tools/grader_reconcile.py: [assignment] Incompatible types in assignment (expression has type "int | None", variable has type "int")
 lib/tools/grader_reconcile.py: [truthy-function] Function "guard_enforce" could always be true in boolean context
 lib/tools/grader_reidentify.py: [assignment] Incompatible types in assignment (expression has type "None", variable has type "Callable[[str | None, str | None], tuple[str, str]]")
