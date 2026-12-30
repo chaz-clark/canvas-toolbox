@@ -57,3 +57,5 @@
   anything is sent and names the member. Ask the instructor: clear that grade (they get
   the group's), or set the assignment in Canvas to grade students individually (it
   applies to every group), bring the submissions in again from Canvas, and grade each member.
+  To correct one member's grade already in Canvas, `grader_correct.py` can make that switch: read
+  [corrections-and-comments.md](corrections-and-comments.md).

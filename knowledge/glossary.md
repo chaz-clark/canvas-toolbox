@@ -201,6 +201,10 @@ _Avoid_: Hash (in prose), checksum, snapshot
 A change the run never sent: it stopped first, or a check before sending found the item changed in Canvas or couldn't read it.
 _Avoid_: Skipped (for this), pending, held back
 
+**Left out**:
+A student or review-sheet row that a grade update won't send, listed with the reason in its preview, before anything is sent. A member of a group that shares one grade is left out but still gets the grade, from the member it was graded on. Not tried is about a change that was going to be sent.
+_Avoid_: Skipped, dropped, excluded
+
 **Nothing to change**:
 A page waiting to be sent that turns out the same as Canvas's: an earlier build only rebuilt it from course text nobody edited (#856). The update doesn't send it and puts Canvas's page back in the course folder, so it isn't waiting any more.
 _Avoid_: Skipped (for this), no-op
@@ -254,6 +258,10 @@ _Avoid_: Teacher in prose
 **Group set**:
 A set of student groups made for one purpose, such as project teams.
 _Avoid_: Group category, team set
+
+**One grade per group**:
+How a group assignment is graded unless Canvas's "Assign grades to each student individually" is on: a grade sent for any member goes to the whole group, except a member who is excused. The setting covers every group on the assignment. Switching it either way leaves the grades already given as they are.
+_Avoid_: Mirrored grade
 
 **Student View**:
 Canvas's preview of a course as a student sees it.

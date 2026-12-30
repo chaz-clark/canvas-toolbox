@@ -12,6 +12,13 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.24
+
+- **Correct one student's grade on a group assignment.** If the group shares one grade, the AI stops and asks: change the whole group, or just that student? It does either one, and checks everyone's grade afterwards.
+- **See who a grade update leaves out, and why.** The preview now ends with that list. It includes students who submitted and have no grade, but were never in the review.
+- **Ask "what extra quiz time does this student have?"** You get each Classic Quiz. New Quizzes can't be checked this way, and the AI says where to look.
+- **You're told when a student isn't in this course** before you approve extra quiz time or new dates for them.
+
 ## 3.2.23
 
 - **Ask "when does my course close?"** You get the date, time and time zone, and whether it comes from your course or the term.
