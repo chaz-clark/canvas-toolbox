@@ -1,7 +1,7 @@
 # Work assigned to no one, and the Course Sections
 
 **Read this when** the Blueprint has work assigned to no one (a reserve quiz, a retake, a make-up
-exam) and its Course Sections are about to be updated.
+exam) and its Course Sections are about to be updated, or some students need one of those quizzes.
 
 The first time Canvas updates a Course Section from the Blueprint, it assigns that work to
 **everyone** there, though it's still assigned to no one in the Blueprint (L70). Unpublished work
@@ -34,3 +34,24 @@ arrives unpublished. So keep to this order:
 - **A Course Section added later** gets this work assigned to everyone too. Keep that Course Section
   unpublished until step 3 is done there. Don't unpublish the work in the Blueprint again for it:
   that reaches the other Course Sections, where a student may be using it.
+
+## Give a retake to chosen students
+
+After a quiz day, in a Course Section that gets updates from the Blueprint, for Classic Quizzes:
+
+1. Get the students as Canvas user IDs. The instructor looks up who is who on their own screen.
+2. Preview: `blueprint_section_assign.py --section S1 --title "<exact title>" --student-id <id>`
+   (repeatable). For several quizzes, one `--file`: a CSV in the course folder with the columns
+   `title` and `student_id`, a row for each student, and `available_from`, `due` and `until` if
+   their dates aren't the quiz's own.
+3. Show the instructor the whole preview, get their yes, and run the line it prints. It adds the
+   students, reads that back, and only then publishes.
+
+- The next Blueprint update keeps the retake published and with those students, also after the quiz
+  is edited in the Blueprint. **Unless its due or availability dates are locked there:** then an
+  update that brings an edit deletes every Assign-to card on it (L71). The preview says so. Give the
+  instructor the choice: unlock those dates in the Blueprint, or run this again after each update.
+- A quiz that's still assigned to everyone is refused: hide it first (step 3 above).
+- **Take it back** from a student who hasn't started: the same line with `--remove`. The quiz stays
+  published; without a card nobody sees it. Canvas can take up to 5 minutes to give or take away a
+  quiz, so a student could still start it in that time.

@@ -1588,7 +1588,7 @@ _U = ("--update", "--push")
 CANVAS_WRITERS = {
     "apply_sas_accommodations.py": ("--apply",), "blueprint_orphan_pages.py": ("--apply",),
     "blueprint_copy.py": ("--apply",), "blueprint_publish.py": ("--apply",),
-    "blueprint_section_hide.py": ("--apply",),
+    "blueprint_section_hide.py": ("--apply",), "blueprint_section_assign.py": ("--apply",),
     "blueprint_sync.py": _U, "canvas_quiz_questions.py": _U + ("--clear", "--apply"),
     "canvas_change_plan.py": ("--apply",),
     "canvas_shell_create.py": ("--apply",), "cb_snapshot.py": (),
@@ -1752,9 +1752,15 @@ def _content_sentence(name: str, seg: str, c: str) -> tuple[str, str] | None:
         return (f"{word} the items in the preview in the Blueprint course.",
                 "Students in the Course Sections see the change only after the Course Sections are "
                 "updated from the Blueprint.")
+    if name == "blueprint_section_assign.py":
+        if given("--remove"):
+            return ("Take the quizzes in the preview back from the students it lists, in the Course Section.",
+                    "Those students stop seeing them within about 5 minutes.")
+        return ("Give the quizzes in the preview to the students it lists, in the Course Section, and publish them.",
+                "Those students see them within about 5 minutes, and so do any already on the quizzes' Assign-to cards.")
     if name == "blueprint_section_hide.py":
         return ("Assign the items in the preview to no one, in the Course Sections it names.",
-                "Students there stop seeing them right away. Assign-to cards stay as they are.")
+                "Students there stop seeing them within about 5 minutes. Assign-to cards stay as they are.")
     if name == "blueprint_copy.py":
         return ("Copy the items in the preview from the Master course to the Blueprint course. It replaces the "
                 "Blueprint's versions, and deletes the quiz questions the preview names.",

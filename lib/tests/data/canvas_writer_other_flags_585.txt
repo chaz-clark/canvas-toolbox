@@ -36,6 +36,16 @@ blueprint_publish.py --publish
 blueprint_publish.py --title
 blueprint_publish.py --unpublish
 blueprint_publish.py --version
+blueprint_section_assign.py --available-from
+blueprint_section_assign.py --due
+blueprint_section_assign.py --file
+blueprint_section_assign.py --plan
+blueprint_section_assign.py --remove
+blueprint_section_assign.py --section
+blueprint_section_assign.py --student-id
+blueprint_section_assign.py --title
+blueprint_section_assign.py --until
+blueprint_section_assign.py --version
 blueprint_section_hide.py --plan
 blueprint_section_hide.py --section
 blueprint_section_hide.py --title
