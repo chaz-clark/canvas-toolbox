@@ -1030,7 +1030,7 @@ def zone2_read(cmd: str, raw_re: re.Pattern, zone2_re: re.Pattern):
     segs = [(sep, t) for sep, t in _segments(cmd) if not _is_tool_run(t)]
     bound = next((zone2_re.search(t) for _, t in segs
                   if zone2_re.search(t) and _BINDING.search(t)), None)
-    path_upstream = False
+    path_upstream: re.Match | None = None
     for sep, text in segs:
         is_stdin_filter = sep == "|" and _STDIN_FILTER.search(text)
         path_m = zone2_re.search(text)

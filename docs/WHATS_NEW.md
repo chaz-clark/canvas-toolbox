@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.20
+
+- The next time you have shared AI chat links read, the browser that reads them is downloaded again (about 300 MB, once per computer).
+- Plus 1 behind-the-scenes change.
+
 ## 3.2.19
 
 - **Rename a module in the Blueprint to match the Master.** After you rename a module in the Master, ask to "give the Blueprint's module its new title". You see the old and new titles first, and nothing else in the module changes. Until then a Blueprint update skips that module, and now it tells you why.
