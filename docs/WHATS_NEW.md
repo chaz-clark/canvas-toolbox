@@ -14,7 +14,7 @@ counted, not listed. The full record is CHANGELOG.md.
 
 ## 3.2.20
 
-- The next time you have shared AI chat links read, the browser that reads them is downloaded again (about 92 MB, once per computer).
+- The next time you have shared AI chat links read, the browser that reads them is downloaded again (about 300 MB, once per computer).
 - Plus 1 behind-the-scenes change.
 
 ## 3.2.19

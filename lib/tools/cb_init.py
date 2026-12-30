@@ -31,7 +31,7 @@ WHAT IT DOES — 14 idempotent steps
      `--group dev` (pytest, ruff, pre-commit), instructors don't need it (#692)
   5. Rust speed-up (optional; opt-in via --with-rust; 10-100x faster on very
      large courses)
-  6. `uv run playwright install chromium` (~92 MB; used by
+  6. `uv run playwright install chromium` (~300 MB; used by
      grader_follow_share_url for ChatGPT/Gemini share URLs). Maintainer only:
      for an instructor it downloads the first time a task needs it (#692)
   7. `scripts/install_hooks.py` (the checks before every commit to the toolkit).
@@ -88,7 +88,7 @@ USAGE
   uv run python lib/tools/cb_init.py --yes               # non-interactive
   uv run python lib/tools/cb_init.py --check             # dry-run; no writes
   uv run python lib/tools/cb_init.py --mode maintainer   # explicit mode
-  uv run python lib/tools/cb_init.py --skip-playwright   # skip the 92 MB
+  uv run python lib/tools/cb_init.py --skip-playwright   # skip the 300 MB
   uv run python lib/tools/cb_init.py --with-handoffs     # create handoffs/ (dev)
 
 EXIT CODES
@@ -473,7 +473,7 @@ def print_needs_a_yes() -> None:
     print("      1. Run setup again with --check: it lists what it would set up on this")
     print("         computer, and changes nothing.")
     print("      2. Tell the instructor those in plain words (for example: a browser it uses")
-    print("         for shared AI chat links, ~92 MB; this course's settings file).")
+    print("         for shared AI chat links, ~300 MB; this course's settings file).")
     print("      3. On their yes, run setup again with --yes.")
 
 
@@ -856,17 +856,17 @@ def step_6_playwright(*, auto_yes: bool, check_only: bool, skip: bool,
         return True
     if mode == "adopter":
         # #692: downloaded the first time a task needs it (grader_follow_share_url).
-        print("Step 6/14: ⏭ the browser for shared AI chat links (~92 MB) is downloaded "
+        print("Step 6/14: ⏭ the browser for shared AI chat links (~300 MB) is downloaded "
               "the first time a task needs it.")
         return True
     if is_playwright_chromium_installed():
         print("Step 6/14: ✓ Playwright Chromium already installed — skipping.")
         return True
     if check_only:
-        print("Step 6/14: would run `uv run playwright install chromium` (~92 MB).")
+        print("Step 6/14: would run `uv run playwright install chromium` (~300 MB).")
         return True
     if not prompt_y_n(
-        "Step 6/14: Playwright Chromium not detected. Install (~92 MB)? Required by "
+        "Step 6/14: Playwright Chromium not detected. Install (~300 MB)? Required by "
         "grader_follow_share_url for ChatGPT/Gemini share URL parsing.",
         auto_yes=auto_yes,
     ):
@@ -1391,7 +1391,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--skip-playwright", action="store_true",
-        help="Skip the Playwright Chromium download (~92 MB). Use in CI or "
+        help="Skip the Playwright Chromium download (~300 MB). Use in CI or "
              "when share-URL parsing isn't needed.",
     )
     parser.add_argument(
