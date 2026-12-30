@@ -86,3 +86,21 @@ def test_the_preview_lists_it(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "Reserve (was assigned to no one)" in out
     assert "✓ Reserve" not in out and "○ Reserve" in out
+
+
+def test_a_resumed_run_says_when_hidden_work_is_already_published(tmp_path, monkeypatch):
+    """A run from before #1035 made it published; --resume reuses it as it is."""
+    monkeypatch.setattr(stn, "RESULTS", {})
+    files = _files(tmp_path, Reserve={"published": True, "assign_to": _cards(True)},
+                   Essay={"published": True, "assign_to": _cards(False)})
+    monkeypatch.setattr(stn, "_post", lambda *a, **k: {
+        "success": True, "data": {"id": 3, "published": True, "_reused": True}})
+    made = stn.create_assignments_in_modules("https://x", "9", files, {}, {}, "tok")
+    lines = "\n".join(stn.hidden_work_lines(files, made))
+    assert "Check now (1)" in lines and "Reserve" in lines
+    assert "unpublished in the new course" not in lines and "Essay" not in lines
+
+
+def test_the_closing_report_leaves_out_what_wasnt_created(tmp_path):
+    files = _files(tmp_path, Reserve={"published": True, "assign_to": _cards(True)})
+    assert stn.hidden_work_lines(files, {}) == []

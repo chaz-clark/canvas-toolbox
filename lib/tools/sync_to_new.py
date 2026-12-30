@@ -712,6 +712,7 @@ def create_assignments_in_modules(
             continue
 
         assignment_mapping[assignment_path] = new_assignment["id"]
+        _note_live(assignment_path, assignment_data, new_assignment)
         print(f"  ✓ {_done(new_assignment)} assignment: {assignment_meta['title']}")
 
         # Link to module
@@ -744,25 +745,39 @@ def _saved(path: str) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8")) if Path(path).is_file() else {}
 
 
-def hidden_work_lines(files: dict) -> list[str]:
+def _note_live(path: str, item: dict, in_canvas: dict) -> None:
+    """--resume reuses what's already there as it is: remember work that isn't assigned to
+    everyone in the course folder, but is published in the new course (#1035)."""
+    if in_canvas.get("_reused") and in_canvas.get("published") and _assign_to_cards.hidden(item):
+        RESULTS.setdefault("live", []).append(path)
+
+
+def hidden_work_lines(files: dict, made=None) -> list[str]:
     """What to tell the instructor about work that isn't assigned to everyone in the
-    course folder: the new course gets it unpublished, without its Assign-to cards (#1035)."""
-    hidden, unknown = [], []
+    course folder: the new course gets it unpublished, without its Assign-to cards (#1035).
+    `made`: the files whose items are in the new course now; None for the preview (all)."""
+    hidden: list[str] = []
+    live: list[str] = []
+    unknown: list[str] = []
     for path, meta in files.items():
-        if meta.get("type") not in ("Assignment", "NewQuiz"):
+        if meta.get("type") not in ("Assignment", "NewQuiz") or (made is not None and path not in made):
             continue
         data = _saved(path)
         title, limited = meta.get("title", path), _assign_to_cards.hidden(data)
         if limited:
             who = ", ".join(c["who"] for c in data["assign_to"].get("other_cards") or []
                             if c.get("kind") not in ("unassigned", "empty"))
-            hidden.append(f"  - {title} (was assigned to {who or 'no one'})")
+            (live if path in RESULTS.get("live", []) else hidden).append(
+                f"  - {title} (was assigned to {who or 'no one'})")
         elif limited is None and meta["type"] == "Assignment" and data.get("published"):
             unknown.append(f"  - {title}")
     lines = []
+    if live:
+        lines += [f"Check now ({len(live)}): already in the new course and published. If its Assign to "
+                  "there is Everyone, every student can see it:", *live]
     if hidden:
-        lines += [f"Hidden work ({len(hidden)}): unpublished in the new course, and not yet limited to "
-                  "anyone. Set each one's Assign to in Canvas before you publish it, or every "
+        lines += [f"Not assigned to everyone ({len(hidden)}): unpublished in the new course, without "
+                  "its Assign to. Set each one's Assign to in Canvas before you publish it, or every "
                   "student gets it:", *hidden]
     if unknown:
         lines += [f"The course folder doesn't say who {len(unknown)} published "
@@ -823,6 +838,7 @@ def create_newquizzes_in_modules(
             continue
         new_id = result["data"]["id"]
         mapping[path] = new_id
+        _note_live(path, _saved(path), result["data"])
         reused = bool(result.get("reused"))
         if reused:
             # Already in the course, e.g. from a run that stopped partway: its questions can't be
@@ -1433,7 +1449,7 @@ def main() -> int:
               f"them in Canvas before running it again:")
         for x in RESULTS["unsure"][:10]:
             print(f"    - {x}")
-    if hidden_lines := hidden_work_lines(files):
+    if hidden_lines := hidden_work_lines(files, {**assignment_mapping, **newquiz_mapping}):
         print("\n  " + "\n  ".join(hidden_lines))
     print(f"\nView in Canvas: {base_url}/courses/{course_id}")
 
