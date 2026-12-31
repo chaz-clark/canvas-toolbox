@@ -5,12 +5,14 @@ One place for every setting an instructor can turn on or off:
 
   automatic-mode     a change they said yes to in chat reaches Canvas without a click
   automatic-updates  small toolkit updates install at the start of a session (#986)
+  checks-without-asking  tools that only read, or only change files in the course folder,
+                     run without asking (they never change Canvas)
   update-reminders   the question whether to update Canvas with waiting changes
   update-pings       an anonymous note to the toolkit's maintainer after an update
                      (one answer for every course folder on this computer)
 
-Turning on automatic mode or automatic updates loosens a safeguard, so it waits on a
-permission prompt only the instructor can click. Turning anything off never does. The AI
+Turning on one of the first three loosens a safeguard, so it waits on a permission prompt
+only the instructor can click. Turning anything off never does. The AI
 asks the instructor first, then runs this with their answer. Never answer for them.
 
 This isn't about the course's own settings in Canvas (dates, late policy).
@@ -35,7 +37,7 @@ import _update_ping as pings  # noqa: E402
 import automatic_mode  # noqa: E402
 import update_reminder  # noqa: E402
 
-NAMES = ("automatic-mode", "automatic-updates", "update-reminders", "update-pings")
+NAMES = ("automatic-mode", "automatic-updates", "checks-without-asking", "update-reminders", "update-pings")
 
 
 def _since(on: bool, since: str | None) -> str:
@@ -49,6 +51,7 @@ def status(root: Path) -> list[str]:
     ping = pings.load_choice() or {}
     reminders = update_reminder._state()
     from allow_learning import load_state
+    checks = load_state(root).get("all") == "yes"
     lines = [
         f"Automatic mode: {_since(mode, automatic_mode.since(root))}. "
         + ("A change you say yes to in chat reaches Canvas without a click, one per message."
@@ -64,9 +67,9 @@ def status(root: Path) -> list[str]:
         f"{_since(ping.get('answer') == 'yes', ping.get('since'))}. "
         + ("Each update sends the maintainer an anonymous note." if ping.get("answer") == "yes"
            else "Nothing is sent."),
-        "Checks that never change Canvas: "
-        + ("run without asking you." if load_state(root).get("all") == "yes" else
-           "ask you, unless you allowed one. (allow_learning.py changes this.)"),
+        f"Checks without asking: {_since(checks, None)}. Checks and refreshes, which never "
+        "change Canvas, " + ("run without asking you." if checks else
+                             "ask you, unless you allowed one of them."),
     ]
     if os.environ.get("CB_UPDATE_PINGS_OFF"):
         lines.append("Update pings are held off on this computer (CB_UPDATE_PINGS_OFF is set).")
@@ -97,6 +100,9 @@ def change(root: Path, name: str, on: bool) -> int:
         return automatic_mode.main(["--on" if on else "--off"])
     if name == "automatic-updates":
         return _set_updates(root, on)
+    if name == "checks-without-asking":
+        import allow_learning
+        return allow_learning.main(["--remember-all" if on else "--forget-all"])
     if name == "update-reminders":
         return update_reminder.main(["--on" if on else "--off"])
     import cb_update_pings

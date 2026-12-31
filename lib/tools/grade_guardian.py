@@ -2088,9 +2088,14 @@ _AUTOMATIC_ON = re.compile(r"automatic_mode(?:\.py)?\b.*--on\b"
 _UPDATES_ON = re.compile(r"toolkit_settings(?:\.py)?\b.*--set\s+automatic-updates\s+on\b")
 
 
+_CHECKS_ON = re.compile(r"toolkit_settings(?:\.py)?\b.*--set\s+checks-without-asking\s+on\b")
+
+
 def automatic_on_ask(cmd: str) -> str | None:
     """#783: turning automatic mode on is the instructor's click, with what it means.
     So is turning on automatic updates (#986): an update replaces the safety checks too."""
+    if _CHECKS_ON.search(cmd.replace("\\", "/")):
+        return remember_ask("python lib/tools/allow_learning.py --remember-all")
     if _UPDATES_ON.search(cmd.replace("\\", "/")):
         return ("Turn on automatic toolkit updates for this course. Small updates then install "
                 "at the start of a session without asking, and you hear what's new. An update "
@@ -2225,12 +2230,15 @@ def _human_turn(transcript_path: str | None) -> tuple[list, bool] | None:
     return (calls, noticed) if marked else None
 
 
-def automatic_update_allow(tool_name: str, tool_input: dict, root: Path | None) -> str | None:
-    """#986: the reason to let the automatic update run without a click, or None. Only its
-    own exact run, only while the instructor has it on for this course."""
+def settings_allow(tool_name: str, tool_input: dict, root: Path | None) -> str | None:
+    """The reason to let the settings tool run without a click, or None: showing the settings,
+    turning one off (#990), and the automatic update while the instructor has it on (#986)."""
     cmd = (tool_input or {}).get("command", "") or ""
-    if (tool_name != "Bash" or _single_tool_run(cmd) != "toolkit_settings.py"
-            or not re.search(r"toolkit_settings\.py\s+--update\s*$", cmd)):
+    if tool_name != "Bash" or _single_tool_run(cmd) != "toolkit_settings.py":
+        return None
+    if re.search(r"toolkit_settings\.py\s+(?:--status|--set\s+[a-z-]+\s+off)\s*$", cmd):
+        return "Showing the toolkit's settings, or turning one off, never needs a click."
+    if not re.search(r"toolkit_settings\.py\s+--update\s*$", cmd):
         return None
     from _automatic_updates import is_on
     return ("Automatic updates are on for this course. Say \"stop updating automatically\" to "
@@ -2557,7 +2565,7 @@ def main() -> int:
             _emit_ask(ask)
         return 0
     try:
-        allow = automatic_update_allow(tool_name, tool_input, _course_root())
+        allow = settings_allow(tool_name, tool_input, _course_root())
     except Exception:  # noqa: BLE001 — a bug here leaves the usual prompt (#986)
         allow = None
     if allow:

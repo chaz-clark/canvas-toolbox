@@ -7,10 +7,11 @@ because an update also replaces the safety checks.
 
 Small means the same major and minor version (3.2.28 to 3.2.29) and no new tool that
 changes Canvas or something outside it. Anything else still asks. The update never starts
-because a tool ran: only `toolkit_settings.py --update` starts it, which the session-start
-check (update_reminder.py --session-start) names while it's on.
+because a tool ran: only `toolkit_settings.py --update` starts it, and only just after the
+session-start check (update_reminder.py --session-start) named it.
 
-An update that can't be done changes nothing: the toolkit goes back to the version it had.
+An update that can't be done changes nothing: every file goes back to what it was, from a
+copy taken first, so a broken new version can't get in the way of the next one.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ CLONE_DIR = ".canvas-toolbox"
 UPDATE_CHECK_OFF = "CB_UPDATE_CHECK_OFF"  # the same switch as _env_loader's daily check
 _CHECK_HOURS = 20
 _UPDATE_SECONDS = 600
+_OFFER_SECONDS = 900  # how long after the session-start check the update may still start
 
 
 class Stopped(Exception):
@@ -172,27 +174,74 @@ def _apply(root: Path, clone: Path) -> subprocess.CompletedProcess:
                           errors="replace", timeout=_UPDATE_SECONDS)
 
 
+# What an update can write outside the toolkit's own files: these folders, and the files
+# right in the course folder. Kept in memory, never copied: one of them is .env.
+_WRITES_IN = (".claude", ".agents", ".codex", ".git/hooks")
+_KEPT_COPY = "AGENTS.*.md"  # made when someone's own words were in the toolkit's rules
+
+
+def _snapshot(root: Path, clone: Path, commits: tuple[str, str]) -> dict[Path, tuple]:
+    """Every file the update could change, as it is now."""
+    paths = {p for p in root.iterdir() if p.is_symlink() or p.is_file()}
+    for name in _WRITES_IN:
+        paths |= {p for p in Path(root, name).rglob("*") if p.is_symlink() or p.is_file()}
+    paths |= {p for p in Path(root, ".git").glob("canvas-toolbox-*") if p.name != STATE_FILE}
+    if clone.name == CLONE_DIR:  # flat: the toolkit's files are copied into the course folder
+        paths |= {Path(root, rel) for c in commits
+                  for rel in _git(clone, "ls-tree", "-r", "--name-only", c).splitlines()}
+    out: dict[Path, tuple] = {}
+    for p in paths:
+        if p.is_symlink():
+            out[p] = ("link", os.readlink(p))
+        elif p.is_file():
+            out[p] = ("file", p.read_bytes(), p.stat().st_mode)
+    return out
+
+
+def _restore(before: dict[Path, tuple], after: dict[Path, tuple]) -> None:
+    for p in set(before) | set(after):
+        if before.get(p) == after.get(p):
+            continue
+        if p.is_symlink() or p.exists():
+            p.unlink()
+        if p not in before:
+            continue
+        p.parent.mkdir(parents=True, exist_ok=True)
+        kind, what, *mode = before[p]
+        if kind == "link":
+            os.symlink(what, p)
+        else:
+            p.write_bytes(what)
+            p.chmod(mode[0])
+
+
 def _install(root: Path, clone: Path, old: str, new: str) -> str:
-    """Move the toolkit to `new` and bring the course folder up to it. When that fails,
-    put `old` back and raise. Returns the update's own output."""
-    _git(clone, "merge", "--ff-only", "--quiet", new)
+    """Move the toolkit to `new` and bring the course folder up to it. When that fails, put
+    every file back as it was, without running either version's code, and raise. Returns the
+    update's own output."""
+    before = _snapshot(root, clone, (old, new))
+    why = ""
     try:
+        _git(clone, "merge", "--ff-only", "--quiet", new)
         run = _apply(root, clone)
-        failed = run.returncode != 0
-        said = (run.stderr.strip() or run.stdout.strip()).splitlines()[-1:] if failed else []
+        if run.returncode:
+            last = (run.stderr.strip() or run.stdout.strip() or "no reason given").splitlines()[-1]
+            why = f"the new version didn't install ({last.strip()})"
+        elif any(p not in before for p in root.glob(_KEPT_COPY)):
+            why = "someone changed the toolkit's rules in AGENTS.md, and the update would replace them"
     except subprocess.TimeoutExpired:
-        failed, said = True, ["it took more than 10 minutes"]
-    if not failed:
+        why = "the new version took more than 10 minutes to install"
+    except (OSError, subprocess.SubprocessError) as e:
+        why = f"the new version didn't install ({type(e).__name__})"
+    if not why:
         return run.stdout
-    why = f"the new version didn't install ({said[0].strip() if said else 'no reason given'})"
     try:
         _git(clone, "reset", "--keep", "--quiet", old)
-        back = _apply(root, clone).returncode == 0
+        _restore(before, _snapshot(root, clone, (old, new)))
     except (OSError, subprocess.SubprocessError):
-        back = False
-    raise Stopped(why + (". The toolkit was put back to the version it had" if back else
-                         ". Putting the old version back didn't finish either, so the toolkit "
-                         "may be part old and part new"))
+        raise Stopped(why + ". Putting everything back didn't finish either, so the toolkit may "
+                      "be part old and part new") from None
+    raise Stopped(why + ". Everything was put back as it was")
 
 
 def update(root: Path) -> tuple[int, str]:
@@ -210,12 +259,20 @@ def update(root: Path) -> tuple[int, str]:
         data.update(changes)
         _save(root, data)
 
-    new = ""
+    if time.time() - float(data.get("offered") or 0) > _OFFER_SECONDS:
+        return 0, ("Automatic updates install only at the start of a session, when "
+                   "update_reminder.py --session-start says so. Nothing was updated. AGENT: carry "
+                   "on with the instructor's work. If they asked for an update now, run "
+                   f"`{_run_prefix(root)}cb_update.py --pull --apply` from the course folder.")
+    data.pop("offered")
+    _save(root, data)
+    new = details = ""
     try:
         from clone_health import clone_health
         health, message = clone_health(clone)
         if health != "ok":
-            raise Stopped(message)
+            details = message
+            raise Stopped("the toolkit's folder isn't set up so that it can update itself")
         if _source(clone) != data.get("source"):
             raise Stopped("the toolkit in this folder now comes from a different address than "
                           "when automatic updates were turned on. Turning them on again "
@@ -230,6 +287,10 @@ def update(root: Path) -> tuple[int, str]:
         if new == old or not _git(clone, "rev-list", f"{old}..{new}"):
             note(checked=time.time())
             return 0, "The toolkit is up to date."
+        try:  # the release tags tell the toolkit's own rules from someone's edits to them
+            _git(clone, "fetch", "--quiet", "--tags", "origin")
+        except (subprocess.SubprocessError, OSError):
+            pass
         if why := why_it_asks(clone, old, new):
             first = data.get("asked") != new
             note(checked=time.time(), asked=new)
@@ -261,7 +322,8 @@ def update(root: Path) -> tuple[int, str]:
                + ("AGENT: the instructor heard this already: don't repeat it. " if again else
                   "AGENT: tell the instructor this once, in plain words. If something failed, "
                   "offer to report it (cb_report_bug.py). Don't try to fix it yourself. ")
-               + "The next session tries again.")
+               + "The next session tries again."
+               + (f"\nDetail, for you and not the instructor: {details}" if details else ""))
 
 
 def _run_prefix(root: Path) -> str:
@@ -274,6 +336,7 @@ def session_start_note(root: Path) -> str | None:
     """What the session-start check says while automatic updates are on and one is due."""
     if not due(root):
         return None
+    _save(root, {**load(root), "offered": time.time()})
     return ("Automatic toolkit updates are on for this course. Before any other work, run "
             f"`{_run_prefix(root)}toolkit_settings.py --update` and do what it says.")
 

@@ -553,6 +553,7 @@ _REMEMBER_WHY = ("Letting checks run without asking in this course is the instru
 
 _SETTING_WHY = ("Turning this on loosens a safeguard for this course: the instructor decides "
                 "(canvas-toolbox).")
+_SETTING_OFF_WHY = "Turning this off makes the toolkit ask more, so it never asks (canvas-toolbox)."
 _UPDATES_WHY = ("Automatic updates are on: the instructor chose that small toolkit updates "
                 "install in this course without asking (canvas-toolbox).")
 
@@ -587,10 +588,12 @@ def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-too
         text += AUTOMATIC_MARK + codex_ask_rules(automatic_covered(), toolkit_subdir,
                                                  "allow", _AUTOMATIC_WHY, head="")
     from _automatic_updates import is_on as updates_on
-    loosens = ["automatic-mode", "automatic-updates"]
+    loosens = ["automatic-mode", "automatic-updates", "checks-without-asking"]
     settings = {"toolkit_settings.py"}
     text += codex_ask_rules(settings, toolkit_subdir, why=_SETTING_WHY, head="",
                             then=["--set"], more=[loosens, ["on"]])
+    text += codex_ask_rules(settings, toolkit_subdir, "allow", _SETTING_OFF_WHY, head="",
+                            then=["--set"], more=[loosens, ["off"]])
     if updates_on(root):  # #986: the tool itself does nothing once it's off
         text += codex_ask_rules(settings, toolkit_subdir, "allow", _UPDATES_WHY, head="",
                                 then=["--update"])
