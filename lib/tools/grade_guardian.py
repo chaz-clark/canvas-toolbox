@@ -2037,8 +2037,15 @@ def _splits(cmd: str) -> list[list[str]]:
     inner = [a or b for a, b in re.findall(r"\$\(([^)]*)|`([^`]*)`", cmd)]
     outside = _QUOTED.sub(lambda m: re.sub(r"[;&|\n]", " ", m.group(0)), cmd)
     cut = r"\|\||&&|[;|\n]|(?<![>&])&(?![>&])"
+    readings = [cmd, outside]
+    try:  # `--u"pdate"` is --update to the shell: read the words as it does
+        words = shlex.split(cmd)
+        if any(w.startswith("--") and w.partition("=")[0] not in cmd for w in words):
+            readings.append(shlex.join(words).replace("'", ""))
+    except ValueError:
+        pass
     return [[p for whole in (text, *inner) for p in re.split(cut, whole) if p.strip()]
-            for text in (cmd, outside)]
+            for text in readings]
 
 
 def _runs_more(cmd: str) -> bool:
