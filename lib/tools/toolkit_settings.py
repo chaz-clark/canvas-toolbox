@@ -6,7 +6,7 @@ One place for every setting an instructor can turn on or off:
   automatic-mode     a change they said yes to in chat reaches Canvas without a click
   automatic-updates  small toolkit updates install at the start of a session (#986)
   checks-without-asking  tools that only read, or only change files in the course folder,
-                     run without asking (they never change Canvas)
+                     and previews, run without asking (they never change Canvas)
   update-reminders   the question whether to update Canvas with waiting changes
   update-pings       an anonymous note to the toolkit's maintainer after an update
                      (one answer for every course folder on this computer)
@@ -67,8 +67,8 @@ def status(root: Path) -> list[str]:
         f"{_since(ping.get('answer') == 'yes', ping.get('since'))}. "
         + ("Each update sends the maintainer an anonymous note." if ping.get("answer") == "yes"
            else "Nothing is sent."),
-        f"Checks without asking: {_since(checks, None)}. Checks and refreshes, which never "
-        "change Canvas, " + ("run without asking you." if checks else
+        f"Checks without asking: {_since(checks, None)}. Checks, refreshes and previews, "
+        "which never change Canvas, " + ("run without asking you." if checks else
                              "ask you, unless you allowed one of them."),
     ]
     if os.environ.get("CB_UPDATE_PINGS_OFF"):

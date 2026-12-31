@@ -1976,8 +1976,8 @@ def remember_ask(cmd: str) -> str | None:
         return None
     m = _REMEMBER.search(asked[0]) if len(asked) == 1 else None
     if not m:
-        return ("Let the checks and refreshes that never change Canvas run in this course without "
-                "asking from now on. Every change to Canvas still asks.\nAllow remembers it for "
+        return ("Let checks, refreshes and previews, which never change Canvas, run in this course "
+                "without asking from now on. Every change to Canvas still asks.\nAllow remembers it for "
                 "this course only, and you can take it back by asking; Deny keeps them asking.")
     return (f"Let this course run {m.group(1)} without asking from now on. It never changes "
             "Canvas.\nAllow remembers it for this course only; Deny keeps it asking.")

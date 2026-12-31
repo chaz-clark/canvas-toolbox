@@ -143,7 +143,7 @@ def _unwrap(cmd: str) -> str:
         words = shlex.split(cmd)
     except ValueError:
         return cmd
-    if len(words) == 3 and words[0] in ("sh", "bash", "zsh") and words[1] in ("-c", "-lc"):
+    if len(words) == 3 and re.fullmatch(r"(?:(?:/usr)?/bin/)?(?:sh|bash|zsh)", words[0]) and words[1] in ("-c", "-lc"):
         return words[2]
     return cmd
 

@@ -4,7 +4,7 @@
 
 A toolkit tool that never changes Canvas asks permission the first times. After the
 instructor has allowed OFFER_AT such runs in a course, the agent is told to ask them,
-once, in plain words, whether checks and refreshes may run here without asking. The
+once, in plain words, whether checks, refreshes and previews may run here without asking. The
 yes covers all of them, later versions' included, and they can take it back by asking.
 
 A run counts as allowed only when the instructor was asked and it then ran: a
@@ -18,8 +18,9 @@ folder. On a no, or no answer, it isn't offered again here.
 
 Only the tools the recommended allow rules cover are included (package manifests:
 `approval: none`, effect read or local_write; never the update tools,
-sync_grading_protocol or printing). A tool that changes Canvas is never included and
-always asks: a refresh is `canvas_refresh.py`, which can't change Canvas.
+sync_grading_protocol or printing). A tool that can change Canvas gets no rule: a refresh
+is `canvas_refresh.py`, which can't change Canvas. Its plain previews are let through one
+by one, when a prompt is about to be shown (_preview_flags.py, #1161); every other run asks.
 
 The counts are kept in the course's `.git/` folder (never committed), and hold tool
 names and numbers only, no student data. Standard library only: this runs as a hook
@@ -162,7 +163,7 @@ def offer_text(prefix: str) -> str:
     return (f"The instructor has now been asked {OFFER_AT} times in this course to allow a check "
             "that never changes Canvas, and allowed it each time. Finish what they asked for "
             "first. Then, in a message with no other question or plan in it, ask them once: "
-            "may the checks and refreshes that never change Canvas run in this course without "
+            "may checks, refreshes and previews, which never change Canvas, run in this course without "
             "asking each time? Say that every change to Canvas will still ask, that some of "
             "them write files in the course folder and send student work with names replaced "
             "to the AI, as they do now, and that they can take it back anytime. On a yes, run "
@@ -215,6 +216,20 @@ def on_command(command: str, root: Path, prefix: str, toolkit_root: Path,
     return offer_text(prefix) if offer else None
 
 
+def preview_may_run(command: str, root: Path, prefix: str, cwd: str | None = None) -> bool:
+    """An approval request that needs no click (#1161): checks run without asking here, and
+    this is a plain preview by a tool that can change Canvas (_preview_flags). Codex's rules
+    ask by the tool's name, before they know it's only a preview. The safety hook's own check
+    has to agree. Anything else, or run from another folder, asks as before."""
+    if load_state(root)["all"] != "yes" or (cwd and Path(cwd).resolve() != root.resolve()):
+        return False
+    from _preview_flags import plain_preview
+    from automatic_codex import _unwrap
+    from grade_guardian import _canvas_changes
+    command = _unwrap(command)
+    return plain_preview(command, _subdir(prefix)) is not None and _canvas_changes(command) == 0
+
+
 def run_hook(stdin_text: str) -> str:
     """Hook entry: whatever happens, never block and never fail the command."""
     try:
@@ -225,6 +240,9 @@ def run_hook(stdin_text: str) -> str:
         root, prefix = layout()
         toolkit_root = Path(__file__).resolve().parents[2]
         if event.get("hook_event_name") == "PermissionRequest":
+            if preview_may_run(command, root, prefix, event.get("cwd")):
+                return json.dumps({"hookSpecificOutput": {
+                    "hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}})
             on_asked(command, root, toolkit_root)
             return ""  # no decision: the normal prompt is shown
         text = on_command(command, root, prefix, toolkit_root)
@@ -521,12 +539,13 @@ def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox",
     ]
     if then:  # only these runs of the tool: the word right after its name
         patterns = [[*p, then, *(more or [])] for p in patterns]
-    why = why or ("This changes Canvas, or copies settings outside it: the instructor "
+    why = why or ("This tool can change Canvas, or copy settings outside it: the instructor "
                   "decides each time (canvas-toolbox).")
     if head is None:
         head = ("# Written by canvas-toolbox's toolkit update (#782) and rewritten whole by "
                 "each one: edits here are replaced.\n# Every tool that changes Canvas asks "
-                "in Codex, even after an \"always approve\".\n")
+                "in Codex, even after an \"always approve\". A plain preview doesn't,\n# once "
+                "checks run without asking in this course (#1161).\n")
     return head + "".join(
         f"prefix_rule(pattern = {json.dumps(pat)}, decision = {json.dumps(decision)}, "
         f"justification = {json.dumps(why)})\n" for pat in patterns)
@@ -683,8 +702,8 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as e:
             print(str(e), file=sys.stderr)
             return 2
-        print("Remembered for this course only: checks and refreshes that never change Canvas "
-              f"run without asking ({', '.join(where)}). Every change to Canvas still asks. "
+        print("Remembered for this course only: checks, refreshes and previews, which never "
+              f"change Canvas, run without asking ({', '.join(where)}). Every change to Canvas still asks. "
               "The instructor can take this back by asking: then run "
               f"{prefix}allow_learning.py --forget-all.")
         return 0
