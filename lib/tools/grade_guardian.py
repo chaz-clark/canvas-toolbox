@@ -75,7 +75,9 @@ from pathlib import Path
 _WRITE_VERB = re.compile(
     r"requests\.(put|post)\b"
     r"|httpx?\.(put|post)\b"
-    r"|\b(curl|wget)\b[^\n]*-X\s*(PUT|POST)"
+    r"|\b(curl|wget)\b[^\n]*(?:-X|--request|--method)[\s=]*[\"']?(PUT|POST)"
+    # curl sends data as a POST, unless -G asks for a read
+    r"|\bcurl\b(?![^\n]*\s(?:-G|--get)\b)[^\n]*\s(?:-d|-F|--data[\w-]*|--form[\w-]*|--json)\b"
     r"|\.(put|post)\("  # generic client.put(/.post(
     # The method passed as a word: requests.request("PUT", …), and the shared retry
     # wrapper the sanctioned writers use, _cr.request("PUT", …) / _req("PUT", …) (#605).
@@ -2173,7 +2175,8 @@ _SAFE_WORD = re.compile(r"[\w./~:,@%+=-]+")
 _SET_HERE = re.compile(r"""(?:^|[\s;&|(])([A-Za-z_]\w*)=("[^"$`\\]*"|'[^']*'|[\w./~:,@%+=-]+)(?=[\s;&|)]|$)""")
 _VARIABLE = re.compile(r"""('[^']*')|\$(?:(\w+)|\{(\w+)\})""")
 _BRACES = re.compile(r"""^((?:[^{"'\\]|"[^"]*"|'[^']*'|\\.)*)\{([^{}\s]*,[^{}\s]*)\}(.*)$""", re.S)
-# The name of each file no one may read here, for a wildcard: `.k*` is .keymap.json.
+# The built-in files no one may read whose names start with a dot, for a wildcard that is
+# read before the file is there: `.k*` is .keymap.json. Others are found on the disk.
 _HIDDEN_NAMES = (".env", ".deid_master.csv", ".known_names.txt", ".keymap.json", ".fetch_log.json", ".review.csv")
 
 
@@ -2209,7 +2212,7 @@ def _expand_wildcard(word: str) -> str:
 def plain_options(cmd: str) -> str:
     """The command with its words as the shell reads them, so every check sees what runs:
     `--u"pdate"`, `--up\\date` and `{--update,x}` hold --update, and `X=--update; tool $X`
-    too. A word with a space or a sign in it (a title, a message) stays as written."""
+    too. A text with a space or a sign in it (a title, a message) keeps its words, in quotes."""
     set_here = [(m.start(), m.group(1), m.group(2).strip("'\"")) for m in _SET_HERE.finditer(cmd)]
 
     def plain(m: re.Match) -> str:
@@ -2237,7 +2240,7 @@ def plain_options(cmd: str) -> str:
                 out.append(_expand_wildcard(text))
             elif re.fullmatch(r"--[\w-]+", name):
                 out.append(name + (eq + shlex.quote(value) if eq else ""))
-            elif re.fullmatch(r"[\w./~:,@%+= -]+", text) and (len(parts) > 1 or " " not in text):
+            elif len(parts) > 1 or _SAFE_WORD.fullmatch(text):
                 out.append(text)
             else:
                 return word

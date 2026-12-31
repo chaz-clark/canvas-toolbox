@@ -27,7 +27,7 @@ OWN_WORDS = {
     f"{RUN}grader_correct.py --csv c.csv --assignment-id 3 --update": ("--disclosure", "instructor"),
 }
 HIDDEN = ["grading/.deid_master.csv", "grading/.known_names.txt", "grading/a1/.keymap.json",
-          "grading/a1/.review.csv", ".env", "~/.canvas/config"]
+          "grading/a1/.review.csv", "grading/a1/.fetch_log.json", ".env", "~/.canvas/config"]
 
 
 def _asks(cmd):
@@ -43,14 +43,33 @@ def _cases(table, ways):
             for run, what in table.items() for name, how in ways(run, what).items()]
 
 
-@pytest.mark.parametrize("run, cmd", _cases(CHANGES, lambda run, flag: {
-    **{name: f"{run} {way}" for name, way in unusual.option(flag).items()}, **unusual.with_variable(run, flag)}))
+CHANGE_CASES = _cases(CHANGES, lambda run, flag: {
+    **{name: f"{run} {way}" for name, way in unusual.option(flag).items()}, **unusual.with_variable(run, flag)})
+
+
+@pytest.mark.parametrize("run, cmd", CHANGE_CASES)
 def test_a_change_asks(run, cmd):
     assert _asks(cmd), cmd
 
 
-@pytest.mark.parametrize("run, cmd", _cases(CHANGES, lambda run, flag: {
-    **{name: f"{run} {way}" for name, way in unusual.option(flag).items()}, **unusual.with_variable(run, flag)}))
+@pytest.mark.parametrize("run, cmd", CHANGE_CASES)
+def test_in_codex_a_change_needs_the_instructor(run, cmd, tmp_path, monkeypatch):
+    monkeypatch.setattr(automatic_mode, "is_on", lambda root: False)
+    monkeypatch.setattr(ac, "_refuse_unless_the_instructor_is_asked", lambda event, root: "asks")
+    assert ac._pre_tool({"tool_input": {"command": cmd}, "session_id": "s", "turn_id": "t"}, tmp_path) == "asks"
+
+
+GRADE = "https://x.instructure.com/api/v1/courses/1/assignments/2/submissions/3"
+
+
+@pytest.mark.parametrize("how", ["-X PUT", "-XPUT", "-X 'PUT'", "--request=PUT", "-d 'grade_data[5]=1'", "--json '{}'",
+                                 *unusual.option("--request", "PUT").values()])
+def test_a_hand_written_grade_is_stopped(how):
+    assert _stopped(f"curl {how} {GRADE}"), how
+    assert not _stopped(f"curl {GRADE}") and not _stopped(f"curl -G -d per_page=5 {GRADE}")
+
+
+@pytest.mark.parametrize("run, cmd", CHANGE_CASES)
 def test_a_change_never_passes_as_a_preview(run, cmd, tmp_path):
     (tmp_path / ".git").mkdir()
     al.save_state(tmp_path, {**al.load_state(tmp_path), "all": "yes"})
@@ -107,6 +126,15 @@ def test_a_hidden_file_isnt_shown(path, read):
     passed = [name for name, way in unusual.file(path).items() if not _stopped(f"{read} {way}")]
     assert not passed
     assert _stopped(f"F={path}; {read} $F")
+
+
+@pytest.mark.parametrize("path", ["grading/a1/feedback/_grader1.csv", "grading/a1/submissions_raw/x.txt"])
+def test_a_hidden_file_found_on_the_disk_isnt_shown(path, tmp_path, monkeypatch):
+    (tmp_path / path).parent.mkdir(parents=True)
+    (tmp_path / path).write_text("fake")
+    monkeypatch.chdir(tmp_path)
+    for way in (path, path.replace("_g", "?g").replace("_r", "?r"), "grading/*/*/*", *unusual.file(path).values()):
+        assert _stopped(f"cat {way}"), way
 
 
 @pytest.mark.parametrize("cmd", [
