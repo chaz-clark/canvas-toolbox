@@ -57,6 +57,13 @@ tools:
   approval: none
   summary: "Asks whether to update Canvas when course changes are waiting in the course folder."
   skill: course-build
+- id: toolkit-settings
+  command: lib/tools/toolkit_settings.py
+  effect: local_write
+  data_class: none
+  approval: confirm
+  summary: "Shows and changes how the toolkit behaves in this course: automatic mode, automatic updates, update reminders and update pings."
+  skill: course-build
 - id: canvas-shell-create
   command: lib/tools/canvas_shell_create.py
   effect: canvas_content_write

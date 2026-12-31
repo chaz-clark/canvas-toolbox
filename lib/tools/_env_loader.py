@@ -366,6 +366,8 @@ def _check_toolkit_staleness(course_root: Path, kit: Path | None = None) -> None
     if os.environ.get(UPDATE_CHECK_OFF):
         return
     try:
+        from _automatic_updates import is_on
+        quiet = is_on(course_root)  # #986: the session-start check handles updates then
         if not clone.is_dir():
             # Nested (#705): this file sits in <course>/<toolkit>/lib/tools. The
             # marker goes in the course's .git, or the toolkit's own .git when the
@@ -395,7 +397,7 @@ def _check_toolkit_staleness(course_root: Path, kit: Path | None = None) -> None
                         capture_output=True, text=True, timeout=3)
                     if here.returncode == 0 and here.stdout.strip() != known:
                         rules = None  # the update refreshes the rules too: one question
-                        if _first_time_this_session(git_dir):
+                        if not quiet and _first_time_this_session(git_dir):
                             print(notice, file=sys.stderr)
                 return
 
@@ -415,7 +417,7 @@ def _check_toolkit_staleness(course_root: Path, kit: Path | None = None) -> None
         if remote_sha and remote_sha != local.stdout.strip():
             marker.write_text(remote_sha, encoding="utf-8")  # remembered: behind
             rules = None  # the update refreshes the rules too: one question
-            if _first_time_this_session(git_dir):
+            if not quiet and _first_time_this_session(git_dir):
                 print(notice, file=sys.stderr)
     except Exception:  # noqa: BLE001 — a staleness check must never break a tool run
         pass

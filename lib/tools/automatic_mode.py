@@ -50,6 +50,25 @@ def is_on(root: Path | None) -> bool:
         return False
 
 
+def since(root: Path) -> str | None:
+    """The date it was turned on, or None (off, or not recorded)."""
+    path = _state(root)
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("since") if path else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def refresh_codex_rules(root: Path) -> str:
+    """Rewrite the course's Codex rules for the settings as they are now. Returns
+    allow_learning's status, or "failed"."""
+    try:
+        import allow_learning
+        return allow_learning.ensure_codex_asks(root, True, _toolkit_subdir())
+    except Exception:  # noqa: BLE001 - the setting itself is saved; the caller says so
+        return "failed"
+
+
 def turn_on(root: Path) -> bool:
     path = _state(root)
     if path is None:
@@ -79,10 +98,8 @@ def _toolkit_subdir() -> str:
 def _codex(root: Path, turned_off: bool) -> str:
     """Rewrite the course's Codex rules for the new setting (#784). Returns a note for
     the instructor, or "" when the course doesn't use Codex."""
-    try:
-        import allow_learning
-        status = allow_learning.ensure_codex_asks(root, True, _toolkit_subdir())
-    except Exception:  # noqa: BLE001 — the Claude Code side still works; say so
+    status = refresh_codex_rules(root)
+    if status == "failed":  # the Claude Code side still works; say so
         return (" In Codex, every change keeps asking until the toolkit update runs in "
                 "this course.")
     if status == "not used":

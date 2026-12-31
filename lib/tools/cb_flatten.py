@@ -1016,7 +1016,9 @@ def verification_report(course_root: Path, clone: Path, to_delete: list[str],
 def update_ping_lines(root: Path, clone: Path) -> list[str]:
     """The update-ping step of a successful --apply (#571): send one if the
     instructor said yes and this folder's version changed, and say what happened."""
-    return status_lines(report_update(root, version_of(clone), "flat"), "lib/tools/")
+    ping = report_update(root, version_of(clone), "flat")
+    from _automatic_updates import offer  # #986: one question at a time, so not beside the ping's
+    return status_lines(ping, "lib/tools/") + ([] if ping == "unasked" else [offer(root)])
 
 
 def report_agents_md_step(root: Path, clone: Path, apply: bool) -> None:
@@ -1336,7 +1338,8 @@ def main() -> int:
         print(line)
     _whats_new.mark_shown(root, version_of(clone))
     for line in update_ping_lines(root, clone):
-        print(line)
+        if line:
+            print(line)
 
     if to_copy or to_delete:
         print(f"\n{RELOAD_NOTICE}")

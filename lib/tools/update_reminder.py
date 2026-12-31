@@ -16,7 +16,8 @@ the instructor's own hand edits count too.
                     from an earlier one are asked about again, even after "not yet".
                     In Codex, it also says when Codex hasn't trusted the course folder,
                     so the folder's Codex settings, ask rules and hooks are off, and
-                    when the saved Canvas token expires within a week.
+                    when the saved Canvas token expires within a week. While automatic
+                    toolkit updates are on, it says how to install a small one that's out.
   --asked           the AI asked the instructor in its own words about updating Canvas:
                     the end-of-turn hook won't ask again about the changes waiting now
   --not-yet         the instructor said not yet: stay quiet until more changes arrive
@@ -39,6 +40,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import _folders  # #826: the course folder's folders, old names or new
@@ -277,6 +279,9 @@ def not_yet() -> None:
 def set_off(off: bool) -> None:
     state = _state()
     state["off"] = off
+    state.pop("on_since", None)
+    if not off:
+        state["on_since"] = time.strftime("%Y-%m-%d")
     _save(state)
 
 
@@ -309,6 +314,12 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from cb_enter_token import expiry_note
             if note := expiry_note():
+                print(note)
+        except Exception:  # noqa: BLE001 - a warning never stops the session-start check
+            pass
+        try:
+            from _automatic_updates import session_start_note  # #986
+            if note := session_start_note(Path.cwd()):
                 print(note)
         except Exception:  # noqa: BLE001 - a warning never stops the session-start check
             pass
