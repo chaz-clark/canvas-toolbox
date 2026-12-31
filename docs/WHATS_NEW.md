@@ -12,6 +12,13 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.35
+
+- **Your own comment to one student takes one click.** Tell the AI the words and the student, check them in the preview, and approve. They go out as you wrote them, with no label.
+- **Your own comments always ask for your click, in automatic mode too.** In 3.2.34, one way of sending them could still go out without it.
+- **The question is right for unpublished work.** When a course has students and the item isn't published, you're asked, for example: "ABC 101 has 2 students in it. They'll see this once it's published. Create the Week 2 Quiz anyway?" Publishing it later is its own question.
+- Plus 1 fix.
+
 ## 3.2.34
 
 - **A plain question when a course has students.** Before a change to course content that students would see, you're asked, for example: "ABC 101 has 2 students in it, so they'll see this right away. Move the Essay's due date to January 21 anyway?" A plain yes is enough, for that one change. If a change is stopped, you're told the toolkit stopped it, not Canvas.
