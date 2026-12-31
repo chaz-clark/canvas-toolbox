@@ -181,10 +181,12 @@ grader_correct.py --whole-group
 grader_correct.py --yes
 grader_letter_comments.py --allow-enrolled
 grader_letter_comments.py --assignment-id
+grader_letter_comments.py --comment
 grader_letter_comments.py --comment-column
 grader_letter_comments.py --course-id
 grader_letter_comments.py --csv
 grader_letter_comments.py --key-column
+grader_letter_comments.py --user-id
 grader_letter_comments.py --version
 grader_letter_comments.py --yes
 grader_post_policy.py --after-posting

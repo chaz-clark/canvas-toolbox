@@ -38,6 +38,10 @@ grading folder, bring its submissions in again.
   regrade gate, and replaces the earlier comment on the same attempt so nothing stacks. Never clear
   grades to "get past" the gate — that's destructive and re-opens the sync-mismatch bugs.
 
+- **One comment in the instructor's own words, no grade change →** `grader_letter_comments.py
+  --assignment-id <id> --user-id <id> --comment "<their words>"`: no file to write, no tag, and
+  its preview doesn't ask once checks run without asking.
+
 - **Comment on a NON-SUBMITTER (0 / no submission) → `--roster-csv`.** The file-keyed
   update can't see a student with no submission file. `--roster-csv <user_id,comment>`
   sends a comment only, straight to `/submissions/<user_id>`; their empty submission

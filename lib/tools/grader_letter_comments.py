@@ -8,7 +8,8 @@ WHY THIS EXISTS
   preserving whatever grade is already there (e.g. a TA's complete/incomplete).
   Courses hand-wrote a fix_push.py for the comment step; grade_guardian correctly
   blocks that. This is the sanctioned replacement — a roster CSV (key, comment) →
-  `comment[text_comment]` writes, with NO grade change.
+  `comment[text_comment]` writes, with NO grade change. One comment for one student
+  needs no file: `--user-id 900001 --comment "Nice work"` (#1175).
 
 SCOPE — INSTRUCTOR-AUTHORED comments only (the HG-5 line)
   The comments here are the instructor's own — a final-grade explanation from their
@@ -127,7 +128,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(
         description="Send instructor-authored comment-only notes to an assignment in Canvas "
                     "(no grade change). For AI-drafted feedback use grader_push.")
-    ap.add_argument("--csv", required=True, help="roster CSV: a key column + a comment column")
+    ap.add_argument("--csv", help="roster CSV: a key column + a comment column")
+    ap.add_argument("--user-id", help="with --comment, instead of --csv: the one student it is for")
+    ap.add_argument("--comment", help="with --user-id: the comment, exactly as the instructor wrote it")
     ap.add_argument("--assignment-id", required=True, help="the assignment to comment on")
     ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
     ap.add_argument("--key-column", default=None)
@@ -142,6 +145,12 @@ def main() -> int:
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     args = ap.parse_args()
     note_old_flag()
+    one = args.user_id is not None or args.comment is not None
+    if one == bool(args.csv) or (one and not ((args.user_id or "").strip().isdigit()
+                                              and (args.comment or "").strip())):
+        ap.error("give --csv, or --user-id (a number) with --comment and its text")
+    if one and (args.key_column or args.comment_column):
+        ap.error("--key-column and --comment-column go with --csv")
 
     tok, env_cid, base = _env_canvas()
     cid = args.course_id or env_cid
@@ -155,14 +164,17 @@ def main() -> int:
     print("ⓘ This sends INSTRUCTOR-authored comments (no grade change). AI-drafted "
           "feedback must go through grader_push.py (HG-5 review gate) — not here.\n")
 
-    rows, key_col, com_col = load_comment_rows(args.csv, args.key_column, args.comment_column)
+    if one:
+        rows = [(args.user_id.strip(), args.comment.strip())]
+    else:
+        rows, _, _ = load_comment_rows(args.csv, args.key_column, args.comment_column)
     index, active = fetch_roster_index(base, cid, headers)
     plan, problems = plan_comments(rows, index)
 
     for p in plan:
-        preview = p["comment"].replace("\n", " ")[:70]
+        preview = p["comment"] if one else p["comment"].replace("\n", " ")[:70] + "…"
         tag = "  [inactive]" if p["uid"] not in active else ""
-        print(f"  user {p['uid']}: \"{preview}…\"{tag}")
+        print(f"  user {p['uid']}: \"{preview}\"{tag}")
     for m in problems:
         print(f"  ⛔ {m}", file=sys.stderr)
 
@@ -170,7 +182,8 @@ def main() -> int:
     if plan:
         note_automatic_posting(base, cid, headers, aid)
     if problems:
-        print("⛔ Unmatched keys — nothing written. Fix the CSV/roster and re-run.",
+        print("⛔ Unmatched keys — nothing written. Check the student's ID and re-run." if one else
+              "⛔ Unmatched keys — nothing written. Fix the CSV/roster and re-run.",
               file=sys.stderr)
         return 1
     if not args.update:

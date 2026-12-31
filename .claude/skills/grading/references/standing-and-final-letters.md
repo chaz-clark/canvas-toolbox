@@ -45,7 +45,8 @@ computation (the letter-grade/stretch logic in `calc_final_grades.py`), and rout
    `user_id,final_grade` CSV, then `--update --yes` (instructor-computed, grades only).
 2. **The comment** (End Letter, comment-only, preserves the existing grade) →
    `grader_letter_comments.py` — a `user_id,comment` CSV → comment-only writes, no
-   grade change. `--yes` allowed because these are the **instructor's own** notes.
+   grade change. `--yes` allowed because these are the **instructor's own** notes. For one
+   student, on any assignment, write no file: `--user-id <id> --comment "<their words>"`.
 
 **AI-drafted per-student feedback is NOT a final-letter comment** — that goes through
 `grader_push` (the HG-5 review gate). `grader_letter_comments` is for instructor-

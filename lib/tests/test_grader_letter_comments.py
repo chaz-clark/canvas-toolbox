@@ -59,3 +59,66 @@ def test_automatic_posting_is_named_before_sending(monkeypatch, capsys, manual, 
     glc.note_automatic_posting("https://canvas.test", "42", {}, 77)
     out = capsys.readouterr().out
     assert ("shows grades to students automatically" in out) is warned
+
+
+# #1175: one comment, without a file
+RUN = "uv run python lib/tools/grader_letter_comments.py --assignment-id 77 "
+
+
+@pytest.fixture
+def one(monkeypatch):
+    sent = []
+    monkeypatch.setattr(glc, "_env_canvas", lambda: ("fake", "42", "https://canvas.test"))
+    monkeypatch.setattr(glc, "fetch_roster_index", lambda *a: ({"1001": 1001}, {1001}))
+    monkeypatch.setattr(glc, "note_automatic_posting", lambda *a: None)
+    monkeypatch.setattr(glc, "guard_enforce", lambda *a, **k: None)
+    monkeypatch.setattr(glc, "read_submission", lambda *a: {"submission_comments": []})
+    monkeypatch.setattr(glc, "send_once", lambda b, c, h, aid, uid, data, **k: sent.append((uid, data))
+                        or ("sent", "", True))
+
+    def run(*argv):
+        monkeypatch.setattr(sys, "argv", ["grader_letter_comments.py", "--assignment-id", "77", *argv])
+        return glc.main()
+    run.sent = sent
+    return run
+
+
+LONG = "Nice work (fake). " * 8 + "\nSee you Monday."
+
+
+def test_one_comment_goes_out_exactly_as_written(one, capsys):
+    assert one("--user-id", "1001", "--comment", LONG) == 0
+    assert LONG in capsys.readouterr().out and one.sent == []  # the whole text, and nothing sent
+    assert one("--user-id", "1001", "--comment", LONG, "--update", "--yes") == 0
+    assert one.sent == [(1001, {"comment[text_comment]": LONG})]
+
+
+def test_a_student_not_in_the_course_gets_nothing(one):
+    assert one("--user-id", "1002", "--comment", "Hi", "--update", "--yes") == 1 and one.sent == []
+
+
+@pytest.mark.parametrize("argv", [
+    [], ["--user-id", "1001"], ["--comment", "Hi"], ["--user-id", "1001", "--comment", "  "],
+    ["--user-id", "a@b.example", "--comment", "Hi"], ["--csv", "c.csv", "--comment", "Hi"],
+    ["--csv", "c.csv", "--user-id", "1001", "--comment", "Hi"],
+    ["--user-id", "1001", "--comment", "Hi", "--key-column", "id"]])
+def test_half_a_comment_or_both_ways_at_once_is_refused(one, argv):
+    with pytest.raises(SystemExit) as stop:
+        one(*argv, "--update", "--yes")
+    assert stop.value.code == 2 and one.sent == []
+
+
+@pytest.mark.parametrize("comment, plain", [
+    ('"Nice work (fake)"', True), ('"Don\'t stop, it\'s good."', True), ("'Great!'", True),
+    ('"$(cat x)"', False), ('"--update"', False), ('"Hi" --update --yes', False)])
+def test_only_its_preview_runs_without_a_click(comment, plain):
+    from _preview_flags import plain_preview
+    got = plain_preview(f"{RUN}--user-id 1001 --comment {comment}", "")
+    assert (got == "grader_letter_comments.py") is plain
+
+
+def test_the_approval_says_it_is_one_students(tmp_path):
+    import grade_guardian as gg
+    said = gg._grading_tools_sentence("grader_letter_comments.py", f"{RUN}--user-id 1001 --comment 'Hi' --update",
+                                      "77", "course 42")[0]
+    assert "your own comment to one student, with no grade change" in said

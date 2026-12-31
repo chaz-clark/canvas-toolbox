@@ -1917,7 +1917,8 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
                 f"{', then post grades' if post else ''}.",
                 "Students see them right away." if post else _HELD_WHEN)
     if name == "grader_letter_comments.py":
-        return (f"Send your own comments, with no grade change,{_on(a)} in {c}.", f"{_HELD_WHEN} No disclosure tag is added.")
+        whose = "comment to one student" if given("--comment") else "comments"
+        return (f"Send your own {whose}, with no grade change,{_on(a)} in {c}.", f"{_HELD_WHEN} No disclosure tag is added.")
     if name == "grader_push_comments.py":
         return (f"Send the reviewed comments{_on(a)} in {c}.", f"{_HELD_WHEN} {_tag_sentence(seg)}")
     if name == "grader_audit_workflow.py":
