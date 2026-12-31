@@ -65,7 +65,7 @@ To see who a code is, the instructor looks on their own screen: run `deid_master
 - **Claude Code and Codex** ask them to approve each run.
 - **Any other AI tool:** ask in chat and wait for a clear yes. Silence or a vague reply isn't one.
 - A yes covers the change you described, not later ones.
-- **Automatic mode**, only when the instructor asks for it (`automatic_mode.py --on`, `--off`): one change they said yes to runs per message without the click. AI-drafted grades and comments, a second change, and changes outside Canvas still ask.
+- **Automatic mode**, only when the instructor asks for it (`automatic_mode.py --on`, `--off`): one change they said yes to runs per message without the click. AI-drafted grades and comments, comments in the instructor's own words, a second change, and changes outside Canvas still ask.
 
 **Several changes: one plan, one yes.** Load `planning-interview`: it asks only what would change the result, then shows every change in one plan, publishing on its own line. The yes covers exactly that plan: a changed plan needs a new yes (leaving a line out doesn't). Grades, comments and changes for one student keep their own asks. A TA's yes waits for the instructor's.
 

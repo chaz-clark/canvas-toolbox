@@ -72,6 +72,8 @@ def test_an_update_leaves_the_courses_files_alone(toolkit, tmp_path, layout):
         toolkit_in = course
     done = subprocess.run([sys.executable, str(toolkit_in / "lib" / "tools" / "cb_update.py"), "--pull", "--apply"], cwd=course, env=env, capture_output=True, text=True, timeout=100)
     said = done.stdout + done.stderr
+    # It may end with 2 (a check needs a look: no token here), never with a crash.
+    assert done.returncode in (0, 2) and "Traceback" not in said, said[-3000:]
     rules = (course / "AGENTS.md").read_text(encoding="utf-8")
     assert "as it was (fake)" not in rules and "## Project Purpose" in rules, said[-3000:]
     assert SECTION in rules, said[-3000:]

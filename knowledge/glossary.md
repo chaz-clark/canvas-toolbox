@@ -142,11 +142,11 @@ The option that makes a tool change Canvas instead of previewing: usually `--upd
 _Avoid_: Write gate
 
 **Permission prompt**:
-What a run that changes Canvas, or changes something outside Canvas and this computer, waits on: in Claude Code, a prompt only the instructor can click; in Codex, a prompt the course's ask rules raise; in any other AI tool, a plain yes in chat after being told what will change. With automatic mode on, a change the instructor authored skips the click, one per turn. It says in plain words what will change, where, and when students see it. Two never come in the same turn.
+What a run that changes Canvas, or changes something outside Canvas and this computer, waits on: in Claude Code, a prompt only the instructor can click; in Codex, a prompt the course's ask rules raise; in any other AI tool, a plain yes in chat after being told what will change. With automatic mode on, a change the instructor authored skips the click, one per turn, unless it sends a comment without a label. It says in plain words what will change, where, and when students see it. Two never come in the same turn.
 _Avoid_: Pop-up, guardian ask, grade update gate
 
 **Automatic mode**:
-A per-course switch the instructor turns on with a permission prompt: a change to Canvas they said yes to in chat then runs without the click, one per turn. AI-drafted grades and comments, changes outside Canvas, and a second change in the same turn still ask (in Codex, a second change is blocked with a note to ask in chat, since Codex's hooks can't ask).
+A per-course switch the instructor turns on with a permission prompt: a change to Canvas they said yes to in chat then runs without the click, one per turn. AI-drafted grades and comments, comments sent without a label as the instructor's own words, changes outside Canvas, and a second change in the same turn still ask (in Codex, a second change is blocked with a note to ask in chat, since Codex's hooks can't ask).
 _Avoid_: Auto mode (that's Claude Code's own setting), auto-approve, YOLO mode
 
 **Toolkit settings**:
