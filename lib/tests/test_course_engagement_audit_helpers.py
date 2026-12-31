@@ -312,7 +312,7 @@ def _named_rows():
         {"user_id": 3, "name": "Fake Student B (fake name)", "last_engagement_str": "(never)",
          "activity_group": "no-activity", "enrollment_state": "active"},
         {"user_id": 5, "name": "Fake Student C (fake name)", "last_engagement_str": "2026-05-01",
-         "activity_group": "on-after-cutoff", "enrollment_state": "inactive"},
+         "activity_group": "on-after-cutoff", "enrollment_state": "active"},
     ]
 
 
@@ -344,7 +344,7 @@ def test_render_report_md_counts_match_input():
     assert "**1** no Canvas activity" in md
     assert "**1** activity before cutoff" in md
     assert "**1** activity on/after cutoff" in md
-    assert "**3** enrollments listed" in md
+    assert "**3** current enrollments listed" in md
 
 
 def test_render_report_md_lists_all_rows_without_scores():
@@ -380,7 +380,7 @@ def test_render_report_md_empty_rows_renders_cleanly():
                           "2026-04-15", "2026-06-26 12:00 UTC")
     assert "## No qualifying Canvas activity found" in md
     assert "_(none)_" in md
-    assert "**0** enrollments listed" in md
+    assert "**0** current enrollments listed" in md
 
 
 def test_render_report_md_sorts_within_section():
@@ -459,16 +459,27 @@ def test_fetch_enrollments_include_inactive_requests_inactive_states(monkeypatch
     assert "inactive" not in states and "active" in states
 
 
-def test_render_report_shows_inactive_students_with_their_enrollment_state():
-    """Opt-in inactive rows are shown with state, without deciding withdrawal status."""
+def test_students_no_longer_enrolled_are_in_a_section_of_their_own():  # #1026
+    """They may be official withdrawals, so they are in none of the screening groups."""
     rows = [
         {"user_id": 9, "name": "Fake Student G (fake name)", "last_engagement_str": "2026-02-01",
          "activity_group": "before-cutoff", "enrollment_state": "inactive"},
     ]
     md = render_report_md(rows, "Test", "1", "2026-04-15", "2026-06-26 12:00 UTC")
     assert "Fake Student G (fake name)" in md
-    assert "inactive" in md          # enrollment state surfaced in the row
-    assert "## Canvas activity before cutoff" in md
+    groups, _, ended = md.partition("## Not current: inactive or completed enrollments (1)")
+    assert "Fake Student G" not in groups and "| inactive |" in ended
+    assert "**0** activity before cutoff" in groups and "**1** inactive or completed" in groups
+    assert "Not current" not in render_report_md(_named_rows(), "Test", "1", "2026-04-15", "now")
+
+
+def test_a_student_who_changed_sections_is_only_listed_as_current(monkeypatch, capsys):
+    row = {"user_id": 1, "checked": True, "submission_timestamps": [], "discussion_timestamps": []}
+    real = _CEA.keyed_enrollment_row
+    states = iter(["inactive", "active"])
+    monkeypatch.setattr(_CEA, "keyed_enrollment_row", lambda e: {**real(e), "enrollment_state": next(states)})
+    out = _screen(monkeypatch, capsys, [row, row], 0)
+    assert "for 1 current enrollments" in out and "Listed separately" not in out
 
 
 def _screen(monkeypatch, capsys, results, unread, exits=0):
@@ -494,7 +505,7 @@ def test_a_failed_lookup_goes_in_its_own_group_unless_later_activity_settles_it(
         row(1, False), row(2, False, "2026-01-01T00:00:00Z"), row(3, False, "2026-12-05T00:00:00Z"), row(4, True)], 2)
     counts = {ln.split()[0]: int(ln.split()[1]) for ln in out.splitlines() if ln.strip().split(" ")[0] in _CEA._CLASS_ORDER}
     assert counts == {"not-checked": 2, "no-activity": 1, "before-cutoff": 0, "on-after-cutoff": 1}
-    assert "2 of the course's discussions could not be read" in out
+    assert "2 of the course's discussions" in out and "could not be read" in out
 
 
 def test_the_report_says_when_discussions_are_missing():

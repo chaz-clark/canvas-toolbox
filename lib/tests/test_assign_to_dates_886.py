@@ -206,3 +206,72 @@ def test_a_new_quiz_gets_no_external_tool_reminder(canvas, monkeypatch, capsys):
         _a(submission_types=["external_tool"], is_quiz_lti_assignment=True)])
     atd.main(["--assignment-id", "150", "--until", "2026-12-17"])
     assert "external tool" not in capsys.readouterr().out
+
+
+# --- #982: only what never closes ---------------------------------------------------
+
+def _open(**kw):
+    return {"id": 1, "name": "Fake open", "published": True, "due_at": None, "unlock_at": None,
+            "lock_at": None, "overrides": [], **kw}
+
+
+@pytest.mark.parametrize("a, never", [
+    (_open(), True), (_open(lock_at=UNTIL), False),
+    (_open(lock_at=UNTIL, overrides=[{"id": 1, "course_section_id": 7, "lock_at": None}]), True),
+    (_open(lock_at=UNTIL, overrides=[{"id": 1, "student_ids": [1], "lock_at": None}]), False),
+    # assigned only to its overrides: the assignment's own Until reaches no one
+    (_open(only_visible_to_overrides=True, overrides=[{"id": 1, "course_section_id": 7, "lock_at": UNTIL}]), False),
+    (_open(lock_at=UNTIL, overrides=[{"id": 1, "group_id": 4, "lock_at": None}]), False),
+    (_open(only_visible_to_overrides=True, overrides=[{"id": 1, "course_section_id": 7}]), True)])
+def test_what_never_closes(a, never):
+    assert atd.never_closes(a) is never
+
+
+def test_a_date_already_set_stays():
+    a = _open(overrides=[{"id": 1, "course_section_id": 7, "lock_at": "2026-12-10T06:59:00Z"},
+                         {"id": 2, "course_section_id": 8, "lock_at": None},
+                         {"id": 3, "student_ids": [900003], "lock_at": None}])
+    s = _by(atd.plan(a, UNTIL, None, False, False, {**SECS, 8: ("Fake Section B", 5)}, 30, True))
+    assert s[("assignment", 1)]["set"] == {"lock_at": UNTIL} == s[("override", 2)]["set"]
+    assert s[("override", 1)]["action"] == "keep" == s[("override", 3)]["action"]
+    assert "never gets earlier" in s[("override", 3)]["note"]
+
+
+def test_only_without_until_lists_what_it_changes_and_what_it_leaves(canvas, monkeypatch, capsys):
+    sent, _ = canvas
+    monkeypatch.setattr(atd, "read_assignments", lambda *a: [
+        _open(), _open(id=2, name="Fake closed", lock_at=UNTIL), _open(id=3, name="Fake hidden", published=False)])
+    monkeypatch.setattr(atd, "_get_all", lambda *a: [
+        {"id": 9, "title": "Fake practice", "published": True, "assignment_id": None, "lock_at": None},
+        {"id": 8, "title": "Fake graded", "published": True, "assignment_id": 2, "lock_at": None}])
+    assert atd.main(["--only-without-until", "--until", "2026-12-17"]) == 0
+    out = capsys.readouterr().out
+    assert sent == [] and "these 1 change(s)" in out and '"Fake open" (assignment 1)' in out
+    assert 'already have an Until (1): "Fake closed"' in out and "Fake hidden" not in out
+    assert '"Fake practice"' in out and "Fake graded" not in out
+    atd.main(["--only-without-until", "--assignment-id", "1,2,77", "--until", "2026-12-17"])
+    assert capsys.readouterr().err.strip() == "No assignment 77 in this course."  # 2 is only left alone
+
+
+def test_a_group_or_student_left_open_is_said_not_called_closed(canvas, monkeypatch, capsys):
+    monkeypatch.setattr(atd, "_get_all", lambda *a: [])
+    monkeypatch.setattr(atd, "read_assignments", lambda *a: [
+        _open(name="Fake group", lock_at=UNTIL, overrides=[{"id": 1, "group_id": 4, "lock_at": None}]),
+        _open(id=2, name="Fake one student", only_visible_to_overrides=True,
+              overrides=[{"id": 2, "student_ids": [900003], "lock_at": None}])])
+    assert atd.main(["--only-without-until", "--until", "2026-12-17"]) == 0
+    out = capsys.readouterr().out
+    assert "already have an Until" not in out and 'never close: change those in Canvas (2): "Fake group"' in out
+
+
+@pytest.mark.parametrize("pick", [["--title-prefix", "Lbas"], ["--title-prefix", "Fake hidden"]])
+def test_a_choice_that_matches_nothing_isnt_called_closed(canvas, monkeypatch, capsys, pick):
+    monkeypatch.setattr(atd, "read_assignments", lambda *a: [_open(), _open(id=3, name="Fake hidden", published=False)])
+    assert atd.main(["--only-without-until", *pick, "--until", "2026-12-17"]) == 2
+    assert "No published assignment matched" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("extra", [["--due", "2026-12-17", "--until", "2026-12-17"], [],
+                                   ["--until", "2026-12-17", "--only-later"]])
+def test_only_without_until_takes_an_until_and_nothing_else(canvas, extra):
+    assert atd.main(["--only-without-until", *extra]) == 2

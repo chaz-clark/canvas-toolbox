@@ -29,7 +29,8 @@ grader_deidentify_comments (the course's students, with preferred names, its tea
 TAs and designers, everyone who commented, plus grading/.known_names.txt), then a leak check; a comment where a name survives keeps
 no text. Only counts are printed. The report, with names removed (AI-readable), is
 written to grading/comment_scan/<date>.md, a folder that keeps itself out of git.
-Read the text from the report, never from Canvas directly.
+Read the text from the report, never from Canvas directly. A file sent in a comment isn't
+downloaded here: `grader_fetch.py --comment-attachments` saves and de-identifies it (#902).
 
     uv run python lib/tools/grader_comment_scan.py                 # waiting on you
     uv run python lib/tools/grader_comment_scan.py --since 2026-12-01
@@ -40,6 +41,7 @@ import argparse
 import datetime as dt
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 try:
@@ -83,6 +85,20 @@ def _get_all(url: str, headers: dict, params: dict) -> list:
         nxt = r.links.get("next", {}).get("url")
         params = {}
     return out
+
+
+def read_submissions(api: str, headers: dict, assignment_ids: list[int],
+                     include: str = "submission_comments") -> list[dict]:
+    """Every student's submissions with their comments (or another `include`), a few assignments at a time, four
+    reads at once (#857). It reads all of them on every run: remembering the last run would
+    keep students' comments on disk, and would miss a draft comment published later.
+    Never include[]=read_state: it marks the submission as read."""
+    groups = [assignment_ids[i:i + 5] for i in range(0, len(assignment_ids), 5)]
+    with ThreadPoolExecutor(4) as pool:
+        parts = pool.map(lambda ids: _get_all(
+            f"{api}/students/submissions", headers,
+            {"student_ids[]": "all", "assignment_ids[]": ids, "include[]": include}), groups)
+        return [s for part in parts for s in part]
 
 
 def _when(value: str | None) -> dt.datetime | None:
@@ -289,9 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         peer_reviewed = {a["id"] for a in assignments if a.get("peer_reviews")}
         roster = fetch_roster(base, cid, headers)
         staff = fetch_staff_names(base, headers, cid)
-        # Never include[]=read_state: it marks the submission as read (#857).
-        subs = _get_all(f"{api}/students/submissions", headers,
-                        {"student_ids[]": "all", "include[]": "submission_comments"})
+        subs = read_submissions(api, headers, sorted(published))
     except requests.RequestException as e:
         print(f"⛔ Canvas couldn't be read ({_cr.why_unread(e)}), so nothing was scanned. "
               f"{_cr.next_step(e)}", file=sys.stderr)

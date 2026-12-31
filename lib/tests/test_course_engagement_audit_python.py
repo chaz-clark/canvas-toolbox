@@ -54,11 +54,17 @@ def test_paged_get_raises_when_canvas_refuses(monkeypatch):
         ea._paged_get("https://c", {}, "/x", {})
 
 
-def _canvas(monkeypatch, views, topics=({"id": 1},), subs=lambda uid: []):
-    """views: topic id -> the replies Canvas gives, in order (a status, an error or a view)."""
+def _canvas(monkeypatch, views, topics=({"id": 1},), subs=lambda uid: [], groups=None):
+    """groups: group id -> its topics, or a status. views: topic id -> the replies Canvas gives, in order (a status, an error or a view)."""
     monkeypatch.setattr(ea.time, "sleep", lambda s: None)
 
     def get(url, headers=None, params=None, timeout=None):
+        if url.endswith("/groups"):
+            return _Resp({}, status=groups) if isinstance(groups, int) else _Resp([{"id": g} for g in groups or {}])
+        if "/groups/" in url and url.endswith("/discussion_topics"):
+            got = groups[int(url.split("/")[-2])]
+            return (_Resp({}, status=got) if isinstance(got, int) else
+                    _Resp([] if params.get("only_announcements") else got))
         if url.endswith("/discussion_topics"):
             return _Resp([{"id": 99}] if 99 in views and params.get("only_announcements") else
                          [] if params.get("only_announcements") else list(topics))
@@ -140,3 +146,20 @@ def test_one_garbled_discussion_doesnt_lose_the_others(monkeypatch):
     monkeypatch.setattr(ea.requests, "get", lambda url, **k: Garbled(None) if "/2/view" in url else real(url, **k))
     rows, unread = _run([7])
     assert rows[0]["discussion_timestamps"] == ["c"] and unread == 1
+
+
+def test_posts_in_a_groups_discussions_count(monkeypatch):  # #1100
+    _canvas(monkeypatch, {1: [{"view": []}], 50: [{"view": [
+        {"user_id": 7, "created_at": "group post", "replies": [{"user_id": 8, "created_at": "group reply"}]}]}]},
+        groups={5: [{"id": 50}], 6: []})
+    rows, unread = _run([7, 8])
+    assert [r["discussion_timestamps"] for r in rows] == [["group post"], ["group reply"]] and unread == 0
+
+
+def test_a_group_that_cant_be_read_is_counted_and_the_rest_still_count(monkeypatch):
+    course = {1: [{"view": [{"user_id": 7, "created_at": "c"}]}]}
+    _canvas(monkeypatch, {**course, 50: [403]}, groups={5: [{"id": 50}], 6: 403})
+    rows, unread = _run([7])
+    assert rows[0]["discussion_timestamps"] == ["c"] and unread == 2
+    _canvas(monkeypatch, {1: [{"view": []}]}, groups=403)  # not even the list of groups
+    assert _run([7])[1] == 1

@@ -88,7 +88,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - **Entry prompt:** `agent-packages/grading/AGENT.md`
 - **Data classes:** course_content, deidentified_student_work, none, student_evaluation, student_roster, student_submission
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID
-- **Tools (59):** 17 read, 31 local write, 2 Canvas content write, 9 Canvas grade/comment write
+- **Tools (60):** 18 read, 31 local write, 2 Canvas content write, 9 Canvas grade/comment write
 
 - `build_deid_master.py` (ferpa-deid): Builds the course's de-id master, the local-only file that pairs each student with a de-id code.
 - `deid_lookup.py` (ferpa-deid): Checks a de-id code or Canvas user ID, lists the course's Canvas user IDs, or finds one student's de-identified copies for an assignment, and never shows a name.
@@ -113,6 +113,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - `grader_config_audit.py` (grading): Shows which assignments a grading setup points at, for the instructor to check before grading starts.
 - `grader_consensus.py` (grading): Combines several grading passes into one score per student and flags the ones that disagree for review.
 - `grader_correct.py` (grading): Corrects a grade already given, with the reason recorded, when the instructor asks for it.
+- `grader_end_of_term_check.py` (grading): Lists turned-in work across the course with no grade, a zero, a grade older than the latest attempt, or a missing flag.
 - `grader_export.py` (grading): Bundles the course's rubrics and grading setup to share with another instructor who teaches it.
 - `grader_fetch.py` (grading): Saves an assignment's submissions in its grading folder with no names in the file names, and gets the course's students for the name check.
 - `grader_fetch_gradebook.py` (grading): Saves a de-identified copy of the course's live gradebook in the course folder.

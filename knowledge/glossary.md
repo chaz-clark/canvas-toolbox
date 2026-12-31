@@ -794,6 +794,10 @@ _Avoid_: Comment-only push, feedback-only
 Giving full points to every student who submitted an assignment, whatever they wrote (`grader_completion.py`). A student who submitted nothing is left alone, and gets a zero only when the instructor asks for that.
 _Avoid_: Participation grade, auto-grade, check-off
 
+**End-of-term check**:
+A read-only list of turned-in work that needs a look before final grades: not graded, scored 0, incomplete or blank, graded before the latest attempt, or marked missing (`grader_end_of_term_check.py`). What's new since the last run comes first.
+_Avoid_: Sweep, grade audit
+
 **Question score**:
 The points one question of a Classic Quiz has for one student. Question scores add up to the attempt's total, so an instructor's own score for a question goes on the question (`grader_quiz_scores.py`), not on the total.
 _Avoid_: Partial grade, item score

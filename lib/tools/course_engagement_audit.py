@@ -269,6 +269,18 @@ _CLASS_MEANING = {
 }
 
 
+_ENDED_LABEL = "Not current: inactive or completed enrollments"
+_ENDED_MEANING = ("These enrollments have ended in Canvas, so some may be official withdrawals. They are "
+                  "listed only to compare with institutional records, and are not part of the review "
+                  "of possible unofficial withdrawals above. Canvas doesn't say why an enrollment ended.")
+
+
+def is_current(row: dict) -> bool:
+    """Whether the student is still enrolled. One who isn't may have officially withdrawn, so
+    they never go in the groups that prompt an unofficial-withdrawal review (#1026)."""
+    return row.get("enrollment_state") in ("active", "invited")
+
+
 def activity_screening_group(last_activity, screening_cutoff) -> str:
     """Group Canvas activity by date without using grades or making a legal finding."""
     if last_activity is None:
@@ -282,7 +294,8 @@ def unread_note(unread: int) -> str:
     """What to say when some discussions couldn't be read (-1: none could), or nothing."""
     if not unread:
         return ""
-    which = "The course's discussions" if unread < 0 else f"{unread} of the course's discussions"
+    which = ("The course's discussions" if unread < 0 else
+             f"{unread} of the course's discussions (a group's discussions count as one)")
     return (f"{which} could not be read, so posts and replies there are missing from this report. "
             "Check them in Canvas before acting on a student's date.")
 
@@ -316,7 +329,10 @@ def render_report_md(
     the rendered PDF to Downloads — NEVER the repo.
     """
     by_class: dict[str, list[dict]] = {k: [] for k in _CLASS_ORDER}
+    ended = [r for r in rows if not is_current(r)]
     for r in rows:
+        if not is_current(r):
+            continue
         by_class.setdefault(r.get("activity_group"), []).append(r)
     counts = {k: len(by_class.get(k, [])) for k in _CLASS_ORDER}
     total = sum(counts.values())
@@ -331,14 +347,16 @@ def render_report_md(
         "",
         "> ⚠️ **Contains student names — generated OUTSIDE the repo for FERPA. Do NOT copy it into a repo folder, cloud-sync it, or email it unencrypted.**",
         "",
-        "> **Screening report only:** it checks Canvas assignment submissions, quiz attempts, and discussion posts and replies. It does not include posts in group discussions, deleted posts, live class attendance or all instructor-student contact, and Canvas inactivity does not prove a student never attended or withdrew. Review results against institutional records and policy. This report does not decide withdrawal status, an exemption, or whether to perform an R2T4 calculation. Names are listed with Canvas activity and enrollment state only; no scores or grade-based categories appear. Inactive enrollments are excluded unless `--include-inactive` is used.",
+        "> **Screening report only:** it checks Canvas assignment submissions, quiz attempts, and discussion posts and replies, in group discussions too. It does not include deleted posts, live class attendance or all instructor-student contact, and Canvas inactivity does not prove a student never attended or withdrew. Review results against institutional records and policy. This report does not decide withdrawal status, an exemption, or whether to perform an R2T4 calculation. Names are listed with Canvas activity and enrollment state only; no scores or grade-based categories appear. Inactive and completed enrollments are excluded, or listed in a section of their own when they were asked for.",
         "",
         "## Summary",
         "",
         f"- **{counts['not-checked']}** could not be checked · "
         f"**{counts['no-activity']}** no Canvas activity · "
         f"**{counts['before-cutoff']}** activity before cutoff · "
-        f"**{counts['on-after-cutoff']}** activity on/after cutoff · **{total}** enrollments listed",
+        f"**{counts['on-after-cutoff']}** activity on/after cutoff · **{total}** current enrollments listed",
+        *([f"- **{len(ended)}** inactive or completed enrollments, in their own section at the end "
+           "and in none of the counts above"] if ended else []),
         "",
         "Federal reference: 34 CFR 668.22 + 2026-2027 FSA Handbook, Vol 5 Ch 1. The 2026-2027 guidance includes withdrawal exemptions and updated attendance-related requirements; institutional review is required.",
         "",
@@ -359,6 +377,14 @@ def render_report_md(
                 f"| {r.get('name', '(unknown)')} | {r.get('user_id', '')} | "
                 f"{r.get('last_engagement_str', '(none)')} | "
                 f"{r.get('enrollment_state', '')} |")
+        out.append("")
+
+    if ended:
+        out += [f"## {_ENDED_LABEL} ({len(ended)})", "", _ENDED_MEANING, "",
+                "| Student | User ID | Latest Canvas activity | Enrollment |", "|---|---|---|---|"]
+        out += [f"| {r.get('name', '(unknown)')} | {r.get('user_id', '')} | "
+                f"{r.get('last_engagement_str', '(none)')} | {r.get('enrollment_state', '')} |"
+                for r in sorted(ended, key=lambda x: x.get("name", ""))]
         out.append("")
 
     out.extend([
@@ -453,7 +479,7 @@ def main() -> int:
                     help="PDF output path inside Downloads (any suffix is replaced with .pdf). Default: "
                          "~/Downloads/engagement-<course-name>-<course-id>-<YYYY-MM-DD>.pdf")
     ap.add_argument("--include-inactive", action="store_true",
-                    help="Also include inactive/completed enrollments for review. "
+                    help="Also list inactive/completed enrollments, in a section of their own. "
                          "Their Canvas state does not establish whether a withdrawal "
                          "was processed. By default, inactive enrollments are excluded. "
                          "Include them only to review borderline cases.")
@@ -543,8 +569,10 @@ def main() -> int:
         if row is not None:
             keyed_rows.append(row)
 
-    n_inactive = sum(1 for r in keyed_rows
-                     if r["enrollment_state"] not in ("active", "invited"))
+    # Someone who left one section for another is still enrolled: never listed as ended (#1026).
+    here = {r["user_id"] for r in keyed_rows if is_current(r)}
+    keyed_rows = [r for r in keyed_rows if is_current(r) or r["user_id"] not in here]
+    n_inactive = sum(not is_current(r) for r in keyed_rows)
     print(f"  {len(keyed_rows)} enrollment(s) found "
           f"({len(keyed_rows) - n_inactive} active, {n_inactive} inactive). "
           "Fetching engagement events...")
@@ -583,12 +611,14 @@ def main() -> int:
             row["activity_group"] = "not-checked"
     print()
 
-    print(f"Activity records grouped for {len(keyed_rows)} enrollments:")
+    print(f"Activity records grouped for {len(keyed_rows) - n_inactive} current enrollments:")
     counts: dict[str, int] = {}
-    for r in keyed_rows:
+    for r in filter(is_current, keyed_rows):
         counts[r["activity_group"]] = counts.get(r["activity_group"], 0) + 1
     for k in _CLASS_ORDER:
         print(f"  {k:12} {counts.get(k, 0):3d}")
+    if n_inactive:
+        print(f"Listed separately, not in those counts: {n_inactive} inactive or completed.")
     print()
 
     if note := unread_note(unread):

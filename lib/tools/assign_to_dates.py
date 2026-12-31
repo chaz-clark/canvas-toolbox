@@ -18,6 +18,13 @@ Unsure for each.
 
   uv run python lib/tools/assign_to_dates.py --assignment-id 150 --due 2026-12-17
 
+  uv run python lib/tools/assign_to_dates.py --only-without-until --until 2026-12-17
+
+--only-without-until closes what never closes (#982): every published assignment with no
+Until, for the class or a section, or only those among the ones chosen with the options
+above. A date already set stays as it is. It lists the assignments it leaves alone, and the
+ungraded quizzes with no Until, which it can't change.
+
 Give --until, --due or both; a date not given stays as it is, an Until of none too (#998).
 Dates are in the course's time zone; a date alone means 11:59 PM.
   --only-later                    never moves a date earlier (a student's later grace
@@ -79,7 +86,7 @@ import _folders
 from _sync_state import _file_hash, newquiz_edited
 from _override_recalc_helper import build_touch_payload
 from _write_flag import add_write_flag  # #585: flags that change Canvas
-from assign_to_report import (_get, _when, choose, module_assignment_ids, override_who,
+from assign_to_report import (_get, _get_all, _when, choose, module_assignment_ids, override_who,
                               read_assignments, sections)
 from canvas_course_guard import enforce as guard_enforce
 from grader_push import _env_canvas
@@ -132,6 +139,28 @@ def _new_value(old: str | None, new: str, only_later: bool) -> str | None:
     return new
 
 
+def never_closes(a: dict) -> bool:
+    """Whether the class or a section can submit forever: no Until on the assignment's own
+    dates (when anyone gets those), or on a section's override."""
+    overrides = [o for o in a.get("overrides") or [] if not o.get("unassign_item")]
+    everyone = not a.get("only_visible_to_overrides")
+    return (a.get("lock_at") is None and (everyone or any("lock_at" not in o for o in overrides))) or any(
+        "lock_at" in o and o["lock_at"] is None and o.get("course_section_id") for o in overrides)
+
+
+def open_for_some(a: dict) -> bool:
+    """Whether a group's or some students' own dates have no Until: a date they were given,
+    so it's never set for them here (the never-earlier rule)."""
+    return any("lock_at" in o and o["lock_at"] is None and not o.get("course_section_id")
+               and not o.get("unassign_item") for o in a.get("overrides") or [])
+
+
+def ungraded_without_until(quizzes: list[dict]) -> list[str]:
+    """Practice quizzes and surveys that never close: they aren't assignments."""
+    return [q.get("title") or f"quiz {q['id']}" for q in quizzes
+            if q.get("published") and not q.get("assignment_id") and not q.get("lock_at")]
+
+
 def _shortens(k: str, old: str | None, new: str | None) -> bool:
     """Whether `new` gives students less time than `old`: an earlier due date or Until
     (none = never), or a later Available from."""
@@ -152,11 +181,14 @@ def _covers_everyone(o: dict, secs: dict, course_students: int | None) -> bool:
 
 
 def plan(a: dict, until: str | None, due: str | None, only_later: bool, remove_whole: bool,
-         secs: dict, course_students: int | None) -> list[dict]:
+         secs: dict, course_students: int | None, only_missing: bool = False) -> list[dict]:
     """Every change for one assignment: {"target", "id", "who", "action", "set", "now",
     "note"}; action is "edit", "remove", "keep" or "conflict"."""
     wanted = {**({"due_at": due} if due else {}), **({"lock_at": until} if until else {})}
-    base_set = {k: v for k, w in wanted.items() if (v := _new_value(a.get(k), w, only_later))}
+    def leave(now: str | None) -> bool:  # --only-without-until: a date already set stays
+        return only_missing and now is not None
+
+    base_set = {k: v for k, w in wanted.items() if not leave(a.get(k)) and (v := _new_value(a.get(k), w, only_later))}
     base_after = {**{k: a.get(k) for k in LABEL}, **base_set}
     steps = [{"target": "assignment", "id": a["id"], "who": "the assignment's own dates",
               "action": "edit" if base_set else "keep", "set": base_set,
@@ -186,10 +218,10 @@ def plan(a: dict, until: str | None, due: str | None, only_later: bool, remove_w
         if step["action"] != "remove" and kind != "unassigned":
             # a student's or group's own dates (a late grace) never get less time
             mine = kind in ("students", "group")
-            step["set"] = {k: v for k, w in wanted.items() if k in o
+            step["set"] = {k: v for k, w in wanted.items() if k in o and not leave(o[k])
                            and (v := _new_value(o.get(k), w, only_later or mine))}
             if mine and not only_later and any(
-                    k in o and _new_value(o.get(k), w, False) and k not in step["set"]
+                    k in o and not leave(o[k]) and _new_value(o.get(k), w, False) and k not in step["set"]
                     for k, w in wanted.items()):
                 step["note"] = "its later date is kept: a student's or group's date never gets earlier"
             if step["set"]:
@@ -399,6 +431,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="a module's title or id (repeat for more)")
     ap.add_argument("--title-prefix", action="append", default=[],
                     help="assignments whose title starts with this (repeat for more)")
+    ap.add_argument("--only-without-until", action="store_true",
+                    help="only published assignments with no Until (every one, or among those chosen "
+                         "above); a date already set stays")
     ap.add_argument("--until", default=None,
                     help='the new Until: "2026-12-17 23:59" or 2026-12-17 (11:59 PM), course time zone')
     ap.add_argument("--due", default=None, help="the new due date (same forms); without --until, Until stays as it is")
@@ -417,8 +452,15 @@ def main(argv: list[str] | None = None) -> int:
         print("⛔ --assignment-id takes assignment ids, e.g. 123,456. Nothing was changed.",
               file=sys.stderr)
         return 2
-    if not (ids or args.module or args.title_prefix):
-        print("⛔ Choose the assignments: --assignment-id, --module or --title-prefix. "
+    if args.only_without_until and (args.due or not args.until or args.only_later
+                                    or args.remove_whole_course_override):
+        print("⛔ --only-without-until takes --until and no other date option. "
+              "Nothing was changed.", file=sys.stderr)
+        return 2
+    everything = args.only_without_until and not (ids or args.module or args.title_prefix)
+    if not (ids or args.module or args.title_prefix or everything):
+        print("⛔ Choose the assignments: --assignment-id, --module, --title-prefix or "
+              "--only-without-until. "
               "Nothing was changed.", file=sys.stderr)
         return 2
     if not (args.until or args.due):
@@ -445,7 +487,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.module:
             mod_ids, missing = module_assignment_ids(api, headers, args.module, assignments)
             ids |= mod_ids
-        chosen = choose(assignments, ids, args.title_prefix)
+        chosen = assignments if everything else choose(assignments, ids, args.title_prefix)
+        has_until: list[dict] = []
+        looked_at = 0
+        ungraded: list[str] = []
+        if args.only_without_until:
+            published = [a for a in chosen if a.get("published")]
+            chosen = [a for a in published if never_closes(a)]
+            has_until = [a for a in published if not never_closes(a)]
+            looked_at = len(published)
+            if everything:
+                ungraded = ungraded_without_until(_get_all(f"{api}/quizzes", headers))
         secs = sections(api, headers) if any(
             o.get("course_section_id") for a in chosen for o in a.get("overrides") or []) else {}
     except requests.RequestException as e:
@@ -468,14 +520,29 @@ def main(argv: list[str] | None = None) -> int:
     for m in missing:
         print(f'No module is called "{m}".', file=sys.stderr)
     if not args.module:
-        for aid in sorted(ids - {int(a["id"]) for a in chosen}):
+        for aid in sorted(ids - {int(a["id"]) for a in assignments}):
             print(f"No assignment {aid} in this course.", file=sys.stderr)
+    if args.only_without_until:
+        for says, some in (("they already have an Until", False),
+                           ("they have an Until except for a group or some students, whose own dates "
+                            "never close: change those in Canvas", True)):
+            if these := [a for a in has_until if open_for_some(a) is some]:
+                print(f"Left alone, {says} ({len(these)}): "
+                      + ", ".join(f'"{a.get("name")}"' for a in these))
+        if ungraded:
+            print(f"Ungraded quizzes with no Until ({len(ungraded)}), to close in Canvas, since this "
+                  "changes only assignments: " + ", ".join(f'"{t}"' for t in ungraded))
+        if not chosen and looked_at:
+            print(f"None of the {looked_at} published assignment(s) looked at is without an Until "
+                  "for the class. Nothing to change.")
+            return 0
     if not chosen:
-        print("No assignment matched. Nothing was changed.")
+        print("No published assignment matched. Nothing was changed." if args.only_without_until
+              else "No assignment matched. Nothing was changed.")
         return 2
 
     plans = [(a, plan(a, until, due, args.only_later, args.remove_whole_course_override,
-                      secs, course.get("total_students"))) for a in chosen]
+                      secs, course.get("total_students"), args.only_without_until)) for a in chosen]
     # #972: each assignment's own dates (the Everyone card) go through the course folder
     # when it holds the item's file; overrides always go directly.
     root, index, no_folder = course_folder(cid)

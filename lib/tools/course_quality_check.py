@@ -9,6 +9,8 @@ Checks performed:
   - Duplicate assignments / quizzes
   - Duplicate module items (same title in same module)
   - Due / lock / unlock dates outside the course date window
+  - Published work students can still submit after the term: no Until, and no course end date
+    that stops them
 
 Report output separates issues into two buckets:
   "auto_fixable"  — issues a tool or agent can resolve without human input
@@ -204,6 +206,50 @@ def _week_of_course(dt: datetime, start_at: datetime) -> int | None:
 def _sprint_of_course(dt: datetime, start_at: datetime, sprint_weeks: int = 2) -> int | None:
     delta = (dt.date() - start_at.date()).days
     return delta // (sprint_weeks * 7) + 1 if delta >= 0 else None
+
+
+_NOTHING_TO_SUBMIT = {"none", "on_paper", "not_graded", "wiki_page"}
+
+
+def _still_open_after_term(course_id: str) -> dict | None:
+    """A warning when students can submit after the term (#983): published work has no Until,
+    and the course has no end date or doesn't limit students to its dates."""
+    # Its own reads: _get_all above gives a failed one as an empty list, which would read as
+    # "nothing is open".
+    from assign_to_dates import never_closes, open_for_some, ungraded_without_until
+    from assign_to_report import _get, _get_all as read_all
+    api = f"{CANVAS_BASE_URL}/api/v1/courses/{course_id}"
+    try:
+        course = _get(api, _h(), {"include[]": "term"})
+        if course.get("end_at") and course.get("restrict_enrollments_to_course_dates"):
+            return None  # Canvas closes the course to students then
+        work = [a for a in read_all(f"{api}/assignments", _h(), {
+                    "include[]": "overrides", "override_assignment_dates": "false"})
+                if a.get("published")
+                and not set(a.get("submission_types") or ["none"]) <= _NOTHING_TO_SUBMIT]
+        quizzes = read_all(f"{api}/quizzes", _h())
+    except requests.RequestException as e:
+        return {"type": "still_open_after_term",
+                "note": "Whether students can still submit after the term couldn't be checked: "
+                        f"Canvas couldn't be read ({type(e).__name__}).",
+                "action": "Run the check again"}
+    still = [a["name"] for a in work if never_closes(a)] + ungraded_without_until(quizzes)
+    some = [a["name"] for a in work if not never_closes(a) and open_for_some(a)]
+    if not still and not some:
+        return None
+    term_end = (course.get("term") or {}).get("end_at")
+    why = ("the course has no end date" if not course.get("end_at")
+           else "the course's end date doesn't stop students")
+    when = (f"until the term ends in Canvas ({term_end[:10]}), even after the last class" if term_end
+            else "after the term")
+    parts = [f"{len(names)} published item(s) {who}: {', '.join(names[:5])}{' and more' if len(names) > 5 else ''}"
+             for names, who in ((still, "with no Until"),
+                                (some, "whose Until doesn't cover a group or some students")) if names]
+    return {"type": "still_open_after_term", "titles": still + some,
+            "note": f"Students can still submit {when}, since {why}. {'. '.join(parts)}",
+            "action": "Give them an Until (assign_to_dates.py --only-without-until; ungraded quizzes, and "
+                      "a group's or student's own dates, in Canvas), or set the course's end date and "
+                      "limit students to it in Canvas Settings > Course Details"}
 
 
 def _audit_course(course_id: str) -> dict:
@@ -530,6 +576,11 @@ def _audit_course(course_id: str) -> dict:
                 "note": "Course has no start_at or end_at set — date window checks were skipped.",
                 "action": "Set course start and end dates in Canvas Settings > Course Details"
             })
+
+    # The Master and Blueprint have no students, so nothing there stays open to anyone.
+    if str(course_id) not in (str(MASTER_ID), str(BLUEPRINT_ID)):
+        if still_open := _still_open_after_term(course_id):
+            manual_review.append(still_open)
 
     # Quiz questions — if a classic quiz has 0 questions it's an empty shell.
     # question_count is only a screen: Canvas reports 0 for quizzes built of essay
