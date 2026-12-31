@@ -150,7 +150,9 @@ from _disclosure_tags import (
     DEFAULT_DISCLOSURE,
     DISCLOSURE_TAGS,
     INSTRUCTOR_WROTE,
+    NOT_OWN_WORDS,
     OWN_WORDS_CHOICES,
+    has_tag,
     shown,
 )
 from _typed_answer import typed_answer
@@ -1471,11 +1473,12 @@ def resolve_user_id(filename: str, subs: list[dict]) -> int | None:
     return cand2[0]["user_id"] if len(cand2) == 1 else None
 
 
-def load_roster_comments(path: Path, challenge: Path) -> list[tuple[str, str]]:
+def load_roster_comments(path: Path, challenge: Path, own_words: bool = False) -> list[tuple[str, str]]:
     """Read (user_id, comment) pairs from a --roster-csv. Columns: `user_id` (or `id`)
     plus either `comment` (inline text) or `comment_file` (a challenge-relative path to
     a .md with a `## Comment to student` block). Rows missing a user_id or any comment
-    text are dropped. Pure — no network — so it's unit-testable."""
+    text are dropped. Pure — no network — so it's unit-testable. With own_words, a comment
+    from a feedback file, or one that has a tag, is refused (#1163)."""
     import csv as _csv
     out: list[tuple[str, str]] = []
     with path.open(encoding="utf-8") as fh:
@@ -1483,6 +1486,8 @@ def load_roster_comments(path: Path, challenge: Path) -> list[tuple[str, str]]:
             uid = (row.get("user_id") or row.get("id") or "").strip()
             comment = (row.get("comment") or "").strip()
             cfile = (row.get("comment_file") or "").strip()
+            if own_words and ((cfile and not comment) or has_tag(comment)):
+                raise ValueError(NOT_OWN_WORDS)
             if cfile and not comment:
                 fpath = resolve_feedback_file(challenge, cfile)
                 comment = comment_for(fpath).strip()
@@ -1535,7 +1540,14 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, h
         _out.refuse("comments_file_unusable")
         print(f"⛔ --roster-csv not found: {path}", file=sys.stderr)
         return 1
-    pairs = load_roster_comments(path, challenge)
+    try:
+        pairs = load_roster_comments(path, challenge, disclosure_kind == INSTRUCTOR_WROTE)
+    except ValueError as exc:
+        if str(exc) != NOT_OWN_WORDS:
+            raise
+        _out.refuse("options_conflict")
+        print(exc, file=sys.stderr)
+        return 1
     if not pairs:
         _out.refuse("comments_file_unusable")
         print(f"⛔ no (user_id, comment) rows in {path} — need a `user_id` column and a "

@@ -1426,14 +1426,38 @@ def _course_setting(name: str) -> str | None:
 _AID = re.compile(r"--assignment-id[= ]+(\d+)")
 
 
+_TAG_GIVEN = re.compile(r"--discl[a-z]*[=\s]+[\"']?([\w-]+)")
+_TAG_SETTING = re.compile(r"(?m)^\s*(?:export\s+)?CANVAS_DISCLOSURE_DEFAULT\s*=\s*[\"']?\s*([\w-]+)")
+
+
+def own_words(cmd: str) -> bool:
+    """The run sends comments without a disclosure tag, as the instructor's own words
+    (#1163). Only they can say that's true, so it always asks, in automatic mode too."""
+    return any(kind == "instructor" for kind in _TAG_GIVEN.findall(cmd))
+
+
 def _tag_sentence(cmd: str, which: str = "Each comment") -> str:
-    """Which disclosure tag the students will see, for the approval of a comment (#1163)."""
+    """Which disclosure tag the students will see, for the approval of a comment (#1163).
+    Read as the tool reads it: the flag, else the setting on the command, else the
+    course's .env, else the usual one. Several runs in one command: the previews say."""
     from _disclosure_tags import DEFAULT_DISCLOSURE, DISCLOSURE_TAGS, INSTRUCTOR_WROTE
-    given = re.findall(r"--disclosure[=\s]+[\"']?([\w-]+)", cmd)
-    kind = (given[-1] if given else _course_setting("CANVAS_DISCLOSURE_DEFAULT") or "").lower()
-    if given and kind == INSTRUCTOR_WROTE:
+    given = _TAG_GIVEN.findall(cmd)
+    if len(re.findall(r"grader_\w+\.py", cmd)) > 1:
+        return ("Some comments may go without a disclosure tag, as words you wrote yourself. "
+                "Deny if the AI drafted any of those." if own_words(cmd) else
+                "The preview shows which disclosure tag the comments end with.")
+    if given and given[-1] == INSTRUCTOR_WROTE:
         return (f"{which} goes without a disclosure tag, as words you wrote yourself. "
                 "Deny if the AI drafted any of it.")
+    setting = re.findall(r"CANVAS_DISCLOSURE_DEFAULT=[\"']?([\w-]+)", cmd)
+    if not given and not setting:
+        try:
+            setting = _TAG_SETTING.findall(((_course_root() or Path()) / ".env").read_text(encoding="utf-8"))
+        except OSError:
+            setting = []
+    kind = (given or setting or [DEFAULT_DISCLOSURE])[-1].lower()
+    if re.search(r"--default-comment\b", cmd):
+        which = "Each comment from the feedback files"
     return f"{which} ends with: \"{DISCLOSURE_TAGS.get(kind, DISCLOSURE_TAGS[DEFAULT_DISCLOSURE])}\"."
 
 
@@ -2269,7 +2293,7 @@ def automatic_allow(tool_name: str, tool_input: dict, transcript_path: str | Non
         return None
     cmd = (tool_input or {}).get("command", "") or ""
     tool = _single_tool_run(cmd)
-    if not tool or tool in _NEVER_AUTOMATIC or _canvas_changes(cmd) != 1:
+    if not tool or tool in _NEVER_AUTOMATIC or own_words(cmd) or _canvas_changes(cmd) != 1:
         return None
     try:
         from automatic_mode import is_on

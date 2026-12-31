@@ -95,5 +95,52 @@ def test_the_approval_says_when_there_is_none(course):  # noqa: F811
     assert OWN not in _ask(f"{GC} --update")  # the setting doesn't count, here or in the tool
 
 
+@pytest.mark.parametrize("line", ["CANVAS_DISCLOSURE_DEFAULT = hybrid", "export CANVAS_DISCLOSURE_DEFAULT=hybrid",
+                                  'CANVAS_DISCLOSURE_DEFAULT=" hybrid "'])
+def test_the_approval_reads_the_setting_as_the_tool_does(course, line):  # noqa: F811
+    (course / ".env").write_text(f"CANVAS_COURSE_ID=4242\n{line}\n")
+    assert "script graded, AI-drafted comment" in _ask(f"{GP} --update")
+
+
+def test_the_approval_never_names_the_wrong_tag(course):  # noqa: F811
+    assert "script graded, AI-drafted" in _ask(f"CANVAS_DISCLOSURE_DEFAULT=hybrid {GP} --update")
+    assert "script graded, AI-drafted" in _ask(f"{PC} --disclos hybrid")
+    assert "Each comment from the feedback files ends with" in _ask(f"{GP} --update --default-comment 'See me'")
+    both = _ask(f'{GP.replace("grading/lab3", chr(34) + "grading/lab3" + chr(34))} --update && {GC} --update --disclosure instructor')
+    assert "Any comment goes without" not in both and "Deny if the AI drafted any" in both
+
+
+@pytest.mark.parametrize("row", ["comment_file\n900001,feedback/KC1-FAKE.md",
+                                 'comment\n900001,"Nice (fake) — AI drafted, instructor reviewed"'])
+def test_a_comment_the_ai_drafted_is_refused(send, tmp_path, row):
+    (tmp_path / "ch" / "feedback").mkdir()
+    (tmp_path / "ch" / "feedback" / "KC1-FAKE.md").write_text("## Comment to student\n\nNice (fake)\n")
+    (tmp_path / "r.csv").write_text(f"user_id,{row}\n")
+    code, sent, out = send("--disclosure", "instructor", "--update")
+    assert code == 1 and sent == [] and "keeps its tag" in out
+
+
+def test_automatic_mode_never_sends_them_without_a_click(tmp_path, monkeypatch):
+    import test_automatic_codex_784 as codex
+    root = tmp_path / "course"
+    (root / ".git").mkdir(parents=True)
+    (root / ".codex").mkdir()
+    (root / ".codex" / "config.toml").write_text('approvals_reviewer = "user"\n')
+    codex._on(root)
+    run = f"{GC} --update --yes"
+    out = codex._bash(root, f"{run} --disclosure instructor")
+    assert codex._denied(out) and "own words" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert codex._bash(root, run) is None  # the same change with a tag still goes through
+
+
+def test_claude_codes_automatic_mode_asks_too(monkeypatch):
+    import automatic_mode
+    import grade_guardian as gg
+    monkeypatch.setattr(automatic_mode, "is_on", lambda root: True)
+    monkeypatch.setattr(gg, "_human_turn", lambda path: ([], True))
+    assert gg.automatic_allow("Bash", {"command": f"{GC} --update"}, "t", None)
+    assert gg.automatic_allow("Bash", {"command": f"{GC} --update --disclosure instructor"}, "t", None) is None
+
+
 def test_grades_alone_say_nothing_about_a_tag(course):  # noqa: F811
     assert "ends with" not in _ask(f"{GP} --update --grade-only")

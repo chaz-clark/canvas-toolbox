@@ -12,7 +12,7 @@ DISCLOSURE_TAGS = {
     # A script computed the grade deterministically; the AI drafted the comment.
     # (The instructor's confirmation at the push gate is the "approved".)
     "hybrid": "— script graded, AI-drafted comment, instructor approved",
-    # A script computed the grade; no AI in the comment (template/instructor prose).
+    # A script computed the grade; no AI in the comment (text from a template).
     "script": "— script graded, instructor reviewed",
     # The same three when the human who reviewed was a TA the instructor has
     # authorized to review (HG-5). The tag says who ACTUALLY reviewed: a TA's
@@ -28,6 +28,16 @@ DEFAULT_DISCLOSURE = "ai"
 # run, and never as a course's default: an AI-drafted comment always carries its tag.
 INSTRUCTOR_WROTE = "instructor"
 OWN_WORDS_CHOICES = sorted([*DISCLOSURE_TAGS, INSTRUCTOR_WROTE])
+
+
+def has_tag(comment: str) -> bool:
+    """The comment already ends with a tag, so it isn't the instructor's own words."""
+    return (comment or "").rstrip().endswith(tuple(DISCLOSURE_TAGS.values()))
+
+
+NOT_OWN_WORDS = ("⛔ --disclosure instructor is only for words the instructor wrote. At least one comment "
+                 "comes from a feedback file or already ends with a disclosure tag, so it keeps its "
+                 "tag. Nothing was sent.")
 
 
 def shown(kind: str) -> str:

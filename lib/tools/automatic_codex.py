@@ -334,6 +334,11 @@ def _pre_tool(event: dict, root: Path) -> str:
                      + _ASK_FIRST)
     if not _covered(cmd):
         return ""  # a preview, or a change whose rule still asks the instructor
+    if gg.own_words(cmd):  # #1163: only the instructor's click says they wrote the words
+        return _deny("Automatic mode doesn't cover comments sent without a disclosure tag, as the "
+                     "instructor's own words. Nothing was changed. Change the grade without the "
+                     "comment, then send the comment with grader_push.py --roster-csv "
+                     "--disclosure instructor, which asks for their click.")
     turn = event.get("turn_id") or ""
     with _locked(root):
         data = _load(root)

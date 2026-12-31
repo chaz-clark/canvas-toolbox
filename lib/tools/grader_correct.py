@@ -85,7 +85,7 @@ except ImportError:
 
 import requests
 
-from _disclosure_tags import OWN_WORDS_CHOICES, shown
+from _disclosure_tags import INSTRUCTOR_WROTE, NOT_OWN_WORDS, OWN_WORDS_CHOICES, has_tag, shown
 import _group_grade as gg  # one grade per group (#953)
 import _json_report as _out  # --json: one JSON answer for programs (#1057)
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
@@ -498,6 +498,11 @@ def _main() -> int:
               "assignment doesn't grade from its rubric, so only the grade changes.")
     elif mark_cols:
         print(f"  rubric marks from: {', '.join(mark_cols)}")
+
+    if disclosure_kind == INSTRUCTOR_WROTE and any(has_tag(comment) for _key, _grade, comment in rows):
+        _out.refuse("options_conflict")
+        print(NOT_OWN_WORDS, file=sys.stderr)
+        return 1
 
     index, _ = fetch_roster_index(base, cid, headers)
     active, _inactive, test_id = fetch_active_filter(base, cid, headers)
