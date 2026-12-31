@@ -163,6 +163,8 @@ def refuse_without_codex_pass(root: Path | None, argv: list[str], environ=None) 
                 "python lib/tools/" + " ".join([tool] + argv[1:])):
             return  # a preview, or a change whose rule still asks the instructor
         import automatic_codex as ac
+        if (secret := env.get(ac.RUN_SECRET)) and ac.started_by_approved_run(root, tool, secret):
+            return  # part of the change the instructor said yes to (#1159)
         with ac._locked(root):
             data = ac._load(root)
             ticket = data.pop("pass", None) or {}
@@ -179,6 +181,8 @@ def refuse_without_codex_pass(root: Path | None, argv: list[str], environ=None) 
             ok = ac.consume_approved_batch(
                 root, env["CANVAS_APPROVED_BATCH_NONCE"], tool, argv[0], argv[1:],
                 env.get("CB_COURSE_SWITCH"))
+        if ok:
+            ac.note_approved_run(root, tool, env)
     except Exception:  # noqa: BLE001 - when it can't be checked, nothing changes
         ok = False
     if not ok:
