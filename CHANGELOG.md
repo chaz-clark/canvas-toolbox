@@ -14,7 +14,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Fixed
-- **Previews run without a click (#1161).** With "Checks without asking" on, a preview by a tool that can change Canvas no longer asks. Codex asked by the tool's name, so previews looked like real changes: 7 of 17 approvals in one session. A run that changes Canvas still asks, and so does one the check can't read. The setting's wording now names previews.
+- **Previews run without a click (#1161).** With "Checks without asking" on, a preview by a tool that can change Canvas no longer asks. Codex asked by the tool's name, so previews looked like real changes: 7 of 17 approvals in one session. Only a plainly written run with options known to preview is let through (`_preview_flags.py`). Everything else asks: a change to Canvas, writing a file somewhere, and any option added later. The setting's wording now names previews.
 - **A yes in Codex's automatic mode goes through (#1020).** Many tools load the course's settings more than once as they start, and each load looked for the one-use pass a yes leaves. The first used it up, the second stopped the change. The check now runs once for each run of a tool. A second run still needs its own yes. A tool that starts another tool is still stopped (#1159).
 
 ### Changed

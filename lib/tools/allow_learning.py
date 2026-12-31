@@ -4,7 +4,7 @@
 
 A toolkit tool that never changes Canvas asks permission the first times. After the
 instructor has allowed OFFER_AT such runs in a course, the agent is told to ask them,
-once, in plain words, whether checks and refreshes may run here without asking. The
+once, in plain words, whether checks, refreshes and previews may run here without asking. The
 yes covers all of them, later versions' included, and they can take it back by asking.
 
 A run counts as allowed only when the instructor was asked and it then ran: a
@@ -18,8 +18,9 @@ folder. On a no, or no answer, it isn't offered again here.
 
 Only the tools the recommended allow rules cover are included (package manifests:
 `approval: none`, effect read or local_write; never the update tools,
-sync_grading_protocol or printing). A tool that changes Canvas is never included and
-always asks: a refresh is `canvas_refresh.py`, which can't change Canvas.
+sync_grading_protocol or printing). A tool that can change Canvas gets no rule: a refresh
+is `canvas_refresh.py`, which can't change Canvas. Its plain previews are let through one
+by one, when a prompt is about to be shown (_preview_flags.py, #1161); every other run asks.
 
 The counts are kept in the course's `.git/` folder (never committed), and hold tool
 names and numbers only, no student data. Standard library only: this runs as a hook
@@ -215,31 +216,18 @@ def on_command(command: str, root: Path, prefix: str, toolkit_root: Path,
     return offer_text(prefix) if offer else None
 
 
-def preview_may_run(command: str, root: Path, prefix: str, toolkit_root: Path) -> bool:
-    """An approval request that needs no click (#1161): checks run without asking here,
-    and this is one plain run of a tool that can change Canvas, without a flag that makes
-    it. Codex's rules ask by the tool's name, before they know it's only a preview;
-    the safety hook's own check (grade_guardian), which reads the flags as the tool does,
-    decides. Anything else, or anything it can't read, asks as before."""
-    if load_state(root)["all"] != "yes":
+def preview_may_run(command: str, root: Path, prefix: str, cwd: str | None = None) -> bool:
+    """An approval request that needs no click (#1161): checks run without asking here, and
+    this is a plain preview by a tool that can change Canvas (_preview_flags). Codex's rules
+    ask by the tool's name, before they know it's only a preview. The safety hook's own check
+    has to agree. Anything else, or run from another folder, asks as before."""
+    if load_state(root)["all"] != "yes" or (cwd and Path(cwd).resolve() != root.resolve()):
         return False
-    import shlex
-
-    import grade_guardian as gg
+    from _preview_flags import plain_preview
     from automatic_codex import _unwrap
+    from grade_guardian import _canvas_changes
     command = _unwrap(command)
-    tool = gg._single_tool_run(command)
-    if tool not in set(gg.CANVAS_WRITERS) | {"grader_push.py"}:
-        return False
-    subdir = _subdir(prefix)
-    words = [w.removeprefix("./") for w in shlex.split(command)]
-    projects = [words[i + 1] for i, w in enumerate(words[:-1]) if w == "--project"]
-    projects += [w.partition("=")[2] for w in words if w.startswith("--project=")]
-    if any(p != subdir for p in projects):
-        return False  # another folder's code
-    return (f"{subdir}/lib/tools/{tool}".lstrip("/") in words
-            and (toolkit_root / "lib" / "tools" / tool).is_file()
-            and gg._canvas_changes(command) == 0)
+    return plain_preview(command, _subdir(prefix)) is not None and _canvas_changes(command) == 0
 
 
 def run_hook(stdin_text: str) -> str:
@@ -252,7 +240,7 @@ def run_hook(stdin_text: str) -> str:
         root, prefix = layout()
         toolkit_root = Path(__file__).resolve().parents[2]
         if event.get("hook_event_name") == "PermissionRequest":
-            if preview_may_run(command, root, prefix, toolkit_root):
+            if preview_may_run(command, root, prefix, event.get("cwd")):
                 return json.dumps({"hookSpecificOutput": {
                     "hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}})
             on_asked(command, root, toolkit_root)
@@ -556,7 +544,8 @@ def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox",
     if head is None:
         head = ("# Written by canvas-toolbox's toolkit update (#782) and rewritten whole by "
                 "each one: edits here are replaced.\n# Every tool that changes Canvas asks "
-                "in Codex, even after an \"always approve\".\n")
+                "in Codex, even after an \"always approve\". A plain preview doesn't,\n# once "
+                "checks run without asking in this course (#1161).\n")
     return head + "".join(
         f"prefix_rule(pattern = {json.dumps(pat)}, decision = {json.dumps(decision)}, "
         f"justification = {json.dumps(why)})\n" for pat in patterns)

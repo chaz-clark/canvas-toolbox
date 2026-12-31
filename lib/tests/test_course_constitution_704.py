@@ -164,7 +164,7 @@ def test_every_rule_that_stays_is_in_the_course_copy(rule):
     ("knowledge/behavioral_discipline.md", "### P-011 — The Toyota Quality Loop"),
     ("knowledge/glossary.md", "add the course's line when its `GLOSSARY.md` is created"),
     ("lib/agents/knowledge/learned/2026-07-28_names-read-and-names-printed.md", "**2026-07-28, printing:**"),
-    ("lib/tools/allow_learning.py", "A tool that changes Canvas is never included and always asks"),
+    ("lib/tools/allow_learning.py", "A tool that can change Canvas gets no rule"),
     (".github/CONTRIBUTING.md", "**Squash merge only.**"),
     (".github/CONTRIBUTING.md", "**Bump `pyproject.toml` version IN THE PR**"),
     (".github/CONTRIBUTING.md", "**3.0 is the skills-first release.**"),
