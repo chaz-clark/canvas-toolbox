@@ -5756,6 +5756,7 @@
     "--all-timed",
     "--assignment-id",
     "--check",
+    "--confirm-multiplier",
     "--course-id",
     "--deid-code",
     "--extend-from-end-at",
