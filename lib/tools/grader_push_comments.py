@@ -471,9 +471,9 @@ def main() -> int:
                 pushed += 1
                 sent_uids.append(row["uid"])
             elif outcome in ("no answer", "unsure"):
-                print(f"  ERROR user_id={row['uid']}: "
-                      + ("not sent, because Canvas couldn't be reached" if outcome == "no answer" else
-                         "unsure. The comment may be there; look in SpeedGrader"))
+                print(f"  Not done user_id={row['uid']}: Canvas couldn't be reached, so it wasn't sent"
+                      if outcome == "no answer" else
+                      f"  Unsure user_id={row['uid']}: the comment may be there; look in SpeedGrader")
                 failed.append(row["uid"])
             else:
                 print(f"  ERROR user_id={row['uid']}: {resp.status_code} {resp.text[:120]}")

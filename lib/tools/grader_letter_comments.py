@@ -217,7 +217,8 @@ def main() -> int:
             print(f"  ⛔ user {uid}: not sent, because the comments already there couldn't be "
                   f"read ({_cr.why_unread(exc)})", file=sys.stderr)
             failed += 1
-            no_answer += 1
+            refused = getattr(exc, "response", None) is not None  # Canvas answered: go on
+            no_answer = 0 if refused else no_answer + 1
             continue
         if before:
             print(f"  user {uid} already has this comment; not sent again")

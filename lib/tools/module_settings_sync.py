@@ -256,7 +256,9 @@ def _get(endpoint: str, params: dict = None):
     while url:
         resp = _cr.answer("GET", url, headers=_headers(), params=params, timeout=20)
         if resp.status_code >= 400:
-            print(f"ERROR {resp.status_code} GET {endpoint}: {resp.text[:200]}")
+            print(f"Canvas didn't answer, so {endpoint} couldn't be read. Try again in a minute."
+                  if isinstance(resp, _cr.NoAnswer) else
+                  f"ERROR {resp.status_code} GET {endpoint}: {resp.text[:200]}")
             _out.refuse("canvas_unreachable")
             sys.exit(1)
         data = resp.json()

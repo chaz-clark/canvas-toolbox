@@ -1609,7 +1609,8 @@ def _apply_fixes(course_id: str, report: dict, dry_run: bool = False):
             else:
                 r = _cr.answer("DELETE", url, headers=_h(), timeout=20)
                 ok = r.status_code in (200, 204)
-                print(f"  {'OK' if ok else 'FAILED'} DELETE — {item['note']}")
+                print(f"  {_cr.outcome(r)}: {item['note']} ({r.text})" if isinstance(r, _cr.NoAnswer) else
+                      f"  {'OK' if ok else 'FAILED'} DELETE — {item['note']}")
                 if ok:
                     fixed += 1
                 else:

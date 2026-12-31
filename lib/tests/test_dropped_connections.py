@@ -25,6 +25,9 @@ OWN_SEND = {
     "canvas_quiz_questions.py": "catches a lost reply; a question is never created twice",
     "canvas_shell_create.py": "catches a lost reply, then looks for the item by title",
     "grader_correct.py": "catches a lost reply, stops, and names who is unsure",
+    "_override_recalc_helper.py": "tries again, then raises the kind its callers catch and report",
+    "_fix_group_override_recalc_python.py": "sends an override as it is, so sending again is safe",
+    "canvas_pages.py": "each caller passes its own `request` (checked below)",
     # Not a course's Canvas content:
     "_update_ping.py": "", "cb_report_bug.py": "", "vote_feature.py": "",
     "clo_catalog_import.py": "", "rubric_recommender.py": "", "export_imscc.py": "",
@@ -33,14 +36,26 @@ OWN_SEND = {
 }
 
 
+def _is_requests(node) -> bool:
+    """`requests`, or a session (`self.session`, `s = Session()` by that name)."""
+    name = getattr(node, "id", None) or getattr(node, "attr", "")
+    return name in ("requests", "_requests", "session", "_session")
+
+
 def test_every_change_goes_through_the_shared_retry():
     found = set()
     for path in TOOLS.glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             f = getattr(node, "func", None)
-            if (isinstance(f, ast.Attribute) and f.attr in ("post", "put", "patch", "delete")
-                    and isinstance(f.value, ast.Name) and f.value.id in ("requests", "_requests")):
+            args = getattr(node, "args", [])
+            if isinstance(f, ast.Name) and f.id == "getattr" and _is_requests(args[0]):
                 found.add(path.name)
+            if (isinstance(f, ast.Attribute) and f.attr in ("post", "put", "patch", "delete", "request")
+                    and _is_requests(f.value)):
+                found.add(path.name)
+            name = getattr(f, "id", "")
+            if name in ("upsert_page", "page_in_module", "find_pages_by_title") and path.name != "canvas_pages.py":
+                assert any(k.arg == "request" for k in node.keywords), f"{path.name}: pass request="  # type: ignore[attr-defined]
     assert not found - set(OWN_SEND), ("send the change with _canvas_retry.answer or .request, so a "
                                        "dropped connection doesn't crash the run")
     assert {k for k, why in OWN_SEND.items() if why} <= found, "no longer needed: take it off OWN_SEND"
@@ -228,7 +243,7 @@ def test_duplicate_cleanup_counts_a_delete_with_no_answer_as_not_done(canvas, ca
     import course_quality_check as cq
     canvas.always = LOST
     cq._apply_fixes("1", {"auto_fixable": [{"type": "duplicate_quiz", "action": "DELETE /api/v1/x", "note": "Fake"}]})
-    assert "FAILED DELETE" in capsys.readouterr().out
+    assert "Unsure: Fake (Canvas didn't answer" in capsys.readouterr().out
 
 
 def test_a_home_page_with_no_answer_says_so(canvas, monkeypatch):
@@ -274,3 +289,64 @@ def test_a_page_repair_lists_each_step_with_no_answer(canvas, monkeypatch, capsy
                            "2", "1", dry_run=False, allow_enrolled=False)
     assert report["counts"]["http_failure"] == 3 and len(report["failures"]) == 3
     assert capsys.readouterr().out.count("Canvas didn't answer") == 3
+
+
+def test_a_try_that_may_have_landed_isnt_forgotten_when_the_last_one_couldnt_connect(canvas):
+    canvas.drop = {0: LOST, 1: DOWN, 2: DOWN, 3: DOWN}
+    r = cr.answer("PUT", "https://canvas.invalid/a")
+    assert "may or may not" in r.text and cr.outcome(r) == "Unsure"
+
+
+def test_a_copy_that_cant_read_canvas_stops_and_never_says_complete(monkeypatch, capsys):
+    import course_mirror as cm
+    monkeypatch.setattr(cm, "_course_guard", lambda *a, **k: None)
+    monkeypatch.setattr(cm._folders, "check", lambda *a: None)
+
+    def down(url, **kw):
+        raise LOST
+    monkeypatch.setattr(requests, "get", down)
+    monkeypatch.setattr(cm, "cmd_push", lambda: cm._get("/courses/1/modules"))
+    monkeypatch.setattr(sys, "argv", ["x", "--update"])
+    with pytest.raises(SystemExit) as e:
+        cm.main()
+    out = capsys.readouterr().out
+    assert e.value.code == 1 and "Stopped: Canvas couldn't be read" in out and "the rest wasn't tried" in out
+
+
+def test_a_lost_read_isnt_called_a_change(monkeypatch):
+    def down(url, **kw):
+        raise LOST
+    monkeypatch.setattr(requests, "get", down)
+    assert cr.answer("GET", "https://canvas.invalid/a").text == "Canvas didn't answer, so this couldn't be read"
+
+
+def test_a_student_canvas_wont_show_doesnt_stop_the_others(letters, canvas, monkeypatch, capsys):
+    import grader_letter_comments as glc
+    real = glc.read_submission
+
+    def read(base, cid, headers, aid, uid):
+        if uid < 504:
+            raise requests.HTTPError("no", response=_R(status=403))
+        return real(base, cid, headers, aid, uid)
+    monkeypatch.setattr(glc, "read_submission", read)
+    assert letters() == 1
+    out = capsys.readouterr()
+    assert "Sent 3 comment(s), failed 3" in out.out and "stopped answering" not in out.err
+
+
+def test_a_waiting_classic_quiz_whose_attempts_cant_be_read_is_a_failure(canvas, monkeypatch, capsys):
+    import grader_quiz_clear_pending as gq
+    real = cr.answer
+    monkeypatch.setattr(cr, "answer", lambda m, u, **k: cr.NoAnswer("Canvas didn't answer, so this couldn't be read")
+                        if m == "GET" else real(m, u, **k))
+    monkeypatch.setattr(gq, "_env_canvas", lambda: ("t", "1", "https://canvas.invalid"))
+    monkeypatch.setattr(gq, "guard_enforce", lambda *a, **k: None)
+    monkeypatch.setattr(gq, "_get_all_quiz_submissions", lambda *a: [
+        {"id": 9, "user_id": 501, "attempt": 1, "workflow_state": "pending_review"}])
+    monkeypatch.setattr(gq, "_get", lambda *a: [{"id": 5, "question_type": "essay_question", "points_possible": 0}])
+    canvas.reads = {"/quizzes/7": {"assignment_id": 77}}
+    monkeypatch.setattr(sys, "argv", ["x", "--quiz-id", "7", "--apply"])
+    assert gq.main() == 1
+    out = capsys.readouterr()
+    assert "501: not changed, because the attempts couldn't be read" in out.err and "line up" not in out.out
+    assert canvas.sent == []

@@ -83,7 +83,7 @@ def _get(endpoint, params=None):
     url = f"{BASE}/api/v1{endpoint}"
     results = []
     while url:
-        r = _cr.answer("GET", url, headers=_h(), params=params, timeout=20, client=requests)
+        r = _cr.request("GET", url, headers=_h(), params=params, timeout=20, client=requests)
         if r.status_code >= 400:
             return None
         data = r.json()
@@ -97,6 +97,10 @@ def _get(endpoint, params=None):
                 url = part.split(";")[0].strip().strip("<>")
         params = None
     return results
+
+
+def _answer(method, url, **kwargs):
+    return _cr.answer(method, url, client=requests, **kwargs)
 
 
 def _put(endpoint, payload):
@@ -422,7 +426,7 @@ def cmd_push():
                 # Idempotent upsert (issue #26): reuse an existing same-title
                 # target page instead of POSTing a duplicate every run.
                 page_url, action = upsert_page(
-                    BASE, _h(), target, title, body, published
+                    BASE, _h(), target, title, body, published, request=_answer
                 )
                 if action == "ambiguous":
                     print(f"    SKIP: >1 target page already titled '{title}' — "
@@ -434,7 +438,7 @@ def cmd_push():
                     failed += 1
                     continue
                 # Module-item guard (#26): don't re-link a page already in the module.
-                if page_in_module(BASE, _h(), target, tgt_mod_id, page_url):
+                if page_in_module(BASE, _h(), target, tgt_mod_id, page_url, request=_answer):
                     print(f"    {action.upper()} → {page_url} (already in module; not re-added)")
                     pushed += 1
                     pushed_files.append(local_fp)
@@ -629,7 +633,7 @@ def cmd_push():
                     timeout=20, client=requests,
                 )
                 if r.status_code >= 400:
-                    print(f"    FAILED {item_title}: published or position ({_cr.said(r)})")
+                    print(f"    {_cr.outcome(r)} {item_title}: published or position ({_cr.said(r)})")
                     failed += 1
 
     if len(sprint_target_mod_ids) > 1:
@@ -643,7 +647,7 @@ def cmd_push():
                 timeout=20, client=requests,
             )
             if r.status_code >= 400:
-                print(f"    FAILED a prerequisite: {_cr.said(r)}")
+                print(f"    {_cr.outcome(r)} a prerequisite: {_cr.said(r)}")
                 failed += 1
         if failed == failed_before:
             print(f"    Prerequisites: OK")
@@ -685,14 +689,20 @@ def main():
                       allow_override=args.allow_enrolled,
                       label="target (MASTER_COURSE_ID)")
 
-    if args.pull:
-        cmd_pull()
-    elif args.update:
-        cmd_push()
-    elif args.status:
-        cmd_status()
-    else:
-        parser.print_help()
+    try:
+        if args.pull:
+            cmd_pull()
+        elif args.update:
+            cmd_push()
+        elif args.status:
+            cmd_status()
+        else:
+            parser.print_help()
+    except RequestException as exc:
+        print(f"\nStopped: Canvas couldn't be read ({_cr.why_unread(exc)}). "
+              + ("What's listed above was sent; the rest wasn't tried. Running it again is safe."
+                 if args.update else "Try again in a minute."))
+        sys.exit(1)
 
 
 if __name__ == "__main__":

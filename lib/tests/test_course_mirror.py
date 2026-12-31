@@ -225,12 +225,12 @@ def _push(monkeypatch, fake, upsert=None, in_module=False):
     monkeypatch.setattr(cm, "requests", fake)
     calls = []
 
-    def fake_upsert(base, hdr, target, title, body, published):
+    def fake_upsert(base, hdr, target, title, body, published, **_kw):
         calls.append((target, title, body, published))
         return upsert or ("new-page", "created")
 
     monkeypatch.setattr(cm, "upsert_page", fake_upsert)
-    monkeypatch.setattr(cm, "page_in_module", lambda *a: in_module)
+    monkeypatch.setattr(cm, "page_in_module", lambda *a, **k: in_module)
     cm.cmd_push()
     return calls
 

@@ -241,8 +241,8 @@ class NoAnswer:
     a status no server sends, so a caller's "refused" path runs instead of a crash."""
     status_code, ok = 599, False
 
-    def __init__(self, text: str):
-        self.text = text
+    def __init__(self, text: str, outcome: str = "Unsure"):
+        self.text, self.outcome = text, outcome
         self.headers: dict = {}
         self.links: dict = {}
 
@@ -264,15 +264,26 @@ def answer(method: str, url: str, **kwargs):
     writes = method.upper() not in ("GET", "HEAD", "OPTIONS")
     if writes and _unanswered["in_a_row"] >= _GIVE_UP_AFTER:
         WRITES["busy"] += 1
-        return NoAnswer("not tried, because Canvas stopped answering")
+        return NoAnswer("not tried, because Canvas stopped answering", "Not tried")
+    unsure = WRITES["unsure"]
     try:
         resp = request(method, url, **kwargs)
-    except (UnsureWrite, *_DROPPED) as exc:
+    except (UnsureWrite, *_DROPPED):
         _unanswered["in_a_row"] += writes
-        return NoAnswer("Canvas couldn't be reached, so nothing was sent" if _never_sent(exc) else
-                        "Canvas didn't answer, so this may or may not have gone in; check it in Canvas")
+        if not writes:
+            return NoAnswer("Canvas didn't answer, so this couldn't be read")
+        if WRITES["unsure"] == unsure:  # no try reached Canvas, the first ones included
+            return NoAnswer("Canvas couldn't be reached, so nothing was sent", "Not done")
+        return NoAnswer("Canvas didn't answer, so this may or may not have gone in; check it in Canvas")
     _unanswered["in_a_row"] = 0
     return resp
+
+
+def outcome(resp) -> str:
+    """How a change that didn't succeed ended, in the glossary's words."""
+    if isinstance(resp, NoAnswer):
+        return resp.outcome
+    return "Unsure" if resp.status_code >= 500 and resp.status_code != 503 else "Not done"
 
 
 def said(resp, limit: int = 120) -> str:

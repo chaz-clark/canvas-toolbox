@@ -569,9 +569,13 @@ def main() -> int:
             h = _cr.answer("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/"
                              f"{s.get('user_id')}", headers=headers,
                              params={"include[]": "submission_history"}, timeout=_TIMEOUT)
-            if h.ok:
-                version = attempt_version((h.json() or {}).get("submission_history") or [],
-                                          s.get("attempt"))
+            if not h.ok:
+                print(f"  ⛔ user {s.get('user_id')}: not changed, because the attempts couldn't be "
+                      f"read ({_cr.said(h)})", file=sys.stderr)
+                failed += 1
+                continue
+            version = attempt_version((h.json() or {}).get("submission_history") or [],
+                                      s.get("attempt"))
         if version is None:  # #930: the API scores a saved version, not an attempt
             print(f"  [hold ] user {s.get('user_id')}: not changed, because Canvas's saved "
                   "versions of the attempts don't line up one to one, so the tool can't be "
