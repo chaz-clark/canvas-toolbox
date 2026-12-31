@@ -2153,6 +2153,26 @@ def automatic_on_ask(cmd: str) -> str | None:
             "outside Canvas.\nAllow turns it on; Deny keeps every change asking.")
 
 
+_SHELL_WORD = re.compile(r"""(?<![^\s;&|()`])(?:\\.|"[^"\\]*"|'[^']*'|[^\s"'\\;&|()<>`$])+""")
+
+
+def plain_options(cmd: str) -> str:
+    """The command with each option's name as the shell reads it: `--u"pdate"` is
+    `--update`. Everything else, the values included, stays as written."""
+    def plain(m: re.Match) -> str:
+        word = m.group(0)
+        if not re.search(r"[\"'\\]", word):
+            return word
+        try:
+            name, eq, value = shlex.split(word)[0].partition("=")
+        except (ValueError, IndexError):
+            return word
+        if not re.fullmatch(r"--[\w-]+", name) or word.partition("=")[0] == name:
+            return word
+        return name + (eq + shlex.quote(value) if eq else "")
+    return _SHELL_WORD.sub(plain, cmd)
+
+
 def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     """Return a permission-prompt reason if this call is an AI-drafted grade checkpoint
     (review attestation or push) the instructor must click, else None. Pure function —
@@ -2162,6 +2182,8 @@ def ask_reason(tool_name: str, tool_input: dict) -> str | None:
     if tool_name != "Bash":
         return None
     cmd = tool_input.get("command", "") or ""
+    if (plain := plain_options(cmd)) != cmd and (reason := ask_reason("Bash", {"command": plain})):
+        return reason
     # Each command in a plain chain asks in its own words: one's flags don't describe
     # another (#1074). Anything the shell could build a command from, or a chain where no
     # piece asks, is read whole, as before, so this never turns an ask into none.
@@ -2295,7 +2317,7 @@ def automatic_allow(tool_name: str, tool_input: dict, transcript_path: str | Non
     Fails closed: anything it can't be sure of keeps the prompt."""
     if tool_name != "Bash":
         return None
-    cmd = (tool_input or {}).get("command", "") or ""
+    cmd = plain_options((tool_input or {}).get("command", "") or "")
     tool = _single_tool_run(cmd)
     if not tool or tool in _NEVER_AUTOMATIC or own_words(cmd) or _canvas_changes(cmd) != 1:
         return None
