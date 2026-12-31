@@ -7,7 +7,8 @@ chat. Automatic mode, turned on for one course folder, lets the safety hook allo
 Canvas-changing run per instructor message without the click. The agent still says in
 plain words what will change and waits for a plain yes in chat first.
 
-Never covered: updating AI-drafted grades and comments (the review and update steps,
+Never covered: comments sent as the instructor's own words (#1163, #1175), updating
+AI-drafted grades and comments (the review and update steps,
 and sending staged comments), a change outside Canvas, and turning automatic mode on.
 A second change in the same message asks (in Codex it is blocked, with a note to ask in
 chat: automatic_codex.py). If the hook can't read the conversation, it asks. Decision record: docs/architecture/adr-002-automatic-mode.md.

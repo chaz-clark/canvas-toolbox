@@ -97,6 +97,12 @@ def test_a_student_not_in_the_course_gets_nothing(one):
     assert one("--user-id", "1002", "--comment", "Hi", "--update", "--yes") == 1 and one.sent == []
 
 
+def test_another_students_school_id_isnt_this_student(one, monkeypatch, capsys):
+    monkeypatch.setattr(glc, "fetch_roster_index", lambda *a: ({"1001": 1001, "555000111": 1001}, {1001}))
+    assert one("--user-id", "555000111", "--comment", "Hi", "--update", "--yes") == 1
+    assert one.sent == [] and "isn't the Canvas user ID" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("argv", [
     [], ["--user-id", "1001"], ["--comment", "Hi"], ["--user-id", "1001", "--comment", "  "],
     ["--user-id", "a@b.example", "--comment", "Hi"], ["--csv", "c.csv", "--comment", "Hi"],

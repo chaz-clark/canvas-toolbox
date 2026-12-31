@@ -39,14 +39,17 @@ grading folder, bring its submissions in again.
   grades to "get past" the gate — that's destructive and re-opens the sync-mismatch bugs.
 
 - **One comment in the instructor's own words, no grade change →** `grader_letter_comments.py
-  --assignment-id <id> --user-id <id> --comment "<their words>"`: no file to write, no tag, and
-  its preview doesn't ask once checks run without asking.
+  --assignment-id <id> --user-id <id> --comment '<their words>'`: no file to write, no tag. Posting
+  it always asks. **Single quotes:** in double quotes the shell changes `$` and backticks ("$50"
+  goes out as "0"). Words with an apostrophe go in double quotes if they have no `$`, backtick,
+  `\` or `!`; otherwise use its `--csv`. Check that the preview is word for word what they gave you.
 
 - **Comment on a NON-SUBMITTER (0 / no submission) → `--roster-csv`.** The file-keyed
   update can't see a student with no submission file. `--roster-csv <user_id,comment>`
   sends a comment only, straight to `/submissions/<user_id>`; their empty submission
   object still accepts it. Grade untouched, and the permission prompt still asks. For an
-  note in the instructor's own words there, pass `--disclosure instructor`: no tag is added.
+  AI-free note to one student, the command above works here too; for several in the instructor's
+  own words, pass `--disclosure instructor`: no tag is added.
   If every one of those students' work is already posted, the assignment's posting policy
   stays as it is; otherwise the run holds it for review first, and later grades are held too
   until they're posted.

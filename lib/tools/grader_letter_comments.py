@@ -9,7 +9,7 @@ WHY THIS EXISTS
   Courses hand-wrote a fix_push.py for the comment step; grade_guardian correctly
   blocks that. This is the sanctioned replacement — a roster CSV (key, comment) →
   `comment[text_comment]` writes, with NO grade change. One comment for one student
-  needs no file: `--user-id 900001 --comment "Nice work"` (#1175).
+  needs no file: `--user-id 900001 --comment 'Nice work'` (#1175).
 
 SCOPE — INSTRUCTOR-AUTHORED comments only (the HG-5 line)
   The comments here are the instructor's own — a final-grade explanation from their
@@ -170,6 +170,8 @@ def main() -> int:
         rows, _, _ = load_comment_rows(args.csv, args.key_column, args.comment_column)
     index, active = fetch_roster_index(base, cid, headers)
     plan, problems = plan_comments(rows, index)
+    if one and plan and int(plan[0]["uid"]) != int(args.user_id):  # another student's school ID or login
+        plan, problems = [], [f"{args.user_id} isn't the Canvas user ID of a student in this course"]
 
     for p in plan:
         preview = p["comment"] if one else p["comment"].replace("\n", " ")[:70] + "…"

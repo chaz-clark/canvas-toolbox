@@ -2210,9 +2210,10 @@ def _canvas_changes(cmd: str) -> int:
 _SHELL_ANYTHING = re.compile(r"[;&|<>()$`\n\r\\]")
 _LEAD_WORDS = {"uv", "run", "python", "python3", "py", "--no-sync", "--frozen",
                "--locked", "--offline", "-q", "--quiet", "--project"}
-# Never allowed without the click: AI-drafted grades and comments, a change outside
-# Canvas, and the switches the instructor decides.
-_NEVER_AUTOMATIC = {"grader_push.py", "grader_push_comments.py", "github_actions_setup.py",
+# Never allowed without the click: AI-drafted grades and comments, the instructor's own
+# comments (only they can say they wrote them, #1175), a change outside Canvas, and the
+# switches the instructor decides.
+_NEVER_AUTOMATIC = {"grader_push.py", "grader_push_comments.py", "grader_letter_comments.py", "github_actions_setup.py",
                     "automatic_mode.py", "allow_learning.py", "toolkit_settings.py"}
 
 

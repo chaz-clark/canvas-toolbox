@@ -275,7 +275,7 @@ surface the blocker to the instructor. Do **not** route around it.
 | `ai-ta` | `— AI drafted, TA reviewed` | as `ai`, and a TA (authorized by the instructor) did the review |
 | `hybrid-ta` | `— script graded, AI-drafted comment, TA approved` | as `hybrid`, reviewed by a TA |
 | `script-ta` | `— script graded, TA reviewed` | as `script`, reviewed by a TA |
-| `instructor` | *(no tag)* | the instructor wrote the comment's words; only in `grader_correct` and `grader_push --roster-csv` |
+| `instructor` | *(no tag)* | the instructor wrote the comment's words; only in `grader_correct` and `grader_push --roster-csv` (`grader_letter_comments` never adds a tag) |
 
 **Use `instructor` only when the instructor gave you the words themselves.** If you drafted, reworded or
 added to them, use `ai` or `hybrid`. When you ask for their yes, say which tag students will see, or none.
