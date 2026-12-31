@@ -4,6 +4,7 @@ A tool loads the course's .env as it starts, and so does each toolkit file it im
 Every load checked for the hook's one-use pass, so the first used it up and the second
 stopped the change the instructor had said yes to. The real tools are started here, with
 a flag that doesn't exist: they stop reading their flags, after every load, before Canvas.
+Not covered here: a tool that starts another tool (#1159).
 """
 import os
 import subprocess

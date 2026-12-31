@@ -14,7 +14,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Fixed
-- **A yes in Codex's automatic mode goes through (#1020).** Many tools load the course's settings more than once as they start, and each load looked for the one-use pass a yes leaves. The first used it up, the second stopped the change. The check now runs once for each run of a tool. A second run still needs its own yes.
+- **A yes in Codex's automatic mode goes through (#1020).** Many tools load the course's settings more than once as they start, and each load looked for the one-use pass a yes leaves. The first used it up, the second stopped the change. The check now runs once for each run of a tool. A second run still needs its own yes. A tool that starts another tool is still stopped (#1159).
 
 ### Changed
 - **Text around a school's block on a page is no longer lost (3.2.32, #866).** A refresh kept only the first `byui` block of a page as its course text and dropped what stood before or after it. An update could then remove that text from Canvas. Every page is now read whole, whatever its school calls its blocks. Until a page is refreshed again, a build changes only the block and keeps the text around it.
