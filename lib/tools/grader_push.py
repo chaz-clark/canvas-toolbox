@@ -1597,7 +1597,8 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, h
                   f"automatic posting back: grader_post_policy.py --assignment-id {args.assignment_id} "
                   "--restore --apply.")
     _out.applying()
-    posted = 0
+    posted = there = 0
+    this_run: set = set()  # a student can be in the file twice
     sent_uids: list = []
     outcomes = RunOutcomes()  # #605
     comments_before: dict | None = None
@@ -1617,6 +1618,13 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, h
                 continue
             body = {"comment[text_comment]": append_disclosure_tag(comment, disclosure_kind)}
             before = copies_before(comments_before, str(uid), body["comment[text_comment]"])
+            if before and str(uid) not in this_run and not args.force:
+                # An earlier run sent it and lost Canvas's answer, so the log doesn't have it.
+                print(f"  user_id={uid} already has this comment; not sent again (--force to send it).")
+                _out.ended(ident, _out.DONE, "found_in_canvas")
+                there += 1
+                continue
+            this_run.add(str(uid))
             was_sent = _HOLD.get("sent", False)
             _HOLD["sent"] = True  # from here a write may have landed: keep the review hold (#604)
             _out.sending(ident)
@@ -1652,7 +1660,8 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, h
                     print(f"\n⛔ Canvas refused user_id={uid}. STOP (P-003). Investigate "
                           "before running it again.")
                     refused_stop = True
-    print(f"\nSent {posted}/{len(todo)} roster comment(s). Logged to {log}.")
+    print(f"\nSent {posted}/{len(todo)} roster comment(s). Logged to {log}."
+          + (f" {there} already had theirs." if there else ""))
     note_already_posted([f"user_id={u}" for u in sent_uids if u in posted_uids], sent=True)
     if unread and sent_uids:
         print(_CANT_TELL_POSTED)
@@ -1801,7 +1810,9 @@ def _retract_main(base: str, cid: str, headers: dict, args,
                     headers=headers, timeout=_TIMEOUT,
                 )
             except requests.RequestException as e:  # no answer, after the retries (#605)
-                say_outcome(f"{key} comment={comment_id}", "no answer", type(e).__name__)
+                landed_maybe = _cr.WRITES["unsure"] > unsure_before
+                say_outcome(f"{key} comment={comment_id}", "unsure" if landed_maybe else "no answer",
+                            type(e).__name__)
                 failed.append(f"{key}/{comment_id}")
                 _out.ended(f"{key}/{comment_id}", _out.UNSURE, "connection_dropped")
                 continue
@@ -3526,9 +3537,9 @@ def _main() -> int:
                     on_time = [s for s in stuck if not s.get("late") and grade_to_resend(s)]
                     for s in on_time:
                         resend = grade_to_resend(s)  # never None: on_time filtered on it
-                        if resend is not None and repost_grade(base, cid, headers,
-                                                               args.assignment_id,
-                                                               s["user_id"], resend):
+                        if resend is not None and repost_grade(
+                                base, cid, headers, args.assignment_id, s["user_id"],
+                                resend).status_code < 400:
                             fixed += 1
                     print(f"   ✓ sent the existing grade again for {fixed}/{len(stuck)} to force "
                           "the transition.")

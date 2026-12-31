@@ -330,12 +330,13 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
     if not pending:
         print("Nothing waiting — To-Do is clear.")
         return 0
-    ready, held = [], []
+    ready, held, unread = [], [], False
     for s in pending:
         after = regraded_score(s, policy, assignment.get("points_possible"),
                                assignment.get("grading_type"))
         if after is None or not _same_grade(after, s.get("score")):
             held.append(s)
+            unread = unread or (after is None and s.get("entered_score") is not None)
             why = ("there's no score to send again" if s.get("entered_score") is None else
                    "the course's late policy couldn't be read" if after is None else
                    f"the course's late policy would now make the grade {after:g}, not "
@@ -349,7 +350,7 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
                   f"{s.get('score')})")
     if not ready:
         print("\nNothing to clear. Nothing was changed.")
-        return 0
+        return 1 if unread and apply else 0
     if not apply:
         print("\nDry run — nothing written. Add --apply to clear the flag.")
         return 0
@@ -380,7 +381,7 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
             print(f"  cleared Canvas user ID {uid} (grade unchanged at {after.get('score')})")
             cleared += 1
     print(f"\nCleared {cleared}, failed {failed}, not changed {len(held)}. Re-check your Canvas To-Do.")
-    return 1 if failed else 0
+    return 1 if failed or unread else 0
 
 
 def clear_blank_answers(base, cid, headers, qid, user_ids, apply, allow_enrolled) -> int:

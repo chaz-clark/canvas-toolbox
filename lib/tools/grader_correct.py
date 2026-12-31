@@ -699,7 +699,7 @@ def _main() -> int:
         _out.ended("group-setting", _out.DONE)
         _out.notice("grades_individually_now")
         print("  switched: the assignment grades each student individually now")
-    pushed, failed = 0, 0
+    pushed, failed, sent_to = 0, 0, 0
     pushed_uids: set = set()
     maybe: dict = {}  # {uid: grade} sent, but Canvas's answer was lost or was an error of its own
 
@@ -712,6 +712,7 @@ def _main() -> int:
             _out.so_far(f"user-{who}", _out.UNSURE, "connection_dropped")
     with log.open("a", encoding="utf-8") as lg:
         for p in writes:
+            sent_to += 1
             uid = p["uid"]
             key = ledger_key(uid)
             url = f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}"
@@ -795,6 +796,9 @@ def _main() -> int:
                 else:
                     print(f"    (supersede note: comment {s_id} not deleted — "
                           f"{d.status_code})", file=sys.stderr)
+    left = [str(p["uid"]) for p in writes[sent_to:]]
+    if left:
+        print(f"Not tried: user {', '.join(left)}.", file=sys.stderr)
     print(f"\nCorrected {pushed}, failed {failed}. Ledger: {log}")
     got = {uid for g in reached if pushed_uids & set(g["rows"]) for uid, _now in g["others"]}
     note_already_posted([f"user_id={u}" for u in sorted((pushed_uids | got) & posted_uids)], sent=True)

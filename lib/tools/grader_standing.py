@@ -285,14 +285,14 @@ def main() -> int:
     aid = args.assignment_id
 
     # Assignment meta — name, points_possible (bounds), posting policy.
-    meta = {}
-    try:
-        rm = _cr.request("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}",
-                          headers=headers, timeout=_TIMEOUT, client=requests)
-        if rm.status_code < 400:
-            meta = rm.json() or {}
-    except requests.RequestException:
-        pass
+    # Never sent without the points: a grade over them couldn't be caught (#445 review).
+    rm = _cr.request("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}",
+                     headers=headers, timeout=_TIMEOUT, client=requests)
+    if rm.status_code >= 400:
+        print(f"⛔ Canvas couldn't give assignment {aid} (HTTP {rm.status_code}). Nothing was "
+              "changed. Check the assignment's number.", file=sys.stderr)
+        return 1
+    meta = rm.json() or {}
     points_possible = meta.get("points_possible")
     print(f"Standing update -> assignment {aid} "
           f"({meta.get('name', '?')}; points_possible={points_possible}) on course {cid}")

@@ -334,8 +334,11 @@ def ensure_review_hold(base, cid, headers, aid, state_dir) -> tuple[bool, str]:
             write_state(spath, cid, aid, True)
         return True, ("already MANUAL — grades will stay hidden until grades are posted, "
                       "except on submissions already posted")
+    unsure = _cr.WRITES["unsure"]
     ok, err = _set_and_verify(base, cid, headers, aid, True)
     if not ok:
+        if _cr.WRITES["unsure"] > unsure:
+            err += " (the assignment may be on manual posting now: check Gradebook -> Grade Posting Policy)"
         return False, err
     write_state(spath, cid, aid, False)
     return True, (f"{SWITCHED} — grades will stay hidden until grades are posted, "

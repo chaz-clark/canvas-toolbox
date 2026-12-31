@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The tests, linters and package checks GitHub's `smoke-and-unit` runs, at the same time.
+"""The tests, ruff, mypy and package checks GitHub's `smoke-and-unit` runs, at the same time.
 
     uv run python scripts/check_all.py
 
 The test files are split into parts of about equal length, one part for each processor, and run
 beside ruff, the mypy ratchet and the package and skill checks. Nothing is skipped: every
-test file GitHub runs is in exactly one part. GitHub also asks every tool for `--help`, and runs
-the Rust and Windows checks. Prints what failed, then one line; exit 1 if
+test file GitHub runs is in exactly one part. GitHub alone compiles every tool, asks each for
+`--help`, checks the workflow files (actionlint), and runs the Rust, Windows and Mac jobs. Prints what failed, then one line; exit 1 if
 anything failed. The seconds each file took are kept in .venv/ to split the next run evenly.
 """
 from __future__ import annotations

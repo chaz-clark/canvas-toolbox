@@ -118,8 +118,9 @@ Before opening the PR:
 uv run python scripts/check_all.py
 ```
 
-It runs the tests, linters and package checks of GitHub's `smoke-and-unit` at the same time
-and prints only what failed. To run one test file: `uv run pytest lib/tests/test_<name>.py -q`.
+It runs the tests, ruff, mypy and package checks of GitHub's `smoke-and-unit` at the same time
+and prints only what failed. If you changed a workflow file, also run
+`uv run pre-commit run actionlint --all-files`. To run one test file: `uv run pytest lib/tests/test_<name>.py -q`.
 
 The `test_sprint*` files are left out: that Canvas-API regression suite needs
 `CANVAS_SANDBOX_ID` + a real token. The pure-logic unit tests run in any

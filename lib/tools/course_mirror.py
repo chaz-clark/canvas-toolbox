@@ -449,11 +449,11 @@ def cmd_push():
                                    timeout=20, client=requests)
                 if r2.status_code < 400:
                     print(f"    {action.upper()} → {page_url} (linked to module)")
+                    pushed += 1
+                    pushed_files.append(local_fp)
                 else:
                     print(f"    {action} page but failed to add to module: {_cr.said(r2, 100)}")
                     failed += 1
-                pushed += 1
-                pushed_files.append(local_fp)
             else:
                 skipped += 1
             continue
