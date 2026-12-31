@@ -111,7 +111,8 @@ manual control of each step.
    Rendered transcripts saved as `<prefix>_<userid>_external.md` alongside
    the original submissions. Default ON via `--follow-share-urls auto`
    (issue #51, v0.35.x). Patterns matched: `chatgpt.com/share/<hash>`,
-   `gemini.google.com/share/<hash>`, `share.google/aimode/<hash>` (issue
+   `chatgpt.com/share/e/<hash>`, `chatgpt.com/s/cx_<hash>` (Codex),
+   `gemini.google.com/share/<hash>`, `share.gemini.google/<hash>`, `share.google/aimode/<hash>` (issue
    #52). Google bot-detection occasionally blocks share.google URLs —
    the tool fails LOUD with an OPERATOR RESCUE runbook in the stub
    itself (retry-first; manual paste as fallback — issue #53).

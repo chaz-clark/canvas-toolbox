@@ -88,7 +88,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - **Entry prompt:** `agent-packages/grading/AGENT.md`
 - **Data classes:** course_content, deidentified_student_work, none, student_evaluation, student_roster, student_submission
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID
-- **Tools (57):** 17 read, 31 local write, 2 Canvas content write, 7 Canvas grade/comment write
+- **Tools (59):** 17 read, 31 local write, 2 Canvas content write, 9 Canvas grade/comment write
 
 - `build_deid_master.py` (ferpa-deid): Builds the course's de-id master, the local-only file that pairs each student with a de-id code.
 - `deid_lookup.py` (ferpa-deid): Checks a de-id code or Canvas user ID, lists the course's Canvas user IDs, or finds one student's de-identified copies for an assignment, and never shows a name.
@@ -109,6 +109,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - `grader_audit_workflow.py` (grading): Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value.
 - `grader_comment_scan.py` (grading): Finds student comments still waiting on the instructor across the course, such as work or a regrade request sent in a comment.
 - `grader_competency_grade.py` (grading): Gives each student the highest grade whose thresholds they all met, from the course's grading setup.
+- `grader_completion.py` (grading): Gives full points to everyone who submitted an assignment, when the instructor grades it by completion.
 - `grader_config_audit.py` (grading): Shows which assignments a grading setup points at, for the instructor to check before grading starts.
 - `grader_consensus.py` (grading): Combines several grading passes into one score per student and flags the ones that disagree for review.
 - `grader_correct.py` (grading): Corrects a grade already given, with the reason recorded, when the instructor asks for it.
@@ -131,6 +132,7 @@ FERPA-safe grading preparation, review, and sanctioned delivery of grades and fe
 - `grader_push.py` (grading): Updates grades and comments in Canvas from reviewed feedback, after the instructor confirms the review.
 - `grader_push_comments.py` (grading): Sends reviewed comments to students' submissions in Canvas.
 - `grader_quiz_clear_pending.py` (grading): Stops a quiz showing as waiting when the only thing holding it is a question worth zero points, or a named student's blank answers.
+- `grader_quiz_scores.py` (grading): Scores single questions on a Classic Quiz, from the instructor's own scores.
 - `grader_reconcile.py` (grading): Checks the grades students say they earned against the real gradebook, without names.
 - `grader_rubric.py` (grading): Reads an assignment's rubric in its grading folder and lists how each criterion can be checked.
 - `grader_rubric_fetch.py` (grading): Saves an assignment's Canvas rubric into its grading folder.

@@ -328,6 +328,20 @@ It works on throwaway copies that know only the sandbox course and are deleted a
 and it can't change Canvas: every request that isn't a read is refused. Compare runs from the same Codex version; one run is a sample, so look for
 differences that repeat. Put counts in the issue or PR, never the conversations.
 
+## Trying a tool on a practice Canvas
+
+Tests use a fake Canvas. Before a release that changes what's sent to Canvas, try it on a real one
+on your own computer (`http://localhost`), in a course whose students are made up:
+
+```bash
+uv run python scripts/practice_canvas.py --grades 2=2.5,3= --lose 1 --twice -- \
+    grader_correct.py --csv '2=4,3=3' --assignment-id {a} --update --yes --allow-change
+```
+
+It makes a fake assignment, runs the real tool, shows what Canvas holds before and after, and deletes
+what it made. `--lose 1` loses Canvas's first answer after the change went in; `--twice` runs it again,
+to see that nothing is sent twice. For a longer story, import `Practice` from it.
+
 ## Trying a skill with and without it
 
 A new skill, or a change to what one tells the agent to do, is tried in both tools before it

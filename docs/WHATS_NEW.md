@@ -12,6 +12,13 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.30
+
+- **Give full points to everyone who turned it in.** Ask "give full points to everyone who submitted" for one assignment or several. You see the list first, with late work marked. Nobody gets a zero unless you ask.
+- **Score single questions on a Classic Quiz.** Give your scores in a file with a column per question, and the quiz's total follows.
+- **Grading reviews come as one table:** each student's code, grades, recommendation and comment in a row, with a long comment in full below it.
+- **More shared AI chat links can be read:** Codex tasks, ChatGPT team links and newer Gemini links. If a link is private, you're told the student needs to share a public one. A deleted ChatGPT link is no longer mistaken for a chat.
+
 ## 3.2.29
 
 - **Small toolkit updates can install by themselves.** Say yes once for a course, and they install when you start a session. You still hear what's new, and bigger updates still ask you.

@@ -59,7 +59,7 @@ To see who a code is, the instructor looks on their own screen: run `deid_master
 
 **Every change to Canvas runs through a tool in `lib/tools/`.** Look there first and read the tool's docstring. If none fits, say so and offer to request one. Never write your own request to Canvas, in a script, `curl` or `python -c`: it skips every safeguard at once (review, duplicate comments, the Test Student, grade checks, the course check). Every duplicate comment and wrong grade scale so far came from one. Course data is read through a tool too.
 
-**Grades and comments go only through** `grader_push.py`, `grader_standing.py`, `grader_push_comments.py`, `grader_letter_comments.py` (instructor-written only), `grader_audit_workflow.py --fix` and `grader_quiz_clear_pending.py`. AI-drafted ones are reviewed by the instructor first (HG-5). Detail: `grading`.
+**Grades and comments go only through** `grader_push.py`, `grader_standing.py`, `grader_push_comments.py`, `grader_letter_comments.py` (instructor-written only), `grader_completion.py`, `grader_quiz_scores.py`, `grader_audit_workflow.py --fix` and `grader_quiz_clear_pending.py`. AI-drafted ones are reviewed by the instructor first (HG-5). Detail: `grading`.
 
 **Every change to Canvas needs the instructor's yes.** Say in plain words what will change, and in which course (Master, Blueprint or Course Section), before you run it.
 - **Claude Code and Codex** ask them to approve each run.

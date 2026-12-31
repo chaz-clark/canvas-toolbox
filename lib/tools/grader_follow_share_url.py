@@ -21,7 +21,10 @@ WHAT IT DOES (issue #51)
   This tool (v1.1):
     1. Scans submissions_raw/<prefix>_<userid>.<ext> for share URLs:
          chatgpt.com/share/<hash>
+         chatgpt.com/share/e/<hash>      (shared inside a team or school)
+         chatgpt.com/s/cx_<hash>         (a Codex task, and other chatgpt.com/s/ links)
          gemini.google.com/share/<hash>  (and bard.google.com legacy)
+         share.gemini.google/<hash>
     2. For each URL, launches a headless Chromium browser via Playwright,
        navigates to the share page, WAITS for the client-side SPA to
        hydrate (~4s), then dumps the rendered text from a service-
@@ -57,6 +60,8 @@ FIRST USE (per computer)
 FERPA / SAFETY DISCIPLINE
   * Console output: <userid>: chatgpt.com/share/<hash-8>… → N chars extracted
     Truncated hash; never the full URL; never the conversation content.
+  * A link that opens a login page (#867): the stub says it's private, and that the
+    student needs to share a public link.
   * Revoked / expired shares (HTTP 404/410 / navigation error): write a
     stub .md with a _REVOKED: marker, continue. Don't fail the whole run.
   * Rate-limited by default to 1.0 sec between requests.
@@ -105,10 +110,11 @@ except ImportError:
 # ---------------------------------------------------------------------------
 
 _CHATGPT_RE = re.compile(
-    r"https?://chatgpt\.com/share/[a-z0-9-]{8,}/?", re.IGNORECASE,
+    r"https?://chatgpt\.com/(?:share/(?:e/)?[a-z0-9-]{8,}|s/[a-z]+_[a-z0-9-]{8,})/?", re.IGNORECASE,
 )
 _GEMINI_RE = re.compile(
-    r"https?://(?:bard|gemini)\.google\.com/share/[a-z0-9-]{8,}/?", re.IGNORECASE,
+    r"https?://(?:(?:bard|gemini)\.google\.com/share/[a-z0-9-]{8,}"
+    r"|share\.gemini\.google/[a-z0-9_-]{8,})/?", re.IGNORECASE,
 )
 # Gemini AI Mode shares (issue #52) — different surface from gemini.google.com/share.
 # AI Mode is the "Gemini-with-search-and-tools" experience; share URL lives on
@@ -193,6 +199,27 @@ _WEBDRIVER_MASK = (
 )
 
 
+PRIVATE = ("this link is private: it opens only for people signed in to the student's own "
+           "account, team or school. Ask the student to share a public link")
+_LOGIN_PAGE = re.compile(r"https?://(?:chatgpt\.com/auth/|auth\.openai\.com/|accounts\.google\.com/)", re.I)
+_GONE = ("the conversation has been deleted", "this share is no longer available",
+         "shared chat not found")
+
+
+def no_chat_here(status: int | None, url: str, text: str) -> str:
+    """"private", "gone" or "" for the page a share link opened. The page's own words are
+    read, not its code, where any number could hold "404", and only on a page too short to
+    hold a chat: a real one can be about a "404 not found". A deleted ChatGPT link still
+    shows thousands of characters of sample prompts, so there the status tells."""
+    if _LOGIN_PAGE.match(url):
+        return "private"
+    if status in (401, 403) and "log in" in text.lower():
+        return "private"
+    if status in (404, 410):
+        return "gone"
+    return "gone" if len(text) < 600 and any(words in text.lower() for words in _GONE) else ""
+
+
 @dataclass
 class FetchResult:
     status: int             # HTTP-ish status (200, 404, 0=error)
@@ -201,6 +228,7 @@ class FetchResult:
     used_selector: str = ""
     error: str | None = None
     revoked: bool = False
+    private: bool = False
     title: str = ""
 
 
@@ -290,7 +318,7 @@ def fetch_share(url: str, service: str, *, timeout: float, hydration_wait_ms: in
             try:
                 # `domcontentloaded` is forgiving; `networkidle` was too strict
                 # for ChatGPT (which keeps long-poll connections open).
-                page.goto(url, wait_until="domcontentloaded", timeout=int(timeout * 1000))
+                answer = page.goto(url, wait_until="domcontentloaded", timeout=int(timeout * 1000))
             except PWTimeout:
                 return FetchResult(0, "", 0, error="navigation timeout")
             except Exception as e:
@@ -315,12 +343,15 @@ def fetch_share(url: str, service: str, *, timeout: float, hydration_wait_ms: in
                                          "(headless=False) once — not yet exposed via CLI.",
                                    title=title)
 
-            # Revoked / blocked-page heuristic
-            content_lower = page.content()[:10000].lower()
-            for marker in ("the conversation has been deleted", "this share is no longer available",
-                           "page not found", "404"):
-                if marker in content_lower:
-                    return FetchResult(404, "", 0, revoked=True, title=title)
+            try:
+                seen = page.locator("body").inner_text(timeout=3000)
+            except Exception:
+                seen = ""
+            why = no_chat_here(answer.status if answer else None, final_url, seen)
+            if why == "gone":
+                return FetchResult(404, "", 0, revoked=True, title=title)
+            if why == "private":
+                return FetchResult(0, "", 0, error=PRIVATE, private=True, title=title)
 
             selectors = _SERVICE_SELECTORS.get(service, ["body"])
             for sel in selectors:
@@ -380,6 +411,14 @@ def emit_revoked_stub(*, service: str, hash_short: str, status: int,
     if error:
         out += f"_Error detail: {error}_\n"
     return out
+
+
+def emit_private_stub(*, service: str, hash_short: str) -> str:
+    """For a link only the student's own account, team or school can open (#867)."""
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
+    return (f"# External share — not read {now}\n"
+            f"_Source: {_pretty_url(service, hash_short)}_\n"
+            f"_PRIVATE: {PRIVATE}. The chat wasn't read, so don't judge it._\n")
 
 
 def emit_error_stub(*, service: str, hash_short: str, error: str, url: str = "") -> str:
@@ -500,7 +539,7 @@ def main() -> int:
     print(f"Detected {total_urls} share URL(s) across {len(by_file)} submission(s). "
           f"Rate-limit: {args.rate_limit}s.", file=sys.stderr)
 
-    fetched = skipped = revoked = failed = 0
+    fetched = skipped = revoked = private = failed = 0
 
     for f, urls in by_file.items():
         stem = f.stem
@@ -542,6 +581,11 @@ def main() -> int:
                 meta["revoked"] = True
                 revoked += 1
                 print(f"  {userid}: {pretty} → REVOKED (HTTP {result.status})")
+            elif result.private:
+                sections.append(emit_private_stub(service=share.service, hash_short=share.hash_short))
+                meta["private"] = True
+                private += 1
+                print(f"  {userid}: {pretty} → PRIVATE ({PRIVATE})")
             elif result.status != 200 or not result.body:
                 err = result.error or f"status {result.status}"
                 sections.append(emit_error_stub(
@@ -574,7 +618,7 @@ def main() -> int:
          "entries": fetch_log}, indent=2), encoding="utf-8")
 
     print(f"\n{fetched} fetched, {skipped} skipped (existing), "
-          f"{revoked} revoked, {failed} failed. "
+          f"{revoked} revoked, " + (f"{private} private, " if private else "") + f"{failed} failed. "
           f"Per-URL log -> {log_path.name}")
     return 0 if failed == 0 else 2
 

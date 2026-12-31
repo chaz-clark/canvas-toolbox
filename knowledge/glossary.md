@@ -32,6 +32,10 @@ _Avoid_: Test user, dummy student
 A Canvas course for trying things out, with no real students, only the Test Student. Changing it changes nothing a student sees.
 _Avoid_: Dev course, test course (alone)
 
+**Practice Canvas**:
+A Canvas a maintainer runs on their own computer, with made-up courses and students, to try a tool before a release (`scripts/practice_canvas.py`). No instructor's course is on it.
+_Avoid_: Local Canvas, test server, test course
+
 ### Courses and copies
 
 **Master**:
@@ -785,6 +789,14 @@ _Avoid_: Value-only, grade-only (in prose)
 **Comments only**:
 An update that sends comments and leaves grades as they are, to add or fix feedback on work already graded.
 _Avoid_: Comment-only push, feedback-only
+
+**Grade by completion**:
+Giving full points to every student who submitted an assignment, whatever they wrote (`grader_completion.py`). A student who submitted nothing is left alone, and gets a zero only when the instructor asks for that.
+_Avoid_: Participation grade, auto-grade, check-off
+
+**Question score**:
+The points one question of a Classic Quiz has for one student. Question scores add up to the attempt's total, so an instructor's own score for a question goes on the question (`grader_quiz_scores.py`), not on the total.
+_Avoid_: Partial grade, item score
 
 **Already graded**:
 A submission Canvas shows as graded, with no newer attempt. A grade update skips it unless it is a regrade or a grade correction.

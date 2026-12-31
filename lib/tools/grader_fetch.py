@@ -1492,6 +1492,7 @@ def _maybe_follow_share_urls(mode: str, cd: Path) -> int:
     if not raw_dir.exists():
         return 0
 
+    from grader_follow_share_url import detect_share_urls  # one list of link types (#867)
     has_share = (mode == "always")
     if not has_share:
         for f in raw_dir.iterdir():
@@ -1499,10 +1500,7 @@ def _maybe_follow_share_urls(mode: str, cd: Path) -> int:
                 continue
             try:
                 text = f.read_text(encoding="utf-8", errors="replace")
-                if ("chatgpt.com/share/" in text
-                        or "gemini.google.com/share/" in text
-                        or "bard.google.com/share/" in text
-                        or "share.google/aimode/" in text):  # issue #52
+                if detect_share_urls(text):
                     has_share = True
                     break
             except Exception:

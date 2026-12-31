@@ -1173,6 +1173,7 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
                     # = Canvas already graded this; submitted_at > graded_at = resubmission.
                     "graded_at": s.get("graded_at"),
                     "submitted_at": s.get("submitted_at"),
+                    "cached_due_date": s.get("cached_due_date"),  # due for this student (#880)
                     "workflow_state": s.get("workflow_state"),
                     "attempt": s.get("attempt"),  # a new comment goes on it (#654)
                     # #603, L51: a submission already posted shows a new grade or
