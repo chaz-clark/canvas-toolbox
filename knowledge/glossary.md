@@ -897,7 +897,7 @@ An intervention a disability-services letter entitles a student to.
 _Avoid_: Intervention (when the letter is the source), SAS (alone)
 
 **Time extension**:
-More time on timed quizzes, as a multiplier.
+More time on timed quizzes, as a multiplier of the whole time: "time and a half" is 1.5, double time is 2. More than 2 is sent only after the instructor confirms that number.
 _Avoid_: Extra time, extension (alone)
 
 **Late grace**:

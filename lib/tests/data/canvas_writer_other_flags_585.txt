@@ -339,6 +339,7 @@ student_late_accommodation.py --shift-by-days
 student_late_accommodation.py --user-id
 student_quiz_time_extension.py --all-timed
 student_quiz_time_extension.py --check
+student_quiz_time_extension.py --confirm-multiplier
 student_quiz_time_extension.py --deid-code
 student_quiz_time_extension.py --extend-from-end-at
 student_quiz_time_extension.py --extra-attempts
