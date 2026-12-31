@@ -73,6 +73,8 @@ def split(files: list[str], seconds: dict[str, float], n: int) -> list[list[str]
 QUICK = 3.0  # seconds: a test file that looks through the whole repo runs every time if it's under this
 _LOOKS_AT_ALL = re.compile(r"glob\(|ls-files|iterdir\(")
 _OWN_AGENTS = re.compile(r"""(ROOT|REPO|parents\[2\])\s*/\s*["']AGENTS\.md""")
+# What other programs rely on is read from every tool by a script, not by the test (#1177).
+_READS_TOOLS = re.compile(r"import outside_surface\b")
 _EVERY_PR = {"CHANGELOG.md", "WHATS_NEW.md", "pyproject.toml", "uv.lock", "plugin.json"}
 
 
@@ -98,9 +100,10 @@ def needed(files: dict[str, str], changes: list[str], seconds: dict[str, float])
     # Most tests make a course folder with its own AGENTS.md; only some read the toolkit's.
     toolkits_own = "AGENTS.md" in changes
     names.discard("AGENTS.md")
+    tools = any(f.startswith("lib/tools/") for f in changes)
     named = re.compile("|".join(rf"(?<!\w){re.escape(n)}(?!\w)" for n in sorted(names)) or r"(?!)")
     return [f for f, text in files.items()
-            if f in changes or named.search(text) or (toolkits_own and _OWN_AGENTS.search(text))
+            if f in changes or named.search(text) or (tools and _READS_TOOLS.search(text)) or (toolkits_own and _OWN_AGENTS.search(text))
             or (_LOOKS_AT_ALL.search(text) and seconds.get(f, 1.0) < QUICK)]
 
 
