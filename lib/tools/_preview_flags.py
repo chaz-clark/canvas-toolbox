@@ -4,7 +4,7 @@ A tool that can change Canvas asks every time, by its name, in Codex. With "Chec
 asking" on, a preview by one of the tools below doesn't: a run written plainly, with
 nothing but the flags listed here. They only choose what the preview shows (the accommodation
 letters preview also adds "planned" lines to its own local log). Every other flag
-asks: one that writes, writes a file somewhere, skips a check or gets past one, and any flag
+asks, --help aside: one that writes, writes a file somewhere, skips a check or gets past one, and any flag
 a tool gains later, until someone lists it here. A tool that isn't listed always asks.
 Standard library only: a hook reads this.
 """
@@ -20,6 +20,9 @@ _FLAGS = {
     "assign_to_dates.py": "--assignment-id --module --title-prefix --only-without-until --until --due "
                           "--only-later --remove-whole-course-override --course-id",
     "assign_to_student_cards.py": "--assignment-id --title-prefix --include-groups --include-sections --course-id",
+    "canvas_change_plan.py": "--json",
+    "canvas_quiz_questions.py": "--add --title --list --mode --json",
+    "canvas_shell_create.py": "--draft --place --publish --title --module-id --position --course-id --json",
     "exempt_by_date.py": f"{_STUDENT} --before-date --before-week --assignment-ids --undo",
     "grader_completion.py": "--assignment-id --course-id --leave-out --replace-grades --zero-if-not-submitted "
                             "--whole-group --grade-individually",
@@ -39,6 +42,9 @@ _FLAGS = {
                                       "--extra-attempts --manually-unlock --extend-from-end-at",
 }
 PREVIEW_FLAGS_ALLOWED = {tool: frozenset(flags.split()) for tool, flags in _FLAGS.items()}
+
+# Tools whose preview names its file without a flag: `canvas_change_plan.py plan.yaml`.
+_BY_FILE = {"canvas_change_plan.py"}
 
 # A command the shell and this check surely read alike: plain words, and values quoted
 # whole. `--ap""ply`, `{--apply,}` and `--appl[y]` are all `--apply` to the shell. A quoted
@@ -68,5 +74,12 @@ def plain_preview(command: str, toolkit_subdir: str) -> str | None:
     tool = Path(script).name
     if tool not in PREVIEW_FLAGS_ALLOWED or script != f"{toolkit_subdir}/lib/tools/{tool}".lstrip("/"):
         return None
+    if args == ["--help"]:
+        return tool
     given = [w.partition("=")[0] for w in args if w.startswith("-")]
-    return tool if given and all(f in PREVIEW_FLAGS_ALLOWED[tool] for f in given) else None
+    if tool in _BY_FILE:
+        if len(args) - len(given) != 1:
+            return None
+    elif not given:
+        return None
+    return tool if all(f in PREVIEW_FLAGS_ALLOWED[tool] for f in given) else None

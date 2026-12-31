@@ -1435,7 +1435,8 @@ _TAG_SETTING = re.compile(r"(?m)^\s*(?:export\s+)?CANVAS_DISCLOSURE_DEFAULT\s*=\
 def own_words(cmd: str) -> bool:
     """The run sends comments without a disclosure tag, as the instructor's own words
     (#1163). Only they can say that's true, so it always asks, in automatic mode too."""
-    return any(kind == "instructor" for kind in _TAG_GIVEN.findall(cmd))
+    return (any(kind == "instructor" for kind in _TAG_GIVEN.findall(cmd))
+            or ("submit_on_behalf.py" in cmd and _flag(cmd, "--comment")[0]))
 
 
 def _tag_sentence(cmd: str, which: str = "Each comment") -> str:

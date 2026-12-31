@@ -371,7 +371,7 @@ def _pre_tool(event: dict, root: Path) -> str:
         return ""  # a preview, or a change whose rule still asks the instructor
     if gg.own_words(cmd):  # #1163: only the instructor's click says they wrote the words
         return _deny("Automatic mode doesn't cover comments sent without a disclosure tag, as the "
-                     "instructor's own words. Nothing was changed. Change the grade without the "
+                     "instructor's own words. Nothing was changed. Make the change without the "
                      "comment, then send the comment with grader_letter_comments.py --user-id "
                      "--comment, which asks for their click.")
     turn = event.get("turn_id") or ""

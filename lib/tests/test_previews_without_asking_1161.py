@@ -40,6 +40,13 @@ def _may(course, cmd, prefix=NESTED, cwd=None):
     f"uv run --project canvas-toolbox python {RUN}quiz_assign_to.py --title='Quiz 1' --section-id 4",
     f"python3 ./{RUN}module_remove.py --module 'Week 1'",
     f"/bin/bash -lc 'uv run python {RUN}module_remove.py --module Week-1'",
+    # #1186: creating an item, its questions, and a plan
+    f"uv run python {RUN}canvas_shell_create.py --draft q/quiz-draft.json --course-id 74",
+    f"uv run python {RUN}canvas_shell_create.py --publish quiz --title 'Week 2 Quiz (fake)'",
+    f"uv run python {RUN}canvas_quiz_questions.py --add q/questions.json --title 'Week 2 Quiz (fake)'",
+    f"uv run python {RUN}canvas_change_plan.py q/plan.yaml",
+    f"uv run python {RUN}canvas_change_plan.py q/plan.yaml --json",
+    f"uv run python {RUN}canvas_change_plan.py --help",
 ])
 def test_a_preview_runs_without_a_click(course, cmd):
     assert _may(course, cmd)
@@ -111,6 +118,14 @@ def test_everything_else_still_asks(course, cmd):
     f"uv run python -m x {RUN}assign_to_dates.py --assignment-id 3",
     f"uv run --with x python {RUN}assign_to_dates.py --assignment-id 3",
     f"uv run python {RUN}assign_to_dates.py",
+    f"uv run python {RUN}canvas_change_plan.py",
+    f"uv run python {RUN}canvas_change_plan.py q/plan.yaml other.yaml",
+    f"uv run python {RUN}canvas_change_plan.py q/plan.yaml --sha256 abc --apply",
+    f"uv run python {RUN}canvas_quiz_questions.py --clear q/questions.json",
+    f"uv run python {RUN}canvas_shell_create.py --draft q/quiz-draft.json --allow-enrolled",
+    f"uv run python {RUN}assign_to_dates.py --help --apply",
+    # Not on the list: some of these change something on every run, --help or not
+    f"uv run python {RUN}fix_group_override_recalc.py --help",
 ])
 def test_a_run_that_isnt_only_a_preview_asks(course, cmd):
     assert not _may(course, cmd)
@@ -132,6 +147,37 @@ def test_the_list_holds_only_flags_the_tools_have_and_none_that_write():
         assert not flags & (writes | never), tool
         shared = "".join(p.read_text(encoding="utf-8") for p in TOOLS.glob("_*.py"))
         assert not {f for f in flags if f'"{f}"' not in code + shared}, tool
+
+
+# Their previews still ask. A new tool that changes Canvas goes here or in _preview_flags.py:
+# look at what its preview writes, and choose (#1186).
+STILL_ASK = set("""
+    blueprint_copy blueprint_orphan_pages blueprint_publish blueprint_section_assign blueprint_section_hide
+    blueprint_sync canvas_sync cb_snapshot clo_catalog_import course_homepage_build course_mirror
+    course_quality_check export_imscc fix_group_override_recalc grader_audit_workflow grader_post_policy
+    grader_quiz_clear_pending grader_quiz_mirror grading_scheme_setup module_settings_sync new_quiz_crud_probe
+    peer_review_assign peer_review_schedule peer_review_setup rubric_clone_without_criterion rubric_grading_off
+    rubric_recommender sandbox_new_quiz_fixtures sandbox_rubric_fixtures submit_on_behalf sync_to_new
+""".split())
+
+
+def test_every_tool_that_changes_canvas_is_on_one_list_or_the_other():
+    changes = {tool.removesuffix(".py") for tool in gg.CANVAS_WRITERS}
+    listed = {tool.removesuffix(".py") for tool in pf.PREVIEW_FLAGS_ALLOWED}
+    assert changes - listed == STILL_ASK
+
+
+def test_help_only_prints_in_every_listed_tool():
+    for tool in pf.PREVIEW_FLAGS_ALLOWED:
+        assert "ArgumentParser(" in (TOOLS / tool).read_text(encoding="utf-8"), tool
+
+
+def test_a_plan_cant_hide_a_change_in_its_preview():
+    """The preview runs the plan's tools without --apply; any other way to write it is refused."""
+    import canvas_change_plan as plan
+    for sneaky in ("--app", "--apply=1", "--update"):
+        with pytest.raises(ValueError):
+            plan._render_action("canvas_shell_create.py", ["--draft", "q.json", sneaky])
 
 
 def test_with_checks_asking_a_preview_asks_too(course):

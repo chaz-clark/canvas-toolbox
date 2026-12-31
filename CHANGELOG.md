@@ -14,6 +14,8 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Fixed
+- **More previews run without a click (#1186).** With "Checks without asking" on, the previews of `canvas_shell_create.py`, `canvas_quiz_questions.py` and `canvas_change_plan.py` don't ask, nor does `--help` of a listed tool. Creating one quiz had asked three times before any change. A test now lists the tools whose previews still ask.
+- **A comment sent with work submitted for a student always asks, in automatic mode too (#1163).** `submit_on_behalf.py --comment` sends it with no tag. A test now checks every tool that can send a comment.
 - **A flat course folder keeps its own section in an update (#1184).** When the toolkit's rules changed, `cb_flatten.py` moved the whole old AGENTS.md to `AGENTS.merge.md` and left the AI to put the course's own section back; until it did, the course ran without it. A marked section is now kept word for word, as in the nested layout, and one an earlier update left out is put back. If the toolkit's part had been changed in the folder, the old file is saved first (`AGENTS.before-update.md`, or `AGENTS.merge.md` when a section is put back).
 - **A change asks however its option is written (3.2.35).** With a quote or a backslash inside an option's name, the safety hook didn't see the change, or, in automatic mode, that a comment went out as the instructor's own words. It now reads the name as the shell does.
 - **The question about a course with students is true for unpublished work (3.2.35, #1176).** It says "ABC 101 has 2 students in it. They'll see this once it's published. Create the Week 2 Quiz anyway?" instead of "right away". Publishing it later is its own change, with its own question.
