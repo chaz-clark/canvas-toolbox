@@ -224,3 +224,25 @@ def test_main_dry_run_resolves_sis_keys_and_writes_nothing(tmp_path, monkeypatch
     assert "user 501: 80 -> 88" in out          # alice: real change shown
     assert "[same ] user 502" in out            # bob: 92 == 92, a no-op
     assert "alice@x.edu" not in out             # FERPA: the login key is never echoed
+
+
+@pytest.mark.parametrize("status, line", [
+    (404, "⛔ Canvas couldn't give assignment 77 (HTTP 404). Nothing was changed. "),
+    (None, "Stopped: Canvas couldn't be read (Canvas took too long to answer). Nothing was changed. ")])
+def test_the_lines_it_stops_with_before_a_summary_stay_as_they_are(monkeypatch, capsys, tmp_path, status, line):
+    """Another program tells these two apart from its other failures by their wording."""
+    import requests
+
+    import grader_standing as gs
+
+    def get(url, **kw):
+        if status is None:
+            raise requests.exceptions.ReadTimeout("no reply (fake)")
+        return type("R", (), {"status_code": status, "text": "", "headers": {}})()
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setattr(gs, "_env_canvas", lambda: ("t", "1", "https://canvas.invalid"))
+    (tmp_path / "s.csv").write_text("user_id,grade\n501,8\n")
+    monkeypatch.setattr(sys, "argv", ["x", "--csv", str(tmp_path / "s.csv"), "--assignment-id", "77"])
+    assert gs.main() == 1
+    out = capsys.readouterr()
+    assert line in out.err and "to write" not in out.out

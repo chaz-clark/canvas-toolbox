@@ -86,3 +86,11 @@ def test_the_rule_reaches_course_folders():
     import merge_cleanup as m
     copy = m.course_constitution((ROOT / "AGENTS.md").read_text(encoding="utf-8"))
     assert "wait until the instructor's own work is done" in copy
+
+
+def test_an_update_notice_says_to_offer_a_report_for_a_problem():
+    """An update isn't offered as the fix unless a newer version is known to fix it."""
+    for text in (e._UPDATE_NOTICE, e._UPDATE_NOTICE_NESTED):
+        assert "offer to report that instead" in text and "unless you've read" in text
+    rules = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert "**Offer the report, not an update.**" in rules

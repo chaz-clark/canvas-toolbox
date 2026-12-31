@@ -14,6 +14,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Changed
+- **Offer a report, not an update (3.2.28).** When something fails or can't be done, the AI offers to report it. It offers an update as the fix only when it has read that a newer version fixes that same problem. New rule in `AGENTS.md`, and the "an update is available" notice says so too. Tests pin the two lines `grader_standing` stops with before its summary.
 - **A lost connection at any point is told as it is (3.2.27).** New `test_drop_at_every_step.py` runs each tool that sends grades or comments, and the course copy tool, once for every request it makes, with the connection dropping there. It found, now fixed:
   - Seven grade and comment tools crashed when Canvas didn't answer a read, before anything was sent. They now stop in plain words, and `grader_quiz_clear_pending`, `grader_standing`, `grader_correct`, `grader_push_comments` and `grader_letter_comments` try a lost read again first (`_canvas_retry.stops_plainly`).
   - `grader_standing` sent grades without checking them against the assignment's points when the assignment couldn't be read; it now stops.
