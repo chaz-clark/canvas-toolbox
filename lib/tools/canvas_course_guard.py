@@ -46,6 +46,7 @@ from pathlib import Path
 
 import requests
 
+import _change_result as _result  # is this run part of a plan? (#1164)
 import _canvas_retry as _cr  # retry a dropped connection before calling the check failed (#445)
 
 _TIMEOUT = 20
@@ -290,12 +291,15 @@ def _what_happens(verdict: str, reasons: list[str], name: str) -> tuple[str, str
     return " ".join(says), "<the change> anyway?" if who else "<the change> here anyway?"
 
 
+_NO_WAY = ("The toolkit doesn't make the change in such a course this way. A change that is part of a "
+           "plan has to be made on its own instead, with its own preview and question.")
+
+
 def _preview_note(verdict: str, reasons: list[str], name: str, can_override: bool) -> None:
     says, ending = _what_happens(verdict, reasons, name)
-    print(f"⚠️  {says}", file=sys.stderr)
+    print(f"⚠️  If this course is changed: {says}", file=sys.stderr)
     if not can_override:
-        print("    The toolkit stops this kind of change in such a course, so it can't be made "
-              "here this way.", file=sys.stderr)
+        print(f"    {_NO_WAY}", file=sys.stderr)
         return
     print("    AGENT: to make a change here, first ask the instructor this, with the change in "
           "plain words (such as \"Move the Essay's due date to January 21\") and no option named:\n"
@@ -335,7 +339,9 @@ def enforce(
     so a Course Section, with students or not, gets an advisory. The other checks still refuse."""
     if mode not in ("read", "preview", "write"):
         raise ValueError(f"mode must be 'read', 'preview' or 'write', got {mode!r}")
-    preview, can_override = mode == "preview", allow_override is not None
+    preview = mode == "preview"
+    in_plan = bool(os.environ.get(_result.LOOK) or os.environ.get(_result.ENV))  # a plan takes no --allow-enrolled
+    can_override = allow_override is not None and not in_plan
     if preview:
         mode = "read"  # it changes nothing; only what it says about the course differs
 
@@ -431,7 +437,8 @@ def enforce(
         return
 
     says, ending = _what_happens(verdict, reasons, name)
-    print("🔴 The toolkit stopped this, not Canvas. Nothing was changed. "
+    print("🔴 The toolkit stopped this, not Canvas. "
+          f"{'This change was not made' if in_plan else 'Nothing was changed'}. "
           f"{says.replace('so they\'ll see this', 'so they\'d see the change')}", file=sys.stderr)
     print(f"    Course: {label} {course_id}. If that isn't the course they meant, its ID in this "
           f"folder's settings is wrong. {advice}", file=sys.stderr)
@@ -441,5 +448,5 @@ def enforce(
               "    Only after a plain yes to that question: run this one change again with "
               "--allow-enrolled.", file=sys.stderr)
     else:
-        print("    This kind of change can't be made in such a course this way.", file=sys.stderr)
+        print(f"    {_NO_WAY}", file=sys.stderr)
     sys.exit(2)

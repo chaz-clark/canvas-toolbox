@@ -758,7 +758,7 @@ def main():
                          "(e.g. a program's own confirm step). Never add it on your own judgment.")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="write even though the target has enrolled students or is a Blueprint "
-                         "child (the course guard refuses otherwise). Instructor's explicit say-so only.")
+                         "child (the course guard refuses otherwise). After a plain yes to the question the preview prints.")
     ap.add_argument("--rename-match", default="",
                     help="enable self-assessment rename-discovery, matching item "
                          "titles containing this substring (default: OFF). "

@@ -186,8 +186,8 @@ def main() -> int:
         print("Pass --assignment-id <id> (repeatable) or --all-assignments.", file=sys.stderr)
         return 1
 
-    guard_enforce(base, headers, cid, mode="write" if args.fix else "preview",
-                  allow_override=args.allow_enrolled)
+    if args.fix:
+        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
 
     aids = args.assignment_id or fetch_assignment_ids(base, cid, headers)
     stuck: list = []  # (aid, submission)
@@ -199,6 +199,8 @@ def main() -> int:
         print(f"No stuck submissions across {len(aids)} assignment(s) — every graded "
               "submission is workflow_state 'graded'.")
         return 0
+    if not args.fix:  # something to fix: say who is in the course before anyone approves (#1164)
+        guard_enforce(base, headers, cid, mode="preview", allow_override=args.allow_enrolled)
 
     print(f"⚠️  {len(stuck)} stuck submission(s) (grade posted but workflow_state "
           f"'submitted') across {len({a for a, _ in stuck})} assignment(s):")

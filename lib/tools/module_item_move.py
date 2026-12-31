@@ -170,7 +170,8 @@ def main(argv: list[str] | None = None) -> int:
     add_write_flag(ap, "--apply", action="store_true",
                    help="make the previewed change in Canvas and read it back")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="change a course with students, on the instructor's explicit say-so")
+                    help="change a course with students: after a plain yes to the "
+                         "question the preview prints, for this change only")
     args = ap.parse_args(argv)
     if not args.title.strip() or not args.from_module.strip() or (
             args.to_module is not None and not args.to_module.strip()):

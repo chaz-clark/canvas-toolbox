@@ -6225,7 +6225,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
     _mig_target = args.to if args.migrate_from else args.rebind
     if _mig_target:
         _course_guard(CANVAS_BASE_URL, _headers(), _mig_target,
-                      "write" if (args.migrate_from and args.apply) else "preview",
+                      "read" if not args.migrate_from else "write" if args.apply else "preview",
                       allow_override=args.allow_enrolled, label="target course")
         sys.exit(cmd_migrate_from(args.migrate_from, args.to, apply=args.apply)
                  if args.migrate_from

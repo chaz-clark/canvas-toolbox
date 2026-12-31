@@ -154,7 +154,7 @@ write one. These hold whichever tool you use:
 - This is the soft layer on top of `canvas_course_guard`; restate course + target
   (Master / Blueprint / Course Section) before every write.
 - What the course check refuses (v2.0.x): a course with students is refused without the
-  instructor's explicit say-so, but one that is still **unpublished** goes ahead with a
+  instructor's plain yes to the question its preview prints, but one that is still **unpublished** goes ahead with a
   note (students can't see it yet). A **Blueprint child** course is refused even when
   unpublished: a change there can be overwritten when it's updated from the Blueprint.
   A per-student change (an accommodation) gets a note instead of a refusal, and so does

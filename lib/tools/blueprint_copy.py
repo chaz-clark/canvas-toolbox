@@ -700,7 +700,8 @@ def main(argv: list[str] | None = None) -> int:
     add_write_flag(ap, "--apply", action="store_true", help="copy what the preview showed, and read it back")
     ap.add_argument("--plan", default="", help="with --apply: the code the preview printed")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="change a course with students, on the instructor's explicit say-so")
+                    help="change a course with students: after a plain yes to the "
+                         "question the preview prints, for this change only")
     args = ap.parse_args(argv)
     copying = args.title or args.module or args.all_changed
     if args.rename_module and (copying or args.second_copy):

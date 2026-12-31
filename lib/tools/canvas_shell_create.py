@@ -837,7 +837,8 @@ def main() -> int:
     add_write_flag(ap, "--apply", action="store_true",
                     help="Write to Canvas. Without this the run is a dry run.")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Proceed even if the course has enrolled students")
+                    help="change a course with students: after a plain yes to the "
+                         "question the toolkit prints, for this change only")
     ap.add_argument("--json", action="store_true",
                     help="Print the preview, the result or the refusal as JSON, for a program "
                          "to read; the messages go to stderr.")

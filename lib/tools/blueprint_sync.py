@@ -1311,7 +1311,7 @@ def main():
         _course_guard(CANVAS_BASE_URL, _headers(), MASTER_COURSE_ID, "read",
                       allow_override=args.allow_enrolled,
                       label="source (MASTER_COURSE_ID)")
-    if args.update or args.status:
+    if args.update or (args.status and BLUEPRINT_COURSE_ID):
         _course_guard(CANVAS_BASE_URL, _headers(), BLUEPRINT_COURSE_ID, "write" if args.update else "preview",
                       allow_override=args.allow_enrolled,
                       label="target (BLUEPRINT_COURSE_ID)")

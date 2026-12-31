@@ -444,7 +444,8 @@ def main() -> int:
                     help="Allow attaching to assignments that already have scored "
                          "submissions (their displayed grades will be reinterpreted)")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Proceed even if the course has enrolled students")
+                    help="change a course with students: after a plain yes to the "
+                         "question the toolkit prints, for this change only")
     args = ap.parse_args()
 
     if args.preset:

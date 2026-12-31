@@ -109,7 +109,7 @@ def test_the_skills_index_lists_every_skill_and_only_those():
     "Never work around it, and never add `--yes`, `--regrade`, `--allow-enrolled` or `CB_COURSE_SWITCH` "
     "to get past it on your own judgment: only when the instructor asks for exactly that, for this change in this course.",
     "Ask exactly that, with the change in it and no option named.", "for that one change in that one course. "
-    "When Canvas couldn't be reached to check the course, it isn't.", "is a skill's own step, after the yes it asks for, is fine",
+    "When the course couldn't be checked, it isn't.", "is a skill's own step, after the yes it asks for, is fine",
     "read back what landed (match by title), send only what didn't",
     # one course; the token
     "**One course = one folder = one `.env` = one window.**",

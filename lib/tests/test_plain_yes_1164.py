@@ -105,9 +105,40 @@ def test_reading_a_course_asks_nothing(course, capsys):
     assert "anyway?" not in _run(capsys, "read")[1]
 
 
-# A write tool that can only be run for real: no preview to put the question in
-NO_PREVIEW = {"canvas_quiz_questions.py", "course_homepage_build.py", "new_quiz_crud_probe.py",
-              "sandbox_new_quiz_fixtures.py"}
+def test_a_plan_doesnt_offer_what_it_cant_do(course, capsys, monkeypatch):
+    """A plan takes no --allow-enrolled, and changes before this one may have been made."""
+    course(guard.ENROLLED, "2 enrolled students")
+    monkeypatch.setenv("CB_PLAN_LOOK", "x.json")
+    _, err = _run(capsys, "preview")
+    assert "anyway?" not in err and "made on its own" in err
+    monkeypatch.setenv("CB_CHANGE_RESULT", "x.json")
+    code, err = _run(capsys, "write")
+    assert code == 2 and "This change was not made" in err and "Nothing was changed" not in err
+
+
+def test_the_home_page_preview_asks(course, capsys, monkeypatch):
+    import course_homepage_build as chb
+    seen = []
+    monkeypatch.setattr(chb, "guard_enforce", lambda b, h, cid, **kw: seen.append((cid, kw["mode"])))
+    monkeypatch.setattr(chb, "_env_canvas", lambda: ("fake", "https://x"))
+    monkeypatch.setattr(chb, "course_folder_root", lambda: None)
+    monkeypatch.setattr(chb, "load_env", lambda: None, raising=False)
+    schedule = TOOLS.parent / "agents" / "templates" / "course_homepage" / "schedule.example.yml"
+    monkeypatch.setattr(sys, "argv", ["course_homepage_build.py", "--schedule", str(schedule), "--course-id", "1"])
+    assert chb.main() == 0
+    assert seen == [("1", "preview")]
+
+
+def test_only_what_changes_canvas_asks(monkeypatch):
+    """--rebind changes the course folder, not Canvas."""
+    code = (TOOLS / "canvas_sync.py").read_text(encoding="utf-8")
+    assert '"read" if not args.migrate_from else "write" if args.apply else "preview"' in code
+
+
+# Write calls with no preview in the same call: the preview's own call is in the same file ...
+OWN_PREVIEW_CALL = {"clo_catalog_import.py", "course_homepage_build.py", "grader_audit_workflow.py"}
+# ... or that action has none, and the stop asks the question
+NO_PREVIEW = {"canvas_quiz_questions.py", "new_quiz_crud_probe.py", "sandbox_new_quiz_fixtures.py"}
 CALL = re.compile(r"(?:guard_enforce|_course_guard|guard\.enforce)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)")
 
 
@@ -115,9 +146,10 @@ def test_every_write_tool_says_it_in_its_preview():
     """A new write tool that checks the course only when it writes fails here."""
     silent = set()
     for path in sorted(TOOLS.glob("*.py")):
-        calls = [c for c in CALL.findall(path.read_text(encoding="utf-8")) if '"write"' in c
-                 and not re.search(r"per_student=True|grading=True|hide_only=True", c)]
-        if calls and not all('"preview"' in c for c in calls) and not re.search(
-                r'mode="preview"', path.read_text(encoding="utf-8")):
+        calls = [c for c in CALL.findall(path.read_text(encoding="utf-8"))
+                 if not re.search(r"per_student=True|grading=True|hide_only=True", c)]
+        if any('"write"' in c and '"preview"' not in c for c in calls):
             silent.add(path.name)
-    assert silent - NO_PREVIEW == set()
+            if path.name in OWN_PREVIEW_CALL:
+                assert any('mode="preview"' in c for c in calls), path.name
+    assert silent == OWN_PREVIEW_CALL | NO_PREVIEW

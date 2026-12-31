@@ -687,7 +687,7 @@ def main():
         _course_guard(BASE, _h(), SOURCE_ID, "read",
                       allow_override=args.allow_enrolled,
                       label="source (CANVAS_COURSE_ID)")
-    if args.update or args.status:
+    if args.update or (args.status and TARGET_ID):
         _course_guard(BASE, _h(), TARGET_ID, "write" if args.update else "preview",
                       allow_override=args.allow_enrolled,
                       label="target (MASTER_COURSE_ID)")

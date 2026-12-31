@@ -55,7 +55,7 @@ def test_the_grading_gates_stay_in_the_main_file(words):
     "stop and ask", "use it only when the instructor explicitly names that course", "never ask for a token in chat",
     "Never blindly re-run a write", "Never replay a whole batch", "Confirm scope before every write",
     "Name every item before you ask", "Publish only after the instructor has checked it", "check that none has that title first",
-    "again can undo changes made in a Course Section's pages", "without the instructor's explicit say-so"])
+    "again can undo changes made in a Course Section's pages", "without the instructor's plain yes to the question its preview prints"])
 def test_the_course_build_gates_stay_in_the_main_file(words):
     text = (ROOT / "skills/course-build/SKILL.md").read_text(encoding="utf-8").lower()
     assert " ".join(words.lower().split()) in " ".join(text.split())
