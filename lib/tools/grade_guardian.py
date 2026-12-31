@@ -1435,7 +1435,8 @@ _TAG_SETTING = re.compile(r"(?m)^\s*(?:export\s+)?CANVAS_DISCLOSURE_DEFAULT\s*=\
 def own_words(cmd: str) -> bool:
     """The run sends comments without a disclosure tag, as the instructor's own words
     (#1163). Only they can say that's true, so it always asks, in automatic mode too."""
-    return any(kind == "instructor" for kind in _TAG_GIVEN.findall(cmd))
+    return (any(kind == "instructor" for kind in _TAG_GIVEN.findall(cmd))
+            or ("submit_on_behalf.py" in cmd and _flag(cmd, "--comment")[0]))
 
 
 def _tag_sentence(cmd: str, which: str = "Each comment") -> str:
@@ -2157,16 +2158,19 @@ _SHELL_WORD = re.compile(r"""(?<![^\s;&|()`])(?:\\.|"[^"\\]*"|'[^']*'|[^\s"'\\;&
 
 
 def plain_options(cmd: str) -> str:
-    """The command with each option's name as the shell reads it: `--u"pdate"` is
-    `--update`. Everything else, the values included, stays as written."""
+    """The command with each option's name, and each tool's path, as the shell reads it:
+    `--u"pdate"` is `--update`. Everything else, the values included, stays as written."""
     def plain(m: re.Match) -> str:
         word = m.group(0)
         if not re.search(r"[\"'\\]", word):
             return word
         try:
-            name, eq, value = shlex.split(word)[0].partition("=")
+            read = shlex.split(word)[0]
+            name, eq, value = read.partition("=")
         except (ValueError, IndexError):
             return word
+        if re.fullmatch(r"[\w./-]*lib/tools/[\w-]+\.py", read):
+            return read
         if not re.fullmatch(r"--[\w-]+", name) or word.partition("=")[0] == name:
             return word
         return name + (eq + shlex.quote(value) if eq else "")
@@ -2230,6 +2234,8 @@ def _canvas_changes(cmd: str) -> int:
 # Only one plain run of one tool can be allowed: nothing the shell could turn into a
 # second command or a loop, anywhere in it (even inside quotes).
 _SHELL_ANYTHING = re.compile(r"[;&|<>()$`\n\r\\]")
+# Outside quotes, bash turns these into other words: `{--comment,hi}` is `--comment hi`.
+_SHELL_WORDS = re.compile(r"[{}\[\]*?]")
 _LEAD_WORDS = {"uv", "run", "python", "python3", "py", "--no-sync", "--frozen",
                "--locked", "--offline", "-q", "--quiet", "--project"}
 # Never allowed without the click: AI-drafted grades and comments, the instructor's own
@@ -2242,7 +2248,8 @@ _NEVER_AUTOMATIC = {"grader_push.py", "grader_push_comments.py", "grader_letter_
 def _single_tool_run(cmd: str) -> str | None:
     """The tool's file name when the command is exactly one plain run of one toolkit
     tool (`[uv run [options]] python <path>/lib/tools/<tool>.py args`), else None."""
-    if _SHELL_ANYTHING.search(cmd) or cmd.count("lib/tools/") != 1:
+    if (_SHELL_ANYTHING.search(cmd) or _SHELL_WORDS.search(_QUOTED.sub("''", cmd))
+            or cmd.count("lib/tools/") != 1):
         return None
     try:
         words = shlex.split(cmd)
