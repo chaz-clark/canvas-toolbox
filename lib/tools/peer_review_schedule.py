@@ -33,10 +33,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import yaml
 
 try:
-    from _env_loader import force_utf8_console
+    from _env_loader import force_utf8_console, load_env
 except ImportError:
     def force_utf8_console() -> None:
         pass
+
+    def load_env() -> Path | None:
+        return None
 
 from __toolbox_version__ import __version__
 
@@ -165,6 +168,7 @@ def _command(schedule: Schedule, apply: bool) -> list[str]:
 
 def main() -> int:
     force_utf8_console()
+    load_env()  # the course's settings, and the check for the instructor's yes in Codex (#1159)
     ap = argparse.ArgumentParser(description="Run scheduled peer-review pairing safely.")
     ap.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     ap.add_argument("--config", required=True, type=Path)
