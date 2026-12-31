@@ -253,13 +253,16 @@ def main() -> int:
             with contextlib.redirect_stdout(said):
                 refused = _correct(argv)
             if refused or not args.update:
-                print(f"\n{assignment.get('name')}, checked before sending:\n{said.getvalue().strip()}")
+                # Its last line names grader_correct's own command; this tool's is said below (#1165)
+                shown = "\n".join(ln for ln in said.getvalue().strip().splitlines()
+                                  if not ln.startswith("Dry run")).strip()
+                print(f"\n{assignment.get('name')}, checked before sending:\n{shown}")
             if refused:
                 print("Nothing was changed on any assignment.", file=sys.stderr)
                 return refused
         if not args.update:
-            print(f"\nPreview: nothing was changed. Add --update to enter "
-                  f"{sum(len(rows) for *_x, rows in todo)} grade(s).")
+            print(f"\nPreview: nothing was changed. Once the instructor approves "
+                  f"{sum(len(rows) for *_x, rows in todo)} grade(s), run it with --update --yes.")
             return 0
         for i, argv in enumerate(runs):
             argv += [flag for flag, given in (("--update", True), ("--yes", args.yes),

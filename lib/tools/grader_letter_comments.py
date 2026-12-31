@@ -174,7 +174,7 @@ def main() -> int:
               file=sys.stderr)
         return 1
     if not args.update:
-        print("\nDry run — nothing written. Add --update to post.")
+        print("\nDry run — nothing written. Once the instructor approves this, run it with --update --yes.")
         return 0
     if not plan:
         print("Nothing to post.")

@@ -598,7 +598,8 @@ def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-too
     dropped = is_on(root) and hook_live(root)
     if dropped:
         writers -= automatic_covered()
-    text = codex_ask_rules(writers, toolkit_subdir) + codex_ask_rules(
+    # Turning automatic mode on is the instructor's click; turning it off never waits (#1165)
+    text = codex_ask_rules(writers - {"automatic_mode.py"}, toolkit_subdir) + codex_ask_rules(
         {"allow_learning.py"}, toolkit_subdir, why=_REMEMBER_WHY, head="",
         then=["--remember", "--remember-all"])
     if dropped:
@@ -613,6 +614,10 @@ def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-too
                             then=["--set"], more=[loosens, ["on"]])
     text += codex_ask_rules(settings, toolkit_subdir, "allow", _SETTING_OFF_WHY, head="",
                             then=["--set"], more=[loosens, ["off"]])
+    switch = {"automatic_mode.py"}
+    text += codex_ask_rules(switch, toolkit_subdir, why=_SETTING_WHY, head="", then=["--on"])
+    text += codex_ask_rules(switch, toolkit_subdir, "allow", _SETTING_OFF_WHY, head="",
+                            then=["--off", "--status"])
     if updates_on(root):  # #986: the tool itself does nothing once it's off
         text += codex_ask_rules(settings, toolkit_subdir, "allow", _UPDATES_WHY, head="",
                                 then=["--update"])

@@ -382,7 +382,7 @@ def switch_back(base, cid, headers, aid, meta, args) -> int:
           "already given stay as they are; the next grade sent for any member goes to the whole group.")
     if not args.update:
         _out.preview_ready()
-        print("\nPreview only — nothing written. Add --update to write.")
+        print("\nPreview only — nothing written. Once the instructor approves this, run it with --update --yes.")
         return 0
     with _out.refusing("course_refused"):
         guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
@@ -646,8 +646,8 @@ def _main() -> int:
         return 1
     if not args.update:
         _out.preview_ready()
-        flag = "" if not overwrites else " (overwrites need --allow-change)"
-        print(f"\nDry run — nothing written. Add --update to write{flag}.")
+        flag = "" if not overwrites else " --allow-change (it replaces grades already there)"
+        print(f"\nDry run — nothing written. Once the instructor approves this, run it with --update --yes{flag}.")
         return 0
     if overwrites and not args.allow_change:
         _out.refuse("overwrite_not_allowed")

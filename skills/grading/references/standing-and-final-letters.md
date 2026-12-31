@@ -32,7 +32,6 @@ the values come from the instructor's script/CSV.)
 
 ```
 grader_standing.py --csv standing.csv --assignment-id <id>                    # dry-run diff
-grader_standing.py --csv standing.csv --assignment-id <id> --update
 grader_standing.py --csv standing.csv --assignment-id <id> --update --yes   # weekly
 ```
 
