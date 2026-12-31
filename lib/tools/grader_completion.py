@@ -258,8 +258,8 @@ def main() -> int:
                 print("Nothing was changed on any assignment.", file=sys.stderr)
                 return refused
         if not args.update:
-            print(f"\nPreview: nothing was changed. Add --update to enter "
-                  f"{sum(len(rows) for *_x, rows in todo)} grade(s).")
+            print(f"\nPreview: nothing was changed. Once the instructor approves "
+                  f"{sum(len(rows) for *_x, rows in todo)} grade(s), run it with --update --yes.")
             return 0
         for i, argv in enumerate(runs):
             argv += [flag for flag, given in (("--update", True), ("--yes", args.yes),

@@ -318,8 +318,8 @@ def main() -> int:
         return 0
     note_already_posted(posted, sent=False)
     if not args.update:
-        print(f"\nPreview: nothing was changed. Add --update to send the scores for {len(ready)} "
-              "student(s).")
+        print(f"\nPreview: nothing was changed. Once the instructor approves the scores for {len(ready)} "
+              "student(s), run it with --update --yes.")
         return 0
     guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled, grading=True)
     decision = standing_push_decision(args.yes, sys.stdin.isatty())

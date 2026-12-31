@@ -1114,9 +1114,11 @@ _TOKEN_FILE_DENIAL = (
 _AUTOMATIC_SWITCH = "canvas-toolbox-automatic"
 _AUTOMATIC_SWITCH_DENIAL = (
     "Blocked: automatic mode is turned on or off only through its own tool, and turning "
-    "it on is the instructor's click. Ask them whether they want it on; if they do, run "
-    "automatic_mode.py --on (it asks them). The same goes for automatic updates: run "
-    "toolkit_settings.py on its own, with nothing else on the line.")
+    "it on is the instructor's click. Nothing was changed. Run one of these on its own line, "
+    "with nothing before or after it (no cd, &&, pipe or variable): "
+    "`uv run python <toolkit folder>/lib/tools/toolkit_settings.py --set automatic-mode off`, or `on` "
+    "once they've said they want it (it asks them). Automatic updates: the same, with "
+    "automatic-updates. To see the settings: --status.")
 
 
 # Commands that only read or search (#784, found live: a search for the switch tool was

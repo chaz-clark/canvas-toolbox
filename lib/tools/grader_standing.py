@@ -332,7 +332,7 @@ def main() -> int:
               "--allow-swings if intended.", file=sys.stderr)
         return 1
     if not args.update:
-        print("\nDry run — nothing written. Add --update to write.")
+        print("\nDry run — nothing written. Once the instructor approves this, run it with --update --yes.")
         return 0
     if not writes:
         print("Nothing to write (all values already current).")
