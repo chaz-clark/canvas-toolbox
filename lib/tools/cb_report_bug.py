@@ -64,6 +64,12 @@ USAGE
   uv run python lib/tools/cb_report_bug.py --issue 271 \\
       --body "Sharper reproduction: ..."
 
+A REPORT THAT CAN'T BE SENT YET (#978)
+  When the service is busy or can't be reached, the cleaned text is kept in
+  .canvas/saved_reports/ and the next session sends it by itself, then says its
+  issue number. One that may have arrived, or is over 14 days old, waits for the
+  instructor: --send-saved sends everything kept, --drop-saved deletes it.
+
 COMMENTING ON AN EXISTING ISSUE (--issue N)
   Posts to POST /comment instead of POST /bug. The worker only accepts a
   number it filed itself (recorded when the original POST /bug succeeded)
@@ -95,7 +101,7 @@ TITLE-PREFIX CONVENTION
 EXIT CODES
   0  filed (or printed in --dry-run)
   1  user aborted or empty body
-  2  network / worker / GitHub error
+  2  not sent (kept for later when the service was busy or unreachable)
 """
 from __future__ import annotations
 
@@ -129,6 +135,7 @@ except ImportError:
 
 from _secret_scan import REVOKE_KINDS, find_secrets, redact_secrets  # credentials never leave (#462)
 from _secret_scan import _MARK as CREDENTIAL_MARK  # noqa: E402
+import _saved_reports as sr  # noqa: E402
 from _typed_answer import typed_answer  # noqa: E402
 
 # Reuse the canonical scrub helpers — single source of truth.
@@ -381,7 +388,7 @@ def _open_in_editor() -> str:
 # Network
 # ----------------------------------------------------------------------------
 
-def _post_to_worker(endpoint: str, payload: dict) -> tuple[int, dict]:
+def _post_to_worker(endpoint: str, payload: dict, timeout: float = _TIMEOUT) -> tuple[int, dict]:
     r = requests.post(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
@@ -389,7 +396,7 @@ def _post_to_worker(endpoint: str, payload: dict) -> tuple[int, dict]:
             "User-Agent": _USER_AGENT,
             "Content-Type": "application/json; charset=utf-8",
         },
-        timeout=_TIMEOUT,
+        timeout=timeout,
     )
     try:
         return r.status_code, r.json()
@@ -410,6 +417,29 @@ def _comment_payload(issue: int, body: str) -> dict:
 # ----------------------------------------------------------------------------
 # Main
 # ----------------------------------------------------------------------------
+
+def _saved(drop: bool, dry_run: bool) -> int:
+    kept = sr.waiting()
+    if not kept:
+        print("No saved report is waiting.")
+        return 0
+    if dry_run:
+        print("Saved, not sent: " + ", ".join(sr.name(r) for _, r in kept))
+        return 0
+    if drop:
+        for path, _ in kept:
+            path.unlink(missing_ok=True)
+        print(f"Dropped: {', '.join(sr.name(r) for _, r in kept)}")
+        return 0
+    for line in sr.send(all_of_them=True, timeout=_TIMEOUT):
+        print(line)
+    if left := sr.waiting():
+        print("Not sent, still saved: " + ", ".join(
+            f"{sr.name(r)} ({sr.reason(r) or 'the report service is busy or out of reach'})"
+            for _, r in left), file=sys.stderr)
+        return 2
+    return 0
+
 
 def main() -> int:
     force_utf8_console()  # Fix issue #123 — Windows cp1252 console crash
@@ -437,7 +467,12 @@ def main() -> int:
                     help="Override the worker endpoint URL (advanced; default reads "
                          "the constant in this file — /bug or /comment depending on "
                          "--issue).")
+    ap.add_argument("--send-saved", action="store_true",
+                    help="Send every report kept from earlier, also those that may have arrived.")
+    ap.add_argument("--drop-saved", action="store_true", help="Delete the reports kept from earlier.")
     args = ap.parse_args()
+    if args.send_saved or args.drop_saved:
+        return _saved(args.drop_saved, args.dry_run)
 
     if args.issue is not None and args.title:
         print("ERROR: --issue and --title are mutually exclusive — a comment has "
@@ -546,7 +581,13 @@ def main() -> int:
     try:
         status, resp = _post_to_worker(endpoint, payload)
     except requests.RequestException as e:
-        print(f"⛔ network error: {type(e).__name__}: {e}", file=sys.stderr)
+        gone = sr.never_arrived(e)
+        sr.keep(endpoint, payload, "" if gone else sr.MAY_HAVE)
+        print(f"⛔ Not sent: the report service couldn't be reached ({type(e).__name__}). The report is "
+              "saved and goes by itself at the start of a later session." if gone else
+              f"⛔ Unsure: the connection dropped ({type(e).__name__}), so the report may have arrived. "
+              "It's saved, and you'll be asked at the start of a later session before it's sent again.",
+              file=sys.stderr)
         return 2
     dt = time.monotonic() - t0
 
@@ -566,9 +607,10 @@ def main() -> int:
         return 0
 
     if status == 429:
+        sr.keep(endpoint, payload)
         print(f"⛔ rate-limited (status 429): {resp}", file=sys.stderr)
-        print("   Wait a bit and try again. Or use the GitHub web UI: "
-              "https://github.com/chaz-clark/canvas-toolbox/issues/new", file=sys.stderr)
+        print("   Not sent yet: the report service is busy. The report is saved and goes by itself "
+              "at the start of a later session.", file=sys.stderr)
         return 2
 
     if status == 403 and commenting:
@@ -582,9 +624,17 @@ def main() -> int:
 
     if status == 503 and commenting:
         print(f"⛔ worker not ready to accept comments (status 503): {resp}", file=sys.stderr)
+        sr.keep(endpoint, payload)
+        print("   It's saved and goes by itself at the start of a later session.", file=sys.stderr)
         return 2
 
     print(f"⛔ worker rejected (status {status}): {resp}", file=sys.stderr)
+    if status >= 500:
+        why = sr.why_unsent(status)
+        sr.keep(endpoint, payload, why)
+        print("   Unsure: it may have been filed. It's saved, and you'll be asked at the start of a later "
+              "session before it's sent again." if why else
+              "   Not sent. It's saved and goes by itself at the start of a later session.", file=sys.stderr)
     return 2
 
 

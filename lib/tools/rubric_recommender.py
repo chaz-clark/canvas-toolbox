@@ -77,7 +77,7 @@ from dotenv import load_dotenv
 
 import canvas_course_guard as guard
 from rubric_coverage_audit import classify, MISSING_RUBRIC
-from rubric_quality_audit import fetch_course_outcomes
+from rubric_quality_audit import fetch_course_outcomes, with_outcomes_note
 from bloom_verbs import BLOOM_LEVELS, BLOOM_RANK, _VERB_TO_LEVEL, _BLOOM_RE, detect_bloom
 from __toolbox_version__ import __version__
 
@@ -388,7 +388,7 @@ def _render(course_id: str, course_name: str, recs: list[dict],
 
 
 def _write_report(path: Path, body: str) -> None:
-    path.write_text(body + "\n", encoding="utf-8")
+    path.write_text(with_outcomes_note(path, body) + "\n", encoding="utf-8")
     print(f"\nReport written to {path}", file=sys.stderr)
 
 

@@ -97,6 +97,7 @@ def test_render_pair_success_cleans_up_html(tmp_path, monkeypatch):
     out = mp.render_pair(md, title="Rep")
     assert out == md.with_suffix(".pdf")
     assert "--headless" in seen["cmd"]
+    assert "--use-mock-keychain" in seen["cmd"]  # else macOS can ask for a keychain
     assert not md.with_suffix(".html").exists()
 
 

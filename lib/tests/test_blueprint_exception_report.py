@@ -135,8 +135,11 @@ def test_most_recent_migration_picks_max_created_at(monkeypatch):
         {"id": 2, "created_at": "2026-02-01T00:00:00Z"},
     ])
     assert R.get_most_recent_migration("1") == (3, "2026-03-01T00:00:00Z")
-    monkeypatch.setattr(R, "_get", lambda ep, params=None: None)
+    monkeypatch.setattr(R, "_get", lambda ep, params=None: [])
     assert R.get_most_recent_migration("1") == (None, None)
+    monkeypatch.setattr(R, "_get", lambda ep, params=None: None)  # unread isn't "none"
+    with pytest.raises(SystemExit):
+        R.get_most_recent_migration("1")
 
 
 def test_subscription_id_and_associated_ids(monkeypatch):

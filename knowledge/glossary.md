@@ -173,6 +173,10 @@ _Avoid_: Outside-service write, external write (in prose)
 Everything the AI does between two of the instructor's messages. Showing the review, confirming the review and updating grades in Canvas each need their own turn, so each comes after the instructor has read and replied.
 _Avoid_: Step (for this), round (for a turn)
 
+**Saved report**:
+A report about the toolkit that the instructor agreed to send and that couldn't go yet. A later session sends it. One that may have arrived, or is over 14 days old, is asked about first.
+_Avoid_: Pending report, queued report (in prose)
+
 **No answer**:
 Canvas not replying at all: a dropped connection or a timeout. The change may or may not have landed.
 _Avoid_: Error (alone), failure, timeout (in prose)

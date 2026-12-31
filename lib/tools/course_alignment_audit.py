@@ -90,7 +90,7 @@ from dotenv import load_dotenv
 
 import canvas_course_guard as guard
 from __toolbox_version__ import __version__
-from rubric_quality_audit import fetch_course_outcomes_structured
+from rubric_quality_audit import fetch_course_outcomes_structured, with_outcomes_note
 from _outcomes_file import Outcomes, OutcomesFileError, load as load_outcomes
 
 # ~/.canvas/config holds the shared, rotating token and ONLY _env_loader
@@ -613,7 +613,7 @@ def _render_json(course_id: str, course_name: str, res: dict, ts: str) -> dict:
 
 
 def _write_report(path: Path, body: str) -> None:
-    path.write_text(body + "\n", encoding="utf-8")
+    path.write_text(with_outcomes_note(path, body) + "\n", encoding="utf-8")
     print(f"\nReport written to {path}", file=sys.stderr)
     if path.suffix.lower() in (".md", ".markdown"):
         try:

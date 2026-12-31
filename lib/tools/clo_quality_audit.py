@@ -82,7 +82,7 @@ from dotenv import load_dotenv
 
 import canvas_course_guard as guard
 from __toolbox_version__ import __version__
-from rubric_quality_audit import fetch_course_outcomes
+from rubric_quality_audit import fetch_course_outcomes, with_outcomes_note
 from syllabus_outcomes import extract_outcomes
 from bloom_verbs import (detect_bloom, all_bloom_levels, leading_nonobservable,
                          primary_verb, AI_AUTOMATABLE, BLOOM_RANK)
@@ -448,7 +448,7 @@ def _render_json(course_id: str, course_name: str, res: dict, ts: str) -> dict:
 
 
 def _write_report(path: Path, body: str) -> None:
-    path.write_text(body + "\n", encoding="utf-8")
+    path.write_text(with_outcomes_note(path, body) + "\n", encoding="utf-8")
     print(f"\nReport written to {path}", file=sys.stderr)
     # v0.32 — default-on PDF pair when output is markdown (faculty default).
     # Graceful-degrade: if Chrome isn't installed, prints a note and leaves

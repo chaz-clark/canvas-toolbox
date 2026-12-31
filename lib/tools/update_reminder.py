@@ -18,6 +18,7 @@ the instructor's own hand edits count too.
                     so the folder's Codex settings, ask rules and hooks are off, and
                     when the saved Canvas token expires within a week. While automatic
                     toolkit updates are on, it says how to install a small one that's out.
+                    A report the instructor agreed to and that couldn't be sent is sent.
   --asked           the AI asked the instructor in its own words about updating Canvas:
                     the end-of-turn hook won't ask again about the changes waiting now
   --not-yet         the instructor said not yet: stay quiet until more changes arrive
@@ -320,6 +321,12 @@ def main(argv: list[str] | None = None) -> int:
         try:
             from _automatic_updates import session_start_note  # #986
             if note := session_start_note(Path.cwd()):
+                print(note)
+        except Exception:  # noqa: BLE001 - a warning never stops the session-start check
+            pass
+        try:
+            from _saved_reports import session_start_note as reports_note  # #978
+            if note := reports_note(Path.cwd()):
                 print(note)
         except Exception:  # noqa: BLE001 - a warning never stops the session-start check
             pass

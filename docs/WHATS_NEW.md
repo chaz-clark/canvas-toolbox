@@ -12,6 +12,13 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.32
+
+- **Page text that could go missing is kept.** On pages with a school-styled block, text before or after the block could be left out of your course folder when you refreshed, and then removed from Canvas by a later update. That's fixed. Refresh the course once to bring back what was left out.
+- **Checks tell you when they couldn't read something,** so an outage never looks like "all good".
+- **Reports aren't lost.** If a problem report you agreed to can't be sent, it goes by itself in a later session.
+- **After an update,** you're told if the notes in your course's own rules are out of date. Nothing is changed unless you say so.
+
 ## 3.2.31
 
 - **Check for missed work before final grades.** Ask "what still needs grading before I submit final grades?" You get one list across the course: work with no grade, a zero on something that was turned in, a grade older than the student's latest attempt, or turned-in work marked missing. Ask again later and what's new comes first.

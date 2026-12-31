@@ -58,6 +58,7 @@ except ImportError:
     ensure_allow_rules = explain_allow_rules = None
 from glossary_map import ensure_glossary_map
 from _update_ping import report_update, status_lines, version_of
+import _own_rules_check
 import _whats_new
 from sync_grading_protocol import inject_grading_pointer
 
@@ -1023,6 +1024,8 @@ def main() -> int:
         for line in _whats_new.lines(course_root / toolkit_subdir, last_version, new_version):
             print(line)
         _whats_new.mark_shown(course_root, new_version)
+        if new_version != last_version and (line := _own_rules_check.note(course_root)):  # #879
+            print(line)
         ping = report_update(course_root, new_version, "nested")
         for line in status_lines(ping, f"{toolkit_subdir}/lib/tools/"):
             print(line)

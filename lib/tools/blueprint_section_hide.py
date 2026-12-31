@@ -109,13 +109,13 @@ class Plan:
         if limited:
             self.carded.append(f"{named}: {cards}") if cards else self.already.append(named)
         elif cards:
-            self.left.append(f"{named}: it has {cards}. In Canvas, in its Assign To, remove \"Everyone\" and leave the cards")
+            self.left.append(f"{named}: it has {cards}. In Canvas, in its Assign to, remove \"Everyone\" and leave the cards")
         elif bp_cards:
             self.left.append(f"{named}: it has {bp_cards} in the Blueprint, so it isn't assigned to no one there. Set who gets it "
-                             "in Canvas, in its Assign To")
+                             "in Canvas, in its Assign to")
         elif published and there.new_quiz(kind, found[0]):
             self.left.append(f"{named}: it's a New Quiz published there, and Canvas may not say when a student has started one. "
-                             "If no one has, unpublish it there first, or remove \"Everyone\" in its Assign To")
+                             "If no one has, unpublish it there first, or remove \"Everyone\" in its Assign to")
         elif published and (why := bp._cant_unpublish(there, kind, found[0])):
             self.left.append(f"{named}: " + (why if "home page" in why else
                                              "it's published there and has student work, or Canvas can't rule that out"))

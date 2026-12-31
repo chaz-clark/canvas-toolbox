@@ -91,10 +91,10 @@ def needed(files: dict[str, str], changes: list[str], seconds: dict[str, float])
     if any(f.endswith("conftest.py") for f in changes):
         return list(files)
     paths = [Path(f) for f in changes if Path(f).name not in _EVERY_PR]
-    # A tool or a test's helper goes by its module name; "SKILL.md" and "manifest.yaml" say too
-    # little, so those go with their folder.
+    # A tool or a test's helper goes by its module name; "SKILL.md", "manifest.yaml" and
+    # "README.md" say too little, so those go with their folder.
     names = {p.stem if p.suffix == ".py" else
-             f"{p.parent.name}/{p.name}" if p.name in ("SKILL.md", "manifest.yaml") else p.name for p in paths}
+             f"{p.parent.name}/{p.name}" if p.name in ("SKILL.md", "manifest.yaml", "README.md") else p.name for p in paths}
     # Most tests make a course folder with its own AGENTS.md; only some read the toolkit's.
     toolkits_own = "AGENTS.md" in changes
     names.discard("AGENTS.md")

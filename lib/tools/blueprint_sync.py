@@ -1066,7 +1066,7 @@ def cmd_push():
                           and it.get("type") not in ("NewQuiz",)]
         if master_items and not pushable_items:
             print(f"    WARNING: '{master_title}' has {len(master_items)} item(s) but none can be sent "
-                  f"through the API (all NewQuiz/ExternalTool) — module will be empty in blueprint")
+                  f"through the API (all New Quizzes or external tools) — module will be empty in blueprint")
 
         # Set module published state, unless it's already that
         wanted = "published" if master_published else "unpublished"
@@ -1232,7 +1232,7 @@ def cmd_status():
     print(f"  Master items:      {total}")
     print(f"  Mapped:            {mapped}")
     print(f"  Will update:       {pushable} (Page/Assignment/Discussion/Quiz, with dates)")
-    print(f"  Skipped (no API):  {mapped - pushable} (NewQuiz/ExternalTool/etc.)")
+    print(f"  Skipped (no API):  {mapped - pushable} (New Quizzes, external tools and the like)")
     print(f"  Unmapped:          {total - mapped} (not found in blueprint)")
     print(f"  Items with due_at: {dated}")
     note = _questions_note(master_index)

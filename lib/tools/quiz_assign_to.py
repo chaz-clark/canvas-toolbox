@@ -94,7 +94,7 @@ def _differentiated_assignments_off(features: list[dict], enabled: list[str]) ->
     it is not enabled.
 
     Canvas removed this feature flag in 2016 (canvas-lms 0777cba, f701525; CNVS-27549):
-    Assign To visibility is always on, so the flag is absent from both feature lists.
+    Assign to visibility is always on, so the flag is absent from both feature lists.
     An absent flag is not an off switch, and is treated as on."""
     listed = any((f.get("feature") if isinstance(f, dict) else None) == DA_FEATURE
                  for f in features)
@@ -167,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         guard.enforce(base_url=BASE_URL, headers=_headers(), course_id=course_id,
                       mode="write" if args.apply else "read",
-                      allow_override=args.allow_enrolled, label="quiz Assign To target")
+                      allow_override=args.allow_enrolled, label="quiz Assign to target")
         feature_response = _request("GET", f"{api}/features/enabled")
         feature_response.raise_for_status()
         da_off = _differentiated_assignments_off(_all(f"{api}/features"),
@@ -195,11 +195,11 @@ def main(argv: list[str] | None = None) -> int:
     _result.saw({"quiz": _state(quiz, overrides, args.clear, student_ids, section_ids)})
     print(f"Quiz: {quiz.get('title')} (quiz {quiz.get('id')})\nCourse: {course_id}")
     if args.clear:
-        print(f"Assign To: nobody; remove {len(overrides)} existing override(s)")
+        print(f"Assign to: nobody; remove {len(overrides)} existing override(s)")
     else:
-        print(f"Assign To: add student IDs {student_ids or 'none'}; "
+        print(f"Assign to: add student IDs {student_ids or 'none'}; "
               f"add section IDs {section_ids or 'none'}; preserve {len(overrides)} existing override(s)")
-    print(f"Visibility: only students in Assign To overrides; published={bool(quiz.get('published'))}")
+    print(f"Visibility: only students in Assign to overrides; published={bool(quiz.get('published'))}")
     if da_off:
         print("Canvas lists Differentiated Assignments as turned off for this course. "
               "Canvas may ignore the no-Everyone visibility setting.")
@@ -244,11 +244,11 @@ def main(argv: list[str] | None = None) -> int:
     if (not restricted or not cleared or not added_students or not added_sections
             or not preserved or not publication_preserved):
         _result.say(_result.UNSURE, "not_confirmed")
-        print("⛔ Canvas read-back did not match the requested Assign To state. Check this quiz in "
+        print("⛔ Canvas read-back did not match the requested Assign to state. Check this quiz in "
               "Canvas before trying again.", file=sys.stderr)
         return 1
     _result.say(_result.DONE)
-    print("Done. Canvas confirms the quiz is visible only to its Assign To overrides, and the "
+    print("Done. Canvas confirms the quiz is visible only to its Assign to overrides, and the "
           "requested students/sections are present.")
     return 0
 

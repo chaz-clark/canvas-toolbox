@@ -586,7 +586,7 @@ def cmd_push():
                           and it.get("type") != "NewQuiz"]
         if master_items and not pushable_items:
             print(f"    WARNING: '{master_title}' has {len(master_items)} item(s) but none can be sent "
-                  f"through the API (all NewQuiz/ExternalTool) — module will be empty in target course")
+                  f"through the API (all New Quizzes or external tools) — module will be empty in target course")
 
         publish = bool(master_mod.get("published", True))
         wanted = "published" if publish else "unpublished"

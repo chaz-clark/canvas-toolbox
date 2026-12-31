@@ -1,4 +1,4 @@
-"""Reserve Classic Quiz Assign To scope and form construction (#1018)."""
+"""Reserve Classic Quiz Assign to scope and form construction (#1018)."""
 import sys
 from pathlib import Path
 
