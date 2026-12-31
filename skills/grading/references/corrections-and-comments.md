@@ -42,7 +42,7 @@ grading folder, bring its submissions in again.
   update can't see a student with no submission file. `--roster-csv <user_id,comment>`
   sends a comment only, straight to `/submissions/<user_id>`; their empty submission
   object still accepts it. Grade untouched, and the permission prompt still asks. For an
-  instructor-written note there, pass `--disclosure script` (it's not AI-drafted).
+  note in the instructor's own words there, pass `--disclosure instructor`: no tag is added.
   If every one of those students' work is already posted, the assignment's posting policy
   stays as it is; otherwise the run holds it for review first, and later grades are held too
   until they're posted.

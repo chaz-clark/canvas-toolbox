@@ -1426,6 +1426,17 @@ def _course_setting(name: str) -> str | None:
 _AID = re.compile(r"--assignment-id[= ]+(\d+)")
 
 
+def _tag_sentence(cmd: str, which: str = "Each comment") -> str:
+    """Which disclosure tag the students will see, for the approval of a comment (#1163)."""
+    from _disclosure_tags import DEFAULT_DISCLOSURE, DISCLOSURE_TAGS, INSTRUCTOR_WROTE
+    given = re.findall(r"--disclosure[=\s]+[\"']?([\w-]+)", cmd)
+    kind = (given[-1] if given else _course_setting("CANVAS_DISCLOSURE_DEFAULT") or "").lower()
+    if given and kind == INSTRUCTOR_WROTE:
+        return (f"{which} goes without a disclosure tag, as words you wrote yourself. "
+                "Deny if the AI drafted any of it.")
+    return f"{which} ends with: \"{DISCLOSURE_TAGS.get(kind, DISCLOSURE_TAGS[DEFAULT_DISCLOSURE])}\"."
+
+
 def _checkpoint_reason(kind: str, cmd: str) -> str:
     """The plain prompt for a grading checkpoint (#610): one sentence about the course,
     then what each button does. No issue numbers, rule labels, paths or tool names."""
@@ -1442,16 +1453,16 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
     if kind == "correct" and re.search(r"--grade-individually(?![\w-])", cmd):
         return (f"Switch {a} in {c} to grading each student individually, for every group on it, "
                 "then change the grades of only the students you gave. Students whose grades are "
-                "already posted see the change right away.\n"
+                f"already posted see the change right away. {_tag_sentence(cmd, 'Any comment')}\n"
                 "Allow does both; Deny changes nothing.")
     if kind == "correct" and re.search(r"--whole-group(?![\w-])", cmd):
         return (f"Change grades on {a} in {c} to the values you gave, up or down, for every member "
                 "of those students' groups. Students whose grades are already posted see the change "
-                "right away.\n"
+                f"right away. {_tag_sentence(cmd, 'Any comment')}\n"
                 "Allow changes them; Deny changes nothing.")
     if kind == "correct":
         return (f"Change grades on {a} in {c} to the values you gave, up or down. Students "
-                "whose grades are already posted see the change right away.\n"
+                f"whose grades are already posted see the change right away. {_tag_sentence(cmd, 'Any comment')}\n"
                 "Allow changes them; Deny changes nothing.")
     if kind == "hold":
         return (f"Hold grades on {a} in {c}: grades and comments sent from now on stay hidden "
@@ -1491,7 +1502,8 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
     else:
         when = ("They are hidden until you post them. Note: students whose grades were "
                 "already posted will see theirs right away.")
-    return f"Send {what} to {a} in {c}. {when}\nAllow sends them now; Deny sends nothing."
+    tag = "" if kind == "grades" else f" {_tag_sentence(cmd)}"
+    return f"Send {what} to {a} in {c}. {when}{tag}\nAllow sends them now; Deny sends nothing."
 
 
 # The write flag in both spellings: --update, and --push, its old spelling (#493).
@@ -1879,9 +1891,9 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
                 f"{', then post grades' if post else ''}.",
                 "Students see them right away." if post else _HELD_WHEN)
     if name == "grader_letter_comments.py":
-        return (f"Send your own comments, with no grade change,{_on(a)} in {c}.", _HELD_WHEN)
+        return (f"Send your own comments, with no grade change,{_on(a)} in {c}.", f"{_HELD_WHEN} No disclosure tag is added.")
     if name == "grader_push_comments.py":
-        return (f"Send the reviewed comments{_on(a)} in {c}.", _HELD_WHEN)
+        return (f"Send the reviewed comments{_on(a)} in {c}.", f"{_HELD_WHEN} {_tag_sentence(seg)}")
     if name == "grader_audit_workflow.py":
         return (f"Send stuck grades again, unchanged, in {c}, so Canvas marks them graded.",
                 "Students see no change: one the current late policy would change is left alone.")
