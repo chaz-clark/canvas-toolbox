@@ -74,14 +74,17 @@ def test_a_waiting_home_page_or_syllabus_counts(monkeypatch, tmp_path, key):
     master[key] = {"filepath": str(special), "hash": "stale"}
     blueprint = json.loads(Path(".canvas/blueprint_index.json").read_text())
     blueprint["homepage"] = {"page_url": "home"}
-    assert bs._waiting_master_pages(master, blueprint) == [str(special)]
+    assert bs._waiting_in_master(master, blueprint) == [str(special)]
 
 
 @pytest.mark.parametrize("waiting, said", [
     (["a.html"], "1 page has"), (["a.html", "b.html"], "2 pages have"),
-    (["s.html"], "The syllabus has"), (["s.html", "a.html"], "1 page and the syllabus have")])
+    (["s.html"], "The syllabus has"), (["s.html", "a.html"], "1 page and the syllabus have"),
+    (["e.json"], "1 assignment has"),
+    (["a.html", "e.json", "q.json", "r.json"], "1 page, 1 assignment and 2 quizzes have")])
 def test_the_syllabus_isnt_called_a_page(capsys, waiting, said):
-    bs._say_waiting_master_pages(waiting, {"syllabus": {"filepath": "s.html"}})
+    bs._say_waiting(waiting, {"syllabus": {"filepath": "s.html"}, "files": {
+        "e.json": {"type": "Assignment"}, "q.json": {"type": "Quiz"}, "r.json": {"type": "Quiz"}}})
     assert capsys.readouterr().out.startswith(said + " changes not yet sent")
 
 
@@ -89,4 +92,18 @@ def test_a_waiting_page_the_blueprint_doesnt_have_yet_counts(monkeypatch, tmp_pa
     """Its module may have been added in the Blueprint since the last refresh."""
     _folder(tmp_path, monkeypatch, True)
     master = json.loads(Path(".canvas/index.json").read_text())
-    assert bs._waiting_master_pages(master, {"mappings": {}}) == ["course/mod-1/page.html"]
+    assert bs._waiting_in_master(master, {"mappings": {}}) == ["course/mod-1/page.html"]
+
+
+@pytest.mark.parametrize("kind, mapped, counts", [
+    ("Assignment", True, True), ("Quiz", True, True), ("Discussion", True, True),
+    ("NewQuiz", True, False), ("Assignment", False, False)])
+def test_waiting_work_the_update_would_send_counts(monkeypatch, tmp_path, kind, mapped, counts):
+    """A New Quiz, or work the Blueprint doesn't have yet, isn't sent, so it doesn't stop one."""
+    _folder(tmp_path, monkeypatch, False)
+    essay = Path("course/mod-1/essay.json")
+    essay.write_text("{}")
+    master = json.loads(Path(".canvas/index.json").read_text())
+    master["files"][str(essay)] = {"type": kind, "title": "Essay (fake)", "hash": "stale"}
+    waiting = bs._waiting_in_master(master, {"mappings": {str(essay): {}} if mapped else {}})
+    assert waiting == ([str(essay)] if counts else [])

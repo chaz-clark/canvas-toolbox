@@ -300,6 +300,13 @@ Setup and commands: [`README.md`](../README.md). Agent layers:
 
 ---
 
+## Sending a change to Canvas
+
+A tool sends a change with `_canvas_retry.answer` (a lost connection comes back as a refusal to
+report) or `.request` (it raises, and the tool catches it), never with `requests` itself.
+`test_dropped_connections.py` fails otherwise: add your tool there, with the connection dropping
+partway.
+
 ## Testing in Codex
 
 `scripts/codex_conversation_test.py` plays an instructor in Codex on the model most staff

@@ -76,7 +76,8 @@ _WRITE_VERB = re.compile(
     r"|\.(put|post)\("  # generic client.put(/.post(
     # The method passed as a word: requests.request("PUT", …), and the shared retry
     # wrapper the sanctioned writers use, _cr.request("PUT", …) / _req("PUT", …) (#605).
-    r"""|\b(request|_req)\(\s*["'](put|post)["']""",
+    # _cr.answer("PUT", …) and send_once(…), which send a grade or comment too.
+    r"""|\b(request|_req|answer)\(\s*["'](put|post)["']|\bsend_once\(""",
     re.IGNORECASE,
 )
 

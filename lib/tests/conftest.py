@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -89,6 +90,34 @@ def _no_real_canvas(request, monkeypatch, tmp_path_factory):
                         f"fixtures (#578)", pytrace=False)
         return real_send(self, req, *args, **kwargs)
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
+
+
+@pytest.fixture(autouse=True)
+def _leaves_nothing_behind(monkeypatch):
+    """What one test sets, the next must not see: settings (a course ID made a later test
+    think the folder had a course), a tool imported a second time, and the lists the tools
+    keep for a run. Waits between retries are skipped too; a test that checks them records
+    its own."""
+    env, modules = dict(os.environ), dict(sys.modules)
+    retry = sys.modules.get("_canvas_retry")
+    if retry:
+        monkeypatch.setattr(retry, "time", types.SimpleNamespace(sleep=lambda s: None))
+    yield
+    for key in set(os.environ) - set(env):
+        del os.environ[key]
+    os.environ.update(env)
+    for name, module in modules.items():
+        if sys.modules.get(name) is not module and "lib/tools" in Path(getattr(module, "__file__", None) or "").as_posix():
+            sys.modules[name] = module
+    retry = sys.modules.get("_canvas_retry")
+    if retry:
+        retry.WRITES.update(dict.fromkeys(retry.WRITES, 0))
+        retry._unanswered["in_a_row"] = 0
+    sync = sys.modules.get("canvas_sync")
+    if sync:
+        sync._UNSURE.clear()
+        sync._GET_REFUSED.clear()
+        sync._ITEM.clear()
 
 
 @pytest.fixture(autouse=True)

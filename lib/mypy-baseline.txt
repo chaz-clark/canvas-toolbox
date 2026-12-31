@@ -25,9 +25,6 @@ lib/tools/blueprint_orphan_pages.py: [return-value] Incompatible return value ty
 lib/tools/blueprint_orphan_pages.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
 lib/tools/blueprint_orphan_pages.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
 lib/tools/blueprint_orphan_pages.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
-lib/tools/blueprint_orphan_pages.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
-lib/tools/blueprint_orphan_pages.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
-lib/tools/blueprint_orphan_pages.py: [union-attr] Item "None" of "Response | None" has no attribute "status_code"
 lib/tools/blueprint_sync.py: [assignment] Incompatible default for parameter "form" (default has type "None", parameter has type "dict[Any, Any]")
 lib/tools/blueprint_sync.py: [assignment] Incompatible default for parameter "params" (default has type "None", parameter has type "dict[Any, Any]")
 lib/tools/blueprint_sync.py: [assignment] Incompatible default for parameter "payload" (default has type "None", parameter has type "dict[Any, Any]")

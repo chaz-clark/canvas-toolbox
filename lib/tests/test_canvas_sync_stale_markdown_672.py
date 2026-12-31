@@ -5,16 +5,12 @@ Markdown a refresh wrote for an item that's gone from Canvas is moved aside to
 the index that a refresh didn't write (made by hand) is listed, never touched, by the
 refresh and by --status. Fake data only.
 """
-import importlib.util
 import sys
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
-spec = importlib.util.spec_from_file_location("canvas_sync", TOOLS / "canvas_sync.py")
-canvas_sync = importlib.util.module_from_spec(spec)
-sys.modules["canvas_sync"] = canvas_sync
-spec.loader.exec_module(canvas_sync)
+import canvas_sync  # noqa: E402
 _sync_state = sys.modules["_sync_state"]  # where the status helpers live (#806)
 
 

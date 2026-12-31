@@ -104,6 +104,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
+import _canvas_retry as _cr  # a dropped connection never ends a run partway (#445)
 from dotenv import load_dotenv
 
 from __toolbox_version__ import __version__
@@ -549,7 +550,7 @@ def apply_plan(
                 print(f"    [dry-run] {label}  (overwrite with Master canonical)")
                 continue
             try:
-                r = requests.put(
+                r = _cr.answer("PUT",
                     f"{CANVAS_BASE_URL}/api/v1/courses/{step.target_id}/pages/{step.slug}",
                     headers=_headers(),
                     json={"wiki_page": {"body": step.body}},
@@ -567,7 +568,7 @@ def apply_plan(
             except requests.HTTPError as e:
                 counts["http_failure"] += 1
                 failures.append({"step": label, "status": e.response.status_code})
-                print(f"    ✗ HTTP {e.response.status_code}: {label}")
+                print(f"    ✗ {_cr.said(e.response, 0).strip()}: {label}")
 
         elif step.kind == "DeleteModuleItem":
             label = (f"DELETE module-item {step.target_id}/modules/"
@@ -577,7 +578,7 @@ def apply_plan(
                 print(f"    [dry-run] {label}  ({step.note})")
                 continue
             try:
-                r = requests.delete(
+                r = _cr.answer("DELETE",
                     f"{CANVAS_BASE_URL}/api/v1/courses/{step.target_id}/modules/"
                     f"{step.module_id}/items/{step.item_id}",
                     headers=_headers(), timeout=20,
@@ -597,7 +598,7 @@ def apply_plan(
             except requests.HTTPError as e:
                 counts["http_failure"] += 1
                 failures.append({"step": label, "status": e.response.status_code})
-                print(f"    ✗ HTTP {e.response.status_code}: {label}")
+                print(f"    ✗ {_cr.said(e.response, 0).strip()}: {label}")
 
         elif step.kind == "DeletePage":
             label = f"DELETE page {step.target_id}/pages/{step.slug}"
@@ -606,7 +607,7 @@ def apply_plan(
                 print(f"    [dry-run] {label}  ({step.note})")
                 continue
             try:
-                r = requests.delete(
+                r = _cr.answer("DELETE",
                     f"{CANVAS_BASE_URL}/api/v1/courses/{step.target_id}/pages/{step.slug}",
                     headers=_headers(), timeout=20,
                 )
@@ -625,7 +626,7 @@ def apply_plan(
             except requests.HTTPError as e:
                 counts["http_failure"] += 1
                 failures.append({"step": label, "status": e.response.status_code})
-                print(f"    ✗ HTTP {e.response.status_code}: {label}")
+                print(f"    ✗ {_cr.said(e.response, 0).strip()}: {label}")
 
     return {"counts": counts, "failures": failures}
 

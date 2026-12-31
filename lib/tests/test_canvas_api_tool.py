@@ -45,7 +45,8 @@ def canvas(monkeypatch, tmp_path):
         calls.append({"method": method, "url": url, "headers": headers, "json": json})
         return reply["resp"]
 
-    monkeypatch.setattr(T.requests, "request", fake_request)
+    for m in ("GET", "POST", "PUT", "DELETE"):  # _canvas_retry calls each by name
+        monkeypatch.setattr(T._cr.requests, m.lower(), lambda url, _m=m, **kw: fake_request(_m, url, **kw))
     return type("C", (), {"calls": calls, "reply": reply})
 
 

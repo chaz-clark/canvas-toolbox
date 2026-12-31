@@ -12,6 +12,12 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.26
+
+- **If Canvas stops answering partway, you hear who was done and who wasn't.** This covers comments, the "your grade" column, waiting quiz grades and module settings. Running it again doesn't send a comment twice.
+- **A Blueprint update also waits for your assignments, discussions and quizzes.** If they have changes you haven't sent to the Master course yet, it stops and says how many.
+- Plus 1 behind-the-scenes change.
+
 ## 3.2.25
 
 - **The Blueprint can't get ahead of the Master.** If pages, the home page or the syllabus have changes you haven't sent to the Master course yet, a Blueprint update now stops and says how many. Update the Master course first.

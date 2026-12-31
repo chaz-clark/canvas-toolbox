@@ -14,6 +14,12 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Changed
+- **A dropped connection never leaves you guessing (3.2.26).** From the retro of sprints 1 and 2.
+  - Tools that send grades, comments or course content stopped with an error when Canvas's reply was lost partway. Now each student or item is reported, and after three changes in a row with no answer the rest are listed as not tried. New helper: `_canvas_retry.answer`.
+  - `grader_letter_comments` reads each submission first and doesn't send a comment that's already there, so running it again after a cut-off run is safe. It and `grader_push_comments` settle a lost reply by reading the comment back.
+  - `course_mirror` reports a module item or prerequisite Canvas didn't take; it used to say OK.
+  - A Blueprint update also stops for assignments, discussions and Classic Quizzes with changes not yet sent to the Master course (more of #864).
+  - Tests: one shared test drops the connection in every tool that sends changes, and refuses a new tool that sends without the shared retry. Each test's settings are cleared after it. GitHub's checks run once per PR update, not twice.
 - **Safer updates from the course folder (3.2.25).** Sprint 3, part 1.
   - A Blueprint update stops before sending anything when the Master's pages, home page or syllabus hold changes not yet sent to the Master course, and says how many. Its status check says it too (#864).
   - The course index records `last_full_refresh` and `last_update`, in UTC. A refresh that couldn't read something doesn't count as full; moving the folder to a new course clears both (#1039).

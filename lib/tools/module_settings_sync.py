@@ -73,7 +73,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import requests
+import _canvas_retry as _cr  # a dropped connection never ends a run partway (#445)
 
 import _json_report as _out
 import canvas_course_guard as guard
@@ -254,9 +254,11 @@ def _get(endpoint: str, params: dict = None):
     url = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
     results = []
     while url:
-        resp = requests.get(url, headers=_headers(), params=params, timeout=20)
+        resp = _cr.answer("GET", url, headers=_headers(), params=params, timeout=20)
         if resp.status_code >= 400:
-            print(f"ERROR {resp.status_code} GET {endpoint}: {resp.text[:200]}")
+            print(f"Canvas didn't answer, so {endpoint} couldn't be read. Try again in a minute."
+                  if isinstance(resp, _cr.NoAnswer) else
+                  f"ERROR {resp.status_code} GET {endpoint}: {resp.text[:200]}")
             _out.refuse("canvas_unreachable")
             sys.exit(1)
         data = resp.json()
@@ -274,7 +276,7 @@ def _get(endpoint: str, params: dict = None):
 
 def _put_form(endpoint: str, data) -> tuple:
     """Form-encoded PUT (Canvas ignores JSON for module/item writes)."""
-    resp = requests.put(f"{CANVAS_BASE_URL}/api/v1{endpoint}",
+    resp = _cr.answer("PUT", f"{CANVAS_BASE_URL}/api/v1{endpoint}",
                          headers=_headers(), data=data, timeout=20)
     return resp.status_code, resp.text[:200]
 

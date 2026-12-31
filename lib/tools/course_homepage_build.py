@@ -78,6 +78,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import requests
+import _canvas_retry as _cr  # a dropped connection never ends a run partway (#445)
 import yaml
 
 try:
@@ -502,9 +503,10 @@ def push_homepage_to_canvas(html: str, course_id: int, title: str | None = None,
                                f"reading the front page: {existing.text[:500]}")
 
     # Canvas API: PUT /api/v1/courses/:id/front_page
-    r = requests.put(url, headers=headers, data=data, timeout=_TIMEOUT)
+    r = _cr.answer("PUT", url, headers=headers, data=data, timeout=_TIMEOUT)
     if not r.ok:
-        raise RuntimeError(f"Canvas returned HTTP {r.status_code}: {r.text[:500]}")
+        raise RuntimeError(r.text if isinstance(r, _cr.NoAnswer) else
+                           f"Canvas returned HTTP {r.status_code}: {r.text[:500]}")
     return (r.json() or {}).get("html_url", f"{base}/courses/{course_id}")
 
 

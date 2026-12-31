@@ -29,6 +29,7 @@ from xml.etree import ElementTree as ET
 
 import anthropic
 import requests
+import _canvas_retry as _cr  # a dropped connection never ends a run partway (#445)
 from bs4 import BeautifulSoup
 
 import _assign_to_limit
@@ -487,10 +488,10 @@ def _canvas_request(method: str, endpoint: str, payload: Optional[dict] = None) 
     """
     Generic Canvas API request. Endpoint is relative (e.g. '/courses/123/pages').
     Returns full JSON for GET, compact summary for POST/PUT/DELETE.
-    Raises on network errors; returns {error, status_code} on API errors.
+    Returns {error, status_code} on an API error, or when Canvas never answers (599).
     """
     url = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
-    resp = requests.request(method, url, headers=_canvas_headers(), json=payload, timeout=20)
+    resp = _cr.answer(method, url, headers=_canvas_headers(), json=payload, timeout=20)
     if resp.status_code >= 400:
         return {"error": resp.text[:300], "status_code": resp.status_code}
     if method.upper() == "GET":

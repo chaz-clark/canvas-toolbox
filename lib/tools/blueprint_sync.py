@@ -26,7 +26,7 @@ What --pull does:
     - Title-matches blueprint items to master items to build ID mapping
     - Stores blueprint canvas IDs + dates in blueprint_index.json
 
-Before --update sends anything, it checks the Master's pages, home page and syllabus. If any
+Before --update sends anything, it checks what it would send from the Master. If any of it
 has changes not yet sent to the Master course, it stops: update the Master course first (#864).
 
 What --update syncs:
@@ -61,6 +61,7 @@ import json
 import os
 import re
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -612,9 +613,9 @@ def cmd_push():
         print("ERROR: Blueprint mapping empty. Run 'blueprint_sync.py --pull' first.")
         sys.exit(1)
 
-    waiting = _waiting_master_pages(master_index, blueprint_index)
+    waiting = _waiting_in_master(master_index, blueprint_index)
     if waiting:
-        _say_waiting_master_pages(waiting, master_index)
+        _say_waiting(waiting, master_index)
         print("Nothing was sent to the Blueprint.")
         sys.exit(1)
 
@@ -1202,9 +1203,9 @@ def cmd_status():
         print("Blueprint mapping not found. Run 'blueprint_sync.py --pull' first.")
         return
 
-    waiting = _waiting_master_pages(master_index, blueprint_index)
+    waiting = _waiting_in_master(master_index, blueprint_index)
     if waiting:
-        _say_waiting_master_pages(waiting, master_index)
+        _say_waiting(waiting, master_index)
 
     mappings = blueprint_index["mappings"]
     total = len(master_index["files"])
@@ -1249,9 +1250,11 @@ def cmd_status():
                 print(f"    [{t}] {fp}")
 
 
-def _waiting_master_pages(master_index: dict, blueprint_index: dict) -> list[str]:
+def _waiting_in_master(master_index: dict, blueprint_index: dict) -> list[str]:
     """The Master's pages with changes not yet sent to the Master course that this run would
-    send to the Blueprint (#864): pages, the home page and the syllabus."""
+    send to the Blueprint (#864): pages, the home page, the syllabus, and the assignments,
+    discussions and Classic Quizzes the Blueprint already has."""
+    mappings = blueprint_index.get("mappings", {})
     pending = pending_changes(master_index)
     changed = pending["changed"]
     sends = {"Homepage": master_index.get("homepage") and blueprint_index.get("homepage"),
@@ -1261,14 +1264,19 @@ def _waiting_master_pages(master_index: dict, blueprint_index: dict) -> list[str
     # A page the Blueprint doesn't have yet counts too: this folder can't tell whether the
     # Blueprint has gained its module since the last refresh.
     return special + [fp for fp, meta in changed
-                      if meta.get("type") == "Page" and meta.get("hash") and Path(fp).is_file()]
+                      if (meta.get("type") == "Page" or fp in mappings
+                          and meta.get("type") in ("Assignment", "Discussion", "Quiz"))
+                      and meta.get("hash") and Path(fp).is_file()]
 
 
-def _say_waiting_master_pages(waiting: list[str], master_index: dict) -> None:
-    syllabus = (master_index.get("syllabus") or {}).get("filepath") in waiting
-    pages = len(waiting) - syllabus
-    what = " and ".join(([f"{pages} page{'s' if pages != 1 else ''}"] if pages else [])
-                        + (["the syllabus"] if syllabus else []))
+def _say_waiting(waiting: list[str], master_index: dict) -> None:
+    files = master_index.get("files", {})
+    syllabus = (master_index.get("syllabus") or {}).get("filepath")
+    kinds = Counter(files.get(fp, {}).get("type", "Page").lower() for fp in waiting if fp != syllabus)
+    parts = [f"{n} {'quizze' if kind == 'quiz' and n != 1 else kind}{'s' if n != 1 else ''}"
+             for kind in ("page", "assignment", "discussion", "quiz") if (n := kinds[kind])]
+    parts += ["the syllabus"] if syllabus in waiting else []
+    what = " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
     print(f"{what[0].upper()}{what[1:]} {'has' if len(waiting) == 1 else 'have'} changes not yet "
           "sent to the Master course; update the Master course first.")
 

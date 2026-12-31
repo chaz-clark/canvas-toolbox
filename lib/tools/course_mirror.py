@@ -29,6 +29,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import _canvas_retry as _cr  # a dropped connection never ends a run partway (#445)
 import requests
 from requests import RequestException
 
@@ -82,7 +83,7 @@ def _get(endpoint, params=None):
     url = f"{BASE}/api/v1{endpoint}"
     results = []
     while url:
-        r = requests.get(url, headers=_h(), params=params, timeout=20)
+        r = _cr.request("GET", url, headers=_h(), params=params, timeout=20, client=requests)
         if r.status_code >= 400:
             return None
         data = r.json()
@@ -98,8 +99,12 @@ def _get(endpoint, params=None):
     return results
 
 
+def _answer(method, url, **kwargs):
+    return _cr.answer(method, url, client=requests, **kwargs)
+
+
 def _put(endpoint, payload):
-    r = requests.put(f"{BASE}/api/v1{endpoint}", headers=_h(), json=payload, timeout=20)
+    r = _cr.answer("PUT", f"{BASE}/api/v1{endpoint}", headers=_h(), json=payload, timeout=20, client=requests)
     if r.status_code >= 400:
         return {"error": r.text[:300]}
     try:
@@ -337,8 +342,8 @@ def cmd_push():
                 pushed_files.append("settings/grading_standard")
 
         print("  [Settings] show_announcements_on_home_page → false")
-        r2 = requests.put(f"{BASE}/api/v1/courses/{target}", headers=_h(),
-                          json={"course": {"show_announcements_on_home_page": False}}, timeout=20)
+        r2 = _cr.answer("PUT", f"{BASE}/api/v1/courses/{target}", headers=_h(),
+                          json={"course": {"show_announcements_on_home_page": False}}, timeout=20, client=requests)
         if r2.status_code < 400:
             print(f"    OK")
         else:
@@ -356,8 +361,8 @@ def cmd_push():
             print(f"  [Homepage] {hp_path.name}")
             body = hp_path.read_text(encoding="utf-8")
             page_url = target_hp.get("page_url", "front-page")
-            r = requests.put(f"{BASE}/api/v1/courses/{target}/pages/{page_url}",
-                             headers=_h(), json={"wiki_page": {"body": body}}, timeout=20)
+            r = _cr.answer("PUT", f"{BASE}/api/v1/courses/{target}/pages/{page_url}",
+                             headers=_h(), json={"wiki_page": {"body": body}}, timeout=20, client=requests)
             if r.status_code < 400:
                 print(f"    OK")
                 pushed += 1
@@ -375,8 +380,8 @@ def cmd_push():
         if syl_path.exists():
             print(f"  [Syllabus] syllabus.html")
             body = syl_path.read_text(encoding="utf-8")
-            r = requests.put(f"{BASE}/api/v1/courses/{target}", headers=_h(),
-                             json={"course": {"syllabus_body": body}}, timeout=20)
+            r = _cr.answer("PUT", f"{BASE}/api/v1/courses/{target}", headers=_h(),
+                             json={"course": {"syllabus_body": body}}, timeout=20, client=requests)
             if r.status_code < 400:
                 print(f"    OK")
                 pushed += 1
@@ -421,7 +426,7 @@ def cmd_push():
                 # Idempotent upsert (issue #26): reuse an existing same-title
                 # target page instead of POSTing a duplicate every run.
                 page_url, action = upsert_page(
-                    BASE, _h(), target, title, body, published
+                    BASE, _h(), target, title, body, published, request=_answer
                 )
                 if action == "ambiguous":
                     print(f"    SKIP: >1 target page already titled '{title}' — "
@@ -433,15 +438,15 @@ def cmd_push():
                     failed += 1
                     continue
                 # Module-item guard (#26): don't re-link a page already in the module.
-                if page_in_module(BASE, _h(), target, tgt_mod_id, page_url):
+                if page_in_module(BASE, _h(), target, tgt_mod_id, page_url, request=_answer):
                     print(f"    {action.upper()} → {page_url} (already in module; not re-added)")
                     pushed += 1
                     pushed_files.append(local_fp)
                     continue
-                r2 = requests.post(f"{BASE}/api/v1/courses/{target}/modules/{tgt_mod_id}/items",
+                r2 = _cr.answer("POST", f"{BASE}/api/v1/courses/{target}/modules/{tgt_mod_id}/items",
                                    headers=_h(),
                                    json={"module_item": {"type": "Page", "page_url": page_url, "position": 1}},
-                                   timeout=20)
+                                   timeout=20, client=requests)
                 if r2.status_code < 400:
                     print(f"    {action.upper()} → {page_url} (linked to module)")
                 else:
@@ -588,13 +593,14 @@ def cmd_push():
             print(f"    {master_title}: already {wanted}")
         else:
             try:
-                r = requests.put(
+                r = _cr.answer("PUT",
                     f"{BASE}/api/v1/courses/{target}/modules/{tgt_mod_id}",
                     headers={k: v for k, v in _h().items() if k != "Content-Type"},
                     data=_module_state.form(publish),
-                    timeout=20,
+                    timeout=20, client=requests,
                 )
-                why = (f"HTTP {r.status_code}" if r.status_code >= 400 else
+                why = (_module_state.UNSURE if isinstance(r, _cr.NoAnswer) else
+                       f"HTTP {r.status_code}" if r.status_code >= 400 else
                        _module_state.problem(_get(f"/courses/{target}/modules/{tgt_mod_id}"), publish))
             except RequestException:
                 why = _module_state.UNSURE
@@ -620,23 +626,31 @@ def cmd_push():
             if master_item.get("position") and master_item.get("position") != tgt_item.get("position"):
                 payload["module_item[position]"] = master_item["position"]
             if payload:
-                requests.put(
+                r = _cr.answer("PUT",
                     f"{BASE}/api/v1/courses/{target}/modules/{tgt_mod_id}/items/{tgt_item_id}",
                     headers={k: v for k, v in _h().items() if k != "Content-Type"},
                     data=payload,
-                    timeout=20,
+                    timeout=20, client=requests,
                 )
+                if r.status_code >= 400:
+                    print(f"    {_cr.outcome(r)} {item_title}: published or position ({_cr.said(r)})")
+                    failed += 1
 
     if len(sprint_target_mod_ids) > 1:
         print(f"    Prerequisites: chaining {len(sprint_target_mod_ids)} sprint modules...")
+        failed_before = failed
         for i in range(1, len(sprint_target_mod_ids)):
-            requests.put(
+            r = _cr.answer("PUT",
                 f"{BASE}/api/v1/courses/{target}/modules/{sprint_target_mod_ids[i]}",
                 headers={k: v for k, v in _h().items() if k != "Content-Type"},
                 data={"module[prerequisite_module_ids][]": sprint_target_mod_ids[i - 1]},
-                timeout=20,
+                timeout=20, client=requests,
             )
-        print(f"    Prerequisites: OK")
+            if r.status_code >= 400:
+                print(f"    {_cr.outcome(r)} a prerequisite: {_cr.said(r)}")
+                failed += 1
+        if failed == failed_before:
+            print(f"    Prerequisites: OK")
 
     # -----------------------------------------------------------------------
     # Summary
@@ -675,14 +689,20 @@ def main():
                       allow_override=args.allow_enrolled,
                       label="target (MASTER_COURSE_ID)")
 
-    if args.pull:
-        cmd_pull()
-    elif args.update:
-        cmd_push()
-    elif args.status:
-        cmd_status()
-    else:
-        parser.print_help()
+    try:
+        if args.pull:
+            cmd_pull()
+        elif args.update:
+            cmd_push()
+        elif args.status:
+            cmd_status()
+        else:
+            parser.print_help()
+    except RequestException as exc:
+        print(f"\nStopped: Canvas couldn't be read ({_cr.why_unread(exc)}). "
+              + ("What's listed above was sent; the rest wasn't tried. Running it again is safe."
+                 if args.update else "Try again in a minute."))
+        sys.exit(1)
 
 
 if __name__ == "__main__":

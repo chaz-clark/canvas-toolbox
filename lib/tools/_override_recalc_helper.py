@@ -74,6 +74,12 @@ def _request_with_backoff(method: str, url: str, **kwargs) -> requests.Response:
             r = requests.request(method, url, **kwargs)
             r.raise_for_status()
             return r
+        except _cr._DROPPED as e:  # the override is sent as it is, so it can be sent again
+            if attempt < _MAX_RETRIES - 1:
+                time.sleep(2 ** attempt)
+                continue
+            text = _cr.why_unread(e)
+            raise requests.HTTPError(text, response=_cr.NoAnswer(text)) from e  # type: ignore[arg-type]
         except requests.HTTPError as e:
             if _cr._status(e.response) == 429 and attempt < _MAX_RETRIES - 1:
                 # Rate limited - wait and retry
