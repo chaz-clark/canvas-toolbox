@@ -296,7 +296,7 @@ def test_comparing_a_question_bank_isnt_a_change(root, canvas, case, ended_as): 
         def log_message(self, *a):
             pass
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     canvas.url = f"http://127.0.0.1:{server.server_port}"
     answers[f"{C}/content_exports/3"] = {"workflow_state": "exported",
                                          "attachment": {"url": f"{canvas.url}/f.zip"}}

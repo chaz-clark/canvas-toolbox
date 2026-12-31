@@ -115,11 +115,11 @@ uv run pre-commit run --all-files
 Before opening the PR:
 
 ```bash
-uv run python scripts/check_all.py
+uv run python scripts/check_all.py --changed
 ```
 
-It runs the tests, ruff, mypy and package checks of GitHub's `smoke-and-unit` at the same time
-and prints only what failed. If you changed a workflow file, also run
+It runs the tests your changes need, with ruff, mypy and the package checks, and prints only what
+failed. GitHub runs every test before the merge (the same command without `--changed`). If you changed a workflow file, also run
 `uv run pre-commit run actionlint --all-files`. To run one test file: `uv run pytest lib/tests/test_<name>.py -q`.
 
 The `test_sprint*` files are left out: that Canvas-API regression suite needs

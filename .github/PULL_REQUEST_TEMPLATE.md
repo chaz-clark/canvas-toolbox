@@ -13,7 +13,7 @@ on code, not design debate. See CONTRIBUTING.md → Communication for the why.
 ## Test plan
 
 <!-- How did you verify the change works? Examples:
-     - Ran `uv run python scripts/check_all.py` — all passed
+     - Ran `uv run python scripts/check_all.py --changed` — all passed
      - Ran `uv run python lib/tools/<tool>.py --help` — output unchanged
      - Manual end-to-end against CANVAS_SANDBOX_ID — confirmed X behavior
      - Added new tests under `lib/tests/test_<tool>.py` — covers Y, Z cases
