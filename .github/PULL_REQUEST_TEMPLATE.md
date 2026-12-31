@@ -23,6 +23,7 @@ on code, not design debate. See CONTRIBUTING.md → Communication for the why.
 
 - [ ] Pre-commit hooks pass locally (`uv run pre-commit run --all-files`)
 - [ ] Pure-logic tests added/updated for new code (under `lib/tests/`)
+- [ ] A new or changed safeguard: turned it off once and its test failed (say so in the test plan)
 - [ ] CHANGELOG.md updated if behavior changed
 - [ ] Version sync if `pyproject.toml`'s `[project].version` is bumped: bump root `plugin.json` too, then run `uv lock`
 - [ ] Words match `knowledge/glossary.md` (none from an *Avoid* list); any new concept has its entry in this PR

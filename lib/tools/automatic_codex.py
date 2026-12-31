@@ -318,7 +318,8 @@ def _refuse_unless_the_instructor_is_asked(event: dict, root: Path) -> str:
 
 
 def _pre_tool(event: dict, root: Path) -> str:
-    cmd = gg.plain_options(_unwrap(((event.get("tool_input") or {}).get("command") or "").strip()))
+    written = _unwrap(((event.get("tool_input") or {}).get("command") or "").strip())
+    cmd = gg.plain_options(written)
     # A report's title/body can name a Canvas writer while describing a bug. If the
     # shell command is exactly one toolkit run, classify the executable, not words in
     # its arguments (otherwise cb_report_bug can consume the Canvas change allowance).
@@ -333,7 +334,8 @@ def _pre_tool(event: dict, root: Path) -> str:
                          if re.fullmatch(r"(?:[\w.-]+/)*lib/tools/[\w-]+\.py", w)), None)
     needs = _needs_the_instructor(cmd)
     on = automatic_mode.is_on(root)
-    if needs and not (on and _covered(cmd)):
+    one_word_each = not gg.has_shell_words(written)
+    if needs and not (on and one_word_each and _covered(cmd)):
         if refusal := _refuse_unless_the_instructor_is_asked(event, root):
             return refusal
     if on and needs and _allowed_by_older_rules(cmd, event, root):
@@ -361,7 +363,7 @@ def _pre_tool(event: dict, root: Path) -> str:
     if event.get("agent_id") or event.get("agent_type"):
         return _deny("Automatic mode allows a change to Canvas only from the conversation "
                      "with the instructor, not from a sub-agent. " + _ASK_FIRST)
-    if gg._single_tool_run(cmd) is None:
+    if not one_word_each or gg._single_tool_run(cmd) is None:
         if not _looks_like_a_run(cmd):
             return ""
         return _deny("Automatic mode allows one plain run of one tool at a time: no other "
