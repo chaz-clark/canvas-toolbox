@@ -54,6 +54,11 @@ GIT_HOOK = re.compile(r"hooks/pre-push|FERPA pre-push|Git's pre-push|^pre-push$"
 # never raise one to make a new use pass. After #483 only these stay, each on
 # purpose.
 ALLOWLIST = {
+    # The check that finds the old words in a course's own rules (#879).
+    ('_own_rules_check.py', 'Zone 1'): 1,
+    ('_own_rules_check.py', 'Zone 2'): 1,
+    ('_own_rules_check.py', 'course repo'): 1,
+    ('_own_rules_check.py', 'push'): 1,
     ('grade_guardian.py', 'push'): 1,              # 'push' names the review gate's second checkpoint (an identifier)
     ('grader_push.py', 'push'): 2,                 # .push_log.md regexes still read older `pushed to assignment` lines
     ('sandbox_new_quiz_fixtures.py', 'push'): 1,   # answer text in a sandbox quiz, not a message

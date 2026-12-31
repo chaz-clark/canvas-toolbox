@@ -21,7 +21,7 @@ operations:
     source_sha256: ""   # for a course-folder file: that file's SHA-256
     before: "The quiz is assigned to Everyone"
     expected: "Only that section can access the quiz"
-    validate: "Read back that the quiz is visible only to its Assign To overrides"
+    validate: "Read back that the quiz is visible only to its Assign to overrides"
     verify: "Read the quiz assignments back from Canvas"
 ```
 

@@ -191,7 +191,7 @@ class Plan:
     def _take_back(self, quiz: Quiz) -> None:
         shared = {str(s) for c in quiz.from_module for s in c.get("student_ids") or []} & set(quiz.wanted)
         if shared:
-            self.problems.append(f"{quiz.title}: {_students(shared)} get it from its module's Assign To. Change that in Canvas")
+            self.problems.append(f"{quiz.title}: {_students(shared)} get it from its module's Assign to. Change that in Canvas")
         if not quiz.limited:
             self.problems.append(f"{quiz.title}: it's assigned to everyone here, so taking a card off doesn't hide it. Hide it first "
                                  "(blueprint_section_hide.py), or change it in Canvas if it has cards")

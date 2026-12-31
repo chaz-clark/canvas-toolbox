@@ -3816,10 +3816,12 @@
     "--assignment-id",
     "--body",
     "--course-id",
+    "--drop-saved",
     "--dry-run",
     "--endpoint",
     "--from",
     "--issue",
+    "--send-saved",
     "--title",
     "--version"
    ]

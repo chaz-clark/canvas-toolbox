@@ -652,6 +652,16 @@ def score_rubric(
 # course_quality_check.py --alignment but lighter)
 # ---------------------------------------------------------------------------
 
+OUTCOMES_UNREAD: list[str] = []
+_UNREAD = ("⚠️  The course's outcomes in Canvas couldn't be read, so this uses the ones in the syllabus, "
+           "if any. Run it again before relying on what it says about outcomes.")
+
+
+def with_outcomes_note(path: Path, body: str) -> str:
+    """A saved report's text, saying first when the outcomes couldn't be read."""
+    return f"{_UNREAD}\n\n{body}" if OUTCOMES_UNREAD and path.suffix.lower() != ".json" else body
+
+
 def fetch_course_outcomes_structured(course_id: str) -> list[dict]:
     """Fetch course outcomes as structured dicts with id, title, description.
 
@@ -680,6 +690,9 @@ def fetch_course_outcomes_structured(course_id: str) -> list[dict]:
 
     if out:
         return out
+    if links is None:
+        OUTCOMES_UNREAD.append(course_id)
+        print(_UNREAD, file=sys.stderr)
 
     # Structural syllabus fallback: extract text-only outcomes (no id available)
     course = _get(f"/courses/{course_id}", {"include[]": "syllabus_body"})
@@ -852,7 +865,7 @@ def _render_json(
 
 
 def _write_report(path: Path, body: str) -> None:
-    path.write_text(body + "\n", encoding="utf-8")
+    path.write_text(with_outcomes_note(path, body) + "\n", encoding="utf-8")
     print(f"\nReport written to {path}", file=sys.stderr)
     # v0.32 — default-on PDF pair when output is markdown (faculty default).
     # Graceful-degrade: if Chrome isn't installed, prints a note and leaves

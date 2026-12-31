@@ -14,6 +14,13 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Changed
+- **Text around a school's block on a page is no longer lost (3.2.32, #866).** A refresh kept only the first `byui` block of a page as its course text and dropped what stood before or after it. An update could then remove that text from Canvas. Every page is now read whole, whatever its school calls its blocks. Until a page is refreshed again, a build changes only the block and keeps the text around it.
+- **Checks say what they couldn't read (3.2.32).** `blueprint_exception_report.py` counted a Course Section it couldn't read as passed. `content_representation_audit.py` left out unread pages and assignments without a word, and the outcomes checks used the syllabus instead without saying so. All say it now.
+- **A report that can't be sent is kept (3.2.32, #978).** `cb_report_bug.py` saves it, cleaned, and the next session sends it and says its number. One that may have arrived, was refused, or is over 14 days old is asked about first (`--send-saved`, `--drop-saved`).
+- **An update points out stale lines in the course's own section of AGENTS.md (3.2.32, #879):** repeated toolkit rules, old words, closed toolkit issues, `--approve`. It changes nothing.
+- **No macOS keychain popup when a report is made into a PDF (3.2.32).**
+- **Plainer messages (3.2.32, #1037):** "Assign to", "New Quizzes or external tools". A new test keeps Canvas's internal names out of the messages of tools that change Canvas.
+- **For maintainers:** each checking tool is tested with every one of its reads failing; unusual cases found in reviews are shared by the grading and dates tests (`lib/tests/odd_cases.py`).
 - **Turned-in work to look at before final grades (3.2.31, #980).** New `grader_end_of_term_check.py` (read only): across the course, submissions with no grade, a zero, a grade older than the latest attempt, or a missing flag. What's new since the last run comes first.
 - **Close everything that never closes (3.2.31, #982).** `assign_to_dates.py --only-without-until --until <date>`: every published assignment with no Until, for the class or a section. Dates already set stay. It lists what it leaves alone, and the ungraded quizzes to close in Canvas.
 - **The course check warns when students can still submit after the term (3.2.31, #983).**

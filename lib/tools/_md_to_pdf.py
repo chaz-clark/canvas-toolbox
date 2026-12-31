@@ -151,7 +151,7 @@ def render_pair(md_path: Path, title: str | None = None,
     try:
         # Run Chrome headless. Filter known-noisy stderr lines.
         result = subprocess.run(
-            [chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer",
+            [chrome, "--headless", "--use-mock-keychain", "--disable-gpu", "--no-pdf-header-footer",
              f"--print-to-pdf={pdf_path}", f"file://{html_path.resolve()}"],
             capture_output=True, text=True, timeout=60,
         )

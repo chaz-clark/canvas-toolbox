@@ -16,7 +16,7 @@ arrives unpublished. So keep to this order:
    whole preview, naming each Course Section, get their yes, then run the line it prints. Later
    updates keep the change. Go on only when it says to publish next: it names what it left (an item
    with an Assign-to card, one published there with student work, or a published New Quiz) and any Course Section that
-   isn't in the settings. The instructor does those in Canvas, in the item's Assign To: remove
+   isn't in the settings. The instructor does those in Canvas, in the item's Assign to: remove
    "Everyone", and leave a card a student already has.
 4. **Publish it in the Blueprint:** the same tool with `--publish`. It leaves out what isn't
    published in the Master either.

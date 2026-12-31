@@ -195,7 +195,7 @@ _VIDEO_EMBED_DOMAINS = {
     "youtube.com", "youtu.be", "youtube-nocookie.com",
     "vimeo.com", "player.vimeo.com",
     "kaltura.com", "kaf.kaltura.com",
-    "byui.instructuremedia.com", "instructuremedia.com",  # Canvas Studio
+    "instructuremedia.com",  # Canvas Studio, at any school
     "echo360.com", "echo360.org",
     "panopto.com",
 }

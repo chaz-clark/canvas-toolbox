@@ -5,6 +5,7 @@ import re
 
 import pytest
 import requests
+from odd_cases import SUBMISSIONS
 from test_drop_at_every_step import RUNS, URL, USERS, FakeCanvas, _R, _run
 
 GRADERS = {k: v for k, v in RUNS.items() if k != "course_mirror.py"}
@@ -62,7 +63,12 @@ def _posted(canvas):
         s["posted_at"] = "2026-12-03T00:00:00Z"
 
 
-@pytest.mark.parametrize("change", [_one_group, _one_group_one_left_out, _posted])
+def _odd_work(canvas):  # one odd case for each student
+    for s, case in zip(canvas.subs.values(), SUBMISSIONS.values(), strict=True):
+        s.update(case)
+
+
+@pytest.mark.parametrize("change", [_one_group, _one_group_one_left_out, _posted, _odd_work])
 @pytest.mark.parametrize("tool", GRADERS)
 def test_a_preview_says_what_the_real_run_would(tool, change, start, monkeypatch, capsys):
     canvas, module, args = start("real", tool, change)
@@ -75,6 +81,7 @@ def test_a_preview_says_what_the_real_run_would(tool, change, start, monkeypatch
     before = canvas.state()
     code, preview = _run(monkeypatch, capsys, module, [a for a in args if a not in _SENDS])
     assert canvas.state() == before, "the preview changed Canvas"
+    assert not str(code).startswith("crashed"), preview
     if refused:
         assert code != 0 or "⛔" in preview, f"the real run stops, the preview doesn't say so:\n{real[-900:]}"
     named = r"(are|a submission) already posted, so"  # grader_push.note_already_posted

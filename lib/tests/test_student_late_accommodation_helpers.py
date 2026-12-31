@@ -194,7 +194,7 @@ def test_remove_skips_an_override_shared_with_other_students():
 
 
 def test_remove_skips_an_override_the_tool_didnt_make():
-    """Made by hand in Assign To (or renamed there): the instructor's, not ours."""
+    """Made by hand in Assign to (or renamed there): the instructor's, not ours."""
     for title in ("1 student", "Extended for Sarah (fake name)", None):
         why = skip_reason({"id": 1, "title": title, "student_ids": [100]}, user_id=100)
         assert why and "not made by this tool" in why

@@ -103,6 +103,16 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {CANVAS_API_TOKEN}"}
 
 
+NOT_READ: list[str] = []  # what Canvas didn't give, in course words; the report says so
+
+
+def _in_course_words(endpoint: str) -> str:
+    what = endpoint.split("/")[3:]
+    if what[:1] == ["pages"]:
+        return f'the page "{what[1]}"' if len(what) > 1 else "the list of pages"
+    return "the assignments" if what else "the syllabus"
+
+
 def _get(endpoint: str, params: dict | None = None) -> list | dict | None:
     url: str | None = f"{CANVAS_BASE_URL}/api/v1{endpoint}"
     results: list = []
@@ -111,12 +121,15 @@ def _get(endpoint: str, params: dict | None = None) -> list | dict | None:
         try:
             resp = requests.get(url, headers=_headers(), params=p, timeout=_TIMEOUT)
         except Exception:
+            NOT_READ.append(_in_course_words(endpoint))
             return results or None
         if resp.status_code >= 400:
+            NOT_READ.append(_in_course_words(endpoint))
             return results or None
         try:
             data = resp.json()
         except Exception:
+            NOT_READ.append(_in_course_words(endpoint))
             return results or None
         if isinstance(data, list):
             results.extend(data)
@@ -238,6 +251,8 @@ def _render(course_id: str, course_name: str, n_items: int, inv: dict[str, dict]
         "",
         "=" * 62,
         "",
+        *([f"⚠️  Incomplete: Canvas couldn't be read for {', '.join(NOT_READ)}. Run it again.", ""]
+          if NOT_READ else []),
         f"Distinct named sources detected: {len(ranked)}",
         "",
         "⚠️  This is REVIEW DATA, not a score. Detection is heuristic (inline",
@@ -266,6 +281,7 @@ def _render_json(course_id: str, course_name: str, n_items: int,
         "run_at": ts,
         "course": {"id": course_id, "name": course_name},
         "content_items_scanned": n_items,
+        "not_read": NOT_READ,
         "distinct_sources": len(inv),
         "sources": [
             {"source": s, "mentions": d["count"], "items": sorted(d["items"])}

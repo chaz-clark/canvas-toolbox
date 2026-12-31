@@ -139,7 +139,7 @@ def _wrong(before: Course, after: Course, kind: str, ident: str, publish: bool) 
     out += [f"it shows as {'un' if publish else ''}published in module {m.get('name')!r}"
             for m, i in after.places(kind, ident) if bool(i.get("published")) != publish]
     if before.hidden(kind, ident) and not after.hidden(kind, ident):
-        out.append("it's assigned to EVERYONE now. Set it back in Canvas, in Assign To")
+        out.append("it's assigned to EVERYONE now. Set it back in Canvas, in Assign to")
     return out
 
 

@@ -335,6 +335,12 @@ and isn't yet. Its entry in `RUNS` (`lib/tests/test_drop_at_every_step.py`) also
 preview says what its real run would. In `test_grading_previews.py`, test each of its options through
 the fake Canvas, not with rows made by hand.
 
+## Adding a tool that checks a course
+
+Add it to `TOOLS_HERE` in `lib/tests/test_failed_reads_are_said.py`: the test fails each of its reads
+in turn, and the tool has to say so. Unusual situations are kept in `lib/tests/odd_cases.py`, which
+the grading and dates tools are tested on. When a review finds a new one, add it there.
+
 ## Trying a tool on a practice Canvas
 
 Tests use a fake Canvas. Before a release that changes what's sent to Canvas, try it on a real one

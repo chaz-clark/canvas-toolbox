@@ -103,7 +103,7 @@ Output discipline: ✅ "Applied 1.5× time for deid_code S-68BC40" · ❌ "…fo
   override is there (its dates, for this student alone). An older override found
   instead is handled as when Canvas refuses a second one (#511): repaired, skipped or
   already in place. Not found: **Unsure**, so tell the instructor to check the
-  student's dates in that assignment's Assign To. Running it again can't make a second
+  student's dates in that assignment's Assign to. Running it again can't make a second
   override (lesson L49: Canvas keeps one per student per assignment). A `--remove`
   whose reply was lost and that comes back "not found" was removed. If the course's
   assignment list can't be read, the run stops with "Nothing was changed"; an

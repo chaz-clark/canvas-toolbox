@@ -148,7 +148,7 @@ def convert_to_pdf(src: Path, outdir: Path) -> tuple[Path | None, str]:
             try:
                 subprocess.run(["textutil", "-convert", "html", "-output", str(html), str(src)],
                                capture_output=True, timeout=120)
-                subprocess.run([chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer",
+                subprocess.run([chrome, "--headless", "--use-mock-keychain", "--disable-gpu", "--no-pdf-header-footer",
                                 f"--print-to-pdf={target}", html.as_uri()],
                                capture_output=True, timeout=120)
                 html.unlink(missing_ok=True)

@@ -144,6 +144,7 @@ from cb_init import env_stub_content, smoke_test_canvas
 from clone_health import clone_health
 from _allow_rules import ensure_allow_rules, explain as explain_allow_rules
 from _update_ping import report_update, status_lines, version_of
+import _own_rules_check
 import _whats_new
 from glossary_map import ensure_glossary_map
 from cb_update import (CLAUDE_SHIM, drop_builder_links, install_claude_shim, migrate_local_only_file,
@@ -1334,7 +1335,10 @@ def main() -> int:
 
     print()
     # Before the ping step rewrites the last-version marker (#845).
-    for line in _whats_new.lines(clone, _whats_new.last_seen(root), version_of(clone)):
+    last_version = _whats_new.last_seen(root)
+    for line in _whats_new.lines(clone, last_version, version_of(clone)):
+        print(line)
+    if version_of(clone) != last_version and (line := _own_rules_check.note(root)):  # #879
         print(line)
     _whats_new.mark_shown(root, version_of(clone))
     for line in update_ping_lines(root, clone):

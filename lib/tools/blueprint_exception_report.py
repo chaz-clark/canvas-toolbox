@@ -158,7 +158,10 @@ def _discover_sections() -> dict[str, str]:
 def get_most_recent_migration(bp_id: str) -> tuple[int | None, str | None]:
     """Return (migration_id, created_at_iso) for the most recent Blueprint
     migration on `bp_id`, or (None, None) if no migrations exist."""
-    migs = _get(f"/courses/{bp_id}/blueprint_templates/default/migrations") or []
+    migs = _get(f"/courses/{bp_id}/blueprint_templates/default/migrations")
+    if migs is None:
+        print("ERROR: the Blueprint's update history couldn't be read from Canvas. Nothing was checked.")
+        sys.exit(2)
     if not migs:
         return None, None
     # Canvas docs say returned newest-first; pick max defensively anyway.
@@ -179,7 +182,11 @@ def get_blueprint_associated_ids(bp_id: str) -> set[str]:
     """Course IDs the blueprint itself lists as associated — the authoritative
     topology (issue #33). Empty set on error (the cross-check then can't upgrade
     a 'not associated' to 'unreadable', which is the safe direction)."""
-    rows = _get(f"/courses/{bp_id}/blueprint_templates/default/associated_courses") or []
+    rows = _get(f"/courses/{bp_id}/blueprint_templates/default/associated_courses")
+    if rows is None:
+        print("\n⚠️  The Blueprint's list of Course Sections couldn't be read from Canvas, so one shown as "
+              "not associated may be.")
+        return set()
     if not isinstance(rows, list):
         return set()
     return {str(r.get("id")) for r in rows if isinstance(r, dict) and r.get("id")}
@@ -210,14 +217,15 @@ def classify_subscription(section_id: str, associated_ids: set[str]) -> tuple[st
     return ("unreadable" if associated else "not_associated", None)
 
 
-def get_migration_details(section_id: str, sub_id: int, mig_id: int) -> list[dict]:
-    """List of item records on the subscriber side for this migration.
+def get_migration_details(section_id: str, sub_id: int, mig_id: int) -> list[dict] | None:
+    """List of item records on the subscriber side for this migration; None if it can't be read.
     Each item carries `exceptions[].conflicting_changes` (list of type strings)."""
-    return _get(
+    items = _get(
         f"/courses/{section_id}/blueprint_subscriptions/{sub_id}"
         f"/migrations/{mig_id}/details",
         params={"per_page": 200},
-    ) or []
+    )
+    return items if isinstance(items, list) else None
 
 
 # ---------------------------------------------------------------------------
@@ -376,6 +384,7 @@ def main() -> None:
 
     body_lines: list[str] = []
     lock_lines: list[str] = []
+    unread: list[str] = []
     overall = "PASS"
     # Authoritative association topology from the blueprint side (#33) — lets us
     # tell "not associated" from "associated but subscription unreadable (403)".
@@ -404,6 +413,15 @@ def main() -> None:
             continue
 
         details = get_migration_details(sid, sub, mig_id)
+        if details is None:
+            block = [
+                f"## ⚠️  {label.upper()} (course {sid}) — NOT CHECKED",
+                "  What the last Blueprint update did here couldn't be read from Canvas. Run this again.",
+            ]
+            print("\n" + "\n".join(block))
+            body_lines.extend(["", *block])
+            unread.append(label.upper())
+            continue
         verdict, block, locks = build_section_block(
             label, sid, details, args.suggest_locks, BLUEPRINT_COURSE_ID
         )
@@ -430,6 +448,10 @@ def main() -> None:
             "PASS = exceptions are exclusively section-design-intentional "
             "(due_dates / availability_dates)."
         )
+    if unread:
+        summary_msg = f"Not checked, Canvas couldn't be read: {', '.join(unread)}. The rest: {summary_msg}"
+        if overall == "PASS":
+            overall, icon = "WARN", SEVERITY_ICON["WARN"]
     summary = ["", "=" * 62, f"{icon} OVERALL: {overall}", "", summary_msg]
     for line in summary:
         print(line)

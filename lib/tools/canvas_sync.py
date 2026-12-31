@@ -517,7 +517,7 @@ def _frame_check(path: Path, meta: dict, canvas_text: Optional[str]) -> str:
     md_text = Path(md_path).read_text(encoding="utf-8")
     if local.strip() != _md_to_html(md_text).strip():
         return "send"
-    if _md_body(_html_to_md(canvas_text)) == _md_body(md_text):
+    if _gives_text(canvas_text, md_text, meta):
         path.write_text(canvas_text, encoding="utf-8")
         return "nothing to change"
     framed = _keep_canvas_frame(canvas_text, local)
@@ -1114,11 +1114,9 @@ def _html_to_md(html: str, title: str = "", canvas_id: int = 0, page_url: str = 
     soup = BeautifulSoup(html, "lxml")
     for tag in soup.find_all("script"):
         tag.decompose()
-    # Unwrap outermost byui div if present — it's canvas/CSS scaffolding, not content
-    outer = soup.find("div", class_=lambda c: c and "byui" in c.split())
-    inner_html = str(outer) if outer else str(soup.body or soup)
-
-    md_body = markdownify.markdownify(inner_html, heading_style="ATX", strip=["div"]).strip()
+    # The whole page, never one <div> picked by its class: text outside that was lost (#866).
+    # The <div>s around it are a theme's, and strip drops their tags.
+    md_body = markdownify.markdownify(str(soup.body or soup), heading_style="ATX", strip=["div"]).strip()
 
     frontmatter = "---\n"
     if title:
@@ -1129,6 +1127,39 @@ def _html_to_md(html: str, title: str = "", canvas_id: int = 0, page_url: str = 
         frontmatter += f"page_url: {page_url}\n"
     frontmatter += "---\n\n"
     return frontmatter + md_body
+
+
+def _first_block(soup):
+    return soup.find("div", class_=lambda c: c and "byui" in c.split())
+
+
+def _gives_text(html: str, md_text: str, meta: dict) -> bool:
+    """Whether a page's HTML gives this course text, so nobody edited it. A refresh before
+    3.2.32 kept only the first `byui` block's text; a record without `whole_page` may be
+    from one, and its course text still counts as unedited (#866)."""
+    from bs4 import BeautifulSoup
+    if _md_body(_html_to_md(html)) == _md_body(md_text):
+        return True
+    block = None if meta.get("whole_page") else _first_block(BeautifulSoup(html, "lxml"))
+    return block is not None and _md_body(_html_to_md(str(block))) == _md_body(md_text)
+
+
+def _keep_text_around_block(old_html: str, new_html: str, md_text: str, meta: dict) -> Optional[str]:
+    """The page with only its first `byui` block replaced, when the course text comes from a
+    refresh that left out the text around that block: a build must not remove it (#866).
+    None when there's no such text, or the course text has some of it."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(old_html, "html.parser")
+    block = None if meta.get("whole_page") else _first_block(soup)
+    if block is None:
+        return None
+    inside = set(_md_body(_html_to_md(str(block))).splitlines())
+    around = {line for line in _md_body(_html_to_md(old_html)).splitlines() if line.strip()} - inside
+    if not around or around & set(_md_body(md_text).splitlines()):
+        return None
+    block.clear()
+    block.append(BeautifulSoup(new_html, "html.parser"))
+    return str(soup)
 
 
 def _md_body(md_text: str) -> str:
@@ -2713,6 +2744,7 @@ def cmd_init(discard_local: bool = False) -> None:
                         "published": published,
                         "markdown_path": str(md_path),
                         "markdown_hash": _md_body_hash(md_text),  # #856
+                        "whole_page": True,  # #866
                     }
                     _vprint(f"      [page] {filename}")
 
@@ -5627,8 +5659,8 @@ def unbuilt_text(index: dict) -> list[str]:
         if meta.get("markdown_hash"):
             same = meta["markdown_hash"] == _md_body_hash(text)
         else:  # an older record: compare with the page, as the build does
-            same = not Path(fp).is_file() or _md_body(text) == _md_body(
-                _html_to_md(Path(fp).read_text(encoding="utf-8")))
+            same = not Path(fp).is_file() or _gives_text(
+                Path(fp).read_text(encoding="utf-8"), text, meta)
         if not same:
             edited.append(md)
     return edited
@@ -5668,7 +5700,7 @@ def cmd_build() -> None:
         # the page's wrapper), and the next update would have sent that to Canvas.
         recorded = meta.get("markdown_hash")
         if html_path.is_file() and (recorded == md_hash if recorded else
-                                    _md_body(_html_to_md(old_html)) == _md_body(md_content)):
+                                    _gives_text(old_html, md_content, meta)):
             if recorded != md_hash:
                 meta["markdown_hash"] = md_hash
                 recorded_any = True
@@ -5676,7 +5708,8 @@ def cmd_build() -> None:
             continue
         html_content = _md_to_html(md_content)
         if old_html:
-            html_content = _keep_canvas_frame(old_html, html_content)
+            html_content = (_keep_text_around_block(old_html, html_content, md_content, meta)
+                            or _keep_canvas_frame(old_html, html_content))
         html_path.write_text(html_content, encoding="utf-8")
         meta["markdown_hash"] = md_hash
         _vprint(f"  [built] {filepath_str}")
@@ -5827,6 +5860,7 @@ def cmd_pull(target: str):
             md_file.parent.mkdir(parents=True, exist_ok=True)
             md_file.write_text(md_text, encoding="utf-8")
             entry["markdown_hash"] = _md_body_hash(md_text)
+            entry["whole_page"] = True  # #866
         if sidecar is not None:
             side = Path(meta["settings_path"])
             _keep_unrecorded_newquiz(meta, side, sidecar)

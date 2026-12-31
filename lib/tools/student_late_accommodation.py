@@ -213,7 +213,7 @@ def skip_reason(override: dict, user_id: int) -> str | None:
     (--remove) or repair it (--apply, #511).
 
     Deleting an override removes it for every student it lists, and an override
-    the instructor made in Assign To is theirs, not ours. So --remove deletes
+    the instructor made in Assign to is theirs, not ours. So --remove deletes
     only an override this tool wrote (by title) for this student alone (#510).
     """
     others = [s for s in (override.get("student_ids") or []) if s != user_id]
@@ -587,7 +587,7 @@ def add_one(base_url: str, course_id: str, token: str, uid: int, aid: int,
         if not found:
             return ("unsure", "Canvas's reply was lost, or it answered with a server error, "
                               "and the override couldn't be confirmed: check the student's "
-                              "dates in the assignment's Assign To", True)
+                              "dates in the assignment's Assign to", True)
         o = found[0]
         if _is_this_runs(o, payload, uid):
             return "done", f"override id={o.get('id')} (confirmed by reading it back)", False
@@ -610,7 +610,7 @@ def add_one(base_url: str, course_id: str, token: str, uid: int, aid: int,
         return "already", f"{label}: {why}. Nothing sent.", False
     if action == "skip":
         return ("skipped", f"the student already has {label}: {why}. Nothing sent; change it "
-                           f"in Canvas's Assign To if needed.", False)
+                           f"in Canvas's Assign to if needed.", False)
     try:
         code, body = put_override(base_url, course_id, aid, o["id"],
                                   build_repair_payload(o, uid), token)
@@ -643,7 +643,7 @@ def remove_one(base_url: str, course_id: str, token: str, uid: int, aid: int,
                  f"({len(o.get('student_ids') or [])} student(s))")
         why = skip_reason(o, uid)
         if why:
-            out.append(("skipped", f"{label}: {why}. Change it in Canvas's Assign To if it "
+            out.append(("skipped", f"{label}: {why}. Change it in Canvas's Assign to if it "
                                    f"should go.", False))
             continue
         if not apply:
@@ -904,7 +904,7 @@ def main() -> int:
               f"{removed if args.apply else would}; skipped {skipped}, left in Canvas.")
     elif repaired or skipped or already:
         print(f"\nRepaired {repaired} existing late grace; {already} already in place; "
-              f"{skipped} left for you in Canvas's Assign To.")
+              f"{skipped} left for you in Canvas's Assign to.")
     if not args.apply and not args.remove:
         print("\nIf the student already has an override on one of these, --apply repairs "
               "the tool's own late grace or leaves it alone with the reason (#511).")
@@ -924,7 +924,7 @@ def main() -> int:
     if skipped and not args.remove:
         # Not done for the student: callers (apply_sas_accommodations) must not
         # log this as applied.
-        print(f"\n{skipped} assignment(s) need a look in Canvas's Assign To "
+        print(f"\n{skipped} assignment(s) need a look in Canvas's Assign to "
               f"(see the [SKIP] lines); nothing was sent for them.", file=sys.stderr)
         return 3
     return 0
