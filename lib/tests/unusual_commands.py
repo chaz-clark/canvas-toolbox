@@ -40,6 +40,7 @@ def file(path: str) -> dict[str, str]:
         "empty quotes": f'{start}{name[:2]}""{name[2:]}',
         "backslash": f"{start}{name[:2]}\\{name[2:]}",
         "star": f"{start}{name[:3]}*",
+        "star after quotes": f'{start}{name[:2]}"{name[2:3]}"*',
         "question mark": f"{path[:-1]}?",
         "bracket": f"{path[:-1]}[{path[-1]}]",
         "braces": f"{start}{name[:2]}{{{name[2:]},x}}",

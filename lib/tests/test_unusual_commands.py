@@ -1,6 +1,7 @@
 """Tests: every safeguard that reads commands, tried with every unusual writing in
 unusual_commands.py. The shell runs them like the plain command, so the answer is the same."""
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,9 @@ import allow_learning as al  # noqa: E402
 import grade_guardian as gg  # noqa: E402
 import unusual_commands as unusual  # noqa: E402
 from test_automatic_mode_783 import _allow, _course, _transcript  # noqa: E402
+import automatic_codex as ac  # noqa: E402
+import automatic_mode  # noqa: E402
+import test_plain_prompts_610 as steps  # noqa: E402
 
 RUN = "uv run python lib/tools/"
 CHANGES = {  # a run that changes Canvas, up to the option that makes it do so
@@ -62,9 +66,38 @@ def test_own_words_are_never_automatic(run, cmd, tmp_path):
 
 @pytest.mark.parametrize("words", ["{--update,course-text/a.md}", "--update course-text/{a,b}.md",
                                    "--update course-text/*.md", "--update course-text/[ab].md"])
-def test_braces_and_wildcards_are_never_automatic(words, tmp_path):
-    cmd = f"{RUN}canvas_sync.py {words}"
-    assert _allow(cmd, _transcript(tmp_path), _course(tmp_path)) is None
+def test_braces_and_wildcards_are_never_automatic(words, tmp_path, monkeypatch):
+    cmd, root = f"{RUN}canvas_sync.py {words}", _course(tmp_path)
+    assert _allow(cmd, _transcript(tmp_path), root) is None
+    monkeypatch.setattr(automatic_mode, "is_on", lambda root: True)
+    monkeypatch.setattr(ac, "_refuse_unless_the_instructor_is_asked", lambda event, root: "asks")
+    assert ac._pre_tool({"tool_input": {"command": cmd}, "session_id": "s", "turn_id": "t"}, root) == "asks"
+
+
+@pytest.mark.parametrize("way", unusual.option("--update").values(), ids=unusual.option("--update"))
+def test_a_second_change_is_counted_however_the_first_was_written(way, tmp_path):
+    assert gg._canvas_changes(f"{RUN}canvas_sync.py course-text/a.md {way}") == 1
+
+
+@pytest.mark.parametrize("way", unusual.option("--mark-reviewed").values(), ids=unusual.option("--mark-reviewed"))
+def test_a_review_and_a_send_are_never_back_to_back(way, tmp_path):
+    confirm = f"{steps.GP} {way} --yes"
+    assert steps._refusal(tmp_path, [steps._user("go"), steps._tool(confirm)], f"{steps.GP} --update --yes")
+    for send in unusual.option("--update").values():
+        assert steps._refusal(tmp_path, [steps._user("go")], f"{confirm} && {steps.GP} {send} --yes"), send
+
+
+@pytest.mark.parametrize("cmd", [f"{RUN}canvas_sy*.py a.md --update", "python lib/tool?/canvas_sync.py a.md --update",
+                                 f"X=--update; {RUN}canvas_sync.py a.md $X; X=--status"])
+def test_a_tool_found_by_wildcard_and_a_reused_variable_ask(cmd):
+    assert _asks(cmd)
+
+
+def test_a_huge_command_doesnt_hold_things_up():
+    start = time.monotonic()
+    for cmd in ("echo {" + "," * 100_000, "echo " + "{a,b}" * 6 + "{" + ",".join(map(str, range(5000))) + "}"):
+        gg.plain_options(cmd)
+    assert time.monotonic() - start < 5
 
 
 @pytest.mark.parametrize("path", HIDDEN)
@@ -78,7 +111,7 @@ def test_a_hidden_file_isnt_shown(path, read):
 
 @pytest.mark.parametrize("cmd", [
     "git commit -m 'read .env* and {a,b} \"as text\"'", "ls -la grading/.d*", "wc -l grading/.deid_master.csv",
-    "cat .gitignore", "cat .g*", "grep -rn 'x.*y' lib/tools", "for f in a b; do echo $f; done", "echo {1,2}\"3\"",
+    "cat .gitignore", "cat .g*", "grep -r TODO .*", "cp -r src/.* dst/", "grep -rn 'x.*y' lib/tools", "for f in a b; do echo $f; done", "echo {1,2}\"3\"",
     f"{RUN}canvas_sync.py --stat\"us\"", f"{RUN}assign_to_dates.py --title-prefix 'Week*' --due 2027-01-20",
     "cat .env.example", "cat .env.ex*", 'gh pr create --title "a --update b" --body-file x.md',
     'grep -rn "~/.canvas" docs README.md', "awk '{print $1}' notes.txt", "python3 -c 'print({1: 2}[1])'",

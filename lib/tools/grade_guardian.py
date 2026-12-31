@@ -2183,21 +2183,25 @@ def _expand_braces(word: str) -> list[str]:
         cut = [_BRACES.match(w) for w in words]
         if not any(cut) or len(words) > 64:
             break
-        words = [f"{m.group(1)}{part}{m.group(3)}" if m else w
-                 for w, m in zip(words, cut) for part in (m.group(2).split(",") if m else [""])]
+        more = [f"{m.group(1)}{part}{m.group(3)}" if m else w
+                for w, m in zip(words, cut) for part in (m.group(2).split(",") if m else [""])]
+        if len(more) > 512:
+            break
+        words = more
     return words
 
 
 def _expand_wildcard(word: str) -> str:
-    """A wildcard that finds a file no one may read, as that file."""
+    """A wildcard that finds a file no one may read, or a tool, as that file."""
     folder, slash, name = word.rpartition("/")
-    if name.startswith("."):
+    if name.startswith(".") and re.search(r"\w", name):
         for hidden in _HIDDEN_NAMES:
             if fnmatch.fnmatchcase(hidden, name):
                 return folder + slash + hidden
     try:
-        found = itertools.islice(glob.iglob(os.path.expanduser(word)), 500)
-        return next((f for f in found if _FERPA_FILE.search(f) or _CRED_SHELL.search(f)), word)
+        found = sorted(itertools.islice(glob.iglob(os.path.expanduser(word)), 500))
+        return next((f for f in found if _FERPA_FILE.search(f) or _CRED_SHELL.search(f)
+                     or _TOOL_SCRIPT.fullmatch(f.replace("\\", "/"))), word)
     except (OSError, re.error):
         return word
 
@@ -2206,12 +2210,13 @@ def plain_options(cmd: str) -> str:
     """The command with its words as the shell reads them, so every check sees what runs:
     `--u"pdate"`, `--up\\date` and `{--update,x}` hold --update, and `X=--update; tool $X`
     too. A word with a space or a sign in it (a title, a message) stays as written."""
-    known = {m.group(1): m.group(2).strip("'\"") for m in _SET_HERE.finditer(cmd)}
+    set_here = [(m.start(), m.group(1), m.group(2).strip("'\"")) for m in _SET_HERE.finditer(cmd)]
 
     def plain(m: re.Match) -> str:
         word = m.group(0)
-        if not re.search(r"[\"'\\{$*?\[]", word):
+        if len(word) > 2000 or not re.search(r"[\"'\\{$*?\[]", word):
             return word
+        known = {name: value for at, name, value in set_here if at < m.start()}  # the last one before it
         read = _VARIABLE.sub(lambda v: v.group(1) or known.get(v.group(2) or v.group(3), v.group(0)), word)
         read = re.sub(r"\$'((?:\\.|[^'\\])*)'", lambda q: shlex.quote(_unescape(q.group(1))), read)
         read = re.sub(r'\$(?=")', "", read)
@@ -2227,7 +2232,8 @@ def plain_options(cmd: str) -> str:
             name, eq, value = text.partition("=")
             if one == word and _QUOTED.fullmatch(word) and not re.fullmatch(r"--[\w-]+|[\w./-]*lib/tools/[\w-]+\.py", name):
                 return word  # quotes around a whole word: a search for a text, not a path
-            if re.search(r"[*?\[]", text) and not re.search(r"[\"']", one):
+            if re.search(r"[*?\[]", _QUOTED.sub("", one)) and not re.search(
+                    r"[*?\[]", "".join(q.group(0) for q in _QUOTED.finditer(one))):
                 out.append(_expand_wildcard(text))
             elif re.fullmatch(r"--[\w-]+", name):
                 out.append(name + (eq + shlex.quote(value) if eq else ""))
@@ -2297,6 +2303,12 @@ def _canvas_changes(cmd: str) -> int:
     that is only written down, #779)."""
     if _only_records_text(cmd):
         return 0
+    if (plain := plain_options(cmd)) != cmd:
+        return max(_canvas_changes(plain), _canvas_changes_in(cmd))
+    return _canvas_changes_in(cmd)
+
+
+def _canvas_changes_in(cmd: str) -> int:
     return max(sum(1 for p in pieces if _grader_push_checkpoint(p) or canvas_write_ask(p))
                for pieces in _splits(cmd))
 
@@ -2534,12 +2546,14 @@ def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | No
     so a confirm and a send in one command are refused too."""
     if tool_name != "Bash":
         return None
-    cmd = (tool_input or {}).get("command", "") or ""
+    cmd = plain_options((tool_input or {}).get("command", "") or "")
     pieces = [p for p in re.split(r"\|\||&&|[;|\n]", cmd) if p.strip()]
     if _only_records_text(cmd) or not any(
             _grader_push_checkpoint(p) or _COMMENT_SEND.search(p) for p in pieces):
         return None
-    calls = list(_turn_calls(transcript_path) or [])
+    calls = [(name, {**given, "command": plain_options(str(given.get("command") or ""))})
+             if name == "Bash" and isinstance(given, dict) else (name, given)
+             for name, given in _turn_calls(transcript_path) or []]
     for piece in pieces:
         refusal = _refusal_for(piece, calls)
         if refusal:
