@@ -1,0 +1,87 @@
+"""Tests: every safeguard that reads commands, tried with every unusual writing in
+unusual_commands.py. The shell runs them like the plain command, so the answer is the same."""
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent / "tools")]
+import allow_learning as al  # noqa: E402
+import grade_guardian as gg  # noqa: E402
+import unusual_commands as unusual  # noqa: E402
+from test_automatic_mode_783 import _allow, _course, _transcript  # noqa: E402
+
+RUN = "uv run python lib/tools/"
+CHANGES = {  # a run that changes Canvas, up to the option that makes it do so
+    f"{RUN}canvas_sync.py course-text/week-1.md": "--update",
+    f"{RUN}assign_to_dates.py --assignment-id 3 --due 2027-01-20": "--apply",
+    f"{RUN}grader_push.py --challenge-dir grading/a1 --assignment-id 3": "--mark-reviewed",
+    f"{RUN}automatic_mode.py": "--on",
+}
+OWN_WORDS = {
+    f"{RUN}submit_on_behalf.py --user-id 5 --assignment-id 3 --file a.pdf --apply": ("--comment", "hi"),
+    f"{RUN}grader_correct.py --csv c.csv --assignment-id 3 --update": ("--disclosure", "instructor"),
+}
+HIDDEN = ["grading/.deid_master.csv", "grading/.known_names.txt", "grading/a1/.keymap.json",
+          "grading/a1/.review.csv", ".env", "~/.canvas/config"]
+
+
+def _asks(cmd):
+    return gg.ask_reason("Bash", {"command": cmd})
+
+
+def _stopped(cmd):
+    return gg.evaluate("Bash", {"command": cmd})
+
+
+def _cases(table, ways):
+    return [pytest.param(run, how, id=f"{run.split('/')[-1].split()[0]}: {name}")
+            for run, what in table.items() for name, how in ways(run, what).items()]
+
+
+@pytest.mark.parametrize("run, cmd", _cases(CHANGES, lambda run, flag: {
+    **{name: f"{run} {way}" for name, way in unusual.option(flag).items()}, **unusual.with_variable(run, flag)}))
+def test_a_change_asks(run, cmd):
+    assert _asks(cmd), cmd
+
+
+@pytest.mark.parametrize("run, cmd", _cases(CHANGES, lambda run, flag: {
+    **{name: f"{run} {way}" for name, way in unusual.option(flag).items()}, **unusual.with_variable(run, flag)}))
+def test_a_change_never_passes_as_a_preview(run, cmd, tmp_path):
+    (tmp_path / ".git").mkdir()
+    al.save_state(tmp_path, {**al.load_state(tmp_path), "all": "yes"})
+    assert not al.preview_may_run(cmd, tmp_path, RUN)
+
+
+@pytest.mark.parametrize("run, cmd", _cases(OWN_WORDS, lambda run, given: {
+    **{name: f"{run} {way}" for name, way in unusual.option(*given).items()},
+    **unusual.with_variable(run, " ".join(given))}))
+def test_own_words_are_never_automatic(run, cmd, tmp_path):
+    assert _allow(cmd, _transcript(tmp_path), _course(tmp_path)) is None, cmd
+
+
+@pytest.mark.parametrize("words", ["{--update,course-text/a.md}", "--update course-text/{a,b}.md",
+                                   "--update course-text/*.md", "--update course-text/[ab].md"])
+def test_braces_and_wildcards_are_never_automatic(words, tmp_path):
+    cmd = f"{RUN}canvas_sync.py {words}"
+    assert _allow(cmd, _transcript(tmp_path), _course(tmp_path)) is None
+
+
+@pytest.mark.parametrize("path", HIDDEN)
+@pytest.mark.parametrize("read", ["cat", "head -5", "grep x", "cut -d, -f1"])
+def test_a_hidden_file_isnt_shown(path, read):
+    assert _stopped(f"{read} {path}")
+    passed = [name for name, way in unusual.file(path).items() if not _stopped(f"{read} {way}")]
+    assert not passed
+    assert _stopped(f"F={path}; {read} $F")
+
+
+@pytest.mark.parametrize("cmd", [
+    "git commit -m 'read .env* and {a,b} \"as text\"'", "ls -la grading/.d*", "wc -l grading/.deid_master.csv",
+    "cat .gitignore", "cat .g*", "grep -rn 'x.*y' lib/tools", "for f in a b; do echo $f; done", "echo {1,2}\"3\"",
+    f"{RUN}canvas_sync.py --stat\"us\"", f"{RUN}assign_to_dates.py --title-prefix 'Week*' --due 2027-01-20",
+    "cat .env.example", "cat .env.ex*", 'gh pr create --title "a --update b" --body-file x.md',
+    "awk '{print $1}' notes.txt", "python3 -c 'print({1: 2}[1])'",
+])
+def test_ordinary_commands_are_left_alone(cmd):
+    assert _stopped(cmd) is None and _asks(cmd) is None

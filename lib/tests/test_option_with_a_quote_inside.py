@@ -30,11 +30,11 @@ def test_a_preview_still_changes_nothing(rest):
 
 
 @pytest.mark.parametrize("cmd, plain", [
-    ("x --a\"b\" 'it''s' \"a; b\"", "x --ab 'it''s' \"a; b\""),
+    ("x --a\"b\" 'it''s' \"a; b\"", "x --ab its \"a; b\""),
     ('x --com"ment"="a --up\'date\' b"', "x --comment='a --up'\"'\"'date'\"'\"' b'"),
     ('git commit -m "use --u\'pdate\' here"', 'git commit -m "use --u\'pdate\' here"'),
     ('x "--update is the option"', 'x "--update is the option"'), ("x --a 'b", "x --a 'b")])
-def test_only_the_name_is_rewritten(cmd, plain):
+def test_words_are_rewritten_and_texts_kept(cmd, plain):
     assert gg.plain_options(cmd) == plain
 
 
