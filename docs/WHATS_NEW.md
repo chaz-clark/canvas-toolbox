@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.33
+
+- **In Codex's automatic mode, your yes now goes through.** Some changes you had said yes to, grade corrections among them, were stopped before they reached Canvas.
+- **Most previews no longer ask for a click, if you let checks run without asking.** A preview changes nothing in Canvas. If you already said yes to checks in a course, that yes now covers these previews too. Every change to Canvas still asks, unless automatic mode is on. To go back, say "make the checks ask again".
+
 ## 3.2.32
 
 - **Page text that could go missing is kept.** On pages with a school-styled block, text before or after the block could be left out of your course folder when you refreshed, and then removed from Canvas by a later update. That's fixed. Refresh the course once to bring back what was left out.
