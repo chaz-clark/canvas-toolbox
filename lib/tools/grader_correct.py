@@ -85,6 +85,7 @@ except ImportError:
 
 import requests
 
+from _disclosure_tags import INSTRUCTOR_WROTE, NOT_OWN_WORDS, OWN_WORDS_CHOICES, has_tag, shown
 import _group_grade as gg  # one grade per group (#953)
 import _json_report as _out  # --json: one JSON answer for programs (#1057)
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
@@ -107,7 +108,6 @@ from grader_push import (
     assignment_posts_manually,
     comments_to_supersede,
     split_by_attempt,
-    DISCLOSURE_TAGS,
     fetch_active_filter,
     fetch_submissions,
     normalize_grade,
@@ -421,10 +421,10 @@ def _main() -> int:
     ap.add_argument("--test-user", type=int, default=None,
                     help="operator-explicit: write to the course's Test Student (must be "
                          "its real id). Refuses any other row — for sandbox validation.")
-    ap.add_argument("--disclosure", default=None, choices=sorted(DISCLOSURE_TAGS),
+    ap.add_argument("--disclosure", default=None, choices=OWN_WORDS_CHOICES,
                     help="provenance tag appended to comments (default: "
-                         "$CANVAS_DISCLOSURE_DEFAULT, else 'ai'). 'script' = a script "
-                         "computed the grade and the note is the instructor's own text.")
+                         "$CANVAS_DISCLOSURE_DEFAULT, else 'ai'). 'instructor' = the "
+                         "instructor wrote the words: no tag (#1163).")
     ap.add_argument("--allow-change", action="store_true",
                     help="permit overwriting an existing, different grade — up OR down")
     add_update_flag(ap, action="store_true", help="actually write (else dry-run)")
@@ -498,6 +498,11 @@ def _main() -> int:
               "assignment doesn't grade from its rubric, so only the grade changes.")
     elif mark_cols:
         print(f"  rubric marks from: {', '.join(mark_cols)}")
+
+    if disclosure_kind == INSTRUCTOR_WROTE and any(has_tag(comment) for _key, _grade, comment in rows):
+        _out.refuse("options_conflict")
+        print(NOT_OWN_WORDS, file=sys.stderr)
+        return 1
 
     index, _ = fetch_roster_index(base, cid, headers)
     active, _inactive, test_id = fetch_active_filter(base, cid, headers)
@@ -611,8 +616,7 @@ def _main() -> int:
     print(f"\n{len(writes)} to write ({len(overwrites)} overwrite an existing grade), "
           f"{len(plan) - len(writes)} unchanged, {len(fatal)} fatal.")
     if any(p["comment"] for p in writes):
-        print(f"Disclosure tag on comments: {DISCLOSURE_TAGS[disclosure_kind]!r} "
-              f"(--disclosure {disclosure_kind}).")
+        print(shown(disclosure_kind))
     # #603: where grades are held (manual posting, or unknown), name the students
     # whose submission is already posted: they see this change at once.
     posted_uids: set = set()

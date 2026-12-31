@@ -847,7 +847,7 @@ The local record (`.push_log.md` in the grading folder) of what each update sent
 _Avoid_: Push log
 
 **Disclosure tag**:
-The line appended to every comment sent to Canvas, saying truthfully what graded it, who drafted it, and who reviewed it.
+The line appended to a comment sent to Canvas, saying truthfully what graded it, who drafted it, and who reviewed it. A comment the AI drafted always has one; words the instructor wrote themselves have none.
 _Avoid_: Provenance tag, AI label, signature, sign-off
 
 **Standing**:

@@ -1426,6 +1426,41 @@ def _course_setting(name: str) -> str | None:
 _AID = re.compile(r"--assignment-id[= ]+(\d+)")
 
 
+_TAG_GIVEN = re.compile(r"--discl[a-z]*[=\s]+[\"']?([\w-]+)")
+_TAG_SETTING = re.compile(r"(?m)^\s*(?:export\s+)?CANVAS_DISCLOSURE_DEFAULT\s*=\s*[\"']?\s*([\w-]+)")
+
+
+def own_words(cmd: str) -> bool:
+    """The run sends comments without a disclosure tag, as the instructor's own words
+    (#1163). Only they can say that's true, so it always asks, in automatic mode too."""
+    return any(kind == "instructor" for kind in _TAG_GIVEN.findall(cmd))
+
+
+def _tag_sentence(cmd: str, which: str = "Each comment") -> str:
+    """Which disclosure tag the students will see, for the approval of a comment (#1163).
+    Read as the tool reads it: the flag, else the setting on the command, else the
+    course's .env, else the usual one. Several runs in one command: the previews say."""
+    from _disclosure_tags import DEFAULT_DISCLOSURE, DISCLOSURE_TAGS, INSTRUCTOR_WROTE
+    given = _TAG_GIVEN.findall(cmd)
+    if len(re.findall(r"grader_\w+\.py", cmd)) > 1:
+        return ("Some comments may go without a disclosure tag, as words you wrote yourself. "
+                "Deny if the AI drafted any of those." if own_words(cmd) else
+                "The preview shows which disclosure tag the comments end with.")
+    if given and given[-1] == INSTRUCTOR_WROTE:
+        return (f"{which} goes without a disclosure tag, as words you wrote yourself. "
+                "Deny if the AI drafted any of it.")
+    setting = re.findall(r"CANVAS_DISCLOSURE_DEFAULT=[\"']?([\w-]+)", cmd)
+    if not given and not setting:
+        try:
+            setting = _TAG_SETTING.findall(((_course_root() or Path()) / ".env").read_text(encoding="utf-8"))
+        except OSError:
+            setting = []
+    kind = (given or setting or [DEFAULT_DISCLOSURE])[-1].lower()
+    if re.search(r"--default-comment\b", cmd):
+        which = "Each comment from the feedback files"
+    return f"{which} ends with: \"{DISCLOSURE_TAGS.get(kind, DISCLOSURE_TAGS[DEFAULT_DISCLOSURE])}\"."
+
+
 def _checkpoint_reason(kind: str, cmd: str) -> str:
     """The plain prompt for a grading checkpoint (#610): one sentence about the course,
     then what each button does. No issue numbers, rule labels, paths or tool names."""
@@ -1442,16 +1477,16 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
     if kind == "correct" and re.search(r"--grade-individually(?![\w-])", cmd):
         return (f"Switch {a} in {c} to grading each student individually, for every group on it, "
                 "then change the grades of only the students you gave. Students whose grades are "
-                "already posted see the change right away.\n"
+                f"already posted see the change right away. {_tag_sentence(cmd, 'Any comment')}\n"
                 "Allow does both; Deny changes nothing.")
     if kind == "correct" and re.search(r"--whole-group(?![\w-])", cmd):
         return (f"Change grades on {a} in {c} to the values you gave, up or down, for every member "
                 "of those students' groups. Students whose grades are already posted see the change "
-                "right away.\n"
+                f"right away. {_tag_sentence(cmd, 'Any comment')}\n"
                 "Allow changes them; Deny changes nothing.")
     if kind == "correct":
         return (f"Change grades on {a} in {c} to the values you gave, up or down. Students "
-                "whose grades are already posted see the change right away.\n"
+                f"whose grades are already posted see the change right away. {_tag_sentence(cmd, 'Any comment')}\n"
                 "Allow changes them; Deny changes nothing.")
     if kind == "hold":
         return (f"Hold grades on {a} in {c}: grades and comments sent from now on stay hidden "
@@ -1491,7 +1526,8 @@ def _checkpoint_reason(kind: str, cmd: str) -> str:
     else:
         when = ("They are hidden until you post them. Note: students whose grades were "
                 "already posted will see theirs right away.")
-    return f"Send {what} to {a} in {c}. {when}\nAllow sends them now; Deny sends nothing."
+    tag = "" if kind == "grades" else f" {_tag_sentence(cmd)}"
+    return f"Send {what} to {a} in {c}. {when}{tag}\nAllow sends them now; Deny sends nothing."
 
 
 # The write flag in both spellings: --update, and --push, its old spelling (#493).
@@ -1879,9 +1915,9 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
                 f"{', then post grades' if post else ''}.",
                 "Students see them right away." if post else _HELD_WHEN)
     if name == "grader_letter_comments.py":
-        return (f"Send your own comments, with no grade change,{_on(a)} in {c}.", _HELD_WHEN)
+        return (f"Send your own comments, with no grade change,{_on(a)} in {c}.", f"{_HELD_WHEN} No disclosure tag is added.")
     if name == "grader_push_comments.py":
-        return (f"Send the reviewed comments{_on(a)} in {c}.", _HELD_WHEN)
+        return (f"Send the reviewed comments{_on(a)} in {c}.", f"{_HELD_WHEN} {_tag_sentence(seg)}")
     if name == "grader_audit_workflow.py":
         return (f"Send stuck grades again, unchanged, in {c}, so Canvas marks them graded.",
                 "Students see no change: one the current late policy would change is left alone.")
@@ -2257,7 +2293,7 @@ def automatic_allow(tool_name: str, tool_input: dict, transcript_path: str | Non
         return None
     cmd = (tool_input or {}).get("command", "") or ""
     tool = _single_tool_run(cmd)
-    if not tool or tool in _NEVER_AUTOMATIC or _canvas_changes(cmd) != 1:
+    if not tool or tool in _NEVER_AUTOMATIC or own_words(cmd) or _canvas_changes(cmd) != 1:
         return None
     try:
         from automatic_mode import is_on

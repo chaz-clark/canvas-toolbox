@@ -146,6 +146,15 @@ import sys
 import time
 from pathlib import Path
 from _challenge_dir_guard import resolve_challenge_dir  # issue #44 FERPA guard
+from _disclosure_tags import (
+    DEFAULT_DISCLOSURE,
+    DISCLOSURE_TAGS,
+    INSTRUCTOR_WROTE,
+    NOT_OWN_WORDS,
+    OWN_WORDS_CHOICES,
+    has_tag,
+    shown,
+)
 from _typed_answer import typed_answer
 
 import requests
@@ -502,22 +511,7 @@ def split_by_attempt(to_replace: list, uid_by_key: dict, subs_by_uid: dict | Non
 # comment: with the hybrid grader a deterministic script computes the grade and the
 # AI only drafts the comment, so a flat "AI drafted" overstates the AI's role in the
 # grade. Edit these strings in one place; they're student-facing.
-DISCLOSURE_TAGS = {
-    # AI suggested the grade AND drafted the comment; the instructor reviewed both.
-    "ai":     "— AI drafted, instructor reviewed",
-    # A script computed the grade deterministically; the AI drafted the comment.
-    # (The instructor's confirmation at the push gate is the "approved".)
-    "hybrid": "— script graded, AI-drafted comment, instructor approved",
-    # A script computed the grade; no AI in the comment (template/instructor prose).
-    "script": "— script graded, instructor reviewed",
-    # The same three when the human who reviewed was a TA the instructor has
-    # authorized to review (HG-5). The tag says who ACTUALLY reviewed: a TA's
-    # review is never passed off as the instructor's.
-    "ai-ta":     "— AI drafted, TA reviewed",
-    "hybrid-ta": "— script graded, AI-drafted comment, TA approved",
-    "script-ta": "— script graded, TA reviewed",
-}
-DEFAULT_DISCLOSURE = "ai"
+# The tags themselves are in _disclosure_tags.py, which the safety hook reads too (#1163).
 # Back-compat: modules/tests that import the single canonical tag still work.
 DISCLOSURE_TAG = DISCLOSURE_TAGS[DEFAULT_DISCLOSURE]
 _ALL_DISCLOSURE_TAGS = tuple(DISCLOSURE_TAGS.values())
@@ -528,6 +522,8 @@ def resolve_disclosure_kind(arg: str | None) -> str:
     $CANVAS_DISCLOSURE_DEFAULT (so a hybrid-heavy course sets it once in .env),
     else the built-in default. An unknown name falls back to the default rather
     than crashing a push — the printed banner shows what was actually used."""
+    if arg == INSTRUCTOR_WROTE:  # on this run only, never from the course's setting (#1163)
+        return arg
     kind = (arg or os.environ.get("CANVAS_DISCLOSURE_DEFAULT") or DEFAULT_DISCLOSURE)
     kind = kind.strip().lower()
     return kind if kind in DISCLOSURE_TAGS else DEFAULT_DISCLOSURE
@@ -537,8 +533,9 @@ def append_disclosure_tag(comment: str, kind: str = DEFAULT_DISCLOSURE) -> str:
     """Append the disclosure tag named `kind` to an AI/script-drafted comment.
     Empty -> unchanged (never invents a tag-only comment). Idempotent AND
     non-stacking: if the comment already ends with ANY vetted tag it's left as-is,
-    so a re-push — or switching graders between runs — never doubles the tag."""
-    if not comment or not comment.strip():
+    so a re-push — or switching graders between runs — never doubles the tag. The
+    instructor's own words (INSTRUCTOR_WROTE) get none."""
+    if kind == INSTRUCTOR_WROTE or not comment or not comment.strip():
         return comment
     tag = DISCLOSURE_TAGS.get(kind, DISCLOSURE_TAGS[DEFAULT_DISCLOSURE])
     stripped = comment.rstrip()
@@ -1476,11 +1473,12 @@ def resolve_user_id(filename: str, subs: list[dict]) -> int | None:
     return cand2[0]["user_id"] if len(cand2) == 1 else None
 
 
-def load_roster_comments(path: Path, challenge: Path) -> list[tuple[str, str]]:
+def load_roster_comments(path: Path, challenge: Path, own_words: bool = False) -> list[tuple[str, str]]:
     """Read (user_id, comment) pairs from a --roster-csv. Columns: `user_id` (or `id`)
     plus either `comment` (inline text) or `comment_file` (a challenge-relative path to
     a .md with a `## Comment to student` block). Rows missing a user_id or any comment
-    text are dropped. Pure — no network — so it's unit-testable."""
+    text are dropped. Pure — no network — so it's unit-testable. With own_words, a comment
+    from a feedback file, or one that has a tag, is refused (#1163)."""
     import csv as _csv
     out: list[tuple[str, str]] = []
     with path.open(encoding="utf-8") as fh:
@@ -1488,6 +1486,8 @@ def load_roster_comments(path: Path, challenge: Path) -> list[tuple[str, str]]:
             uid = (row.get("user_id") or row.get("id") or "").strip()
             comment = (row.get("comment") or "").strip()
             cfile = (row.get("comment_file") or "").strip()
+            if own_words and ((cfile and not comment) or has_tag(comment)):
+                raise ValueError(NOT_OWN_WORDS)
             if cfile and not comment:
                 fpath = resolve_feedback_file(challenge, cfile)
                 comment = comment_for(fpath).strip()
@@ -1540,7 +1540,14 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, h
         _out.refuse("comments_file_unusable")
         print(f"⛔ --roster-csv not found: {path}", file=sys.stderr)
         return 1
-    pairs = load_roster_comments(path, challenge)
+    try:
+        pairs = load_roster_comments(path, challenge, disclosure_kind == INSTRUCTOR_WROTE)
+    except ValueError as exc:
+        if str(exc) != NOT_OWN_WORDS:
+            raise
+        _out.refuse("options_conflict")
+        print(exc, file=sys.stderr)
+        return 1
     if not pairs:
         _out.refuse("comments_file_unusable")
         print(f"⛔ no (user_id, comment) rows in {path} — need a `user_id` column and a "
@@ -1588,9 +1595,9 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, h
     all_posted = {u for u, _ in todo} <= posted_uids
     if all_posted:
         print("The assignment's posting policy stays as it is: every one of these is already posted.")
-    print(f"Disclosure tag on comments: {DISCLOSURE_TAGS[disclosure_kind]!r} "
-          f"(--disclosure {disclosure_kind}). For an instructor-written note to a "
-          "non-submitter, pass --disclosure script.")
+    print(shown(disclosure_kind))
+    if disclosure_kind != INSTRUCTOR_WROTE:
+        print("If the instructor wrote these words, run it with --disclosure instructor: no tag is added.")
     if not args.update:
         _out.preview_ready()
         print("\nDry run — nothing written. Add --update to post.")
@@ -2299,11 +2306,12 @@ def _main() -> int:
                          "NON-SUBMITTERS (a 0 / no-submission student the file-keyed run can't see, "
                          "since they have no submission file). Grade untouched; still gated by the "
                          "guardian pop-up; idempotent (a logged user is skipped unless --force).")
-    ap.add_argument("--disclosure", default=None, choices=sorted(DISCLOSURE_TAGS),
+    ap.add_argument("--disclosure", default=None, choices=OWN_WORDS_CHOICES,
                     help="Which provenance tag to append to drafted comments: "
                          "'ai' (AI drafted the grade + comment), 'hybrid' (a script "
                          "computed the grade, AI drafted the comment), 'script' "
-                         "(script graded, no AI in the comment). Default: 'ai', or "
+                         "(script graded, no AI in the comment), 'instructor' (the instructor "
+                         "wrote the words: no tag; only with --roster-csv). Default: 'ai', or "
                          "$CANVAS_DISCLOSURE_DEFAULT if set.")
     ap.add_argument("--include-inactive", action="store_true",
                     help="Issue #61: by default the students updated exclude Canvas's Test Student + "
@@ -2400,6 +2408,12 @@ def _main() -> int:
         print("⛔ --comments-only and --grade-only are opposites — pick one.", file=sys.stderr)
         return 1
     disclosure_kind = resolve_disclosure_kind(args.disclosure)
+    if disclosure_kind == INSTRUCTOR_WROTE and not args.roster_csv:
+        _out.refuse("options_conflict")
+        print("⛔ --disclosure instructor is only for the instructor's own words to named students "
+              "(--roster-csv). These comments come from the AI grader's feedback files, so they "
+              "keep their disclosure tag. Nothing was sent.", file=sys.stderr)
+        return 1
 
     challenge = resolve_challenge_dir(args.challenge_dir, verb="updating grades in Canvas from")
     if not challenge.is_dir():
@@ -3183,8 +3197,7 @@ def _main() -> int:
             body_summary = f"{len(pushable)} grades + comments"
         print(f"\nThis writes {body_summary} to the LIVE course {cid}.")
         if not args.grade_only:
-            print(f"Disclosure tag on comments: {DISCLOSURE_TAGS[disclosure_kind]!r} "
-                  f"(--disclosure {disclosure_kind}).")
+            print(shown(disclosure_kind))
         if not require_typed_confirmation("Type 'update canvas' to confirm: ", "update canvas"):
             _out.refuse("not_confirmed_by_person")
             print("Aborted.")
