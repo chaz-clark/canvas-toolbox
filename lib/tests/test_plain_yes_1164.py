@@ -41,8 +41,8 @@ def _run(capsys, mode, allow_override=False, **kw):
 
 
 def _question(err):
-    (line,) = [x.strip() for x in err.splitlines() if x.strip().endswith("anyway?")]
-    return line
+    """The question to ask; the one for unpublished work, when both are given, comes second."""
+    return [x.strip() for x in err.splitlines() if x.strip().endswith("anyway?")][0]
 
 
 @pytest.mark.parametrize("mode, code", [("preview", 0), ("write", 2)])
@@ -57,6 +57,26 @@ def test_the_question_is_in_the_preview_and_the_stop(course, capsys, mode, code,
     got, err = _run(capsys, mode)
     assert got == code and _question(err) == question
     assert "--" not in question
+
+
+LATER = "ABC 101 has 2 students in it. They'll see this once it's published."
+
+
+@pytest.mark.parametrize("mode", ["preview", "write"])
+def test_unpublished_work_isnt_seen_right_away(course, capsys, mode):
+    """#1176: what a tool always makes unpublished, and what only the AI can tell."""
+    course(guard.ENROLLED, "2 enrolled students")
+    _, err = _run(capsys, mode, unpublished=True)
+    assert _question(err) == f"{LATER} <the change> anyway?" and "right away" not in err
+    _, err = _run(capsys, mode)
+    both = [x.strip() for x in err.splitlines() if x.strip().endswith("anyway?")]
+    assert both == [f"{STUDENTS} <the change> anyway?", f"{LATER} <the change> anyway?"]
+    assert "If the item is unpublished and this change doesn't publish it, ask this instead" in err
+
+
+def test_with_no_students_publishing_makes_no_difference(course, capsys):
+    course(guard.BLUEPRINT_CHILD, "Blueprint child — 1")
+    assert "unpublished" not in _run(capsys, "preview")[1]
 
 
 def test_the_stop_says_the_toolkit_stopped_it(course, capsys):
@@ -153,3 +173,13 @@ def test_every_write_tool_says_it_in_its_preview():
             if path.name in OWN_PREVIEW_CALL:
                 assert any('mode="preview"' in c for c in calls), path.name
     assert silent == OWN_PREVIEW_CALL | NO_PREVIEW
+
+
+def test_only_tools_that_make_unpublished_work_say_so():
+    """Creating is unpublished; placing or publishing an item that exists may not be (#1176)."""
+    says = {path.name: [c for c in CALL.findall(path.read_text(encoding="utf-8")) if "unpublished=" in c]
+            for path in TOOLS.glob("*.py")}
+    says = {name: calls for name, calls in says.items() if calls}
+    assert set(says) == {"canvas_shell_create.py", "peer_review_setup.py"}
+    (create,) = says["canvas_shell_create.py"]
+    assert "unpublished=kind not in _KINDS_WITHOUT_PUBLISH_STATE" in create

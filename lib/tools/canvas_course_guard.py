@@ -280,11 +280,13 @@ def _students(reasons: list[str]) -> str:
     return f"{n} student{'' if n == 1 else 's'}"
 
 
-def _what_happens(verdict: str, reasons: list[str], name: str) -> tuple[str, str]:
-    """What changing this course does, in plain words, and the end of the question (#1164)."""
+def _what_happens(verdict: str, reasons: list[str], name: str, unpublished: bool = False) -> tuple[str, str]:
+    """What changing this course does, in plain words, and the end of the question (#1164).
+    Students don't see unpublished work until it's published (#1176)."""
     who, says = _students(reasons), []
     if who:
-        says.append(f"{name} has {who} in it, so they'll see this right away.")
+        says.append(f"{name} has {who} in it. They'll see this once it's published." if unpublished else
+                    f"{name} has {who} in it, so they'll see this right away.")
     if verdict in (BLUEPRINT_CHILD, ENROLLED_AND_BLUEPRINT_CHILD):
         says.append(f"{'It also' if who else name} gets updates from the Blueprint, so a later update "
                     "could replace this change.")
@@ -295,8 +297,17 @@ _NO_WAY = ("The toolkit doesn't make the change in such a course this way. A cha
            "plan has to be made on its own instead, with its own preview and question.")
 
 
-def _preview_note(verdict: str, reasons: list[str], name: str, can_override: bool) -> None:
-    says, ending = _what_happens(verdict, reasons, name)
+def _if_unpublished(verdict: str, reasons: list[str], name: str, unpublished: bool) -> str:
+    """For a tool that can't tell: the question to ask when the work is unpublished (#1176)."""
+    if unpublished or not _students(reasons):
+        return ""
+    says, ending = _what_happens(verdict, reasons, name, True)
+    return ("    If the item is unpublished and this change doesn't publish it, ask this instead:\n"
+            f"      {says} {ending}\n")
+
+
+def _preview_note(verdict: str, reasons: list[str], name: str, can_override: bool, unpublished: bool) -> None:
+    says, ending = _what_happens(verdict, reasons, name, unpublished)
     print(f"⚠️  If this course is changed: {says}", file=sys.stderr)
     if not can_override:
         print(f"    {_NO_WAY}", file=sys.stderr)
@@ -304,6 +315,7 @@ def _preview_note(verdict: str, reasons: list[str], name: str, can_override: boo
     print("    AGENT: to make a change here, first ask the instructor this, with the change in "
           "plain words (such as \"Move the Essay's due date to January 21\") and no option named:\n"
           f"      {says} {ending}\n"
+          f"{_if_unpublished(verdict, reasons, name, unpublished)}"
           "    A plain yes to that question is enough, for that one change in this course: then "
           "add --allow-enrolled to that run. Without it, the toolkit stops the change.", file=sys.stderr)
 
@@ -312,10 +324,13 @@ def enforce(
     base_url: str, headers: dict, course_id: str,
     mode: str, allow_override: bool | None = None, label: str = "course",
     per_student: bool = False, grading: bool = False, hide_only: bool = False,
+    unpublished: bool = False,
 ) -> None:
     """Run the guard. On unsafe + mode='write' + not allow_override -> exit 2.
     On unsafe + mode='read' -> advisory warning, continue.
     On unsafe + mode='preview' -> the question to ask the instructor, continue (#1164).
+    unpublished=True: what the tool makes is always unpublished, so the question says students
+    see it once it's published (#1176). Otherwise the messages give the AI both questions.
     allow_override=None: the tool has no --allow-enrolled, so no message offers it.
     On enrolled-but-unpublished -> advisory, continue (no override needed).
     On guard error -> mode='read': warning, continue; mode='write': exit 2 unless
@@ -421,7 +436,7 @@ def enforce(
     advice = _FACULTY_AUDIENCE_NOTE if faculty else _SAFE_ALTERNATIVE
 
     if preview:
-        _preview_note(verdict, reasons, name, can_override)
+        _preview_note(verdict, reasons, name, can_override, unpublished)
         return
     if mode == "read":
         print(header, file=sys.stderr)
@@ -436,7 +451,7 @@ def enforce(
               file=sys.stderr)
         return
 
-    says, ending = _what_happens(verdict, reasons, name)
+    says, ending = _what_happens(verdict, reasons, name, unpublished)
     print("🔴 The toolkit stopped this, not Canvas. "
           f"{'This change was not made' if in_plan else 'Nothing was changed'}. "
           f"{says.replace('so they\'ll see this', 'so they\'d see the change')}", file=sys.stderr)
@@ -445,6 +460,7 @@ def enforce(
     if can_override:
         print("    AGENT: ask the instructor this, with the change in plain words and no option named:\n"
               f"      {says} {ending}\n"
+              f"{_if_unpublished(verdict, reasons, name, unpublished)}"
               "    Only after a plain yes to that question: run this one change again with "
               "--allow-enrolled.", file=sys.stderr)
     else:
