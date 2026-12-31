@@ -280,11 +280,13 @@ def _students(reasons: list[str]) -> str:
     return f"{n} student{'' if n == 1 else 's'}"
 
 
-def _what_happens(verdict: str, reasons: list[str], name: str) -> tuple[str, str]:
-    """What changing this course does, in plain words, and the end of the question (#1164)."""
+def _what_happens(verdict: str, reasons: list[str], name: str, unpublished: bool = False) -> tuple[str, str]:
+    """What changing this course does, in plain words, and the end of the question (#1164).
+    Students don't see unpublished work until it's published (#1176)."""
     who, says = _students(reasons), []
     if who:
-        says.append(f"{name} has {who} in it, so they'll see this right away.")
+        says.append(f"{name} has {who} in it. They'll see this once it's published." if unpublished else
+                    f"{name} has {who} in it, so they'll see this right away.")
     if verdict in (BLUEPRINT_CHILD, ENROLLED_AND_BLUEPRINT_CHILD):
         says.append(f"{'It also' if who else name} gets updates from the Blueprint, so a later update "
                     "could replace this change.")
@@ -293,6 +295,16 @@ def _what_happens(verdict: str, reasons: list[str], name: str) -> tuple[str, str
 
 _NO_WAY = ("The toolkit doesn't make the change in such a course this way. A change that is part of a "
            "plan has to be made on its own instead, with its own preview and question.")
+
+
+def _if_unpublished(verdict: str, reasons: list[str], name: str) -> str:
+    """The question to ask when the work is unpublished (#1176). The check runs before the tool
+    has read the item, so only the AI, which sees the preview, can tell."""
+    if not _students(reasons):
+        return ""
+    says, ending = _what_happens(verdict, reasons, name, True)
+    return ("    If the item is unpublished and this change doesn't publish it, ask this instead:\n"
+            f"      {says} {ending}\n")
 
 
 def _preview_note(verdict: str, reasons: list[str], name: str, can_override: bool) -> None:
@@ -304,6 +316,7 @@ def _preview_note(verdict: str, reasons: list[str], name: str, can_override: boo
     print("    AGENT: to make a change here, first ask the instructor this, with the change in "
           "plain words (such as \"Move the Essay's due date to January 21\") and no option named:\n"
           f"      {says} {ending}\n"
+          f"{_if_unpublished(verdict, reasons, name)}"
           "    A plain yes to that question is enough, for that one change in this course: then "
           "add --allow-enrolled to that run. Without it, the toolkit stops the change.", file=sys.stderr)
 
@@ -445,6 +458,7 @@ def enforce(
     if can_override:
         print("    AGENT: ask the instructor this, with the change in plain words and no option named:\n"
               f"      {says} {ending}\n"
+              f"{_if_unpublished(verdict, reasons, name)}"
               "    Only after a plain yes to that question: run this one change again with "
               "--allow-enrolled.", file=sys.stderr)
     else:

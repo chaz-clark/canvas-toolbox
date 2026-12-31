@@ -41,8 +41,8 @@ def _run(capsys, mode, allow_override=False, **kw):
 
 
 def _question(err):
-    (line,) = [x.strip() for x in err.splitlines() if x.strip().endswith("anyway?")]
-    return line
+    """The question to ask; the one for unpublished work, when both are given, comes second."""
+    return [x.strip() for x in err.splitlines() if x.strip().endswith("anyway?")][0]
 
 
 @pytest.mark.parametrize("mode, code", [("preview", 0), ("write", 2)])
@@ -57,6 +57,24 @@ def test_the_question_is_in_the_preview_and_the_stop(course, capsys, mode, code,
     got, err = _run(capsys, mode)
     assert got == code and _question(err) == question
     assert "--" not in question
+
+
+LATER = "ABC 101 has 2 students in it. They'll see this once it's published."
+
+
+@pytest.mark.parametrize("mode", ["preview", "write"])
+def test_unpublished_work_isnt_seen_right_away(course, capsys, mode):
+    """#1176: only the AI, which sees the preview, can tell, so it's given both."""
+    course(guard.ENROLLED, "2 enrolled students")
+    _, err = _run(capsys, mode)
+    both = [x.strip() for x in err.splitlines() if x.strip().endswith("anyway?")]
+    assert both == [f"{STUDENTS} <the change> anyway?", f"{LATER} <the change> anyway?"]
+    assert "If the item is unpublished and this change doesn't publish it, ask this instead" in err
+
+
+def test_with_no_students_publishing_makes_no_difference(course, capsys):
+    course(guard.BLUEPRINT_CHILD, "Blueprint child — 1")
+    assert "unpublished" not in _run(capsys, "preview")[1]
 
 
 def test_the_stop_says_the_toolkit_stopped_it(course, capsys):
