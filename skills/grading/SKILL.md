@@ -344,7 +344,8 @@ Does the assignment take a student submission (a file, text, a quiz)?
 | Update feedback in Canvas | `grader_push.py --challenge-dir grading/<name> --update` |
 | Re-grade a resubmission | add `--regrade` |
 | Include files students attached to their comments | `grader_fetch.py … --comment-attachments` |
-| Find student comments still waiting on you (end of term: work or a regrade request sent in a comment) | `grader_comment_scan.py` (add `--since <date>` for every student comment since then); read the text from its report (names removed), then grade with the usual tools |
+| Before final grades: find turned-in work with no grade, a zero, a grade older than the latest attempt, or a missing flag | `grader_end_of_term_check.py`; read its report, and tell the instructor what's new since the last run first |
+| Find student comments still waiting on you (end of term: work or a regrade request sent in a comment) | `grader_comment_scan.py` (add `--since <date>` for every student comment since then); read the text from its report (names removed), then grade with the usual tools. For a comment with a file, `grader_fetch.py … --comment-attachments` on that assignment brings it in |
 | Update the "your grade" column | `grader_standing.py --csv <f> --assignment-id <id> --update` |
 | Correct already-graded grades to exact values (up or down) | `grader_correct.py --csv <f> --assignment-id <id>` (preview) → `--update --allow-change` |
 | Full points for everyone who submitted | `grader_completion.py --assignment-id <id>[,<id>]` (preview) → `--update --yes` |
@@ -376,6 +377,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `grader_config_audit.py` | Shows which assignments a grading setup points at, for the instructor to check before grading starts. | doesn't | no |
 | `grader_consensus.py` | Combines several grading passes into one score per student and flags the ones that disagree for review. | doesn't | no |
 | `grader_correct.py` | Corrects a grade already given, with the reason recorded, when the instructor asks for it. | directly in Canvas | yes |
+| `grader_end_of_term_check.py` | Lists turned-in work across the course with no grade, a zero, a grade older than the latest attempt, or a missing flag. | doesn't | no |
 | `grader_export.py` | Bundles the course's rubrics and grading setup to share with another instructor who teaches it. | doesn't | no |
 | `grader_fetch.py` | Saves an assignment's submissions in its grading folder with no names in the file names, and gets the course's students for the name check. | doesn't | no |
 | `grader_fetch_gradebook.py` | Saves a de-identified copy of the course's live gradebook in the course folder. | doesn't | no |

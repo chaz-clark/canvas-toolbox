@@ -60,19 +60,33 @@ def _posts(entries: list) -> Iterator[dict]:
 
 
 def fetch_discussion_activity(base: str, cid: str, headers: dict) -> tuple[dict[str, list[str]], int]:
-    """When each student posted or replied in the course's discussions, by user ID, and how
-    many discussions couldn't be read. `/entries` leaves replies out; `/view` has them all."""
+    """When each student posted or replied in the course's discussions and its groups' own
+    (#1100), by user ID, and how many discussions couldn't be read. `/entries` leaves replies
+    out; `/view` has them all."""
     activity: dict[str, list[str]] = {}
-    unread = 0
-    topics = f"/api/v1/courses/{cid}/discussion_topics"  # Canvas leaves announcements out unless asked
-    for topic in _paged_get(base, headers, topics, {}) + _paged_get(base, headers, topics, {"only_announcements": "true"}):
-        if not topic.get("id"):
-            continue
+
+    def topics_of(place: str) -> list[tuple[str, dict]]:  # Canvas leaves announcements out unless asked
+        path = f"/api/v1/{place}/discussion_topics"
+        return [(path, t) for t in _paged_get(base, headers, path, {})
+                + _paged_get(base, headers, path, {"only_announcements": "true"}) if t.get("id")]
+
+    topics, unread = topics_of(f"courses/{cid}"), 0
+    # A group's posts, in a group discussion too, are only in the group's own list.
+    try:
+        groups = _paged_get(base, headers, f"/api/v1/courses/{cid}/groups", {})
+    except requests.RequestException:
+        groups, unread = [], 1
+    for group in groups:
+        try:
+            topics += topics_of(f"groups/{group['id']}")
+        except requests.RequestException:
+            unread += 1
+    for path, topic in topics:
         view = None
         for wait in (0, 2, 5):  # 503: Canvas is still putting the discussion together
             time.sleep(wait)
             try:
-                r = requests.get(f"{base}/api/v1/courses/{cid}/discussion_topics/{topic['id']}/view",
+                r = requests.get(f"{base}{path}/{topic['id']}/view",
                                  headers=headers, params={"include_new_entries": 1}, timeout=_TIMEOUT)
             except requests.RequestException:
                 continue

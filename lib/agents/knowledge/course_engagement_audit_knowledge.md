@@ -73,9 +73,9 @@ The tool computes `last_engagement` as the **MAX timestamp** across three data s
 |---|---|---|
 | Assignment submissions | `/courses/:cid/students/submissions` | `submitted_at` |
 | Quiz submissions | `/courses/:cid/students/submissions` (graded quizzes appear here) | `submitted_at` |
-| Discussion posts and replies | `/courses/:cid/discussion_topics/:tid/view` (`/entries` leaves replies out) | `created_at` + `updated_at`, unless someone else made the edit |
+| Discussion posts and replies | `/courses/:cid/discussion_topics/:tid/view` (`/entries` leaves replies out), and the same under `/groups/:gid` for each of the course's groups | `created_at` + `updated_at`, unless someone else made the edit |
 
-`last_activity_at` from the enrollment record is **deliberately excluded** because it can include passive page views and logins. Conversely, absence of the Canvas events listed here does not prove that a student never attended: posts in group discussions, deleted posts, in-person attendance, synchronous participation outside Canvas, and instructor contact may be missing. The report counts the discussions it couldn't read. Treat the output as a prompt to review institutional records, not as a complete attendance record or compliance determination.
+`last_activity_at` from the enrollment record is **deliberately excluded** because it can include passive page views and logins. Conversely, absence of the Canvas events listed here does not prove that a student never attended: deleted posts, in-person attendance, synchronous participation outside Canvas, and instructor contact may be missing. The report counts the discussions it couldn't read. Treat the output as a prompt to review institutional records, not as a complete attendance record or compliance determination.
 
 ---
 

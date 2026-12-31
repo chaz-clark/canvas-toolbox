@@ -2408,6 +2408,23 @@
      "id": "grader-deidentify-xlsx",
      "skill": "ferpa-deid"
     },
+    "grader-end-of-term-check": {
+     "approval": "none",
+     "command": "lib/tools/grader_end_of_term_check.py",
+     "data_class": "student_evaluation",
+     "effect": "read",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-end-of-term-check",
+     "skill": "grading"
+    },
     "grader-export": {
      "approval": "none",
      "command": "lib/tools/grader_export.py",
@@ -3390,6 +3407,7 @@
     "--due",
     "--module",
     "--only-later",
+    "--only-without-until",
     "--remove-whole-course-override",
     "--title-prefix",
     "--until",
@@ -4522,6 +4540,17 @@
     "--names",
     "--out",
     "--prefix",
+    "--version"
+   ]
+  },
+  "grader_end_of_term_check.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
     "--version"
    ]
   },

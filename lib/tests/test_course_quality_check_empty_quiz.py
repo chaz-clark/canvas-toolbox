@@ -57,6 +57,7 @@ def _audit_with_quizzes(monkeypatch, quizzes, questions_by_quiz):
         return _Resp(200, questions_by_quiz[qid])
 
     monkeypatch.setattr(cqc.requests, "get", fake_get)
+    monkeypatch.setattr(cqc, "_still_open_after_term", lambda *a: None)
     report = cqc._audit_course("1")
     return [m["canvas_id"] for m in report["manual_review"] if m["type"] == "empty_quiz"]
 

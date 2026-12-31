@@ -5,6 +5,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import grader_comment_scan as scan  # noqa: E402
 import grader_deidentify_comments as comments  # noqa: E402
@@ -197,3 +199,26 @@ def test_a_students_own_words_stay_and_a_long_word_is_quick():
 def test_everyone_who_commented_is_a_name_to_remove():
     subs = [{"submission_comments": [{"author_name": "Tatum Fakerson"}, {"author_name": None}, {"author_name": "Al"}]}]
     assert scan.comment_authors(subs) == ["Tatum Fakerson"]
+
+
+def test_every_assignment_is_read_once_a_few_at_a_time(monkeypatch):  # #857
+    asked = []
+
+    def get_all(url, headers, params):
+        asked.append(params["assignment_ids[]"])
+        return [_sub(i, 20) for i in params["assignment_ids[]"]]
+    monkeypatch.setattr(scan, "_get_all", get_all)
+    ids = list(range(1, 13))
+    assert [s["assignment_id"] for s in scan.read_submissions("x", {}, ids)] == ids
+    assert sorted(i for group in asked for i in group) == ids and max(map(len, asked)) == 5
+    assert scan.read_submissions("x", {}, []) == []
+
+
+def test_one_part_that_cant_be_read_stops_the_scan(monkeypatch):  # never a report missing some
+    def get_all(url, headers, params):
+        if 7 in params["assignment_ids[]"]:
+            raise scan.requests.ConnectionError("down")
+        return []
+    monkeypatch.setattr(scan, "_get_all", get_all)
+    with pytest.raises(scan.requests.RequestException):
+        scan.read_submissions("x", {}, list(range(1, 13)))

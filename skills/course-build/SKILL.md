@@ -255,6 +255,7 @@ reaches Canvas.
 | Remove a criterion from a shared rubric for some assignments only | `rubric_clone_without_criterion.py --rubric-id N --drop "<criterion>" --move <aid>,<aid>` (preview) → `--apply`; same `--allow-enrolled` rule as above. Refuses an assignment that already has rubric scores. |
 | Report per-student peer rating averages (read-only, user_id-keyed, no names) | `peer_review_summary.py --title ... [--csv out.csv]` |
 | Multi-course wrapper | `sync_context.sh` |
+| Close everything that never closes, at the end of the term | `assign_to_dates.py --only-without-until --until <date>` (preview) → `--apply`: every published assignment with no Until; dates already set stay |
 | Structural audit after updating Canvas | `course_quality_check.py` *(then hand off to the `audit` skill)* |
 
 **Always run `course_quality_check.py` after updating Canvas** to catch duplicates, floating

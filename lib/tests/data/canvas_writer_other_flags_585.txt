@@ -13,6 +13,7 @@ assign_to_dates.py --course-id
 assign_to_dates.py --due
 assign_to_dates.py --module
 assign_to_dates.py --only-later
+assign_to_dates.py --only-without-until
 assign_to_dates.py --remove-whole-course-override
 assign_to_dates.py --title-prefix
 assign_to_dates.py --until

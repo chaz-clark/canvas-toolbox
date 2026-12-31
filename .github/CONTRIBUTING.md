@@ -328,6 +328,13 @@ It works on throwaway copies that know only the sandbox course and are deleted a
 and it can't change Canvas: every request that isn't a read is refused. Compare runs from the same Codex version; one run is a sample, so look for
 differences that repeat. Put counts in the issue or PR, never the conversations.
 
+## Adding a tool that sends grades or comments
+
+`uv run python scripts/check_grading_tool.py grader_example.py` names every place it must be listed
+and isn't yet. Its entry in `RUNS` (`lib/tests/test_drop_at_every_step.py`) also tests that its
+preview says what its real run would. In `test_grading_previews.py`, test each of its options through
+the fake Canvas, not with rows made by hand.
+
 ## Trying a tool on a practice Canvas
 
 Tests use a fake Canvas. Before a release that changes what's sent to Canvas, try it on a real one

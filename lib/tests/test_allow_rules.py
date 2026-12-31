@@ -79,7 +79,7 @@ _KNOWN_NON_CHANGING = {"lib/tools/grader_fetch_nq_responses.py": 1,
                        "lib/tools/grader_comment_scan.py": 1}
 # Read-only helpers an allowed tool may import from a tool that changes Canvas.
 _KNOWN_HELPERS = {
-    "grader_push": {"_env_canvas", "classify_submission_state", "validate_grade_for_grading_type",
+    "grader_push": {"_env_canvas", "classify_submission_state", "fetch_active_filter", "validate_grade_for_grading_type",
                     # the disclosure tag strings, read to leave tagged comments out (#591)
                     "DISCLOSURE_TAGS", "DEPRECATED_DISCLOSURE_TAGS"},
     # reads the course folder only (#1097)

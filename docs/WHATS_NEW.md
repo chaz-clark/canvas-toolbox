@@ -12,6 +12,12 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.31
+
+- **Check for missed work before final grades.** Ask "what still needs grading before I submit final grades?" You get one list across the course: work with no grade, a zero on something that was turned in, a grade older than the student's latest attempt, or turned-in work marked missing. Ask again later and what's new comes first.
+- **Close the course's work in one step.** Ask "close every assignment that has no Until date". You see the list first, and dates you already set stay. Practice quizzes and surveys are listed for you to close in Canvas. The course check now also warns you when students could still submit after the term.
+- **Title IV report:** students no longer enrolled are listed separately, and posts in group discussions count as activity.
+
 ## 3.2.30
 
 - **Give full points to everyone who turned it in.** Ask "give full points to everyone who submitted" for one assignment or several. You see the list first, with late work marked. Nobody gets a zero unless you ask.

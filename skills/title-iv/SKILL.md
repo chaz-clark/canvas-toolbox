@@ -47,9 +47,9 @@ Groups enrolled students for review:
 - **Canvas activity on/after cutoff** — does not establish course completion or that
   an exemption applies.
 - **Inactive/completed enrollment** — excluded by default. When `--include-inactive`
-  is used, these rows receive the same Canvas activity screening groups and retain
-  their enrollment state. Canvas status alone does not establish whether withdrawal
-  processing is complete.
+  is used, they are listed in their own section at the end, in none of the groups or counts
+  above: some may be official withdrawals, so never present them as possible unofficial ones.
+  Canvas status alone does not establish whether withdrawal processing is complete.
 
 ## Key behaviors
 
@@ -57,8 +57,8 @@ Groups enrolled students for review:
   end date, falling back to the term end date (`--uf-date end` / `term-end` / an
   explicit `YYYY-MM-DD`). The resolved date + its source print in the header, so the
   screening date and its source are shown in the report.
-- **Say what's missing with the result:** discussions the report couldn't read, posts in group
-  discussions and deleted posts, none of which count.
+- **Say what's missing with the result:** discussions the report couldn't read, and deleted
+  posts, neither of which count. Posts in group discussions do count.
 - **Inactive students are excluded by default.** `--include-inactive` adds inactive
   and completed enrollments for review; their Canvas state does not establish whether
   an institutional withdrawal process is complete.

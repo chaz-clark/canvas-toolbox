@@ -149,6 +149,13 @@ tools:
   approval: none
   summary: "Finds student comments still waiting on the instructor across the course, such as work or a regrade request sent in a comment."
   skill: grading
+- id: grader-end-of-term-check
+  command: lib/tools/grader_end_of_term_check.py
+  effect: read
+  data_class: student_evaluation
+  approval: none
+  summary: "Lists turned-in work across the course with no grade, a zero, a grade older than the latest attempt, or a missing flag."
+  skill: grading
 - id: grader-fetch-resubmissions
   command: lib/tools/grader_fetch_resubmissions.py
   effect: read

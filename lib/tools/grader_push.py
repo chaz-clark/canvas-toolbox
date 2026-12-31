@@ -1125,6 +1125,16 @@ def consensus_gate_status(fbdir: Path) -> tuple[str, list[Path]]:
     return "ok", grader_csvs
 
 
+class _Lean(dict):
+    """A submission with only the fields fetch_submissions keeps. Reading another one is an
+    error, not an empty value: a due date it had dropped once read as "no due date" (#880)."""
+
+    def get(self, key, default=None):
+        if key not in self:
+            raise KeyError(f"fetch_submissions doesn't keep {key!r}: add it there")
+        return super().get(key, default)
+
+
 def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
                       include_comments: bool = False) -> list[dict]:
     """All submissions for the assignment.
@@ -1160,7 +1170,7 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
             subs += batch
         else:
             subs += [
-                {
+                _Lean({
                     "user_id": s["user_id"],
                     "id": s["id"],
                     "excused": s.get("excused"),
@@ -1180,7 +1190,7 @@ def fetch_submissions(base: str, cid: str, headers: dict, aid: str,
                     # comment at once, whatever the posting policy.
                     "posted_at": s.get("posted_at"),
                     "rubric_assessment": s.get("rubric_assessment"),  # #667
-                }
+                })
                 for s in batch
             ]
         page += 1

@@ -14,6 +14,12 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Changed
+- **Turned-in work to look at before final grades (3.2.31, #980).** New `grader_end_of_term_check.py` (read only): across the course, submissions with no grade, a zero, a grade older than the latest attempt, or a missing flag. What's new since the last run comes first.
+- **Close everything that never closes (3.2.31, #982).** `assign_to_dates.py --only-without-until --until <date>`: every published assignment with no Until, for the class or a section. Dates already set stay. It lists what it leaves alone, and the ungraded quizzes to close in Canvas.
+- **The course check warns when students can still submit after the term (3.2.31, #983).**
+- **Title IV report (3.2.31, #1026, #1100).** Inactive and completed enrollments are in a section of their own, in none of the counts. Posts in group discussions count.
+- **The scan for waiting student comments reads four at a time (3.2.31, #857).** It still reads everything on every run and keeps nothing between runs.
+- **For maintainers:** every grading tool's preview is tested against its real run; a tool that reads a submission field the shared reader doesn't keep stops with an error; `scripts/check_grading_tool.py` names every place a new grading tool must be listed.
 - **Full points for turning it in (3.2.30, #880).** New `grader_completion.py`: a preview, by user_id, of who submitted (late work marked), who submitted nothing and who already has a grade; then full points for submitted work with no grade yet. Zeros and replacing a grade only when asked. The grades go through `grader_correct.py` and its checks.
 - **Scores for single Classic Quiz questions (3.2.30, #942).** New `grader_quiz_scores.py`: a CSV with a column per question, by its number as the student sees it (questions drawn from a bank included) or its id. It shows old and new for each, leaves alone a quiz whose grade someone else set, and reads each score back.
 - **More shared AI chat links (3.2.30, #867).** Codex (`chatgpt.com/s/cx_…`), team (`chatgpt.com/share/e/…`) and `share.gemini.google` links are read too. A private one says so, and that the student needs to share a public link. Fixed: a deleted ChatGPT link could be saved as the student's chat, filled with ChatGPT's own sample prompts.
