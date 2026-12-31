@@ -444,7 +444,8 @@ def main(argv: list[str] | None = None) -> int:
     add_write_flag(ap, "--apply", action="store_true",
                    help="make the change and read it back (else preview)")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="change a course with students, on the instructor's explicit say-so")
+                    help="change a course with students: after a plain yes to the "
+                         "question the preview prints, for this change only")
     args = ap.parse_args(argv)
     try:
         ids = {int(x) for x in args.assignment_id.split(",") if x.strip()}
@@ -478,7 +479,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     headers = {"Authorization": f"Bearer {tok}"}
     api = f"{base}/api/v1/courses/{cid}"
-    guard_enforce(base, headers, cid, mode="write" if args.apply else "read",
+    guard_enforce(base, headers, cid, mode="write" if args.apply else "preview",
                   allow_override=args.allow_enrolled)
     try:
         course = _get(api, headers, {"include[]": "total_students"})

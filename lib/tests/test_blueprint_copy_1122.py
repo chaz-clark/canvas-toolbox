@@ -284,7 +284,7 @@ def test_a_preview_changes_nothing(canvas, capsys):
     canvas.add(M, "assignments", "New", "Week 1")
     assert bc.main(["--all-changed"]) == 0
     assert "+ New (assignment, 'Week 1'): will be added" in capsys.readouterr().out
-    assert not canvas.sent and {g["mode"] for g in canvas.guarded} == {"read"}
+    assert not canvas.sent and {g["mode"] for g in canvas.guarded} == {"read", "preview"}
 
 
 def test_a_new_item_is_added_once_in_its_place(canvas, capsys):

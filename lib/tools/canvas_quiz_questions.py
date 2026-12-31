@@ -529,7 +529,7 @@ def cmd_add(file_path: str, title: str, apply: bool, allow_enrolled: bool = Fals
     if data.get("course_id") and str(data["course_id"]) != course_id:
         print("Nothing was sent: the file is for another course.")
         return 2
-    guard_enforce(CANVAS_BASE_URL, _h(), course_id, mode="write" if apply else "read",
+    guard_enforce(CANVAS_BASE_URL, _h(), course_id, mode="write" if apply else "preview",
                   allow_override=allow_enrolled, label="quiz questions")
 
     def now(quiz_id) -> list:
@@ -628,7 +628,8 @@ Exit codes:
     parser.add_argument("--title", help="With --add: the quiz's exact title")
     add_write_flag(parser, "--apply", action="store_true", help="With --add: add them in Canvas")
     parser.add_argument("--allow-enrolled", action="store_true",
-                        help="Proceed even if the course has enrolled students")
+                        help="change a course with students: after a plain yes to the "
+                         "question the toolkit prints, for this change only")
     parser.add_argument("--mode", choices=["student_view", "instructor_view"],
                        default="instructor_view",
                        help="Access mode: student_view (no answers) or instructor_view (with answers). Default: instructor_view")

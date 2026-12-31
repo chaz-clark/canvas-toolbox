@@ -700,7 +700,8 @@ def main(argv: list[str] | None = None) -> int:
     add_write_flag(ap, "--apply", action="store_true", help="copy what the preview showed, and read it back")
     ap.add_argument("--plan", default="", help="with --apply: the code the preview printed")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="change a course with students, on the instructor's explicit say-so")
+                    help="change a course with students: after a plain yes to the "
+                         "question the preview prints, for this change only")
     args = ap.parse_args(argv)
     copying = args.title or args.module or args.all_changed
     if args.rename_module and (copying or args.second_copy):
@@ -716,7 +717,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     head = {"Authorization": f"Bearer {TOKEN}"}
     guard.enforce(base_url=BASE_URL, headers=head, course_id=master, mode="read", label="Master")
-    guard.enforce(base_url=BASE_URL, headers=head, course_id=blueprint, mode="write" if args.apply else "read",
+    guard.enforce(base_url=BASE_URL, headers=head, course_id=blueprint, mode="write" if args.apply else "preview",
                   allow_override=args.allow_enrolled, label="Blueprint")
     if args.rename_module:
         return rename_modules(master, blueprint, args.rename_module, args.plan if args.apply else None)

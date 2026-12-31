@@ -494,7 +494,7 @@ def main() -> None:
         sys.exit(2)
 
     guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                  mode="write" if args.apply else "read",
+                  mode="write" if args.apply else "preview",
                   allow_override=args.allow_enrolled, label="recommender target")
 
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")

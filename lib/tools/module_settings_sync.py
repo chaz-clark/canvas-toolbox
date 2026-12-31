@@ -758,7 +758,7 @@ def main():
                          "(e.g. a program's own confirm step). Never add it on your own judgment.")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="write even though the target has enrolled students or is a Blueprint "
-                         "child (the course guard refuses otherwise). Instructor's explicit say-so only.")
+                         "child (the course guard refuses otherwise). After a plain yes to the question the preview prints.")
     ap.add_argument("--rename-match", default="",
                     help="enable self-assessment rename-discovery, matching item "
                          "titles containing this substring (default: OFF). "
@@ -777,7 +777,7 @@ def main():
     # child on --apply unless --allow-enrolled. Before this, the tool wrote to any course after "APPLY".
     with _out.refusing("course_refused"):
         guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=target,
-                      mode="write" if args.apply else "read",
+                      mode="write" if args.apply else "preview",
                       allow_override=args.allow_enrolled, label="module settings target")
 
     result = build_plan(args.policy, target, args.module_prefix,

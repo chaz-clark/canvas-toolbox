@@ -199,6 +199,8 @@ def main() -> int:
         print(f"No stuck submissions across {len(aids)} assignment(s) — every graded "
               "submission is workflow_state 'graded'.")
         return 0
+    if not args.fix:  # something to fix: say who is in the course before anyone approves (#1164)
+        guard_enforce(base, headers, cid, mode="preview", allow_override=args.allow_enrolled)
 
     print(f"⚠️  {len(stuck)} stuck submission(s) (grade posted but workflow_state "
           f"'submitted') across {len({a for a, _ in stuck})} assignment(s):")

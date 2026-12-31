@@ -589,7 +589,7 @@ def main() -> int:
                          "no front page yet. Changing it changes the page's URL.")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="With --apply: proceed even if the course has enrolled "
-                         "students. Only on the instructor's say-so for this course.")
+                         "students. After a plain yes to the question the tool prints.")
     ap.add_argument("--bootstrap-from-canvas", action="store_true",
                     help="Generate a starter schedule.yml from the course's modules. "
                          "Requires --course-id and --output.")
@@ -690,6 +690,11 @@ def main() -> int:
     if not args.apply:
         if into_folder:
             print("  Canvas changes with the course's next update.", file=sys.stderr)
+        token, base = _env_canvas()
+        target = str(args.course_id or schedule.get("course", {}).get("course_id") or env_cid)
+        if token and base and target.isdigit():  # who sees it, before anyone approves (#1164)
+            guard_enforce(base, {"Authorization": f"Bearer {token}"}, target, mode="preview",
+                          allow_override=args.allow_enrolled)
         return 0
     if root and folder_page:
         if args.title:

@@ -201,7 +201,7 @@ def look(target: str, index: dict) -> dict:
 def main(targets: list[str]) -> int:
     force_utf8_console()
     cs._check_env()
-    cs._course_guard(cs.CANVAS_BASE_URL, cs._headers(), cs.CANVAS_COURSE_ID, "read",
+    cs._course_guard(cs.CANVAS_BASE_URL, cs._headers(), cs.CANVAS_COURSE_ID, "preview",
                      label="CANVAS_COURSE_ID")
     index, before = cs._load_index(), json.dumps(cs._load_index(), default=str)
     seen: dict = {}

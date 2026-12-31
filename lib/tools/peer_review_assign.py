@@ -34,7 +34,7 @@ FERPA
 LIVE COURSES
   This is meant for courses with students in them. Without `--apply` nothing is written.
   With students enrolled `canvas_course_guard` refuses the write until the instructor
-  explicitly asks for `--allow-enrolled`.
+  says yes to the question the preview prints (then `--allow-enrolled`).
 
 Usage:
   # find the --group-set-id (read-only; set names and counts, never students)
@@ -321,7 +321,8 @@ def main() -> int:
     add_write_flag(ap, "--apply", action="store_true",
                     help="Write to Canvas. Without this the run is a dry run.")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Proceed even if the course has enrolled students")
+                    help="change a course with students: after a plain yes to the "
+                         "question the toolkit prints, for this change only")
     ap.add_argument("--json", action="store_true",
                     help="Print the preview, the result or the refusal as JSON, for a program to "
                          "read; the messages go to stderr. Students by Canvas user id.")
@@ -367,7 +368,7 @@ def main() -> int:
     _out.about(course_id=course_id)
     with _out.refusing("course_refused"):
         guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                      mode="write" if args.apply else "read",
+                      mode="write" if args.apply else "preview",
                       allow_override=args.allow_enrolled, label="peer review target")
 
     if args.assignment_id:

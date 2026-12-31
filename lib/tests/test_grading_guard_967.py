@@ -161,7 +161,7 @@ def test_grading_write_to_a_course_outside_this_folder_still_refuses(monkeypatch
 def test_content_write_to_an_enrolled_course_still_refuses(monkeypatch, capsys):
     _mock(monkeypatch, total_students=7)
     with pytest.raises(SystemExit) as exc:
-        enforce(_BASE, _HEADERS, _CID, mode="write")
+        enforce(_BASE, _HEADERS, _CID, mode="write", allow_override=False)
     assert exc.value.code == 2
     assert "--allow-enrolled" in capsys.readouterr().err
 

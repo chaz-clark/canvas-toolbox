@@ -21,7 +21,7 @@ WHAT IT DELIBERATELY DOES NOT DO
 LIVE COURSES (students enrolled)
   Instructors adjust running courses, so this works there — behind a gate. With
   students enrolled `canvas_course_guard` refuses the write until the instructor
-  explicitly asks for `--allow-enrolled`; a dry run always works. What keeps a live run
+  says yes to the question the preview prints (then `--allow-enrolled`); a dry run always works. What keeps a live run
   low-risk: the assignment is created UNPUBLISHED (students see nothing until you
   publish), an existing assignment is never edited, and each write is read back.
 
@@ -370,7 +370,8 @@ def main() -> int:
     add_write_flag(ap, "--apply", action="store_true",
                     help="Write to Canvas. Without this the run is a dry run.")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="Proceed even if the course has enrolled students")
+                    help="change a course with students: after a plain yes to the "
+                         "question the toolkit prints, for this change only")
     args = ap.parse_args()
 
     if not CANVAS_API_TOKEN or not CANVAS_BASE_URL:
@@ -416,7 +417,7 @@ def main() -> int:
               "in the student instructions.")
 
     guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                  mode="write" if args.apply else "read",
+                  mode="write" if args.apply else "preview",
                   allow_override=args.allow_enrolled, label="peer review target")
 
     enhanced = enhanced_peer_review_on(course_id)

@@ -264,7 +264,7 @@ def test_faculty_only_write_is_still_refused_without_override(monkeypatch, capsy
     monkeypatch.setenv("COURSE_AUDIENCE", "faculty")
     _mock(monkeypatch, total_students=12, workflow_state="available")
     with pytest.raises(SystemExit) as exc:
-        enforce(_BASE, _HEADERS, _CID, mode="write")
+        enforce(_BASE, _HEADERS, _CID, mode="write", allow_override=False)
     assert exc.value.code == 2
     err = capsys.readouterr().err
     assert "Faculty-only course" in err and "--allow-enrolled" in err

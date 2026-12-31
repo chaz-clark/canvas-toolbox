@@ -6225,7 +6225,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
     _mig_target = args.to if args.migrate_from else args.rebind
     if _mig_target:
         _course_guard(CANVAS_BASE_URL, _headers(), _mig_target,
-                      "write" if (args.migrate_from and args.apply) else "read",
+                      "read" if not args.migrate_from else "write" if args.apply else "preview",
                       allow_override=args.allow_enrolled, label="target course")
         sys.exit(cmd_migrate_from(args.migrate_from, args.to, apply=args.apply)
                  if args.migrate_from
@@ -6236,7 +6236,7 @@ Change log:  .canvas/push_log.md  (appended on every --update and --pull <path>)
         _write_mode = bool(args.update is not None) or bool(args.upload) or bool(args.set_todo_dates)
         with _out.refusing("course_refused"):
             _course_guard(CANVAS_BASE_URL, _headers(), CANVAS_COURSE_ID,
-                          "write" if _write_mode else "read",
+                          "write" if _write_mode else "preview" if args.status else "read",
                           allow_override=args.allow_enrolled,
                           label="CANVAS_COURSE_ID")
 

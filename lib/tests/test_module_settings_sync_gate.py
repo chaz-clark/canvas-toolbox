@@ -49,7 +49,7 @@ def run(monkeypatch):
 def test_plain_run_is_read_only_and_guarded_in_read_mode(run):
     s = run([])
     assert s["applied"] == 0 and s["prompted"] == 0
-    assert s["guard"][0]["mode"] == "read" and s["guard"][0]["course_id"] == "123"
+    assert s["guard"][0]["mode"] == "preview" and s["guard"][0]["course_id"] == "123"
 
 
 def test_apply_without_yes_still_needs_typed_APPLY(run):

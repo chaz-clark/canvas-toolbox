@@ -32,7 +32,7 @@ for them.
   uv run python lib/tools/question_bank_update.py --bank-id 9 --find "old.csv" --replace-with "new.csv" --apply
 
 Without --apply it only shows what would change. An enrolled course also needs
---allow-enrolled, only on the instructor's say-so for this course.
+--allow-enrolled, after a plain yes to the question the preview prints.
 
 EXIT CODES
   0  shown, or done             1  stopped partway: what was and wasn't done is printed
@@ -602,7 +602,8 @@ def main(argv: list[str] | None = None) -> int:
     add_write_flag(ap, "--apply", action="store_true",
                    help="change Canvas (without it, only shows what would change)")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="an enrolled course, only on the instructor's say-so")
+                    help="change a course with students: after a plain yes to the "
+                         "question the preview prints, for this change only")
     ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
     args = ap.parse_args(argv)
     term, new = args.find.strip(), args.replace_with
@@ -632,7 +633,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     headers = {"Authorization": f"Bearer {tok}"}
     api = f"{base}/api/v1/courses/{cid}"
-    guard_enforce(base, headers, cid, mode="write" if args.apply else "read",
+    guard_enforce(base, headers, cid, mode="write" if args.apply else "preview",
                   allow_override=args.allow_enrolled)
     try:
         bank = _call("GET", f"{base}/api/v1/question_banks/{args.bank_id}", headers).json()

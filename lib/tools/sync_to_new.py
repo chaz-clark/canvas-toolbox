@@ -1251,7 +1251,7 @@ def main() -> int:
 
     # Safety check — refuses a write into an enrolled or Blueprint-child course
     _course_guard(base_url, _headers(token), course_id,
-                  mode="write" if args.apply else "read")
+                  mode="write" if args.apply else "preview")
 
     # Workflow reminder
     print("\n" + "="*70)

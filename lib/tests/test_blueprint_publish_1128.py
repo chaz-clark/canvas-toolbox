@@ -89,7 +89,7 @@ def test_a_hidden_quiz_is_sent_with_its_limit(canvas, capsys):
 
 def test_a_preview_changes_nothing_and_only_reads(canvas, capsys):
     assert bp.main(["--unpublish", "--assigned-to-no-one"]) == 0
-    assert not canvas.sent and {g["mode"] for g in canvas.guarded} == {"read"}
+    assert not canvas.sent and {g["mode"] for g in canvas.guarded} == {"read", "preview"}
     go(capsys, "--unpublish", "--title", "Open pages")
     assert [(g["course_id"], g["allow_override"]) for g in canvas.guarded if g["mode"] == "write"] == [(str(B), False)]
 

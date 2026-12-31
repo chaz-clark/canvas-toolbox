@@ -224,7 +224,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--course-id", default=None, help="defaults to $CANVAS_COURSE_ID")
     add_write_flag(ap, "--apply", action="store_true", help="make the change (else preview)")
     ap.add_argument("--allow-enrolled", action="store_true",
-                    help="write to a course with students, on the instructor's explicit say-so")
+                    help="change a course with students: after a plain yes to the "
+                         "question the preview prints, for this change only")
     ap.add_argument("--json", action="store_true",
                     help="print the preview, the result or the refusal as JSON, for a program to "
                          "read; the messages go to stderr")
@@ -248,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     _out.about(course_id=str(cid))
     with _out.refusing("course_refused"):
-        guard_enforce(base, headers, cid, mode="write" if args.apply else "read",
+        guard_enforce(base, headers, cid, mode="write" if args.apply else "preview",
                       allow_override=args.allow_enrolled)
 
     rubric = read_rubric(api, headers, args.rubric_id)
