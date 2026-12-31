@@ -293,8 +293,25 @@ def _what_happens(verdict: str, reasons: list[str], name: str, unpublished: bool
     return " ".join(says), "<the change> anyway?" if who else "<the change> here anyway?"
 
 
-_NO_WAY = ("The toolkit doesn't make the change in such a course this way. A change that is part of a "
-           "plan has to be made on its own instead, with its own preview and question.")
+def plan_question(base_url: str, headers: dict, course_id: str) -> tuple[str, str] | None:
+    """What a plan's one yes also has to answer in a course with students, or a Course Section
+    that gets updates from the Blueprint (#1178): (what happens there, the question's end).
+    None when the course needs no question, or couldn't be checked: then each change stops."""
+    verdict, reasons, name = check_course_safety(base_url, headers, course_id)
+    if verdict not in (ENROLLED, BLUEPRINT_CHILD, ENROLLED_AND_BLUEPRINT_CHILD):
+        return None
+    who, says = _students(reasons), []
+    if who:
+        says.append(f"{name} has {who} in it. They'll see changes to published work right away, and "
+                    "changes to unpublished work once it's published.")
+    if verdict != ENROLLED:
+        says.append(f"{'It also' if who else name} gets updates from the Blueprint, so a later update "
+                    "could replace these changes.")
+    return " ".join(says), "anyway?" if who else "here anyway?"
+
+
+_NO_WAY = "The toolkit doesn't make the change in such a course this way."
+_IN_PLAN = "The plan's own preview gives the question to ask, once for all its changes."
 
 
 def _if_unpublished(verdict: str, reasons: list[str], name: str) -> str:
@@ -353,7 +370,7 @@ def enforce(
     if mode not in ("read", "preview", "write"):
         raise ValueError(f"mode must be 'read', 'preview' or 'write', got {mode!r}")
     preview = mode == "preview"
-    in_plan = bool(os.environ.get(_result.LOOK) or os.environ.get(_result.ENV))  # a plan takes no --allow-enrolled
+    in_plan = bool(os.environ.get(_result.LOOK) or os.environ.get(_result.ENV))  # the plan asks, once (#1178)
     can_override = allow_override is not None and not in_plan
     if preview:
         mode = "read"  # it changes nothing; only what it says about the course differs
@@ -395,7 +412,7 @@ def enforce(
             print(f"⚠️  canvas_course_guard: couldn't check {label} {course_id} — {why}. "
                   "Reading only, so going ahead.", file=sys.stderr)
             return
-        if allow_override:
+        if allow_override and not in_plan:  # a plan's yes doesn't cover a course nobody could check
             print(f"⚠️  canvas_course_guard: couldn't check {label} {course_id} — {why}.",
                   file=sys.stderr)
             print("    --allow-enrolled passed — proceeding with write despite the "
@@ -434,7 +451,8 @@ def enforce(
     advice = _FACULTY_AUDIENCE_NOTE if faculty else _SAFE_ALTERNATIVE
 
     if preview:
-        _preview_note(verdict, reasons, name, can_override)
+        if not in_plan:
+            _preview_note(verdict, reasons, name, can_override)
         return
     if mode == "read":
         print(header, file=sys.stderr)
@@ -462,5 +480,5 @@ def enforce(
               "    Only after a plain yes to that question: run this one change again with "
               "--allow-enrolled.", file=sys.stderr)
     else:
-        print(f"    {_NO_WAY}", file=sys.stderr)
+        print(f"    {_IN_PLAN if in_plan else _NO_WAY}", file=sys.stderr)
     sys.exit(2)

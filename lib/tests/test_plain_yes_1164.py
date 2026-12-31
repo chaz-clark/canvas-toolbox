@@ -123,15 +123,16 @@ def test_reading_a_course_asks_nothing(course, capsys):
     assert "anyway?" not in _run(capsys, "read")[1]
 
 
-def test_a_plan_doesnt_offer_what_it_cant_do(course, capsys, monkeypatch):
-    """A plan takes no --allow-enrolled, and changes before this one may have been made."""
+def test_a_change_in_a_plan_leaves_the_question_to_the_plan(course, capsys, monkeypatch):
+    """The plan asks once for all of them (#1178), and changes before this one may have been made."""
     course(guard.ENROLLED, "2 enrolled students")
     monkeypatch.setenv("CB_PLAN_LOOK", "x.json")
     _, err = _run(capsys, "preview")
-    assert "anyway?" not in err and "made on its own" in err
+    assert "anyway?" not in err
     monkeypatch.setenv("CB_CHANGE_RESULT", "x.json")
     code, err = _run(capsys, "write")
     assert code == 2 and "This change was not made" in err and "Nothing was changed" not in err
+    assert "once for all its changes" in err
 
 
 def test_the_home_page_preview_asks(course, capsys, monkeypatch):

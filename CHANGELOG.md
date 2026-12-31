@@ -13,6 +13,9 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 
 ## [Unreleased]
 
+### Added
+- **One yes for a whole plan in a course with students (#1178).** A plan stopped there, and each change needed its own question. Now its preview says once how many students are in the course and asks one question for every change. Publishing isn't part of that yes: a line that would let students see something for the first time is left out and asked about on its own. If Canvas can't say whether the course has students, the plan still stops.
+
 ### Fixed
 - **More previews run without a click (3.2.36, #1186).** With "Checks without asking" on, the previews of `canvas_shell_create.py`, `canvas_quiz_questions.py` and `canvas_change_plan.py` don't ask, nor does `--help` of a listed tool. Creating one quiz had asked three times before any change. A test now lists the tools whose previews still ask.
 - **A comment sent with work submitted for a student always asks, in automatic mode too (3.2.36, #1163).** `submit_on_behalf.py --comment` sends it with no tag. A test now checks every tool that can send a comment. Automatic mode also no longer covers a run written with braces or wildcards, and a tool's name with a quote inside it is still recognized.

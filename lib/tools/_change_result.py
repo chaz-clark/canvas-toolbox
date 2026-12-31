@@ -40,6 +40,7 @@ REASONS = {
     "canvas_busy": "Canvas was busy or couldn't be reached, so nothing was sent. Try again later.",
     "stopped_before_sending": "The toolkit stopped before sending anything to Canvas.",
     "could_not_start": "The change couldn't be started, so nothing was sent.",
+    "asks_on_its_own": "Students would see this for the first time, so it isn't part of the plan's yes. Ask about it on its own.",
     "not_tried": "An earlier change didn't finish, so this one wasn't tried.",
     "connection_dropped": "The connection to Canvas dropped, so the change may or may not be there. Check Canvas first.",
     "partly_landed": "Part of the change reached Canvas, but not all of it. Check Canvas first.",

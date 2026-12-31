@@ -10,6 +10,11 @@ The preview reads every item it can in Canvas and keeps a fingerprint of each (#
 Applying reads them again before anything is sent: if one changed since the preview, the
 whole plan is refused. A change Canvas already has isn't sent again, so applying a stopped
 plan again continues with what's missing.
+
+In a course with students, or a Course Section that gets updates from the Blueprint, the
+preview says so once and gives the question to ask; a yes to it is --allow-enrolled (#1178).
+It covers every change but publishing: a line that would let students see something for the
+first time isn't sent, and is asked about on its own.
 """
 from __future__ import annotations
 
@@ -617,8 +622,9 @@ def _after(operation: dict[str, Any], one: dict[str, Any], root: Path,
 
 
 def _preview_json(data: dict[str, Any], digest: str, checks: dict[str, str | None],
-                  root: Path) -> dict[str, Any]:
+                  root: Path, question: str = "") -> dict[str, Any]:
     return {"version": 1, "kind": "plan_preview", "plan_sha256": digest,
+            **({"question": question} if question else {}),
             **{k: data[k] for k in ("title", "course_id", "door", "blast_radius")},
             "changes": [{"id": op["id"], "action": _describe(op), "contents": _contents(op, root),
                          "ready": checks[op["id"]] in (None, "already_in_canvas"),
@@ -628,9 +634,39 @@ def _preview_json(data: dict[str, Any], digest: str, checks: dict[str, str | Non
                         for op in data["operations"]]}
 
 
-def _show_plan(data: dict[str, Any], digest: str, checks: dict[str, str | None], root: Path) -> None:
+def _students_here(course_id: str) -> tuple[str, str] | None:
+    """What the plan's yes also has to answer in this course, or None (#1178)."""
+    import canvas_course_guard as guard
+    address = os.environ.get("CANVAS_BASE_URL", "").strip().rstrip("/")
+    return guard.plan_question(address if address.startswith("http") else f"https://{address}", {
+        "Authorization": f"Bearer {os.environ.get('CANVAS_API_TOKEN', '')}"}, course_id)
+
+
+def _asks_alone(operations: list[dict[str, Any]], seen: dict[str, dict[str, Any]],
+                there: list[str]) -> list[str]:
+    """The changes that publish something, and those that wait for one."""
+    alone: list[str] = []
+    for op in operations:
+        publishes = _value(op["args"], "--publish") or (seen.get(op["id"]) or {}).get("publishes")
+        if op["id"] not in there and (publishes or set(op["depends_on"]) & set(alone)):
+            alone.append(op["id"])
+    return alone
+
+
+def _question(students: tuple[str, str], operations: list[dict[str, Any]], alone: list[str],
+              there: list[str]) -> str:
+    count = len([op for op in operations if op["id"] not in alone and op["id"] not in there])
+    if not count:
+        return ""
+    return f"{students[0]} Make {'this change' if count == 1 else f'these {count} changes'} {students[1]}"
+
+
+def _show_plan(data: dict[str, Any], digest: str, checks: dict[str, str | None], root: Path,
+               students: tuple[str, str] | None = None) -> None:
     print(f"Plan: {data['title']}")
     print(f"Course: {data['course_id']}")
+    if students:
+        print(f"⚠️  {students[0]}")
     print(f"Door: {data['door']}; blast radius: {data['blast_radius']}")
     print(f"SHA-256: {digest}")
     for index, operation in enumerate(data["operations"], start=1):
@@ -649,18 +685,18 @@ def _show_plan(data: dict[str, Any], digest: str, checks: dict[str, str | None],
             print(f"   In Canvas now: {_result.REASONS[code]}")
 
 
-def _batch_operations(operations: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _batch_operations(operations: list[dict[str, Any]], extra: list[str]) -> list[dict[str, Any]]:
     return [{"tool": op["tool"], "path": str(TOOL_DIR / op["tool"]),
-             "args": op["args"], "course_switch": os.environ.get("CB_COURSE_SWITCH")}
+             "args": [*op["args"], *extra], "course_switch": os.environ.get("CB_COURSE_SWITCH")}
             for op in operations]
 
 
 def _run_one(operation: dict[str, Any], root: Path, folder: Path,
-             quiet: bool) -> dict[str, Any]:
+             quiet: bool, extra: list[str]) -> dict[str, Any]:
     """Start one writer and record how its change ended. Only the writer can say done."""
     said = folder / "result.json"
     said.unlink(missing_ok=True)
-    command = [sys.executable, str(TOOL_DIR / operation["tool"]), *operation["args"]]
+    command = [sys.executable, str(TOOL_DIR / operation["tool"]), *operation["args"], *extra]
     error = None
     try:
         code = subprocess.run(command, cwd=root, check=False, stdout=sys.stderr if quiet else None,
@@ -674,7 +710,7 @@ def _run_one(operation: dict[str, Any], root: Path, folder: Path,
 
 
 def run(path: Path, *, apply: bool, expected_hash: str | None = None,
-        as_json: bool = False) -> int:
+        as_json: bool = False, allow_enrolled: bool = False) -> int:
     data, digest = _read_plan(path, expected_hash if apply else None)
     root, operations = _course_root(), data["operations"]
     seen, progress = _look(operations, root), _load_progress(root, digest)
@@ -689,38 +725,56 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
     blocked, there = _check(operations, seen, progress)
     checks: dict[str, str | None] = {op["id"]: blocked.get(op["id"]) for op in operations}
     checks.update(dict.fromkeys(there, "already_in_canvas"))
+    students = _students_here(str(data["course_id"]))
+    alone = _asks_alone(operations, seen, there) if students else []
+    checks.update({ident: "asks_on_its_own" for ident in alone if ident not in blocked})
+    question = _question(students, operations, alone, there) if students else ""
     if not as_json:
-        _show_plan(data, digest, checks, root)
+        _show_plan(data, digest, checks, root, students)
     if not apply:
         if as_json:
-            print(json.dumps(_without_names(_preview_json(data, digest, checks, root), root), indent=2,
+            print(json.dumps(_without_names(_preview_json(data, digest, checks, root, question), root), indent=2,
                              ensure_ascii=False))
         elif blocked:
             print("\nPreview only. This plan can't be applied yet: sort out "
                   f"{', '.join(blocked)} first (see \"In Canvas now\").")
         else:
             print("\nPreview only. Review this exact plan, then approve its SHA-256 before applying.")
+            if question:
+                print("AGENT: end the plan with this question, and no option named:\n"
+                      f"  {question}\n"
+                      "A plain yes to it is enough for this plan in this course: then add --allow-enrolled "
+                      "when you apply it.")
+            if alone:
+                print(f"Not part of that yes, because students would see it for the first time: "
+                      f"{', '.join(alone)}. Ask about each on its own, after the plan.")
         return 0
     if blocked:
         listed = "".join(f"\n- {ident}: {_result.REASONS[code]}" for ident, code in blocked.items())
         raise PlanError(f"Nothing was sent.{listed}", next(iter(blocked.values())), blocked)
 
-    to_send = [op for op in operations if op["id"] not in there]
+    to_send = [op for op in operations if op["id"] not in there and op["id"] not in alone]
+    if students and to_send and not allow_enrolled:
+        raise PlanError(f"Nothing was sent. Ask the instructor this first: {question} Only after a plain yes "
+                        "to it, apply the plan again with --allow-enrolled.", "course_has_students")
+    extra = ["--allow-enrolled"] if students else []
     nonce = os.environ.get("CANVAS_APPROVED_BATCH_NONCE")
     if nonce:
         import automatic_codex as ac
-        ac.begin_approved_batch(root, nonce, digest, _batch_operations(to_send))
+        ac.begin_approved_batch(root, nonce, digest, _batch_operations(to_send, extra))
 
     started_at = datetime.now(timezone.utc).isoformat()
     ended: dict[str, dict[str, Any]] = {
         ident: {"status": "completed", "exit_code": 0, "error": None, "result": _result.DONE,
                 "reason": _reason("already_in_canvas")} for ident in there}
+    ended.update({ident: {"status": "not_tried", "exit_code": None, "error": None, "result": _result.NOT_DONE,
+                          "reason": _reason("asks_on_its_own")} for ident in alone})
     exit_code = 0
     try:
         with tempfile.TemporaryDirectory() as folder:
             for operation in to_send:
                 ident = operation["id"]
-                one = ended[ident] = _run_one(operation, root, Path(folder), as_json)
+                one = ended[ident] = _run_one(operation, root, Path(folder), as_json, extra)
                 unsure = one["result"] == _result.UNSURE
                 _after(operation, one, root, progress, to_send[to_send.index(operation) + 1:])
                 with contextlib.suppress(OSError):  # not saved: a rerun asks for a new review
@@ -792,13 +846,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("plan", type=Path, help="reviewed YAML plan in the course folder")
     parser.add_argument("--sha256", help="the hash shown by the reviewed preview")
     add_write_flag(parser, "--apply", action="store_true", help="run the reviewed plan")
+    parser.add_argument("--allow-enrolled", action="store_true",
+                        help="the instructor said yes to the preview's question about a course with students")
     parser.add_argument("--json", action="store_true",
                         help="print the preview, the result or the refusal as JSON")
     args = parser.parse_args(argv)
     if args.apply and not args.sha256:
         parser.error("--apply requires the reviewed plan's --sha256")
     try:
-        return run(args.plan, apply=args.apply, expected_hash=args.sha256, as_json=args.json)
+        return run(args.plan, apply=args.apply, expected_hash=args.sha256, as_json=args.json,
+                   allow_enrolled=args.allow_enrolled)
     except (OSError, ValueError, yaml.YAMLError) as exc:
         if args.json:
             code = (exc.code if isinstance(exc, PlanError) else

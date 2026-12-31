@@ -164,6 +164,12 @@ A plan always has:
   be asked on its own when its turn comes. Grades, comments, changes for one student and
   updates of the Blueprint are never in the plan.
 
+**In a course with students** the plan's preview says how many there are, once, and gives the
+question to end with. Ask it as given: a plain yes covers every change in the plan, and then you
+add `--allow-enrolled` when you apply it. It never covers publishing: the preview lists the
+changes that would let students see something for the first time, and each is asked on its own
+after the plan.
+
 End with one question a plain yes answers. When the reply also has questions, word it for
 both: "Yes to my recommendations and these 9 changes?" Then "yes" accepts both, and the
 work starts.

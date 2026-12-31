@@ -20,6 +20,19 @@ from _env_loader import force_utf8_console
 LATER = {"item": None, "state": None, "there": False, "problem": None}  # its writer checks it
 
 
+def _publishes(kind: str, meta: dict, data: dict | None, published, text: str) -> bool:
+    """Whether sending this file would publish what students can't see now (#1178). When
+    Canvas doesn't say, it counts as publishing, which asks on its own."""
+    if kind == "syllabus":
+        return False
+    if kind in ("Page", "homepage"):
+        sends = kind == "homepage" or bool(meta.get("publish")) or meta.get("published", True)
+    else:
+        sends = bool(meta.get("publish")) or (data or {}).get("published", True)
+        published = json.loads(text).get("published")
+    return bool(sends) and published is not True
+
+
 def _found(item: str, text: str, there: bool, changed: bool) -> dict:
     return {"item": item, "state": cs._text_hash(text), "there": there,
             "problem": "changed_in_canvas" if changed and not there else None}
@@ -127,7 +140,8 @@ def _item(fp: str, kind: str, meta: dict) -> dict:
             cs._mark_recorded(kind, meta)
     item = {"Page": f"page:{meta.get('page_url')}", "homepage": f"page:{meta.get('page_url')}",
             "syllabus": "syllabus"}.get(kind, f"{kind}:{meta.get('canvas_id')}")
-    return _found(item, "\n".join(texts), there, changed)
+    return {**_found(item, "\n".join(texts), there, changed),
+            "publishes": _publishes(kind, meta, data, published, texts[0])}
 
 
 def _course(path: Path, index: dict) -> dict:
