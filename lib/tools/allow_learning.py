@@ -162,7 +162,7 @@ def offer_text(prefix: str) -> str:
     return (f"The instructor has now been asked {OFFER_AT} times in this course to allow a check "
             "that never changes Canvas, and allowed it each time. Finish what they asked for "
             "first. Then, in a message with no other question or plan in it, ask them once: "
-            "may the checks and refreshes that never change Canvas run in this course without "
+            "may checks, refreshes and previews, which never change Canvas, run in this course without "
             "asking each time? Say that every change to Canvas will still ask, that some of "
             "them write files in the course folder and send student work with names replaced "
             "to the AI, as they do now, and that they can take it back anytime. On a yes, run "
@@ -215,6 +215,33 @@ def on_command(command: str, root: Path, prefix: str, toolkit_root: Path,
     return offer_text(prefix) if offer else None
 
 
+def preview_may_run(command: str, root: Path, prefix: str, toolkit_root: Path) -> bool:
+    """An approval request that needs no click (#1161): checks run without asking here,
+    and this is one plain run of a tool that can change Canvas, without a flag that makes
+    it. Codex's rules ask by the tool's name, before they know it's only a preview;
+    the safety hook's own check (grade_guardian), which reads the flags as the tool does,
+    decides. Anything else, or anything it can't read, asks as before."""
+    if load_state(root)["all"] != "yes":
+        return False
+    import shlex
+
+    import grade_guardian as gg
+    from automatic_codex import _unwrap
+    command = _unwrap(command)
+    tool = gg._single_tool_run(command)
+    if tool not in set(gg.CANVAS_WRITERS) | {"grader_push.py"}:
+        return False
+    subdir = _subdir(prefix)
+    words = [w.removeprefix("./") for w in shlex.split(command)]
+    projects = [words[i + 1] for i, w in enumerate(words[:-1]) if w == "--project"]
+    projects += [w.partition("=")[2] for w in words if w.startswith("--project=")]
+    if any(p != subdir for p in projects):
+        return False  # another folder's code
+    return (f"{subdir}/lib/tools/{tool}".lstrip("/") in words
+            and (toolkit_root / "lib" / "tools" / tool).is_file()
+            and gg._canvas_changes(command) == 0)
+
+
 def run_hook(stdin_text: str) -> str:
     """Hook entry: whatever happens, never block and never fail the command."""
     try:
@@ -225,6 +252,9 @@ def run_hook(stdin_text: str) -> str:
         root, prefix = layout()
         toolkit_root = Path(__file__).resolve().parents[2]
         if event.get("hook_event_name") == "PermissionRequest":
+            if preview_may_run(command, root, prefix, toolkit_root):
+                return json.dumps({"hookSpecificOutput": {
+                    "hookEventName": "PermissionRequest", "decision": {"behavior": "allow"}}})
             on_asked(command, root, toolkit_root)
             return ""  # no decision: the normal prompt is shown
         text = on_command(command, root, prefix, toolkit_root)
@@ -521,7 +551,7 @@ def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox",
     ]
     if then:  # only these runs of the tool: the word right after its name
         patterns = [[*p, then, *(more or [])] for p in patterns]
-    why = why or ("This changes Canvas, or copies settings outside it: the instructor "
+    why = why or ("This tool can change Canvas, or copy settings outside it: the instructor "
                   "decides each time (canvas-toolbox).")
     if head is None:
         head = ("# Written by canvas-toolbox's toolkit update (#782) and rewritten whole by "
@@ -683,8 +713,8 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as e:
             print(str(e), file=sys.stderr)
             return 2
-        print("Remembered for this course only: checks and refreshes that never change Canvas "
-              f"run without asking ({', '.join(where)}). Every change to Canvas still asks. "
+        print("Remembered for this course only: checks, refreshes and previews, which never "
+              f"change Canvas, run without asking ({', '.join(where)}). Every change to Canvas still asks. "
               "The instructor can take this back by asking: then run "
               f"{prefix}allow_learning.py --forget-all.")
         return 0
