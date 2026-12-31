@@ -50,5 +50,8 @@ def test_changed_picks_the_tests_that_name_a_changed_file():
     assert _needed("skills/grading/SKILL.md") == {"skill"}
     assert _needed("skills/audit/SKILL.md") == set()
     assert _needed("AGENTS.md") == set()
+    surface = {"surface": "import outside_surface as o"}  # a new option has to be listed (#1177)
+    assert check_all.needed(surface, ["lib/tools/grader_push.py"], {"surface": 40}) == ["surface"]
+    assert check_all.needed(surface, ["docs/a.md"], {"surface": 40}) == []
     assert "own" in check_all.needed({"own": 'ROOT / "AGENTS.md"'}, ["AGENTS.md"], {})
     assert _needed("lib/tests/conftest.py") == {"a", "b", "c", "skill", "slow_scan"}
