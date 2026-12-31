@@ -126,7 +126,9 @@ from merge_cleanup import (
     REPAIR_NOTE,
     TOOLKIT_ONLY_START,
     course_constitution,
+    course_content_lines,
     default_course_content,
+    historical_lines,
     repaired,
     split_merged,
 )
@@ -767,6 +769,9 @@ def ensure_guardian_hook(course_root: Path, apply: bool) -> str:
 # exactly this reason: a course's constitution carries HERMES learning a blind
 # overwrite would destroy.
 #
+# A file with the course's own section marked needs none of what follows (#1184): the rules
+# above it are replaced and the section is kept word for word, as in the nested layout.
+#
 # THE SPLIT — deterministic here, judgment in a skill, gated by a script:
 #   THIS does steps 1-2 only: back up, then drop in the fresh constitution.
 #   Deciding what course content is still true and worth keeping needs an LLM —
@@ -784,6 +789,13 @@ def clone_constitution(clone: Path) -> str:
     return course_constitution((clone / "AGENTS.md").read_text(encoding="utf-8"))
 
 
+def _course_edits(toolkit_half: str, constitution: str, clone: Path) -> list[str]:
+    """Lines someone added to the toolkit's part: in no version of its rules."""
+    if not course_content_lines(toolkit_half, constitution):
+        return []
+    return course_content_lines(toolkit_half, constitution, historical_lines(clone))
+
+
 def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
     """Decide what AGENTS.md needs, without writing anything. One of:
       no-clone-agents-md   the clone has no AGENTS.md — nothing to do
@@ -791,7 +803,13 @@ def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
       up-to-date           toolkit half already matches the clone — no merge needed
       merge-pending        AGENTS.merge.md already exists from a prior, unfinished
                             merge — do NOT overwrite it with a second backup
-      merge-needed         course AGENTS.md exists and its toolkit half differs
+      refresh              its toolkit half differs and the course's section is marked:
+                            the section is kept word for word (#1184)
+      restore              an update from before 3.2.36 left the course's section only in
+                            AGENTS.merge.md: it's put back (#1184)
+      merge-needed         its toolkit half differs and no course section is marked, or
+                            the folder is moving from the nested layout (whose undo
+                            needs the backup)
       skip-bad-markers     the clone's AGENTS.md has an unmatched toolkit-only
                             marker — nothing is written (#789)
       repair-needed        a merge is pending and AGENTS.md is the toolkit's full
@@ -810,19 +828,28 @@ def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
         if target.is_file() and TOOLKIT_ONLY_START in split_merged(
                 target.read_text(encoding="utf-8"))[0]:
             return "repair-needed"
+        backup = (course_root / "AGENTS.merge.md").read_text(encoding="utf-8")
+        text = target.read_text(encoding="utf-8") if target.is_file() else ""
+        if (text and COURSE_MARKER not in text and (split_merged(backup)[1] or "").strip()
+                and not (course_root / "canvas-toolbox").is_dir()
+                and not _course_edits(text, constitution, clone)):
+            return "restore"
         return "merge-pending"
     if not target.is_file():
         return "fresh"
     toolkit_half, _ = split_merged(target.read_text(encoding="utf-8"))
     if toolkit_half.rstrip() == constitution.rstrip():
         return "up-to-date"
+    if (COURSE_MARKER in target.read_text(encoding="utf-8")
+            and not (course_root / "canvas-toolbox").is_dir()):
+        return "refresh"
     return "merge-needed"
 
 
 def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
     """Act on plan_agents_md_merge()'s verdict.
 
-    "fresh" and "merge-needed" get a `would-` prefix in dry-run. Every other
+    A verdict that writes gets a `would-` prefix in dry-run. Every other
     verdict needs no write either way, so it passes through unchanged."""
     status = plan_agents_md_merge(course_root, clone)
     if status in ("no-clone-agents-md", "up-to-date", "merge-pending", "skip-bad-markers"):
@@ -831,6 +858,18 @@ def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
         return f"would-{status}"
     source_text = clone_constitution(clone)
     target = course_root / "AGENTS.md"
+    if status in ("refresh", "restore"):  # #1184
+        from course_agents_md import REFRESH_BACKUP_NAME, _free_name, _join, _split
+        backup = course_root / "AGENTS.merge.md"
+        old = (target if status == "refresh" else backup).read_text(encoding="utf-8")
+        toolkit_half, course_half = _split(old)
+        edited = bool(_course_edits(toolkit_half, source_text, clone))
+        if edited and status == "refresh":  # saved first: a crash must never lose it
+            _free_name(course_root, REFRESH_BACKUP_NAME).write_text(old, encoding="utf-8")
+        target.write_text(_join(source_text, course_half), encoding="utf-8")
+        if status == "restore" and not edited:
+            backup.unlink()  # everything of the course's in it is in AGENTS.md again
+        return ("refreshed" if status == "refresh" else "restored") + ("-edits-saved" if edited else "")
     if status == "repair-needed":
         # Only the toolkit half is wrong: put the course copy there and keep the
         # course's section. The backup stays, so the merge skill still curates and
@@ -1022,6 +1061,24 @@ def update_ping_lines(root: Path, clone: Path) -> list[str]:
     return status_lines(ping, "lib/tools/") + ([] if ping == "unasked" else [offer(root)])
 
 
+_KEPT = "the toolkit's rules are updated, and the course's own section is kept word for word."
+_SECTION_KEPT = {  # #1184
+    "would-refresh": "the toolkit's rules would be updated, and the course's own section kept "
+                     "word for word.",
+    "refreshed": _KEPT,
+    "refreshed-edits-saved": f"{_KEPT} Lines the course had added to the toolkit's part are in "
+                             "the newest AGENTS.before-update file. AGENT: read it, and move what "
+                             "still holds into the course's own section.",
+    "would-restore": "an earlier update left the course's own section in AGENTS.merge.md; it "
+                     "would be put back.",
+    "restored": "an earlier update had left the course's own section out. It's back, word for word.",
+    "restored-edits-saved": "an earlier update had left the course's own section out. It's back, "
+                            "word for word. AGENT: AGENTS.merge.md also has lines the course had "
+                            "added to the toolkit's part. Move what still holds into the course's "
+                            "own section, then run `uv run python lib/tools/merge_cleanup.py`.",
+}
+
+
 def report_agents_md_step(root: Path, clone: Path, apply: bool) -> None:
     """The AGENTS.md step and what the agent must do next."""
     print("\nAGENTS.md:", end=" ")
@@ -1038,6 +1095,8 @@ def report_agents_md_step(root: Path, clone: Path, apply: bool) -> None:
               "content is still true (the merge skill), then run `uv run python "
               "lib/tools/merge_cleanup.py` — it decides whether the merge may be "
               "kept, not you.")
+    elif agents_status in _SECTION_KEPT:
+        print(f"    ↳ {_SECTION_KEPT[agents_status]}")
     elif agents_status == "skip-bad-markers":
         print("    ↳ the course's rules are unchanged: the toolkit's AGENTS.md has an "
               "unmatched toolkit-only marker. Report it (cb_report_bug.py).")
