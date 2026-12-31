@@ -2198,6 +2198,26 @@
      "id": "grader-competency-grade",
      "skill": "grading"
     },
+    "grader-completion": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_completion.py",
+     "data_class": "student_evaluation",
+     "effect": "canvas_grade_comment_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-completion",
+     "skill": "grading"
+    },
     "grader-config-audit": {
      "approval": "none",
      "command": "lib/tools/grader_config_audit.py",
@@ -2775,6 +2795,26 @@
       "summary"
      ],
      "id": "grader-quiz-clear-pending",
+     "skill": "grading"
+    },
+    "grader-quiz-scores": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/grader_quiz_scores.py",
+     "data_class": "student_evaluation",
+     "effect": "canvas_grade_comment_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "grader-quiz-scores",
      "skill": "grading"
     },
     "grader-reconcile": {
@@ -4255,6 +4295,26 @@
     "--version"
    ]
   },
+  "grader_completion.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--grade-individually",
+    "--leave-out",
+    "--push",
+    "--replace-grades",
+    "--update",
+    "--version",
+    "--whole-group",
+    "--yes",
+    "--zero-if-not-submitted"
+   ]
+  },
   "grader_config_audit.py": {
    "exit_codes": [
     0,
@@ -4889,6 +4949,24 @@
     "--filter-extra",
     "--spec",
     "--version"
+   ]
+  },
+  "grader_quiz_scores.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--allow-enrolled",
+    "--assignment-id",
+    "--course-id",
+    "--csv",
+    "--log",
+    "--push",
+    "--quiz-id",
+    "--update",
+    "--version",
+    "--yes"
    ]
   },
   "grader_reconcile.py": {

@@ -31,6 +31,7 @@ GRADING_WRITERS = (
     "grader_push.py", "grader_standing.py", "grader_correct.py",
     "grader_push_comments.py", "grader_letter_comments.py",
     "grader_post_policy.py", "grader_quiz_clear_pending.py",
+    "grader_quiz_scores.py",
 )
 CONTENT_WRITERS = ("canvas_sync.py", "blueprint_sync.py")
 

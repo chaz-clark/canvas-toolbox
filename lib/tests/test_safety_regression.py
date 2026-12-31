@@ -84,6 +84,22 @@ _NOT_A_GRADE_COMMENT_WRITER = frozenset({
 })
 
 
+# A grading tool with no write of its own: it hands every grade to another declared
+# writer's main(), whose checks then run. The test below holds each one to that.
+_HANDS_ITS_GRADES_TO = {"lib/tools/grader_completion.py": "lib/tools/grader_correct.py"}
+
+
+def test_a_tool_that_hands_its_grades_on_really_does():
+    for command, writer in _HANDS_ITS_GRADES_TO.items():
+        source = (REPO_ROOT / command).read_text(encoding="utf-8")
+        assert writer in pv.CONSTITUTIONAL_WRITERS and _has_grade_write_signature(REPO_ROOT / writer)
+        assert f"{Path(writer).stem}.main()" in source, f"{command} doesn't call {writer}"
+        assert not _has_grade_write_signature(REPO_ROOT / command), (
+            f"{command} writes grades itself now: remove it from _HANDS_ITS_GRADES_TO")
+        assert not re.search(r"""["'](?:PUT|POST|DELETE|PATCH)["']|\.(?:put|post|delete|patch)\(""", source), (
+            f"{command} sends a change of its own")
+
+
 def test_every_grade_write_signature_in_lib_tools_is_declared():
     """No undeclared grade/comment writer: any lib/tools/*.py whose source
     grade_guardian's own hook would flag as a Canvas grade/comment write must
@@ -111,6 +127,8 @@ def test_every_declared_grade_comment_writer_actually_writes_grades():
     mislabeled = []
     for command in _declared_grade_comment_writers():
         path = REPO_ROOT / command
+        if command in _HANDS_ITS_GRADES_TO:
+            continue  # held to its handoff above
         if path.is_file() and not _has_grade_write_signature(path):
             mislabeled.append(command)
     assert mislabeled == [], (
@@ -125,7 +143,7 @@ def test_grade_guardian_would_catch_a_bypass_mimicking_every_sanctioned_writer()
     must flag it. Proves _CANVAS_CTX actually covers every real mechanism in
     use, not just the posted_grade-shaped ones — this is exactly the check
     that found the quiz-score gap fixed in grade_guardian.py this phase."""
-    for command in sorted(pv.CONSTITUTIONAL_WRITERS):
+    for command in sorted(set(pv.CONSTITUTIONAL_WRITERS) - set(_HANDS_ITS_GRADES_TO)):
         path = REPO_ROOT / command
         body = path.read_text(encoding="utf-8")
         reason = gg.evaluate("Write", {"file_path": "/tmp/copy_of_sanctioned_tool.py",

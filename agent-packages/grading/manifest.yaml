@@ -42,6 +42,24 @@ tools:
   skill: grading
   canvas_route: direct
   canvas_route_why: "An update from the course folder doesn't send grades or comments."
+- id: grader-completion
+  command: lib/tools/grader_completion.py
+  effect: canvas_grade_comment_write
+  data_class: student_evaluation
+  approval: always
+  summary: "Gives full points to everyone who submitted an assignment, when the instructor grades it by completion."
+  skill: grading
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send grades or comments."
+- id: grader-quiz-scores
+  command: lib/tools/grader_quiz_scores.py
+  effect: canvas_grade_comment_write
+  data_class: student_evaluation
+  approval: always
+  summary: "Scores single questions on a Classic Quiz, from the instructor's own scores."
+  skill: grading
+  canvas_route: direct
+  canvas_route_why: "An update from the course folder doesn't send grades or comments."
 - id: grader-push-comments
   command: lib/tools/grader_push_comments.py
   effect: canvas_grade_comment_write

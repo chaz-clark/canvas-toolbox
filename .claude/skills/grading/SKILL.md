@@ -124,7 +124,11 @@ cannot answer either for them, and you cannot confirm the review yourself.
 2. **Show the review surface in the conversation — mandatory, never skip it.** Present
    `feedback/_all_comments.md` + the per-student `<KEY>.md` and the **old→new grade
    preview** right here in chat, with everyone in its "Left out" list and why (#1099): a
-   student there gets no grade from this update. This IS the review. Do not run
+   student there gets no grade from this update. **Put it in one table** (#929), a row per
+   student: code, the grade they asked for (when a letter states one), the grade now, the
+   new grade, your recommendation, and the comment. The comment is the exact text that would be sent, whole: when
+   it has several paragraphs or a list, leave its cell as "below" and show it in full under
+   the table, by code. What still needs a decision goes in a second short table. This IS the review. Do not run
    `--mark-reviewed` until you have actually shown the comments. **Then stop and wait
    for the instructor's reply** (#610): `grade_guardian` refuses a confirm in the same
    turn the review was shown, with "Read the comments first, then tell me when you're
@@ -289,6 +293,14 @@ Does the assignment take a student submission (a file, text, a quiz)?
 - **No**, it's the standing column, which the instructor computes: `grader_standing.py`. Show the
   old → new list, and run it with `--yes` only after they confirm it. You never make up its
   values. Read [standing-and-final-letters.md](references/standing-and-final-letters.md) first.
+- **Credit for turning it in** (full points if submitted): `grader_completion.py`. Show its
+  preview. Zeros for no submission (`--zero-if-not-submitted`) and replacing a grade
+  (`--replace-grades`) only when the instructor asks for that in the same request; leave out
+  anyone they name (`--leave-out`). If it stops because a group shares one grade, ask which
+  they want: `--whole-group` or `--grade-individually`.
+- **A Classic Quiz, and the instructor decided each question's score:** `grader_quiz_scores.py`,
+  from a CSV with a column per question. Never set the total instead: the questions wouldn't
+  add up to it.
 - **Already graded, and the instructor gives the exact new grade:** `grader_correct.py`.
   Graded from its Canvas rubric? Then the marks change, not the total: read
   [canvas-rubric.md](references/canvas-rubric.md) first.
@@ -335,6 +347,8 @@ Does the assignment take a student submission (a file, text, a quiz)?
 | Find student comments still waiting on you (end of term: work or a regrade request sent in a comment) | `grader_comment_scan.py` (add `--since <date>` for every student comment since then); read the text from its report (names removed), then grade with the usual tools |
 | Update the "your grade" column | `grader_standing.py --csv <f> --assignment-id <id> --update` |
 | Correct already-graded grades to exact values (up or down) | `grader_correct.py --csv <f> --assignment-id <id>` (preview) → `--update --allow-change` |
+| Full points for everyone who submitted | `grader_completion.py --assignment-id <id>[,<id>]` (preview) → `--update --yes` |
+| Score single questions on a Classic Quiz | `grader_quiz_scores.py --assignment-id <id> --csv <f>` (preview) → `--update --yes` |
 | Stop an assignment grading from its out-of-date rubric (board card added) | `rubric_grading_off.py --assignment-id <id>` (preview) → `--apply` |
 | Bring an assignment's Canvas rubric into `RUBRIC.md` | `grader_rubric_fetch.py --assignment-id <id> --challenge-dir grading/<name>` (preview) → `--apply` |
 | Find one student's de-identified copies (the instructor gives a user ID or code) | `deid_lookup.py --user-id <id> --challenge-dir grading/<name>` (or `--code <code>`) |
@@ -358,6 +372,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `grader_audit_workflow.py` | Checks that grades already updated in Canvas show as graded, and updates again any that don't, never with a new value. | directly in Canvas | yes |
 | `grader_comment_scan.py` | Finds student comments still waiting on the instructor across the course, such as work or a regrade request sent in a comment. | doesn't | no |
 | `grader_competency_grade.py` | Gives each student the highest grade whose thresholds they all met, from the course's grading setup. | doesn't | no |
+| `grader_completion.py` | Gives full points to everyone who submitted an assignment, when the instructor grades it by completion. | directly in Canvas | yes |
 | `grader_config_audit.py` | Shows which assignments a grading setup points at, for the instructor to check before grading starts. | doesn't | no |
 | `grader_consensus.py` | Combines several grading passes into one score per student and flags the ones that disagree for review. | doesn't | no |
 | `grader_correct.py` | Corrects a grade already given, with the reason recorded, when the instructor asks for it. | directly in Canvas | yes |
@@ -380,6 +395,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `grader_push.py` | Updates grades and comments in Canvas from reviewed feedback, after the instructor confirms the review. | directly in Canvas | yes |
 | `grader_push_comments.py` | Sends reviewed comments to students' submissions in Canvas. | directly in Canvas | yes |
 | `grader_quiz_clear_pending.py` | Stops a quiz showing as waiting when the only thing holding it is a question worth zero points, or a named student's blank answers. | directly in Canvas | yes |
+| `grader_quiz_scores.py` | Scores single questions on a Classic Quiz, from the instructor's own scores. | directly in Canvas | yes |
 | `grader_reconcile.py` | Checks the grades students say they earned against the real gradebook, without names. | doesn't | no |
 | `grader_rubric.py` | Reads an assignment's rubric in its grading folder and lists how each criterion can be checked. | doesn't | no |
 | `grader_rubric_fetch.py` | Saves an assignment's Canvas rubric into its grading folder. | doesn't | no |

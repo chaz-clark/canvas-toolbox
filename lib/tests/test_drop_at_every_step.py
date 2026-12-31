@@ -85,7 +85,8 @@ class FakeCanvas:
         if int(params.get("page", 1)) > 1:
             return _R([])  # everything fits on one page
         if m := re.fullmatch(r"/courses/1/assignments/77/submissions/(\d+)", path):
-            return _R({**self.subs[int(m[1])], "submission_history": [{"attempt": 1, "id": 1}]})
+            s = self.subs[int(m[1])]
+            return _R({**s, "submission_history": [{"attempt": 1, "id": 1, "submission_data": s.get("answers")}]})
         table = {
             "/courses/1": {"id": 1, "name": "Fake course", "total_students": 5, "blueprint": False},
             "/courses/2": {"id": 2, "name": "Fake Master", "total_students": 0, "blueprint": False},
@@ -144,6 +145,14 @@ class FakeCanvas:
         if m := re.fullmatch(r"/courses/1/quizzes/7/submissions/(\d+)", path):
             q = next(x for x in self.quiz_subs if x["id"] == int(m[1]))
             q["workflow_state"] = "complete"
+            s = self.subs[q["user_id"]]
+            if s.get("answers"):
+                for qid, given in kw["json"]["quiz_submissions"][0]["questions"].items():
+                    next(a for a in s["answers"] if a["question_id"] == int(qid)).update(
+                        points=given["score"], correct="defined")
+                total = sum(a["points"] for a in s["answers"])
+                q.update(score=total, kept_score=total)
+                s.update(grade=f"{total:g}", score=total, entered_score=total, workflow_state="graded")
             return _R({"quiz_submissions": [q]})
         if path.startswith("/courses/2"):
             return self.change_course2(method, path, kw)
@@ -293,6 +302,25 @@ def _quiz(canvas, tmp, mp):
     return m, ["--quiz-id", "7", "--apply", "--allow-enrolled"]
 
 
+def _quiz_scores(canvas, tmp, mp):
+    import grader_quiz_scores as m
+    canvas.questions[:] = [{"id": 5, "position": 1, "question_name": "Question 1", "points_possible": 1},
+                           {"id": 6, "position": 2, "question_name": "Question 2", "points_possible": 2}]
+    canvas.quiz_subs[:] = [{"id": u + 100, "user_id": u, "attempt": 1, "workflow_state": "pending_review",
+                            "score": 1.0, "kept_score": 1.0} for u in USERS]
+    for s in canvas.subs.values():
+        s.update(grade="1", score=1.0, entered_score=1.0, workflow_state="pending_review", answers=[
+            {"question_id": 5, "points": 1.0, "correct": True}, {"question_id": 6, "points": 0.0, "correct": "undefined"}])
+    f = tmp / "scores.csv"
+    f.write_text("user_id,Q1,Q2\n" + "".join(f"{u},0.5,1.25\n" for u in USERS))
+    return m, ["--quiz-id", "7", "--csv", str(f), "--update", "--yes", "--allow-enrolled"]
+
+
+def _completion(canvas, tmp, mp):
+    import grader_completion as m
+    return m, ["--assignment-id", "77", "--update", "--yes", "--allow-enrolled"]
+
+
 def _new_quiz(canvas, tmp, mp):
     import grader_quiz_clear_pending as m
     canvas.assignment.update(submission_types=["external_tool"], external_tool_tag_attributes={
@@ -330,6 +358,7 @@ def _mirror(canvas, tmp, mp):
 
 RUNS = {"grader_push.py": _push, "grader_push_comments.py": _push_comments, "grader_letter_comments.py": _letters,
         "grader_standing.py": _standing, "grader_correct.py": _correct, "grader_audit_workflow.py": _audit,
+        "grader_quiz_scores.py": _quiz_scores, "grader_completion.py": _completion,
         "grader_quiz_clear_pending.py": _quiz, "course_mirror.py": _mirror,
         # The same tools, sending in their other ways (not here: rubric marks, group grades, blank answers)
         "grader_push.py --post": _push_and_post, "grader_push.py --auto-fix-workflow": _push_and_fix,
