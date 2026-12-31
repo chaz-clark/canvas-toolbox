@@ -2119,6 +2119,7 @@ def after_update_posting(args, base: str, cid: str, headers: dict, updated: int,
 _HOLD: dict = {}
 
 
+@_cr.stops_plainly
 def main() -> int:
     _HOLD.clear()
     with _out.running("grader_push.py", _REASONS):

@@ -144,17 +144,16 @@ def read_score(base: str, cid: str, headers: dict, aid, uid):
     return (r.json() or {}).get("score") if r.status_code < 400 else None
 
 
-def repost_grade(base: str, cid: str, headers: dict, aid, uid, grade: str) -> bool:
-    """Idempotently re-post the EXISTING grade to force the state transition."""
+def repost_grade(base: str, cid: str, headers: dict, aid, uid, grade: str):
+    """Idempotently re-post the EXISTING grade to force the state transition. Returns
+    Canvas's answer, or what stands for one."""
     # The same grade with no comment: sending it twice changes nothing, so it's retried.
-    try:
-        resp = _req("PUT", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
-                    headers=headers, data={"submission[posted_grade]": grade}, timeout=_TIMEOUT)
-    except requests.RequestException:
-        return False
-    return resp.status_code < 400
+    return _cr.answer("PUT", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
+                      headers=headers, data={"submission[posted_grade]": grade}, timeout=_TIMEOUT,
+                      client=requests)
 
 
+@_cr.stops_plainly
 def main() -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(
@@ -212,7 +211,7 @@ def main() -> int:
     # attempt, gives back exactly the grade shown now (as grader_quiz_clear_pending).
     policy = fetch_late_policy(base, cid, headers) if any(s.get("late") for _, s in stuck) else {}
     metas: dict = {}
-    ready, held = [], 0
+    ready, held, unread = [], 0, 0
     for aid, s in stuck:
         if aid not in metas:
             try:
@@ -224,6 +223,7 @@ def main() -> int:
                  regraded_score(s, policy, meta.get("points_possible"), meta.get("grading_type")))
         if after is None or not _same_grade(after, s.get("score")):
             held += 1
+            unread += value is not None and after is None
             why = ("there's no score as entered to send" if value is None else
                    "the assignment or the late policy couldn't be read" if after is None else
                    f"the late policy now would make the grade {after:g}, not {s.get('score')} "
@@ -234,7 +234,7 @@ def main() -> int:
             ready.append((aid, s, value))
     if not ready:
         print("\nNothing to fix without changing a grade. Nothing was changed.")
-        return 0
+        return 2 if unread else 0
 
     if not args.yes:
         print(f"\nThis sends {len(ready)} grade(s) again, unchanged, to the LIVE course {cid}.")
@@ -245,23 +245,29 @@ def main() -> int:
     fixed = failed = 0
     for aid, s, value in ready:
         uid = s["user_id"]
-        if not repost_grade(base, cid, headers, aid, uid, value):
+        resp = repost_grade(base, cid, headers, aid, uid, value)
+        if resp.status_code >= 400:
             failed += 1
-            print(f"    Not done: couldn't send the existing grade again for assignment {aid}, "
-                  f"user_id {uid} (Canvas refused it or didn't answer).", file=sys.stderr)
+            print(f"    {_cr.outcome(resp)}: sending the existing grade again for assignment {aid}, "
+                  f"user_id {uid} ({_cr.said(resp)}).", file=sys.stderr)
             continue
         now = read_score(base, cid, headers, aid, uid)
-        if now is None or not _same_grade(now, s.get("score")):
+        if now is None:
+            failed += 1
+            print(f"    Unsure: assignment {aid}, user_id {uid}: the same grade was sent, but it "
+                  "couldn't be read back. Check SpeedGrader.", file=sys.stderr)
+            continue
+        if not _same_grade(now, s.get("score")):
             failed += 1
             print(f"    Not done: assignment {aid}, user_id {uid}: the grade changed from "
-                  f"{s.get('score')} to {now}, or couldn't be read back. Check SpeedGrader.",
+                  f"{s.get('score')} to {now}. Check SpeedGrader.",
                   file=sys.stderr)
             continue
         fixed += 1
     print(f"\n✓ Sent {fixed} grade(s) again, unchanged, to force the transition"
           + (f"; {failed} not done" if failed else "")
           + (f"; {held} left alone." if held else "."))
-    return 0 if not failed else 2
+    return 2 if failed or unread else 0
 
 
 if __name__ == "__main__":

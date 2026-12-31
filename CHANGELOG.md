@@ -14,6 +14,11 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Changed
+- **A lost connection at any point is told as it is (3.2.27).** New `test_drop_at_every_step.py` runs each tool that sends grades or comments, and the course copy tool, once for every request it makes, with the connection dropping there. It found, now fixed:
+  - Seven grade and comment tools crashed when Canvas didn't answer a read, before anything was sent. They now stop in plain words, and `grader_quiz_clear_pending`, `grader_standing`, `grader_correct`, `grader_push_comments` and `grader_letter_comments` try a lost read again first (`_canvas_retry.stops_plainly`).
+  - `course_mirror` exited 0 when some items failed; it now exits 1. A page it couldn't add to its module counts as failed.
+  - `grader_audit_workflow --fix` said "Not done" for a grade that may have gone in; it says "Unsure". It exits 2, not 0, when it left a grade alone because Canvas couldn't be read.
+  - New `scripts/check_all.py` runs the tests, linters and package checks at the same time.
 - **A dropped connection never leaves you guessing (3.2.26).** From the retro of sprints 1 and 2.
   - Tools that send grades, comments or course content stopped with an error when Canvas's reply was lost partway. Now each student or item is reported, and after three changes in a row with no answer the rest are listed as not tried. New helper: `_canvas_retry.answer`.
   - `grader_letter_comments` reads each submission first and doesn't send a comment that's already there, so running it again after a cut-off run is safe. It and `grader_push_comments` settle a lost reply by reading the comment back.

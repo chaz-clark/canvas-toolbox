@@ -122,6 +122,7 @@ from grader_push import (
 from grader_standing import _pick_column, fetch_roster_index, standing_push_decision
 from _rubric_marks import canvas_marks, correction_marks, marks_landed, marks_shown, pts
 from _rubric_match import _criterion_key
+import _canvas_retry as _cr  # a read is tried again; a dropped one stops the run plainly (#445)
 
 # --json: what a program is told, beyond the reasons every tool shares.
 _REASONS = {
@@ -363,6 +364,7 @@ def ledger_key(uid) -> str:
     return f"user-{uid}"
 
 
+@_cr.stops_plainly
 def main() -> int:
     with _out.running("grader_correct.py", _REASONS):
         return _main()
@@ -463,8 +465,8 @@ def _main() -> int:
     disclosure_kind = resolve_disclosure_kind(args.disclosure)
     _out.about(course_id=str(cid), assignment_id=str(aid))
 
-    rm = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{aid}",
-                      headers=headers, timeout=_TIMEOUT)
+    rm = _cr.request("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}",
+                      headers=headers, timeout=_TIMEOUT, client=requests)
     rm.raise_for_status()
     meta = rm.json() or {}
     gtype, pposs = meta.get("grading_type"), meta.get("points_possible")
@@ -723,11 +725,13 @@ def _main() -> int:
             try:
                 resp = requests.put(url, headers=headers, data=data, timeout=_TIMEOUT)
             except requests.RequestException as exc:
+                _cr.count(None, exc)
                 print(f"  Unsure user {uid}: Canvas didn't answer ({type(exc).__name__}). Look at "
                       "it in SpeedGrader before running this again.", file=sys.stderr)
                 unsure_about(p)
                 failed += 1
                 break
+            _cr.count(resp.status_code)
             if resp.status_code >= 500:
                 unsure_about(p)
             elif resp.status_code >= 400:

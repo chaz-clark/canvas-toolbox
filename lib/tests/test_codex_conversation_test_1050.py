@@ -37,6 +37,7 @@ def server():
     class Handler(http.server.BaseHTTPRequestHandler):
         def _answer(self):
             seen.append(self.command)
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))  # unread, the reply can be cut off
             self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
         do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = _answer
 

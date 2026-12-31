@@ -115,10 +115,13 @@ uv run pre-commit run --all-files
 Before opening the PR:
 
 ```bash
-uv run pytest lib/tests/ -k "not sprint"
+uv run python scripts/check_all.py
 ```
 
-The `-k "not sprint"` deselects the Canvas-API regression suite that needs
+It runs the tests, linters and package checks of GitHub's `smoke-and-unit` at the same time
+and prints only what failed. To run one test file: `uv run pytest lib/tests/test_<name>.py -q`.
+
+The `test_sprint*` files are left out: that Canvas-API regression suite needs
 `CANVAS_SANDBOX_ID` + a real token. The pure-logic unit tests run in any
 environment and must pass.
 
@@ -305,7 +308,9 @@ Setup and commands: [`README.md`](../README.md). Agent layers:
 A tool sends a change with `_canvas_retry.answer` (a lost connection comes back as a refusal to
 report) or `.request` (it raises, and the tool catches it), never with `requests` itself.
 `test_dropped_connections.py` fails otherwise: add your tool there, with the connection dropping
-partway.
+partway. A tool that sends grades or comments also goes in `test_drop_at_every_step.py`, which
+drops the connection at each request it makes. Put `@_canvas_retry.stops_plainly` on its `main()`,
+so a read that's never answered ends in plain words.
 
 ## Testing in Codex
 

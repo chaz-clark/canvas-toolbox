@@ -95,7 +95,7 @@ def test_stuck_grade_check_read_retries(monkeypatch):
 
 def test_sending_the_same_grade_again_retries(monkeypatch):
     calls = _answers(monkeypatch, "put", [DROP, _R(200)])
-    assert gaw.repost_grade("https://c", "1", {}, 7, 5, "3") is True and len(calls) == 2
+    assert gaw.repost_grade("https://c", "1", {}, 7, 5, "3").status_code == 200 and len(calls) == 2
 
 
 # --- a refusal is sent once, for every helper (#616 review) --------------------
@@ -126,7 +126,7 @@ def test_a_refused_stuck_grade_read_is_sent_once(monkeypatch):
 
 def test_a_refused_same_grade_send_is_sent_once(monkeypatch):
     calls = _answers(monkeypatch, "put", [_R(403)])
-    assert gaw.repost_grade("https://c", "1", {}, 7, 5, "3") is False and len(calls) == 1
+    assert gaw.repost_grade("https://c", "1", {}, 7, 5, "3").status_code == 403 and len(calls) == 1
 
 
 def test_a_gateway_timeout_on_posting_is_retried(monkeypatch):

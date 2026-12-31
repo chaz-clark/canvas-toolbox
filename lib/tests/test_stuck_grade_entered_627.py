@@ -13,6 +13,7 @@ what it receives, so the deduction was taken twice. Now:
 """
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -52,7 +53,7 @@ def canvas(monkeypatch):
                         lambda *a: {"points_possible": 10, "grading_type": "points"})
     monkeypatch.setattr(gaw, "fetch_late_policy", lambda *a: state["policy"])
     monkeypatch.setattr(gaw, "repost_grade",
-                        lambda b, c, h, aid, uid, g: state["sent"].append((uid, g)) or True)
+                        lambda b, c, h, aid, uid, g: state["sent"].append((uid, g)) or SimpleNamespace(status_code=200))
     monkeypatch.setattr(gaw, "read_score",
                         lambda b, c, h, aid, uid: state["after"].get(uid, {5: 4.0, 6: 9.0}[uid]))
 
@@ -78,7 +79,7 @@ def test_a_changed_late_policy_leaves_the_late_student_alone(canvas, capsys):
 
 def test_an_unreadable_late_policy_leaves_late_students_alone(canvas, capsys):
     canvas["policy"] = None
-    canvas["run"]()
+    assert canvas["run"]() == 2  # someone was left out because Canvas couldn't be read
     assert canvas["sent"] == [(6, "9")]
 
 
