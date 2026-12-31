@@ -64,10 +64,8 @@ LATER = "ABC 101 has 2 students in it. They'll see this once it's published."
 
 @pytest.mark.parametrize("mode", ["preview", "write"])
 def test_unpublished_work_isnt_seen_right_away(course, capsys, mode):
-    """#1176: what a tool always makes unpublished, and what only the AI can tell."""
+    """#1176: only the AI, which sees the preview, can tell, so it's given both."""
     course(guard.ENROLLED, "2 enrolled students")
-    _, err = _run(capsys, mode, unpublished=True)
-    assert _question(err) == f"{LATER} <the change> anyway?" and "right away" not in err
     _, err = _run(capsys, mode)
     both = [x.strip() for x in err.splitlines() if x.strip().endswith("anyway?")]
     assert both == [f"{STUDENTS} <the change> anyway?", f"{LATER} <the change> anyway?"]
@@ -173,13 +171,3 @@ def test_every_write_tool_says_it_in_its_preview():
             if path.name in OWN_PREVIEW_CALL:
                 assert any('mode="preview"' in c for c in calls), path.name
     assert silent == OWN_PREVIEW_CALL | NO_PREVIEW
-
-
-def test_only_tools_that_make_unpublished_work_say_so():
-    """Creating is unpublished; placing or publishing an item that exists may not be (#1176)."""
-    says = {path.name: [c for c in CALL.findall(path.read_text(encoding="utf-8")) if "unpublished=" in c]
-            for path in TOOLS.glob("*.py")}
-    says = {name: calls for name, calls in says.items() if calls}
-    assert set(says) == {"canvas_shell_create.py", "peer_review_setup.py"}
-    (create,) = says["canvas_shell_create.py"]
-    assert "unpublished=kind not in _KINDS_WITHOUT_PUBLISH_STATE" in create

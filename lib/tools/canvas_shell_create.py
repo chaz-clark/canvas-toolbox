@@ -1377,8 +1377,7 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
     with _out.refusing("course_refused"):
         guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
                       mode="write" if apply else "preview",
-                      allow_override=allow_enrolled, label="shell-create target",
-                      unpublished=kind not in _KINDS_WITHOUT_PUBLISH_STATE)
+                      allow_override=allow_enrolled, label="shell-create target")
 
     matches = find_all_by_title(course_id, kind, draft["title"])
     if kind == "quiz" and _result.looking():
