@@ -12,6 +12,14 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.27
+
+- **If Canvas doesn't answer before grades or comments are sent, you're told plainly.** You hear that nothing was changed and to try again in a minute, instead of seeing an error.
+- **Comments to students who didn't submit aren't sent twice.** If Canvas stops answering and you run it again, a comment that's already there is left alone.
+- **"Your grade" values are always checked against the assignment's points.** If Canvas can't give the points, nothing is sent.
+- **Copying your course folder to another course reports a page it couldn't add to its module.** Before, it counted as done.
+- Plus 1 behind-the-scenes change.
+
 ## 3.2.26
 
 - **If Canvas stops answering partway, you hear who was done and who wasn't.** This covers comments, the "your grade" column, waiting quiz grades and module settings. Running it again doesn't send a comment twice.

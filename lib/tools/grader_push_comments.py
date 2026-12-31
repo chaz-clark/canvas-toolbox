@@ -80,6 +80,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+import _canvas_retry as _cr  # a dropped read is tried again, then stops the run plainly (#445)
 
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
@@ -194,11 +195,10 @@ def fetch_thread(base: str, cid: str, headers: dict, aid: int) -> dict[int, dict
     rows: list[dict] = []
     page = 1
     while True:
-        r = requests.get(
-            f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions",
+        r = _cr.request("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions",
             headers=headers,
             params={"per_page": 100, "page": page, "include[]": "submission_comments"},  # type: ignore[arg-type]  # mixed int/str values
-            timeout=_TIMEOUT,
+            timeout=_TIMEOUT, client=requests,
         )
         r.raise_for_status()
         batch = r.json()
@@ -209,6 +209,7 @@ def fetch_thread(base: str, cid: str, headers: dict, aid: int) -> dict[int, dict
     return {int(s["user_id"]): s for s in rows if s.get("user_id") is not None}
 
 
+@_cr.stops_plainly
 def main() -> int:
     force_utf8_console()  # Fix issue #123 — Windows cp1252 console crash
 

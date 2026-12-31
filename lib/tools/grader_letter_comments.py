@@ -121,6 +121,7 @@ def note_automatic_posting(base, cid, headers, aid) -> None:
         print(AUTOMATIC_POSTING_NOTE)
 
 
+@_cr.stops_plainly
 def main() -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(

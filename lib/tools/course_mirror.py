@@ -449,10 +449,11 @@ def cmd_push():
                                    timeout=20, client=requests)
                 if r2.status_code < 400:
                     print(f"    {action.upper()} → {page_url} (linked to module)")
+                    pushed += 1
+                    pushed_files.append(local_fp)
                 else:
-                    print(f"    {action} page but failed to add to module: {r2.text[:100]}")
-                pushed += 1
-                pushed_files.append(local_fp)
+                    print(f"    {action} page but failed to add to module: {_cr.said(r2, 100)}")
+                    failed += 1
             else:
                 skipped += 1
             continue
@@ -658,6 +659,8 @@ def cmd_push():
     print(f"\nMirror complete.")
     print(f"  {pushed} updated, {skipped} skipped, {failed} failed")
     print(f"  NOTE: late_policy and NewQuiz content must be set manually in Canvas.")
+    if failed:
+        sys.exit(1)
 
 
 # ---------------------------------------------------------------------------

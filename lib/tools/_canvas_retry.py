@@ -46,6 +46,7 @@ from __future__ import annotations
 import sys
 import time
 
+import functools
 import re
 
 import requests
@@ -105,6 +106,22 @@ def json_of(resp):
         return resp.json()
     except requests.exceptions.JSONDecodeError as e:
         raise requests.exceptions.InvalidJSONError(str(e), response=resp) from e
+
+
+def stops_plainly(main):
+    """For a tool's main(): a read Canvas never answered ends the run in plain words and
+    exit 1, not a crash. Each change is reported where it's sent."""
+    @functools.wraps(main)
+    def run(*args, **kwargs):
+        try:
+            return main(*args, **kwargs)
+        except _DROPPED as exc:
+            sent = WRITES["landed"] or WRITES["unsure"]
+            print(f"\nStopped: Canvas couldn't be read ({why_unread(exc)}). "
+                  + ("What was sent is listed above. " if sent else "Nothing was changed. ")
+                  + next_step(exc), file=sys.stderr)
+            return 1
+    return run
 
 
 # How this process's requests that can change Canvas ended, for `_change_result` (#1053):

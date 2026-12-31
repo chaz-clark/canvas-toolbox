@@ -248,8 +248,8 @@ def pending_submissions(submissions: list[dict]) -> list[dict]:
 
 
 def _get(base, cid, headers, path, key=None):
-    r = requests.get(f"{base}/api/v1/courses/{cid}{path}", headers=headers,
-                     params={"per_page": 100}, timeout=_TIMEOUT)
+    r = _cr.request("GET", f"{base}/api/v1/courses/{cid}{path}", headers=headers,
+                     params={"per_page": 100}, timeout=_TIMEOUT, client=requests)
     r.raise_for_status()
     data = r.json()
     return (data or {}).get(key, []) if key else (data or [])
@@ -260,7 +260,7 @@ def _get_all_quiz_submissions(base, cid, qid, headers):
     url, params, out = (f"{base}/api/v1/courses/{cid}/quizzes/{qid}/submissions",
                         {"per_page": 100}, [])
     while url:
-        r = requests.get(url, headers=headers, params=params, timeout=_TIMEOUT)
+        r = _cr.request("GET", url, headers=headers, params=params, timeout=_TIMEOUT, client=requests)
         r.raise_for_status()
         out.extend((r.json() or {}).get("quiz_submissions") or [])
         m = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link", ""))
@@ -272,7 +272,7 @@ def _get_all(url, headers, params=None):
     """Every page of a list, following Canvas's Link header."""
     out, params = [], dict(params or {}, per_page=100)
     while url:
-        r = requests.get(url, headers=headers, params=params, timeout=_TIMEOUT)
+        r = _cr.request("GET", url, headers=headers, params=params, timeout=_TIMEOUT, client=requests)
         r.raise_for_status()
         out.extend(r.json() or [])
         m = re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("Link", ""))
@@ -284,9 +284,9 @@ def resolve_quiz_id(base, cid, headers, assignment_id, quiz_id):
     """(kind, id): ("classic", quiz id), ("new", assignment dict) or (None, None)."""
     if quiz_id:
         return "classic", int(quiz_id)
-    a = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{assignment_id}",
+    a = _cr.request("GET", f"{base}/api/v1/courses/{cid}/assignments/{assignment_id}",
                      headers=headers, params={"override_assignment_dates": "false"},
-                     timeout=_TIMEOUT)
+                     timeout=_TIMEOUT, client=requests)
     a.raise_for_status()
     assignment = a.json() or {}
     if assignment.get("quiz_id"):
@@ -302,8 +302,8 @@ def resolve_quiz_id(base, cid, headers, assignment_id, quiz_id):
 def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int:
     """New Quiz path (#427): send each waiting submission's own score again."""
     aid = assignment["id"]
-    items = requests.get(f"{base}/api/quiz/v1/courses/{cid}/quizzes/{aid}/items",
-                         headers=headers, timeout=_TIMEOUT)
+    items = _cr.request("GET", f"{base}/api/quiz/v1/courses/{cid}/quizzes/{aid}/items",
+                         headers=headers, timeout=_TIMEOUT, client=requests)
     items.raise_for_status()
     why = new_quiz_blocker(items.json() or [])
     if not why and assignment.get("grading_type") not in _NQ_GRADING_TYPES:
@@ -318,8 +318,8 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
     policy = None
     if any(sub.get("late") for sub in pending):
         try:
-            lp = requests.get(f"{base}/api/v1/courses/{cid}/late_policy", headers=headers,
-                              timeout=_TIMEOUT)
+            lp = _cr.request("GET", f"{base}/api/v1/courses/{cid}/late_policy", headers=headers,
+                              timeout=_TIMEOUT, client=requests)
             # 404: the course never had a late policy, so Canvas takes nothing off.
             policy = ((lp.json() or {}).get("late_policy") if lp.status_code == 200
                       else {} if lp.status_code == 404 else None)
@@ -330,12 +330,13 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
     if not pending:
         print("Nothing waiting — To-Do is clear.")
         return 0
-    ready, held = [], []
+    ready, held, unread = [], [], False
     for s in pending:
         after = regraded_score(s, policy, assignment.get("points_possible"),
                                assignment.get("grading_type"))
         if after is None or not _same_grade(after, s.get("score")):
             held.append(s)
+            unread = unread or (after is None and s.get("entered_score") is not None)
             why = ("there's no score to send again" if s.get("entered_score") is None else
                    "the course's late policy couldn't be read" if after is None else
                    f"the course's late policy would now make the grade {after:g}, not "
@@ -349,7 +350,7 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
                   f"{s.get('score')})")
     if not ready:
         print("\nNothing to clear. Nothing was changed.")
-        return 0
+        return 1 if unread and apply else 0
     if not apply:
         print("\nDry run — nothing written. Add --apply to clear the flag.")
         return 0
@@ -380,14 +381,14 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
             print(f"  cleared Canvas user ID {uid} (grade unchanged at {after.get('score')})")
             cleared += 1
     print(f"\nCleared {cleared}, failed {failed}, not changed {len(held)}. Re-check your Canvas To-Do.")
-    return 1 if failed else 0
+    return 1 if failed or unread else 0
 
 
 def clear_blank_answers(base, cid, headers, qid, user_ids, apply, allow_enrolled) -> int:
     """Classic Quiz path for blank attempts (#930): score 0 each waiting answer of the
     named students, only when every waiting answer in the attempt is blank."""
-    quiz = requests.get(f"{base}/api/v1/courses/{cid}/quizzes/{qid}", headers=headers,
-                        timeout=_TIMEOUT)
+    quiz = _cr.request("GET", f"{base}/api/v1/courses/{cid}/quizzes/{qid}", headers=headers,
+                        timeout=_TIMEOUT, client=requests)
     quiz.raise_for_status()
     aid = (quiz.json() or {}).get("assignment_id")
     if not aid:
@@ -405,9 +406,9 @@ def clear_blank_answers(base, cid, headers, qid, user_ids, apply, allow_enrolled
         if not qs or (qs.get("workflow_state") or "") != "pending_review":
             print(f"  [skip ] Canvas user ID {uid}: no attempt waiting for grading on this quiz.")
             continue
-        resp = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
+        resp = _cr.request("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
                             headers=headers, params={"include[]": "submission_history"},
-                            timeout=_TIMEOUT)
+                            timeout=_TIMEOUT, client=requests)
         resp.raise_for_status()
         sub = resp.json() or {}
         history = sub.get("submission_history") or []
@@ -486,6 +487,7 @@ def clear_blank_answers(base, cid, headers, qid, user_ids, apply, allow_enrolled
     return 1 if failed else 0
 
 
+@_cr.stops_plainly
 def main() -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(
@@ -558,8 +560,8 @@ def main() -> int:
     guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled,
                   grading=True)
 
-    quiz = requests.get(f"{base}/api/v1/courses/{cid}/quizzes/{qid}", headers=headers,
-                        timeout=_TIMEOUT)
+    quiz = _cr.request("GET", f"{base}/api/v1/courses/{cid}/quizzes/{qid}", headers=headers,
+                        timeout=_TIMEOUT, client=requests)
     quiz.raise_for_status()
     aid = (quiz.json() or {}).get("assignment_id")
     cleared, failed, held = 0, 0, 0

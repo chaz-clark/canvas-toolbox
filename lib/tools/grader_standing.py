@@ -148,7 +148,7 @@ def fetch_roster_index(base, cid, headers):
     url = (f"{base}/api/v1/courses/{cid}/users?enrollment_type[]=student"
            "&per_page=100&include[]=enrollments&include[]=email")
     while url:
-        r = requests.get(url, headers=headers, timeout=_TIMEOUT)
+        r = _cr.request("GET", url, headers=headers, timeout=_TIMEOUT, client=requests)
         r.raise_for_status()
         for u in r.json() or []:
             uid = u.get("id")
@@ -246,6 +246,7 @@ def plan_writes(rows, index, active, current_by_uid, points_possible, swing_thre
     return plan, problems
 
 
+@_cr.stops_plainly
 def main() -> int:
     force_utf8_console()
     ap = argparse.ArgumentParser(
@@ -284,14 +285,14 @@ def main() -> int:
     aid = args.assignment_id
 
     # Assignment meta — name, points_possible (bounds), posting policy.
-    meta = {}
-    try:
-        rm = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{aid}",
-                          headers=headers, timeout=_TIMEOUT)
-        if rm.status_code < 400:
-            meta = rm.json() or {}
-    except requests.RequestException:
-        pass
+    # Never sent without the points: a grade over them couldn't be caught (#445 review).
+    rm = _cr.request("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}",
+                     headers=headers, timeout=_TIMEOUT, client=requests)
+    if rm.status_code >= 400:
+        print(f"⛔ Canvas couldn't give assignment {aid} (HTTP {rm.status_code}). Nothing was "
+              "changed. Check the assignment's number.", file=sys.stderr)
+        return 1
+    meta = rm.json() or {}
     points_possible = meta.get("points_possible")
     print(f"Standing update -> assignment {aid} "
           f"({meta.get('name', '?')}; points_possible={points_possible}) on course {cid}")

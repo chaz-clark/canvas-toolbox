@@ -231,7 +231,10 @@ def _push(monkeypatch, fake, upsert=None, in_module=False):
 
     monkeypatch.setattr(cm, "upsert_page", fake_upsert)
     monkeypatch.setattr(cm, "page_in_module", lambda *a, **k: in_module)
-    cm.cmd_push()
+    try:
+        cm.cmd_push()
+    except SystemExit as stop:  # something failed: the run says so and exits 1
+        calls.append(stop.code)
     return calls
 
 
@@ -329,7 +332,7 @@ def test_push_failed_put_is_counted_failed(course, monkeypatch, capsys):
     _write_index({fp: {"title": "HW", "type": "Assignment"}})
     _write_mirror({fp: {"target_canvas_id": 42}})
 
-    _push(monkeypatch, FakeRequests(gets={"/assignments/42": {"id": 42, "only_visible_to_overrides": False}}, put_status=500))
+    assert _push(monkeypatch, FakeRequests(gets={"/assignments/42": {"id": 42, "only_visible_to_overrides": False}}, put_status=500)) == [1]
 
     assert "0 updated, 0 skipped, 1 failed" in capsys.readouterr().out
 
