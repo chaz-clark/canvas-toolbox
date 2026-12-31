@@ -167,3 +167,17 @@ def test_the_instructor_is_asked_before_a_change(tool):
     run = f"uv run python lib/tools/{tool} --assignment-id 1"
     assert gg.ask_reason("Bash", {"command": run}) is None
     assert gg.ask_reason("Bash", {"command": run + " --update --yes"})
+
+
+def test_the_preview_names_only_its_own_command(canvas, monkeypatch, capsys):
+    """grader_correct's preview ends with its own command, whose --allow-change isn't an option here (#1165)."""
+    code = (Path(g.__file__).with_name("grader_correct.py")).read_text(encoding="utf-8")
+    assert 'print(f"\\nDry run — nothing written. ' in code  # the line this tool leaves out
+
+    def correct(argv):
+        print("  1: 2 -> 5\n\nDry run — nothing written. Run it with --update --yes --allow-change.")
+        return 0
+    monkeypatch.setattr(g, "_correct", correct)
+    assert _run(monkeypatch, "--assignment-id", "1", "--replace-grades") == 0
+    said = capsys.readouterr().out
+    assert "1: 2 -> 5" in said and "--allow-change" not in said and "run it with --update --yes." in said

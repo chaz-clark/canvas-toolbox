@@ -1600,7 +1600,7 @@ def push_roster_comments(args, base, cid, headers, challenge, disclosure_kind, h
         print("If the instructor wrote these words, run it with --disclosure instructor: no tag is added.")
     if not args.update:
         _out.preview_ready()
-        print("\nDry run — nothing written. Add --update to post.")
+        print("\nDry run — nothing written. Once the instructor approves this, run it with --update --yes.")
         return 0
     if not args.yes and not require_typed_confirmation(
             f"\nType 'update canvas' to send {len(todo)} comment(s) to LIVE course {cid}: ", "update canvas"):
@@ -2588,7 +2588,7 @@ def _main() -> int:
         _out.change("test-user", "grade" if args.grade_only else "grade and comment", expected=_json_grade(grade))
         if not args.update:
             _out.preview_ready()
-            print("\nDry run — nothing written. Add --update to actually send.")
+            print("\nDry run — nothing written. Once the instructor approves this, run it with --update --yes.")
             return 0
         if not args.yes:
             if not require_typed_confirmation(

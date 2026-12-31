@@ -99,6 +99,7 @@ def test_with_automatic_mode_on_the_covered_tools_stop_asking_and_the_rest_keep_
     for kept in ("grader_push.py", "grader_push_comments.py", "github_actions_setup.py"):
         assert _asks(course, kept) and not _allows(course, kept)
     # Its switch: turning it on asks, turning it off doesn't (#1165)
+    assert _asks(course, "automatic_mode.py") and _allows(course, "automatic_mode.py")
     assert all('"--on"' in ln for ln in _rules(course, "prompt") if "automatic_mode.py" in ln)
     assert not any('"--on"' in ln for ln in _rules(course, "allow") if "automatic_mode.py" in ln)
     assert "automatic mode is on" in text.lower()

@@ -17,7 +17,8 @@ import grade_guardian as gg  # noqa: E402
 RUN = "uv run python canvas-toolbox/lib/tools/"
 # Tools that stop without --yes when nobody is at a terminal
 NEEDS_YES = [p for p in sorted(TOOLS.glob("grader_*.py"))
-             if "standing_push_decision(args.yes" in p.read_text(encoding="utf-8")] + [TOOLS / "grader_completion.py"]
+             if "standing_push_decision(args.yes" in p.read_text(encoding="utf-8")] + [
+    TOOLS / "grader_completion.py", TOOLS / "grader_push.py"]
 
 
 @pytest.mark.parametrize("tool", NEEDS_YES, ids=lambda p: p.name)
@@ -63,3 +64,13 @@ def test_a_refused_settings_command_says_how_to_write_it(cmd):
     assert said and "toolkit_settings.py --set automatic-mode off" in said and "on its own line" in said
     named = re.search(r"`(uv run [^`]+)`", said).group(1).replace("<toolkit folder>", "canvas-toolbox")
     assert gg.evaluate("Bash", {"command": named}) is None  # what it names is let through
+
+
+def test_the_grading_skill_never_shows_the_command_that_asks_twice():
+    """An agent copies these: --update without --yes stops after the click."""
+    skill = TOOLS.parent.parent / "skills" / "grading"
+    tools = "|".join(p.stem for p in NEEDS_YES)
+    for path in [skill / "SKILL.md", *sorted((skill / "references").glob("*.md"))]:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if re.search(rf"(?:{tools})\.py[^|]*--(?:csv|assignment-id|roster-csv)", line) and "--update" in line:
+                assert "--update --yes" in line, f"{path.name}: {line}"

@@ -350,8 +350,8 @@ Does the assignment take a student submission (a file, text, a quiz)?
 | Include files students attached to their comments | `grader_fetch.py … --comment-attachments` |
 | Before final grades: find turned-in work with no grade, a zero, a grade older than the latest attempt, or a missing flag | `grader_end_of_term_check.py`; read its report, and tell the instructor what's new since the last run first |
 | Find student comments still waiting on you (end of term: work or a regrade request sent in a comment) | `grader_comment_scan.py` (add `--since <date>` for every student comment since then); read the text from its report (names removed), then grade with the usual tools. For a comment with a file, `grader_fetch.py … --comment-attachments` on that assignment brings it in |
-| Update the "your grade" column | `grader_standing.py --csv <f> --assignment-id <id> --update` |
-| Correct already-graded grades to exact values (up or down) | `grader_correct.py --csv <f> --assignment-id <id>` (preview) → `--update --allow-change` |
+| Update the "your grade" column | `grader_standing.py --csv <f> --assignment-id <id>` (preview) → `--update --yes` |
+| Correct already-graded grades to exact values (up or down) | `grader_correct.py --csv <f> --assignment-id <id>` (preview) → on their yes, `--update --yes --allow-change` |
 | Full points for everyone who submitted | `grader_completion.py --assignment-id <id>[,<id>]` (preview) → `--update --yes` |
 | Score single questions on a Classic Quiz | `grader_quiz_scores.py --assignment-id <id> --csv <f>` (preview) → `--update --yes` |
 | Stop an assignment grading from its out-of-date rubric (board card added) | `rubric_grading_off.py --assignment-id <id>` (preview) → `--apply` |

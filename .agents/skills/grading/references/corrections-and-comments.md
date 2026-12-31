@@ -8,7 +8,7 @@ When the instructor finds wrong grades on work that is already graded and not
 resubmitted (`grader_push --regrade` refuses it), use **`grader_correct.py`**. Input is an
 explicit CSV — `user_id`, `new_grade`, optional `comment` (instructor-supplied text). No
 inference, no "all students". The preview prints a user_id-only old → new list (UP / DOWN /
-FIRST / same). `--update` needs the grade_guardian click; overwriting a different existing
+FIRST / same). After their yes, run it with `--update --yes` (one click); overwriting a different existing
 grade needs **`--allow-change`** (up or down). Comments are supersede-safe (re-runs never
 stack), every write is logged to `grading/.grade_corrections.md` (old + new value), and the
 grades are re-read from Canvas and verified. Test Student / inactive enrollments are refused
@@ -26,7 +26,7 @@ they want, then preview that one:
   other grade changed.
 
 If a correction fails after the switch, say that the assignment now grades individually and
-offer to switch it back: `--back-to-group-grade` (preview, then `--update`; no `--csv`). Grades
+offer to switch it back: `--back-to-group-grade` (preview, then `--update --yes`; no `--csv`). Grades
 already given stay as they are both ways (L75). Before grading that assignment again from the
 grading folder, bring its submissions in again.
 
