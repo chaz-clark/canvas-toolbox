@@ -12,6 +12,10 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.28
+
+- **When something goes wrong, you're offered a report, not an update.** The AI suggests updating only when it has read that a newer version fixes your problem.
+
 ## 3.2.27
 
 - **If Canvas doesn't answer before grades or comments are sent, you're told plainly.** You hear that nothing was changed and to try again in a minute, instead of seeing an error.

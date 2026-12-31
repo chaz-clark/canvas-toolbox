@@ -256,14 +256,19 @@ _AFTER_THE_WORK = (
     "AGENT: this can wait. Don't mention it yet: first finish everything the instructor "
     "asked for, their pending answers included. Then ask once, as a question of its own, "
 )
+# Beside a failure, this notice read as its cure. A report is what gets a problem fixed.
+_NOT_A_FIX = (
+    "AGENT: this isn't the fix for a problem you've met, unless you've read that a newer "
+    "version fixes it: follow AGENTS.md on when to offer a report. "
+)
 _UPDATE_NOTICE = (
-    "canvas-toolbox: an update is available. " + _AFTER_THE_WORK +
+    "canvas-toolbox: an update is available. " + _NOT_A_FIX + _AFTER_THE_WORK +
     "whether to update; if yes, run `uv run python lib/tools/cb_flatten.py "
     "--pull --apply` from the course root."
 )
 # #705: nested course folders (toolkit in a visible subfolder) got no notice at all.
 _UPDATE_NOTICE_NESTED = (
-    "canvas-toolbox: an update is available. " + _AFTER_THE_WORK +
+    "canvas-toolbox: an update is available. " + _NOT_A_FIX + _AFTER_THE_WORK +
     "whether to update; if yes, run `uv run {project}python {kit}/lib/tools/cb_update.py "
     "--pull --apply` from the course folder."
 )
@@ -288,7 +293,7 @@ def nested_update_notice(course_root: Path, kit: str) -> str:
 
 _RULES_NOTICE = (
     "canvas-toolbox: the rules in this course folder's AGENTS.md come from v{old}, but "
-    "the toolkit is v{new}. " + _AFTER_THE_WORK + "whether to bring them up "
+    "the toolkit is v{new}. " + _NOT_A_FIX + _AFTER_THE_WORK + "whether to bring them up "
     "to date; if yes, run `uv run {project}python {kit}/lib/tools/cb_update.py --apply` from "
     "the course folder."
 )
