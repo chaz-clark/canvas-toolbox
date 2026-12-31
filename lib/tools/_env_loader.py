@@ -162,6 +162,12 @@ def _warn_dotenv_missing() -> None:
           file=sys.stderr)
 
 
+# The runs automatic mode has let start in this process. A tool and the toolkit files it
+# imports each load the .env; the hook's pass is for the run, and only the first load has it
+# (#1020). Other arguments are another run, checked again.
+_CHECKED_RUNS: set[tuple[Path, tuple[str, ...]]] = set()
+
+
 def load_env() -> Path | None:
     """Resolve and load the nearest .env, then fill gaps from ~/.canvas/config.
 
@@ -222,10 +228,13 @@ def load_env() -> Path | None:
         _check_commit_hygiene(loaded.parent)
         try:  # #783: every session hears that automatic mode is on
             from automatic_mode import notice, refuse_if_stale, refuse_without_codex_pass
-            if line := notice(loaded.parent):
-                print(line, file=sys.stderr)
-            refuse_if_stale(loaded.parent, sys.argv)  # #784
-            refuse_without_codex_pass(loaded.parent, sys.argv)  # #784 review
+            this_run = (loaded.parent, tuple(sys.argv))
+            if this_run not in _CHECKED_RUNS:
+                if line := notice(loaded.parent):
+                    print(line, file=sys.stderr)
+                refuse_if_stale(loaded.parent, sys.argv)  # #784
+                refuse_without_codex_pass(loaded.parent, sys.argv)  # #784 review
+                _CHECKED_RUNS.add(this_run)
         except ImportError:
             pass
 
