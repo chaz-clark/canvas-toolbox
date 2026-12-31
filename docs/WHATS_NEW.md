@@ -12,6 +12,13 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.34
+
+- **A plain question when a course has students.** Before a change to course content that students would see, you're asked, for example: "ABC 101 has 2 students in it, so they'll see this right away. Move the Essay's due date to January 21 anyway?" A plain yes is enough, for that one change. If a change is stopped, you're told the toolkit stopped it, not Canvas.
+- **Extra quiz time in minutes.** You see "30 minutes becomes 45" before you say yes. More than double time waits until you confirm the number.
+- **Comments you write yourself go out as you wrote them,** with no AI or script label. They always ask for a click.
+- **One approval for one change.** Correcting a grade or sending your own comments no longer asks twice. In Codex's automatic mode, accommodation letters, due dates and the peer-review schedule no longer stop halfway.
+
 ## 3.2.33
 
 - **In Codex's automatic mode, your yes now goes through.** Some changes you had said yes to, grade corrections among them, were stopped before they reached Canvas.
