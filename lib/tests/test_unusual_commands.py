@@ -81,7 +81,7 @@ def test_a_hidden_file_isnt_shown(path, read):
     "cat .gitignore", "cat .g*", "grep -rn 'x.*y' lib/tools", "for f in a b; do echo $f; done", "echo {1,2}\"3\"",
     f"{RUN}canvas_sync.py --stat\"us\"", f"{RUN}assign_to_dates.py --title-prefix 'Week*' --due 2027-01-20",
     "cat .env.example", "cat .env.ex*", 'gh pr create --title "a --update b" --body-file x.md',
-    "awk '{print $1}' notes.txt", "python3 -c 'print({1: 2}[1])'",
+    'grep -rn "~/.canvas" docs README.md', "awk '{print $1}' notes.txt", "python3 -c 'print({1: 2}[1])'",
 ])
 def test_ordinary_commands_are_left_alone(cmd):
     assert _stopped(cmd) is None and _asks(cmd) is None

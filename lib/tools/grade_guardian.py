@@ -2225,6 +2225,8 @@ def plain_options(cmd: str) -> str:
             if len(parts) != 1 and not _SAFE_WORD.fullmatch(text.replace(" ", "")):
                 return word
             name, eq, value = text.partition("=")
+            if one == word and _QUOTED.fullmatch(word) and not re.fullmatch(r"--[\w-]+|[\w./-]*lib/tools/[\w-]+\.py", name):
+                return word  # quotes around a whole word: a search for a text, not a path
             if re.search(r"[*?\[]", text) and not re.search(r"[\"']", one):
                 out.append(_expand_wildcard(text))
             elif re.fullmatch(r"--[\w-]+", name):
