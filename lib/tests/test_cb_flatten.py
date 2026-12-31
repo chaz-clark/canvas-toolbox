@@ -1282,12 +1282,16 @@ def test_an_unmatched_marker_stops_the_flat_copy(tmp_path):
     assert not ok and "marker" in msg
 
 
+MAINTAINER_ONLY_KNOWLEDGE = {"knowledge/ai-coding-loop.md", "knowledge/ci-flow.md",
+                             "knowledge/trunk-based-development.md"}
+
+
 def test_maintainer_only_knowledge_isnt_shipped_to_course_folders():
     import yaml
     manifest = yaml.safe_load((_TOOLS_DIR.parents[1] / "distribution" / "manifest.yaml").read_text())
     paths = {e["path"] for e in manifest["entries"]}
     assert "knowledge" not in paths  # a tree entry would ship every file in it
-    assert not {"knowledge/ai-coding-loop.md", "knowledge/trunk-based-development.md"} & paths
+    assert not MAINTAINER_ONLY_KNOWLEDGE & paths
     assert {"knowledge/glossary.md", "knowledge/behavioral_discipline.md"} <= paths
 
 
@@ -1296,7 +1300,6 @@ def test_every_course_facing_knowledge_file_is_shipped_or_named_maintainer_only(
     root = _TOOLS_DIR.parents[1]
     manifest = yaml.safe_load((root / "distribution" / "manifest.yaml").read_text())
     shipped = {e["path"] for e in manifest["entries"]}
-    maintainer_only = {"knowledge/ai-coding-loop.md", "knowledge/trunk-based-development.md"}
     for f in (root / "knowledge").glob("*.md"):
         rel = f"knowledge/{f.name}"
-        assert rel in shipped or rel in maintainer_only, f"{rel}: ship it or name it maintainer-only"
+        assert rel in shipped or rel in MAINTAINER_ONLY_KNOWLEDGE, f"{rel}: ship it or name it maintainer-only"
