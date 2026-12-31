@@ -259,10 +259,11 @@ def test_refresh_pointer_reports_missing_when_no_agents_file(tmp_path):
 
 # --- guardian Zone-2 coverage reporting (#278) ------------------------------
 
-def test_reports_zone2_coverage_and_names_the_extension_file(tmp_path, capsys):
+def test_reports_zone2_coverage_and_names_the_extension_file(tmp_path, capsys, monkeypatch):
     """`grade_guardian hook: present` was true and misleading for a non-Canvas
     consumer — installed, enforcing a Canvas-only set that matched none of their
     files. Coverage has to be stated, not inferred."""
+    monkeypatch.delenv("CANVAS_COURSE_ID", raising=False)  # left by an earlier test
     print_zone2_coverage(tmp_path)
     out = capsys.readouterr().out
     assert "local-only patterns:" in out and "built-in" in out

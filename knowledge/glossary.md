@@ -69,6 +69,10 @@ _Avoid_: Backup, archive, export (for the zip)
 Bringing the mirror up to date with what is in Canvas now, with `canvas_refresh.py`, which only reads Canvas. The older flag for it is `--pull`.
 _Avoid_: Pull (in prose), download, fetch
 
+**Full refresh**:
+A refresh from Canvas of the whole course that read everything Canvas lets this person see. The course index keeps when the last one finished (`last_full_refresh`), beside the last update that sent something (`last_update`). Refreshing one item, or a refresh that couldn't read one, isn't a full refresh (#1039).
+_Avoid_: Full pull (in prose), complete sync
+
 **Update Canvas**:
 Making a Canvas course match the local course files. The tools' flag for it is `--update`; it was `--push` before 2.13.0, and `--push` still works.
 _Avoid_: Push, content push, sync (alone), upload, deploy

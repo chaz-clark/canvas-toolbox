@@ -174,6 +174,8 @@ _LAST_GET_ERROR = ""  # Canvas's text for the last refused GET (#646)
 _LAST_GET_STATUS = 0  # its HTTP status (#925)
 # What the check before sending read from Canvas for the item being sent (#856).
 _SEEN: dict = {"text": None}
+# Every refused GET's status, 0 for no answer, to tell a full refresh (#1039)
+_GET_REFUSED: list[int] = []
 
 
 def _get(endpoint: str, params: Optional[dict] = None) -> list | dict:
@@ -186,6 +188,7 @@ def _get(endpoint: str, params: Optional[dict] = None) -> list | dict:
             global _LAST_GET_ERROR, _LAST_GET_STATUS
             _LAST_GET_ERROR = resp.text[:200]  # #646: "does not exist" → the rebind hint
             _LAST_GET_STATUS = resp.status_code
+            _GET_REFUSED.append(resp.status_code)
             print(f"  ERROR {resp.status_code}: {resp.text[:200]}")
             return []
         data = resp.json()
@@ -245,6 +248,29 @@ def _load_index() -> dict:
 def _save_index(index: dict) -> None:
     INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
     INDEX_PATH.write_text(json.dumps(index, indent=2, default=str))
+
+
+def _utc_now() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _record_full_refresh(index: dict, unread: bool) -> None:
+    """When the course folder last held everything Canvas has (#1039). Not after a refresh
+    that left something `unread`: the folder may be behind there."""
+    if not unread:
+        index["last_full_refresh"] = _utc_now()
+
+
+def _reached_canvas(before: dict) -> bool:
+    """Whether a change landed, or may have, since `before` (a copy of _cr.WRITES)."""
+    return any(_cr.WRITES[k] > before[k] for k in ("landed", "unsure"))
+
+
+def _record_update(index: dict, sent: bool) -> None:
+    """When an update last sent Canvas something, or may have (#1039)."""
+    if sent:
+        index["last_update"] = _utc_now()
 
 
 # --- Did Canvas change since the last refresh? (#646) -------------------------------
@@ -1054,9 +1080,11 @@ def _get_new_quiz(path: str) -> Any:
         if resp.status_code == 404:
             return None
         if resp.status_code >= 400:
+            _GET_REFUSED.append(resp.status_code)
             return {"error": resp.text[:200], "status_code": resp.status_code}
         return resp.json()
     except (OSError, ValueError) as e:  # network or bad JSON
+        _GET_REFUSED.append(0)
         return {"error": str(e)}
 
 
@@ -2430,6 +2458,7 @@ def cmd_init(discard_local: bool = False) -> None:
             return
 
     print(f"Initializing course {course_id} from {CANVAS_BASE_URL}...\n")
+    refused_before, home_unread = len(_GET_REFUSED), False
 
     index = _load_index()
     # Snapshot existing hashes before overwriting — used to detect Canvas-side changes
@@ -2538,6 +2567,7 @@ def cmd_init(discard_local: bool = False) -> None:
     elif hp_resp is not None and hp_resp.status_code == 404:
         index.pop("homepage", None)  # #912: removed in Canvas, so no longer recorded
     else:
+        home_unread = True
         print("  The home page couldn't be read from Canvas; its local copy is unchanged.")
 
     # Syllabus (Canvas left-sidebar Syllabus tab — not a module item)
@@ -2586,6 +2616,7 @@ def cmd_init(discard_local: bool = False) -> None:
         try:
             return pull(*args)
         except _cr.requests.RequestException:
+            _GET_REFUSED.append(0)
             return None
     item_cards = _read_assign_to_cards(course_id)  # #894
     print(f"Pulling {len(modules)} modules...")
@@ -3145,6 +3176,10 @@ def cmd_init(discard_local: bool = False) -> None:
         _log_push(summary, "(automatic — canvas-side changes pulled, no manual summary)", log_entries, direction="pull")
         print(f"  Changes logged to {PUSH_LOG}")
 
+    # 401, 403 and 404: a feature this course doesn't have or this role can't read, every time.
+    refused = any(code not in (401, 403, 404) for code in _GET_REFUSED[refused_before:])
+    _record_full_refresh(index, bool(kept or not_yet) or home_unread or refused)
+    _save_index(index)
     print(f"\nPull complete. {total} files tracked in .canvas/index.json")
     print(f"  {len(index['modules'])} modules, {total} content files")
     if deleted:
@@ -4965,6 +5000,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
     # otherwise push prints "Nothing to push" in the same breath as pushing the
     # syllabus, and the operator cannot tell whether the write landed.
     pushed_course_level: list = []
+    sent_before = dict(_cr.WRITES)
 
     # Check homepage separately — tracked under index["homepage"], not index["files"]
     homepage_meta = index.get("homepage")
@@ -5240,6 +5276,9 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
         else:
             run.setdefault("left_unpublished", []).append(entry[_HIDDEN_MARK])
 
+    if pushed_course_level or run["unsure"] or _reached_canvas(sent_before):
+        _record_update(index, True)  # here too: the run can end before the files (#1039)
+        _save_index(index)
     push_candidates = {}
     for filepath_str, meta in files.items():
         path = Path(filepath_str)
@@ -5373,7 +5412,7 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
             no_answer = True
         except Exception as exc:  # noqa: BLE001 — one file never stops the rest, or the index save (#974)
             print(f"    Something unexpected went wrong with this file ({type(exc).__name__}: {exc}).")
-            if any(_cr.WRITES[k] > writes_before[k] for k in ("landed", "unsure")):
+            if _reached_canvas(writes_before):
                 print("    Unsure: part of it was sent.")
                 _ASSIGN_TO["outcome"] = "unsure"  # listed at the end with the others to check
             else:
@@ -5419,6 +5458,8 @@ def cmd_push(target: Optional[str] = None, overwrite: Optional[list] = None,
                 not_done.append(filepath_str)
 
     _items_end()
+    _record_update(index, bool(pushed or unsure_files or run["unsure"]
+                                or _reached_canvas(sent_before)))
     _save_index(index)
     left_alone = set(run["changed"]) | set(run["not_checked"]) | set(run["frame_only"])
     _log_push(summary, comment, [f for f in push_candidates if f not in left_alone],

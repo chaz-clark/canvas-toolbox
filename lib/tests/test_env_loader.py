@@ -185,6 +185,18 @@ def _origin_and_clone(tmp_path: Path) -> tuple[Path, Path]:
     return origin, course_root
 
 
+def test_a_program_can_turn_the_update_check_off(tmp_path, monkeypatch, capsys):
+    """#986: no notice, no check and no marker, so the instructor's next session still checks."""
+    origin, course_root = _origin_and_clone(tmp_path)
+    _git(origin, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "new", "--allow-empty")
+    monkeypatch.setenv("CB_UPDATE_CHECK_OFF", "1")
+    _check_toolkit_staleness(course_root)
+    assert capsys.readouterr().err == "" and not list((course_root / ".git").iterdir())
+    monkeypatch.delenv("CB_UPDATE_CHECK_OFF")
+    _check_toolkit_staleness(course_root)
+    assert "an update is available" in capsys.readouterr().err
+
+
 def test_staleness_check_no_op_without_a_hidden_clone(tmp_path, capsys):
     _check_toolkit_staleness(tmp_path)          # no .canvas-toolbox/ at all
     assert capsys.readouterr().err == ""
