@@ -72,6 +72,13 @@ def test_unpublished_work_isnt_seen_right_away(course, capsys, mode):
     assert "If the item is unpublished and this change doesn't publish it, ask this instead" in err
 
 
+@pytest.mark.parametrize("mode", ["preview", "write"])
+def test_publishing_waits_for_its_own_message(course, capsys, mode):
+    """#1178: in Codex, one yes answered the dates question and the publishing one beside it."""
+    course(guard.ENROLLED, "2 enrolled students")
+    assert guard.PUBLISH_APART in _run(capsys, mode)[1]
+
+
 def test_with_no_students_publishing_makes_no_difference(course, capsys):
     course(guard.BLUEPRINT_CHILD, "Blueprint child — 1")
     assert "unpublished" not in _run(capsys, "preview")[1]

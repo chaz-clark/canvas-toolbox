@@ -310,6 +310,9 @@ def plan_question(base_url: str, headers: dict, course_id: str) -> tuple[str, st
     return " ".join(says), "anyway?" if who else "here anyway?"
 
 
+# One "yes" once answered the dates question and the publishing question beside it (#1178)
+PUBLISH_APART = ("Publishing gets a message of its own: ask about it only once every other change is done, never "
+                 "beside another question. A yes to anything else isn't a yes to publish.")
 _NO_WAY = "The toolkit doesn't make the change in such a course this way."
 _IN_PLAN = "The plan's own preview gives the question to ask, once for all its changes."
 
@@ -335,7 +338,8 @@ def _preview_note(verdict: str, reasons: list[str], name: str, can_override: boo
           f"      {says} {ending}\n"
           f"{_if_unpublished(verdict, reasons, name)}"
           "    A plain yes to that question is enough, for that one change in this course: then "
-          "add --allow-enrolled to that run. Without it, the toolkit stops the change.", file=sys.stderr)
+          "add --allow-enrolled to that run. Without it, the toolkit stops the change.\n"
+          f"    {PUBLISH_APART}", file=sys.stderr)
 
 
 def enforce(
@@ -478,7 +482,7 @@ def enforce(
               f"      {says} {ending}\n"
               f"{_if_unpublished(verdict, reasons, name)}"
               "    Only after a plain yes to that question: run this one change again with "
-              "--allow-enrolled.", file=sys.stderr)
+              f"--allow-enrolled.\n    {PUBLISH_APART}", file=sys.stderr)
     else:
         print(f"    {_IN_PLAN if in_plan else _NO_WAY}", file=sys.stderr)
     sys.exit(2)

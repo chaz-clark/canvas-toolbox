@@ -760,9 +760,11 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
                       f"  {question}\n"
                       "A plain yes to it is enough for this plan in this course: then add --allow-enrolled "
                       "when you apply it.")
+                from canvas_course_guard import PUBLISH_APART
+                print(PUBLISH_APART)
             if alone:
                 print(f"Not part of a yes to this plan: {', '.join(alone)} (see \"In Canvas now\"). Ask about "
-                      "each on its own, in this order, after the plan.")
+                      "each on its own, in this order, after the plan is done.")
         return 0
     if blocked:
         listed = "".join(f"\n- {ident}: {_result.REASONS[code]}" for ident, code in blocked.items())

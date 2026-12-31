@@ -165,3 +165,12 @@ def test_a_change_nobody_can_tell_asks_on_its_own():
     assert cp._asks_alone([change], {}, []) == {"a": "asks_on_its_own"}
     bank = {**change, "args": ["--update", "canvas-copy/a.bank.xml"]}
     assert cp._asks_alone([bank], {}, []) == {}
+
+
+def test_publishing_is_asked_in_its_own_message(taught, canvas):  # noqa: F811
+    """In Codex, one yes answered the dates question and the publishing question beside it. An
+    assignment's publishing is never a line of the plan, so every plan's question says it."""
+    from canvas_course_guard import PUBLISH_APART
+    root, ops = taught
+    _plan(root, [ops["page-1"]])
+    assert PUBLISH_APART in _run(root, canvas, words=True)[1]

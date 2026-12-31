@@ -105,6 +105,7 @@ def test_the_skills_index_lists_every_skill_and_only_those():
     "one change they said yes to runs per message without the click. AI-drafted grades and comments, comments "
     "in the instructor's own words, a second change, and changes outside Canvas still ask.",
     "**Several changes: one plan, one yes.**", "publishing on its own line",
+    "publishing is asked in its own message, once the rest is done, never beside another question",
     "A TA's yes waits for the instructor's", "The yes covers exactly that plan: a changed plan needs a new yes",
     "Never work around it, and never add `--yes`, `--regrade`, `--allow-enrolled` or `CB_COURSE_SWITCH` "
     "to get past it on your own judgment: only when the instructor asks for exactly that, for this change in this course.",

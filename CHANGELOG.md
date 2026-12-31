@@ -14,7 +14,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
-- **One yes for a whole plan in a course with students (#1178).** A plan stopped there, and each change needed its own question. Now its preview says once how many students are in the course and asks one question for every change. Publishing isn't part of that yes: a line that would let students see something for the first time is left out and asked about on its own. If Canvas can't say whether the course has students, the plan still stops.
+- **One yes for a whole plan in a course with students (#1178).** A plan stopped there, and each change needed its own question. Now its preview says once how many students are in the course and asks one question for every change. Publishing isn't part of that yes: a line that would let students see something for the first time is left out and asked about in its own message, once the rest is done. If Canvas can't say whether the course has students, the plan still stops.
 
 ### Fixed
 - **The safety hook reads a command as the shell does.** Each safeguard now sees the words that will run, whatever quotes, braces, wildcards or variables they're written with. The unusual ways reviews have found are in one list, and every safeguard that reads commands is tested with all of them. That found three gaps, now closed: a review and a send of grades in one turn, a second change in automatic mode, and a hand-written grade request could each get by if written unusually.
