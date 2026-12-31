@@ -17,8 +17,8 @@
     },
     {
       "repo": "chaz-clark/Make-AI-Agents",
-      "version": "0853f09",
-      "commit": "0853f0969ed1d1d2f69915393651956b0be9685d",
+      "version": "1cd65a6",
+      "commit": "1cd65a68e79a0f098d79c827108a1542b5f2bddd",
       "skills": {
         "delegate": "009d85861cdaa629d6d1030a8409bbbbaa47f61dc44100b2fb1d2d4f9c34c5c3",
         "handle-handoff": "73d56900af1a5e6a6b1a1a3e3921ebf6d221c9d5036de3c6890e9e9c14cffd5b",
