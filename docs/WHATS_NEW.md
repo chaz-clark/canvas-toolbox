@@ -12,6 +12,12 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.36
+
+- **Your course's own section of the AI's instructions stays put.** In older course folders, where the toolkit's files sit directly in the course folder, an update could leave that section out until the AI put it back. It's now kept word for word, and this update puts back one that was left out.
+- **Fewer clicks for previews.** With "Checks without asking" on, seeing what a new quiz, page or assignment, or a plan of several changes, would look like no longer asks. Making the change still does.
+- **A comment you add when submitting work for a student always asks for your click,** in automatic mode too.
+
 ## 3.2.35
 
 - **Your own comment to one student takes one click.** Tell the AI the words and the student, check them in the preview, and approve. They go out as you wrote them, with no label.
