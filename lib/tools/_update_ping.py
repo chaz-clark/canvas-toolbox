@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import time
 import uuid
 from pathlib import Path
 from urllib import request
@@ -68,7 +69,8 @@ def save_choice(yes: bool) -> None:
     data = {"answer": "no"}
     if yes:
         old = load_choice() or {}
-        data = {"answer": "yes", "computer_id": old.get("computer_id") or uuid.uuid4().hex}
+        data = {"answer": "yes", "computer_id": old.get("computer_id") or uuid.uuid4().hex,
+                "since": old.get("since") or time.strftime("%Y-%m-%d")}
     tmp = CHOICE_FILE.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:

@@ -33,7 +33,7 @@ from package_validate import CONSTITUTIONAL_WRITERS
 # into other course folders: they prompt on purpose. The grade and comment writers
 # are left out too, even if a manifest mislabels one.
 NEVER_ALLOWED = ({"cb_update.py", "cb_flatten.py", "cb_init.py", "sync_grading_protocol.py",
-                  "grader_print.py"}
+                  "grader_print.py", "toolkit_settings.py"}
                  | {Path(w).name for w in CONSTITUTIONAL_WRITERS})
 _LOCAL_EFFECTS = {"read", "local_write"}
 

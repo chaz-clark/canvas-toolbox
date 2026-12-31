@@ -1973,6 +1973,23 @@
      "id": "sync-to-new",
      "skill": "course-build"
     },
+    "toolkit-settings": {
+     "approval": "confirm",
+     "command": "lib/tools/toolkit_settings.py",
+     "data_class": "none",
+     "effect": "local_write",
+     "fields": [
+      "approval",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "toolkit-settings",
+     "skill": "course-build"
+    },
     "update-reminder": {
      "approval": "none",
      "command": "lib/tools/update_reminder.py",
@@ -5721,6 +5738,20 @@
     "--assignment-id",
     "--course-id",
     "--resume",
+    "--version"
+   ]
+  },
+  "toolkit_settings.py": {
+   "exit_codes": [
+    0,
+    2
+   ],
+   "flags": [
+    "--assignment-id",
+    "--course-id",
+    "--set",
+    "--status",
+    "--update",
     "--version"
    ]
   },

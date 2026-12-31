@@ -222,7 +222,7 @@ defends against it, but naming the target explicitly is on you.
 > sends nothing and lists them. A yes covers what you named: in automatic mode it runs without a
 > click, so an update that sends more than you named sends it unasked. If a tool says
 > automatic mode is on, tell the instructor once; "turn off automatic mode" is
-> `automatic_mode.py --off`.
+> `toolkit_settings.py --set automatic-mode off`.
 
 **Which file to edit.** Only a page is built from its Markdown.
 
@@ -357,6 +357,7 @@ What each tool does for the course, how it changes Canvas (from the course folde
 | `rubric_clone_without_criterion.py` | Changes a shared rubric for some assignments only, by giving them a copy without one criterion. | directly in Canvas | yes |
 | `sandbox_new_quiz_fixtures.py` | Adds or removes a sample New Quiz in a sandbox course for testing. | directly in Canvas | yes |
 | `sync_to_new.py` | Builds a new Canvas course from this course folder, for a new term or when the old course is gone. | in another course | yes |
+| `toolkit_settings.py` | Shows and changes how the toolkit behaves in this course: automatic mode, automatic updates, update reminders and update pings. | doesn't | yes |
 | `update_reminder.py` | Asks whether to update Canvas when course changes are waiting in the course folder. | doesn't | no |
 | `validate_blueprint_sync.py` | Checks that the Course Sections match the Blueprint after they were updated from it. | doesn't | no |
 | `validate_imscc.py` | Checks a Common Cartridge file for problems Canvas would skip without saying so on import. | doesn't | no |

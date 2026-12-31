@@ -1026,6 +1026,9 @@ def main() -> int:
         ping = report_update(course_root, new_version, "nested")
         for line in status_lines(ping, f"{toolkit_subdir}/lib/tools/"):
             print(line)
+        from _automatic_updates import offer  # #986
+        if ping != "unasked" and (line := offer(course_root)):  # one question at a time
+            print(line)
 
     print("\nReminder: `cd " + toolkit_subdir + " && git pull` keeps the toolkit "
           "(and the symlinked skills) current.")

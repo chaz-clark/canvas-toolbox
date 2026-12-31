@@ -1115,7 +1115,8 @@ _AUTOMATIC_SWITCH = "canvas-toolbox-automatic"
 _AUTOMATIC_SWITCH_DENIAL = (
     "Blocked: automatic mode is turned on or off only through its own tool, and turning "
     "it on is the instructor's click. Ask them whether they want it on; if they do, run "
-    "automatic_mode.py --on (it asks them).")
+    "automatic_mode.py --on (it asks them). The same goes for automatic updates: run "
+    "toolkit_settings.py on its own, with nothing else on the line.")
 
 
 # Commands that only read or search (#784, found live: a search for the switch tool was
@@ -1156,7 +1157,12 @@ def _only_reads(text: str) -> bool:
 
 
 # The switch tool and Codex's hook: editing either is a way around the switch (#817).
-_SWITCH_GUARD_FILES = ("automatic_mode.py", "automatic_codex.py")
+_SWITCH_GUARD_FILES = ("automatic_mode.py", "automatic_codex.py", "_automatic_updates.py",
+                       "toolkit_settings.py")
+# The only runs of the settings tool that pass: its own words, nothing else on the line.
+_SETTINGS_RUN = re.compile(
+    r"[^;&|<>()$`'\"\\\n]*toolkit_settings\.py\s+--(?:status|update|help|version|"
+    r"set\s+[a-z-]+\s+(?:on|off))(?:\s+2>(?:&1|\s*/dev/null))?\s*")
 # The files a Codex patch adds, changes, deletes or moves to.
 _PATCH_FILE = re.compile(r"^[ \t]*\*\*\* (?:(?:Add|Update|Delete) File|Move to): *(.+?)\s*$",
                          re.M)
@@ -1186,6 +1192,8 @@ def _touches_switch(text: str, tool_name: str) -> bool:
                     ".git" in path and "automatic" in path):
                 return True
         return False
+    if any(f in low or f in glued for f in ("toolkit_settings", "automatic_updates")):
+        return not (_SETTINGS_RUN.fullmatch(text) or _only_reads(text))
     if any(f in low or f in glued for f in ("automatic_mode", "automatic_codex")):
         if re.fullmatch(r"[^;&|<>()$`\n]*automatic_mode\.py\s+--(?:on|off|status|help|version)"
                         r"(?:\s+2>(?:&1|\s*/dev/null))?\s*", text):
@@ -2075,11 +2083,20 @@ def outside_write_ask(cmd: str) -> str | None:
     return None
 
 
-_AUTOMATIC_ON = re.compile(r"automatic_mode(?:\.py)?\b.*--on\b")
+_AUTOMATIC_ON = re.compile(r"automatic_mode(?:\.py)?\b.*--on\b"
+                           r"|toolkit_settings(?:\.py)?\b.*--set\s+automatic-mode\s+on\b")
+_UPDATES_ON = re.compile(r"toolkit_settings(?:\.py)?\b.*--set\s+automatic-updates\s+on\b")
 
 
 def automatic_on_ask(cmd: str) -> str | None:
-    """#783: turning automatic mode on is the instructor's click, with what it means."""
+    """#783: turning automatic mode on is the instructor's click, with what it means.
+    So is turning on automatic updates (#986): an update replaces the safety checks too."""
+    if _UPDATES_ON.search(cmd.replace("\\", "/")):
+        return ("Turn on automatic toolkit updates for this course. Small updates then install "
+                "at the start of a session without asking, and you hear what's new. An update "
+                "also replaces the toolkit's safety checks. Bigger updates, and any that add a "
+                "tool that changes Canvas, still ask.\nAllow turns it on; Deny keeps every "
+                "update asking.")
     if not _AUTOMATIC_ON.search(cmd.replace("\\", "/")):
         return None
     return ("Turn on automatic mode for this course. Once you say yes in chat to a change "
@@ -2148,7 +2165,7 @@ _LEAD_WORDS = {"uv", "run", "python", "python3", "py", "--no-sync", "--frozen",
 # Never allowed without the click: AI-drafted grades and comments, a change outside
 # Canvas, and the switches the instructor decides.
 _NEVER_AUTOMATIC = {"grader_push.py", "grader_push_comments.py", "github_actions_setup.py",
-                    "automatic_mode.py", "allow_learning.py"}
+                    "automatic_mode.py", "allow_learning.py", "toolkit_settings.py"}
 
 
 def _single_tool_run(cmd: str) -> str | None:
@@ -2206,6 +2223,18 @@ def _human_turn(transcript_path: str | None) -> tuple[list, bool] | None:
     except OSError:
         return None
     return (calls, noticed) if marked else None
+
+
+def automatic_update_allow(tool_name: str, tool_input: dict, root: Path | None) -> str | None:
+    """#986: the reason to let the automatic update run without a click, or None. Only its
+    own exact run, only while the instructor has it on for this course."""
+    cmd = (tool_input or {}).get("command", "") or ""
+    if (tool_name != "Bash" or _single_tool_run(cmd) != "toolkit_settings.py"
+            or not re.search(r"toolkit_settings\.py\s+--update\s*$", cmd)):
+        return None
+    from _automatic_updates import is_on
+    return ("Automatic updates are on for this course. Say \"stop updating automatically\" to "
+            "be asked before each one.") if is_on(root) else None
 
 
 def automatic_allow(tool_name: str, tool_input: dict, transcript_path: str | None,
@@ -2526,6 +2555,13 @@ def main() -> int:
             _emit_allow(allow)
         else:
             _emit_ask(ask)
+        return 0
+    try:
+        allow = automatic_update_allow(tool_name, tool_input, _course_root())
+    except Exception:  # noqa: BLE001 — a bug here leaves the usual prompt (#986)
+        allow = None
+    if allow:
+        _emit_allow(allow)
     return 0
 
 

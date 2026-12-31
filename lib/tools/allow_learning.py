@@ -61,7 +61,7 @@ CODEX_ASKS = Path(".codex") / "rules" / "canvas-toolbox-asks.rules"
 # they always ask (same list as _allow_rules.NEVER_ALLOWED, whose other names are
 # Canvas writers the manifests already leave out).
 _ALWAYS_ASK = {"cb_update.py", "cb_flatten.py", "cb_init.py", "sync_grading_protocol.py",
-               "grader_print.py"}
+               "grader_print.py", "toolkit_settings.py"}
 _LOCAL_EFFECTS = {"read", "local_write"}
 # A run of a toolkit tool (python … lib/tools/<tool>.py), not a mention of the file.
 _TOOL_RUN = re.compile(r"(?:^|[\s;&|(])(?:uv\s+run\s+(?:--?\S+\s+)*)?(?:python3?|py)"
@@ -495,7 +495,8 @@ def ensure_hooks(root: Path, toolkit_subdir: str, apply: bool) -> str:
 
 def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox",
                     decision: str = "prompt", why: str = "", head: str | None = None,
-                    then: list[str] | None = None) -> str:
+                    then: list[str] | None = None,
+                    more: list[list[str]] | None = None) -> str:
     """The Codex rules that make every run of these tools ask (or, with decision
     "allow", run outside Codex's sandbox without asking), in each way the
     toolkit is run: flat (`lib/tools/`) and nested (`<toolkit folder>/lib/tools/`),
@@ -519,7 +520,7 @@ def codex_ask_rules(writers: set[str], toolkit_subdir: str = "canvas-toolbox",
         [["py"], ["-3"], paths],
     ]
     if then:  # only these runs of the tool: the word right after its name
-        patterns = [[*p, then] for p in patterns]
+        patterns = [[*p, then, *(more or [])] for p in patterns]
     why = why or ("This changes Canvas, or copies settings outside it: the instructor "
                   "decides each time (canvas-toolbox).")
     if head is None:
@@ -548,6 +549,12 @@ _AUTOMATIC_WHY = ("Automatic mode is on: the instructor said yes in chat, and a 
 
 _REMEMBER_WHY = ("Letting checks run without asking in this course is the instructor's decision. "
                  "None of them changes Canvas (canvas-toolbox).")
+
+
+_SETTING_WHY = ("Turning this on loosens a safeguard for this course: the instructor decides "
+                "(canvas-toolbox).")
+_UPDATES_WHY = ("Automatic updates are on: the instructor chose that small toolkit updates "
+                "install in this course without asking (canvas-toolbox).")
 
 
 def automatic_covered() -> set[str]:
@@ -579,6 +586,14 @@ def ensure_codex_asks(root: Path, apply: bool, toolkit_subdir: str = "canvas-too
         # the toolkit can't reach its package cache or Canvas (found live, #784).
         text += AUTOMATIC_MARK + codex_ask_rules(automatic_covered(), toolkit_subdir,
                                                  "allow", _AUTOMATIC_WHY, head="")
+    from _automatic_updates import is_on as updates_on
+    loosens = ["automatic-mode", "automatic-updates"]
+    settings = {"toolkit_settings.py"}
+    text += codex_ask_rules(settings, toolkit_subdir, why=_SETTING_WHY, head="",
+                            then=["--set"], more=[loosens, ["on"]])
+    if updates_on(root):  # #986: the tool itself does nothing once it's off
+        text += codex_ask_rules(settings, toolkit_subdir, "allow", _UPDATES_WHY, head="",
+                                then=["--update"])
     path = Path(root, CODEX_ASKS)
     try:
         current = path.read_text(encoding="utf-8") if path.is_file() else None

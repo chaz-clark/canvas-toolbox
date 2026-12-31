@@ -226,6 +226,18 @@ def test_staleness_check_notices_when_behind(tmp_path, capsys):
     assert "update is available" in capsys.readouterr().err
 
 
+def test_no_question_about_updating_while_automatic_updates_are_on(tmp_path, capsys):
+    import _automatic_updates
+    origin, course_root = _origin_and_clone(tmp_path)
+    (origin / "f.txt").write_text("y", encoding="utf-8")
+    _git(origin, "add", "-A")
+    _git(origin, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "update")
+    assert _automatic_updates.turn(course_root, True)
+    _check_toolkit_staleness(course_root)
+    _check_toolkit_staleness(course_root)
+    assert "update is available" not in capsys.readouterr().err
+
+
 def test_behind_verdict_repeats_until_updated_without_network(tmp_path, capsys):
     origin, course_root = _origin_and_clone(tmp_path)
     (origin / "f.txt").write_text("y", encoding="utf-8")
