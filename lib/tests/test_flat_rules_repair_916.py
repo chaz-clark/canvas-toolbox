@@ -82,7 +82,7 @@ def test_with_no_course_section_anywhere_it_gets_the_course_copy(tmp_path):
 
 
 def test_an_ordinary_pending_merge_is_left_for_the_merge_skill(tmp_path):
-    clone = _stuck(tmp_path)
+    clone = _stuck(tmp_path, backup="# Fake rules, no section marked\nA NOTE THE COURSE ADDED\n")
     (tmp_path / "AGENTS.md").write_text(COURSE_COPY, encoding="utf-8")
     assert cf.apply_agents_md_step(tmp_path, clone, apply=True) == "merge-pending"
     assert _read(tmp_path / "AGENTS.md") == COURSE_COPY

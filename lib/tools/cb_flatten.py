@@ -53,8 +53,9 @@ WHAT IS NOT FLATTENED
   destroy the course's half:
 
     AGENTS.md         toolkit constitution + the course's HERMES learning.
-                       Handled by the merge skill + merge_cleanup.py (Phase 3),
-                       never by this tool.
+                       A marked course section is kept word for word (#1184);
+                       with none marked, the merge skill + merge_cleanup.py
+                       finish the job (Phase 3).
     .gitignore         the toolkit's own ignores + the course's. This tool only
                        rewrites its own sentinel-delimited block and leaves the
                        rest alone.
@@ -108,6 +109,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -767,6 +769,9 @@ def ensure_guardian_hook(course_root: Path, apply: bool) -> str:
 # exactly this reason: a course's constitution carries HERMES learning a blind
 # overwrite would destroy.
 #
+# A file with the course's own section marked needs none of what follows (#1184): the rules
+# above it are replaced and the section is kept word for word, as in the nested layout.
+#
 # THE SPLIT — deterministic here, judgment in a skill, gated by a script:
 #   THIS does steps 1-2 only: back up, then drop in the fresh constitution.
 #   Deciding what course content is still true and worth keeping needs an LLM —
@@ -784,6 +789,34 @@ def clone_constitution(clone: Path) -> str:
     return course_constitution((clone / "AGENTS.md").read_text(encoding="utf-8"))
 
 
+def _as_shipped(toolkit_half: str, clone: Path) -> bool:
+    """True only when the toolkit's part is exactly a version of its rules, whole or as a
+    course folder gets them. A line added, deleted or moved, or a history that can't be
+    read, means it may hold someone's edits."""
+    git = ["git", "-C", str(clone)]
+    log = subprocess.run([*git, "log", "--format=%H", "--", "AGENTS.md"],
+                         capture_output=True, text=True, encoding="utf-8")
+    for sha in log.stdout.split() if not log.returncode else []:
+        shown = subprocess.run([*git, "show", f"{sha}:AGENTS.md"], capture_output=True)
+        text = shown.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
+        if shown.returncode or not text.strip():
+            continue
+        try:
+            versions = [text, course_constitution(text)]
+        except ValueError:
+            versions = [text]
+        if toolkit_half.rstrip() in [v.rstrip() for v in versions]:
+            return True
+    return False
+
+
+def _replace_whole(path: Path, text: str) -> None:
+    """The old file stays until the new one is completely written (a full disk, a crash)."""
+    new = path.with_name(path.name + ".new")
+    new.write_text(text, encoding="utf-8")
+    os.replace(new, path)
+
+
 def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
     """Decide what AGENTS.md needs, without writing anything. One of:
       no-clone-agents-md   the clone has no AGENTS.md — nothing to do
@@ -791,7 +824,13 @@ def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
       up-to-date           toolkit half already matches the clone — no merge needed
       merge-pending        AGENTS.merge.md already exists from a prior, unfinished
                             merge — do NOT overwrite it with a second backup
-      merge-needed         course AGENTS.md exists and its toolkit half differs
+      refresh              its toolkit half differs and the course's section is marked:
+                            the section is kept word for word (#1184)
+      restore              an update from before 3.2.36 left the course's section only in
+                            AGENTS.merge.md: it's put back (#1184)
+      merge-needed         its toolkit half differs and no course section is marked, or
+                            the folder is moving from the nested layout (whose undo
+                            needs the backup)
       skip-bad-markers     the clone's AGENTS.md has an unmatched toolkit-only
                             marker — nothing is written (#789)
       repair-needed        a merge is pending and AGENTS.md is the toolkit's full
@@ -810,19 +849,31 @@ def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
         if target.is_file() and TOOLKIT_ONLY_START in split_merged(
                 target.read_text(encoding="utf-8"))[0]:
             return "repair-needed"
+        try:
+            backup = (course_root / "AGENTS.merge.md").read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return "merge-pending"
+        text = target.read_text(encoding="utf-8") if target.is_file() else ""
+        if (text and COURSE_MARKER not in text and (split_merged(backup)[1] or "").strip()
+                and not (course_root / "canvas-toolbox").is_dir()
+                and _as_shipped(text, clone)):
+            return "restore"
         return "merge-pending"
     if not target.is_file():
         return "fresh"
     toolkit_half, _ = split_merged(target.read_text(encoding="utf-8"))
     if toolkit_half.rstrip() == constitution.rstrip():
         return "up-to-date"
+    if (COURSE_MARKER in target.read_text(encoding="utf-8")
+            and not (course_root / "canvas-toolbox").is_dir()):
+        return "refresh"
     return "merge-needed"
 
 
 def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
     """Act on plan_agents_md_merge()'s verdict.
 
-    "fresh" and "merge-needed" get a `would-` prefix in dry-run. Every other
+    A verdict that writes gets a `would-` prefix in dry-run. Every other
     verdict needs no write either way, so it passes through unchanged."""
     status = plan_agents_md_merge(course_root, clone)
     if status in ("no-clone-agents-md", "up-to-date", "merge-pending", "skip-bad-markers"):
@@ -831,6 +882,18 @@ def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
         return f"would-{status}"
     source_text = clone_constitution(clone)
     target = course_root / "AGENTS.md"
+    if status in ("refresh", "restore"):  # #1184
+        from course_agents_md import REFRESH_BACKUP_NAME, _free_name, _join, _split
+        backup = course_root / "AGENTS.merge.md"
+        old = (target if status == "refresh" else backup).read_text(encoding="utf-8")
+        toolkit_half, course_half = _split(old)
+        edited = not _as_shipped(toolkit_half, clone)
+        if edited and status == "refresh":  # saved first: a crash must never lose it
+            _replace_whole(_free_name(course_root, REFRESH_BACKUP_NAME), old)
+        _replace_whole(target, _join(source_text, course_half))
+        if status == "restore" and not edited:
+            backup.unlink()  # everything of the course's in it is in AGENTS.md again
+        return ("refreshed" if status == "refresh" else "restored") + ("-edits-saved" if edited else "")
     if status == "repair-needed":
         # Only the toolkit half is wrong: put the course copy there and keep the
         # course's section. The backup stays, so the merge skill still curates and
@@ -897,8 +960,8 @@ def verify_agents_md(course_root: Path, clone: Path) -> tuple[bool, str]:
 def verify_course_learning(course_root: Path, clone: Path) -> tuple[bool, str]:
     """Reports the PRESENCE of a pending merge, never its correctness.
 
-    That distinction matters: `apply_agents_md_step()` performs only the
-    backup-and-replace half of a merge (deterministic) — the LLM-driven curation
+    That distinction matters: with no course section marked, `apply_agents_md_step()`
+    performs only the backup-and-replace half of a merge (deterministic) — the LLM-driven curation
     and the strict "did it actually preserve course content" gate are
     `merge_cleanup.py`'s job, run separately once the merge skill finishes. A
     backup that still exists right after `apply_agents_md_step()` ran is the
@@ -1022,6 +1085,25 @@ def update_ping_lines(root: Path, clone: Path) -> list[str]:
     return status_lines(ping, "lib/tools/") + ([] if ping == "unasked" else [offer(root)])
 
 
+_KEPT = "the toolkit's rules are updated, and the course's own section is kept word for word."
+_SECTION_KEPT = {  # #1184
+    "would-refresh": "the toolkit's rules would be updated, and the course's own section kept "
+                     "word for word.",
+    "refreshed": _KEPT,
+    "refreshed-edits-saved": f"{_KEPT} The toolkit's part had been changed in this folder, so "
+                             "the old file is saved as the newest AGENTS.before-update file. "
+                             "AGENT: compare them, and put what still holds in the course's own "
+                             "section.",
+    "would-restore": "an earlier update left the course's own section in AGENTS.merge.md; it "
+                     "would be put back.",
+    "restored": "an earlier update had left the course's own section out. It's back, word for word.",
+    "restored-edits-saved": "an earlier update had left the course's own section out. It's back, "
+                            "word for word. AGENT: the toolkit's part had also been changed in "
+                            "this folder; AGENTS.merge.md has the old file. Put what still holds "
+                            "in the course's own section, then run `uv run python lib/tools/merge_cleanup.py`.",
+}
+
+
 def report_agents_md_step(root: Path, clone: Path, apply: bool) -> None:
     """The AGENTS.md step and what the agent must do next."""
     print("\nAGENTS.md:", end=" ")
@@ -1038,6 +1120,8 @@ def report_agents_md_step(root: Path, clone: Path, apply: bool) -> None:
               "content is still true (the merge skill), then run `uv run python "
               "lib/tools/merge_cleanup.py` — it decides whether the merge may be "
               "kept, not you.")
+    elif agents_status in _SECTION_KEPT:
+        print(f"    ↳ {_SECTION_KEPT[agents_status]}")
     elif agents_status == "skip-bad-markers":
         print("    ↳ the course's rules are unchanged: the toolkit's AGENTS.md has an "
               "unmatched toolkit-only marker. Report it (cb_report_bug.py).")

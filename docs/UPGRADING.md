@@ -54,8 +54,11 @@ folder it refreshes the course folder's copy of the rules in `AGENTS.md`
 (the course's own section is never rewritten; an edited copy is backed up
 first), the skill links, the safety hook and the git push check. In a flat
 folder it hands off to `cb_flatten.py`, which copies the new files in;
-when the toolkit's rules changed it leaves `AGENTS.merge.md` for the agent
-to finish the merge.
+from 3.2.36 the course's own section is kept word for word there too, and
+put back if an earlier update had left it out. `AGENTS.merge.md` is left for
+the agent when the course's own part isn't marked as its section, when a
+`canvas-toolbox/` folder is still there, or when a section was put back and
+the toolkit's part had been changed too.
 
 Tools check for a newer toolkit once a day and say so; the agent then asks
 the instructor whether to update, once their work is done.
@@ -68,8 +71,8 @@ A normal toolkit update; no tool, flag or skill was renamed or removed since 2.4
 different: ask for several changes at once and the AI asks a few questions, shows one plan, and
 makes the changes in it after one yes.
 
-- **Your course's own section of `AGENTS.md`** is kept in a nested folder. In a flat one it waits in
-  `AGENTS.merge.md` for the AI to put back, as in any update that changes the rules (above).
+- **Your course's own section of `AGENTS.md`** is kept in a nested folder. In a flat one, updating
+  straight to 3.2.36 or later keeps it too (above).
 - **Coming from 2.44.4 or earlier and using Codex:** restart Codex after the update.
 - **A plan you previewed before 2.44.9** needs one more preview before it runs.
 
