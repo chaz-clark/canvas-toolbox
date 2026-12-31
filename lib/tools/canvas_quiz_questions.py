@@ -529,7 +529,7 @@ def cmd_add(file_path: str, title: str, apply: bool, allow_enrolled: bool = Fals
     if data.get("course_id") and str(data["course_id"]) != course_id:
         print("Nothing was sent: the file is for another course.")
         return 2
-    guard_enforce(CANVAS_BASE_URL, _h(), course_id, mode="write" if apply else "read",
+    guard_enforce(CANVAS_BASE_URL, _h(), course_id, mode="write" if apply else "preview",
                   allow_override=allow_enrolled, label="quiz questions")
 
     def now(quiz_id) -> list:

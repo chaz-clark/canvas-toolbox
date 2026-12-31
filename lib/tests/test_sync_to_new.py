@@ -50,7 +50,7 @@ def test_main_runs_the_guard_in_read_mode_for_preview_and_write_mode_for_apply(m
     monkeypatch.setattr(stn, "_course_guard",
                         lambda base, headers, cid, mode: calls.append((cid, mode)))
     monkeypatch.setattr(stn, "load_course_content", lambda *a, **k: {})   # main stops here
-    for argv, mode in ((["sync_to_new.py"], "read"), (["sync_to_new.py", "--apply"], "write")):
+    for argv, mode in ((["sync_to_new.py"], "preview"), (["sync_to_new.py", "--apply"], "write")):
         monkeypatch.setattr(sys, "argv", argv)
         assert stn.main() == 1
         assert calls[-1] == ("9", mode)

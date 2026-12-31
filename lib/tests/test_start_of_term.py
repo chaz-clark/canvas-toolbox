@@ -162,7 +162,7 @@ def test_the_list_counts_students_and_changes_nothing(cards, capsys):
     before = cards.left()
     assert asc.main([]) == 0
     out = capsys.readouterr().out
-    assert cards.left() == before and cards.guard == ["read"]
+    assert cards.left() == before and cards.guard == ["preview"]
     assert "3 of 4 assignments" in out and "removes 4 Assign-to card(s)" in out and "9000" not in out
     assert "1 student: Until none → removed" in out and 'The section "Fake section" (20 students)' in out
     assert "so they get this work" in out and "afterwards it's assigned to no one" in out

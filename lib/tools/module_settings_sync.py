@@ -777,7 +777,7 @@ def main():
     # child on --apply unless --allow-enrolled. Before this, the tool wrote to any course after "APPLY".
     with _out.refusing("course_refused"):
         guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=target,
-                      mode="write" if args.apply else "read",
+                      mode="write" if args.apply else "preview",
                       allow_override=args.allow_enrolled, label="module settings target")
 
     result = build_plan(args.policy, target, args.module_prefix,

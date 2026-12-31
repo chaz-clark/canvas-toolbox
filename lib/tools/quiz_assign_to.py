@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     api = f"{BASE_URL}/api/v1/courses/{course_id}"
     try:
         guard.enforce(base_url=BASE_URL, headers=_headers(), course_id=course_id,
-                      mode="write" if args.apply else "read",
+                      mode="write" if args.apply else "preview",
                       allow_override=args.allow_enrolled, label="quiz Assign to target")
         feature_response = _request("GET", f"{api}/features/enabled")
         feature_response.raise_for_status()

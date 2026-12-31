@@ -416,7 +416,7 @@ def main() -> int:
               "in the student instructions.")
 
     guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                  mode="write" if args.apply else "read",
+                  mode="write" if args.apply else "preview",
                   allow_override=args.allow_enrolled, label="peer review target")
 
     enhanced = enhanced_peer_review_on(course_id)

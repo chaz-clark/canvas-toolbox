@@ -128,7 +128,7 @@ def run(*args):
 def test_preview_changes_nothing(canvas, capsys):
     assert run("--title", "Fake Quiz 1", "--from-module", "Week 1", "--to-module", "Reserves") == 0
     assert canvas.writes() == []
-    assert canvas.guard[0]["mode"] == "read"
+    assert canvas.guard[0]["mode"] == "preview"
     out = capsys.readouterr().out
     assert "move it to module Reserves" in out and "Preview only" in out
 

@@ -329,6 +329,9 @@ def main() -> int:
 
     # 2. Preview-only unless --write
     if not args.write:
+        if CANVAS_BASE_URL and (target := resolve_target(args)):
+            guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=target,
+                          mode="preview", allow_override=args.allow_enrolled, label="CLO-import target")
         if args.json:
             print(json.dumps({"course": detail, "catalog": found, "wrote": False}, indent=2))
         else:

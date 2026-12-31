@@ -187,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     api = f"{BASE_URL}/api/v1/courses/{course_id}"
     guard.enforce(base_url=BASE_URL, headers=_headers(), course_id=course_id,
-                  mode="write" if args.apply else "read",
+                  mode="write" if args.apply else "preview",
                   allow_override=args.allow_enrolled, label="module item move")
     try:
         modules = _all(f"{api}/modules")

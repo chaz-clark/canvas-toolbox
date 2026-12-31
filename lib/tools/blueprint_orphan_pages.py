@@ -516,7 +516,7 @@ def apply_plan(
         from canvas_course_guard import enforce as _course_guard
         _course_guard(
             CANVAS_BASE_URL, _headers(), str(target_id),
-            mode="write" if not dry_run else "read",
+            mode="write" if not dry_run else "preview",
             allow_override=allow_enrolled,
             label=f"target course",
         )

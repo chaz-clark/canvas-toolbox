@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     headers = {"Authorization": f"Bearer {tok}"}
     api = f"{base}/api/v1/courses/{cid}"
-    guard_enforce(base, headers, cid, mode="write" if args.apply else "read", allow_override=args.allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write" if args.apply else "preview", allow_override=args.allow_enrolled)
     try:
         course = _get(api, headers, {"include[]": "total_students"})
         everything = read_assignments(api, headers)

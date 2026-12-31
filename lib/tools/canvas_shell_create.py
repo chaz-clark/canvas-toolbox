@@ -911,7 +911,7 @@ def _run_place(*, course_id: str, kind: str, title: str | None, module_ids: list
 
     with _out.refusing("course_refused"):
         guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                      mode="write" if apply else "read",
+                      mode="write" if apply else "preview",
                       allow_override=allow_enrolled, label="shell-create target")
 
     id_field = _KIND_ID_FIELD.get(kind, "id")
@@ -1190,7 +1190,7 @@ def _run_publish(*, course_id: str, kind: str, title: str | None, apply: bool,
 
     with _out.refusing("course_refused"):
         guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                      mode="write" if apply else "read",
+                      mode="write" if apply else "preview",
                       allow_override=allow_enrolled, label="shell-create target")
 
     id_field = _KIND_ID_FIELD.get(kind, "id")
@@ -1375,7 +1375,7 @@ def _run_create(*, course_id: str, draft_path: str, module_ids: list[str],
 
     with _out.refusing("course_refused"):
         guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                      mode="write" if apply else "read",
+                      mode="write" if apply else "preview",
                       allow_override=allow_enrolled, label="shell-create target")
 
     matches = find_all_by_title(course_id, kind, draft["title"])

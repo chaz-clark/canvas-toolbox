@@ -186,8 +186,8 @@ def main() -> int:
         print("Pass --assignment-id <id> (repeatable) or --all-assignments.", file=sys.stderr)
         return 1
 
-    if args.fix:
-        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write" if args.fix else "preview",
+                  allow_override=args.allow_enrolled)
 
     aids = args.assignment_id or fetch_assignment_ids(base, cid, headers)
     stuck: list = []  # (aid, submission)

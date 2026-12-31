@@ -323,8 +323,8 @@ def main() -> int:
     headers = {"Authorization": f"Bearer {tok}"}
 
     write = args.create or args.rebuild
-    if write:
-        guard_enforce(base, headers, cid, mode="write", allow_override=args.allow_enrolled)
+    guard_enforce(base, headers, cid, mode="write" if write else "preview",
+                  allow_override=args.allow_enrolled)
 
     # SOURCE = only the New Quizzes (external_tool); never own Classic mirrors (online_quiz) — else duplicates
     name_rx = re.compile(source_pattern, re.I)

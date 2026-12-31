@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     head = {"Authorization": f"Bearer {bc.TOKEN}"}
     guard.enforce(base_url=bc.BASE_URL, headers=head, course_id=master, mode="read", label="Master")
-    guard.enforce(base_url=bc.BASE_URL, headers=head, course_id=blueprint, mode="write" if args.apply else "read",
+    guard.enforce(base_url=bc.BASE_URL, headers=head, course_id=blueprint, mode="write" if args.apply else "preview",
                   allow_override=args.allow_enrolled, label="Blueprint")
     try:
         plan = Plan(Course(bc._read, blueprint), Course(bc._read, master), args.publish, args.title, args.assigned_to_no_one)

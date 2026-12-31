@@ -84,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     api = f"{mim.BASE_URL}/api/v1/courses/{course_id}"
     mim.guard.enforce(base_url=mim.BASE_URL, headers=mim._headers(), course_id=course_id,
-                      mode="write" if args.apply else "read", allow_override=args.allow_enrolled,
+                      mode="write" if args.apply else "preview", allow_override=args.allow_enrolled,
                       label="module removal")
     try:
         modules = mim._all(f"{api}/modules")

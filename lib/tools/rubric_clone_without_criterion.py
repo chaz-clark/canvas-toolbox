@@ -248,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     _out.about(course_id=str(cid))
     with _out.refusing("course_refused"):
-        guard_enforce(base, headers, cid, mode="write" if args.apply else "read",
+        guard_enforce(base, headers, cid, mode="write" if args.apply else "preview",
                       allow_override=args.allow_enrolled)
 
     rubric = read_rubric(api, headers, args.rubric_id)

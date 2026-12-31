@@ -716,7 +716,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     head = {"Authorization": f"Bearer {TOKEN}"}
     guard.enforce(base_url=BASE_URL, headers=head, course_id=master, mode="read", label="Master")
-    guard.enforce(base_url=BASE_URL, headers=head, course_id=blueprint, mode="write" if args.apply else "read",
+    guard.enforce(base_url=BASE_URL, headers=head, course_id=blueprint, mode="write" if args.apply else "preview",
                   allow_override=args.allow_enrolled, label="Blueprint")
     if args.rename_module:
         return rename_modules(master, blueprint, args.rename_module, args.plan if args.apply else None)

@@ -367,7 +367,7 @@ def main() -> int:
     _out.about(course_id=course_id)
     with _out.refusing("course_refused"):
         guard.enforce(base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-                      mode="write" if args.apply else "read",
+                      mode="write" if args.apply else "preview",
                       allow_override=args.allow_enrolled, label="peer review target")
 
     if args.assignment_id:

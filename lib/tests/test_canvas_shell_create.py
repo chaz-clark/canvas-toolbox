@@ -641,7 +641,7 @@ def test_publish_preview_runs_the_course_check_in_read_mode(monkeypatch):
     calls = []
     _run_publish(monkeypatch, ["--publish", "assignment", "--title", "Lab 3"],
                  matches=_UNPUB, guard_calls=calls)
-    assert calls and calls[0]["mode"] == "read"
+    assert calls and calls[0]["mode"] == "preview"
 
 
 def test_publish_already_published_sends_nothing(monkeypatch, capsys):

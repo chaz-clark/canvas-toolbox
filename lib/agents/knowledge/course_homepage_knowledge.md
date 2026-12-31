@@ -160,8 +160,8 @@ Page; the update says when it isn't. Outside a course folder, `--apply` writes t
 front page directly. That is the one exception. There, a course with no front page
 gets one titled "Home" (or `--title "..."`), and an existing front page keeps its
 title unless `--title` is passed, because renaming a Canvas page changes its URL. A
-published course with enrolled students needs `--allow-enrolled`, only on the
-instructor's say-so for that course.
+published course with enrolled students needs `--allow-enrolled`: ask the question the
+tool prints, and a plain yes to it is enough for that one change.
 
 **What Canvas keeps.** Canvas's page sanitizer drops a `<style>` block, the `open`
 attribute of `<details>` and `aria-current` (#908, #912). So the page uses inline styles

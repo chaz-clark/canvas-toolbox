@@ -632,7 +632,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     headers = {"Authorization": f"Bearer {tok}"}
     api = f"{base}/api/v1/courses/{cid}"
-    guard_enforce(base, headers, cid, mode="write" if args.apply else "read",
+    guard_enforce(base, headers, cid, mode="write" if args.apply else "preview",
                   allow_override=args.allow_enrolled)
     try:
         bank = _call("GET", f"{base}/api/v1/question_banks/{args.bank_id}", headers).json()

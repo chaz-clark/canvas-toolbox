@@ -13,7 +13,10 @@ This module checks before a tool writes:
 
 `enforce()` hard-stops a write when either is true (sys.exit(2)) unless
 the caller passes `allow_override=True` (from `--allow-enrolled`). On
-`mode="read"` it prints an advisory and continues. When the guard itself
+`mode="read"` it prints an advisory and continues. On `mode="preview"` (a
+write tool showing what it would change) it prints the question to ask the
+instructor, before anyone approves anything: a plain yes to that question is
+their go-ahead for that one change (#1164). When the guard itself
 can't reach Canvas, a read warns and continues, but a write is refused
 (#535): skipping the check exactly when
 Canvas is flaky is how a write could land in an enrolled course or a Blueprint
@@ -265,13 +268,51 @@ def _grading_advisory(verdict: str, reasons: list[str], name: str,
           "proceeding.", file=sys.stderr)
 
 
+def _students(reasons: list[str]) -> str:
+    """"2 students", as the instructor says it; "" when no one is enrolled."""
+    m = re.match(r"(\d+) enrolled student", reasons[0]) if reasons else None
+    if not m:
+        return ""
+    n = int(m.group(1))
+    if is_faculty_only():
+        return f"{n} faculty"
+    return f"{n} student{'' if n == 1 else 's'}"
+
+
+def _what_happens(verdict: str, reasons: list[str], name: str) -> tuple[str, str]:
+    """What changing this course does, in plain words, and the end of the question (#1164)."""
+    who, says = _students(reasons), []
+    if who:
+        says.append(f"{name} has {who} in it, so they'll see this right away.")
+    if verdict in (BLUEPRINT_CHILD, ENROLLED_AND_BLUEPRINT_CHILD):
+        says.append(f"{'It also' if who else name} gets updates from the Blueprint, so a later update "
+                    "could replace this change.")
+    return " ".join(says), "<the change> anyway?" if who else "<the change> here anyway?"
+
+
+def _preview_note(verdict: str, reasons: list[str], name: str, can_override: bool) -> None:
+    says, ending = _what_happens(verdict, reasons, name)
+    print(f"⚠️  {says}", file=sys.stderr)
+    if not can_override:
+        print("    The toolkit stops this kind of change in such a course, so it can't be made "
+              "here this way.", file=sys.stderr)
+        return
+    print("    AGENT: to make a change here, first ask the instructor this, with the change in "
+          "plain words (such as \"Move the Essay's due date to January 21\") and no option named:\n"
+          f"      {says} {ending}\n"
+          "    A plain yes to that question is enough, for that one change in this course: then "
+          "add --allow-enrolled to that run. Without it, the toolkit stops the change.", file=sys.stderr)
+
+
 def enforce(
     base_url: str, headers: dict, course_id: str,
-    mode: str, allow_override: bool = False, label: str = "course",
+    mode: str, allow_override: bool | None = None, label: str = "course",
     per_student: bool = False, grading: bool = False, hide_only: bool = False,
 ) -> None:
     """Run the guard. On unsafe + mode='write' + not allow_override -> exit 2.
     On unsafe + mode='read' -> advisory warning, continue.
+    On unsafe + mode='preview' -> the question to ask the instructor, continue (#1164).
+    allow_override=None: the tool has no --allow-enrolled, so no message offers it.
     On enrolled-but-unpublished -> advisory, continue (no override needed).
     On guard error -> mode='read': warning, continue; mode='write': exit 2 unless
     allow_override (#535), since a write the guard can't check must not go ahead.
@@ -292,8 +333,11 @@ def enforce(
     hide_only=True is for `blueprint_section_hide.py` alone (#1128): it assigns the Blueprint's
     hidden work to no one in a Course Section. The Blueprint's updates keep that setting (L70),
     so a Course Section, with students or not, gets an advisory. The other checks still refuse."""
-    if mode not in ("read", "write"):
-        raise ValueError(f"mode must be 'read' or 'write', got {mode!r}")
+    if mode not in ("read", "preview", "write"):
+        raise ValueError(f"mode must be 'read', 'preview' or 'write', got {mode!r}")
+    preview, can_override = mode == "preview", allow_override is not None
+    if preview:
+        mode = "read"  # it changes nothing; only what it says about the course differs
 
     if mode == "write" and _read_only_reference_marker():
         print("🔴 canvas_course_guard: REFUSING WRITE — this folder is a read-only "
@@ -346,6 +390,9 @@ def enforce(
         print("    The check confirms this isn't a course students are using or a Course "
               "Section that gets updates from the Blueprint.", file=sys.stderr)
         print(f"    Canvas said: {why}.", file=sys.stderr)
+        if can_override:
+            print("    AGENT: a plain yes isn't enough here, because nobody could check the course.",
+                  file=sys.stderr)
         sys.exit(2)
 
     reason_str = "; ".join(reasons)
@@ -367,6 +414,9 @@ def enforce(
     faculty = is_faculty_only() and verdict == ENROLLED
     advice = _FACULTY_AUDIENCE_NOTE if faculty else _SAFE_ALTERNATIVE
 
+    if preview:
+        _preview_note(verdict, reasons, name, can_override)
+        return
     if mode == "read":
         print(header, file=sys.stderr)
         print(f"    Read-only operation — proceeding with advisory. {advice}",
@@ -380,10 +430,16 @@ def enforce(
               file=sys.stderr)
         return
 
-    print(f"🔴 canvas_course_guard: REFUSING WRITE to {label} {course_id} "
-          f"('{name}').", file=sys.stderr)
-    print(f"    Reason: {reason_str}.", file=sys.stderr)
-    print(f"    {advice}", file=sys.stderr)
-    if not hide_only:  # its one tool has no such flag
-        print("    To override knowingly: re-run with --allow-enrolled.", file=sys.stderr)
+    says, ending = _what_happens(verdict, reasons, name)
+    print("🔴 The toolkit stopped this, not Canvas. Nothing was changed. "
+          f"{says.replace('so they\'ll see this', 'so they\'d see the change')}", file=sys.stderr)
+    print(f"    Course: {label} {course_id}. If that isn't the course they meant, its ID in this "
+          f"folder's settings is wrong. {advice}", file=sys.stderr)
+    if can_override:
+        print("    AGENT: ask the instructor this, with the change in plain words and no option named:\n"
+              f"      {says} {ending}\n"
+              "    Only after a plain yes to that question: run this one change again with "
+              "--allow-enrolled.", file=sys.stderr)
+    else:
+        print("    This kind of change can't be made in such a course this way.", file=sys.stderr)
     sys.exit(2)

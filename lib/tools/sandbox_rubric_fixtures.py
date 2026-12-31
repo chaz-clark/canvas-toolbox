@@ -479,7 +479,7 @@ def main() -> None:
     # be neither. Read-mode (plan) is advisory only.
     guard.enforce(
         base_url=CANVAS_BASE_URL, headers=_headers(), course_id=course_id,
-        mode="write" if writing else "read",
+        mode="write" if writing else "preview",
         allow_override=args.allow_enrolled, label="sandbox",
     )
 
