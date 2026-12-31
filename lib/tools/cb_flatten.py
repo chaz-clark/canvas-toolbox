@@ -53,8 +53,9 @@ WHAT IS NOT FLATTENED
   destroy the course's half:
 
     AGENTS.md         toolkit constitution + the course's HERMES learning.
-                       Handled by the merge skill + merge_cleanup.py (Phase 3),
-                       never by this tool.
+                       A marked course section is kept word for word (#1184);
+                       with none marked, the merge skill + merge_cleanup.py
+                       finish the job (Phase 3).
     .gitignore         the toolkit's own ignores + the course's. This tool only
                        rewrites its own sentinel-delimited block and leaves the
                        rest alone.
@@ -108,6 +109,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -126,9 +128,7 @@ from merge_cleanup import (
     REPAIR_NOTE,
     TOOLKIT_ONLY_START,
     course_constitution,
-    course_content_lines,
     default_course_content,
-    historical_lines,
     repaired,
     split_merged,
 )
@@ -789,11 +789,32 @@ def clone_constitution(clone: Path) -> str:
     return course_constitution((clone / "AGENTS.md").read_text(encoding="utf-8"))
 
 
-def _course_edits(toolkit_half: str, constitution: str, clone: Path) -> list[str]:
-    """Lines someone added to the toolkit's part: in no version of its rules."""
-    if not course_content_lines(toolkit_half, constitution):
-        return []
-    return course_content_lines(toolkit_half, constitution, historical_lines(clone))
+def _as_shipped(toolkit_half: str, clone: Path) -> bool:
+    """True only when the toolkit's part is exactly a version of its rules, whole or as a
+    course folder gets them. A line added, deleted or moved, or a history that can't be
+    read, means it may hold someone's edits."""
+    git = ["git", "-C", str(clone)]
+    log = subprocess.run([*git, "log", "--format=%H", "--", "AGENTS.md"],
+                         capture_output=True, text=True, encoding="utf-8")
+    for sha in log.stdout.split() if not log.returncode else []:
+        shown = subprocess.run([*git, "show", f"{sha}:AGENTS.md"], capture_output=True)
+        text = shown.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
+        if shown.returncode or not text.strip():
+            continue
+        try:
+            versions = [text, course_constitution(text)]
+        except ValueError:
+            versions = [text]
+        if toolkit_half.rstrip() in [v.rstrip() for v in versions]:
+            return True
+    return False
+
+
+def _replace_whole(path: Path, text: str) -> None:
+    """The old file stays until the new one is completely written (a full disk, a crash)."""
+    new = path.with_name(path.name + ".new")
+    new.write_text(text, encoding="utf-8")
+    os.replace(new, path)
 
 
 def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
@@ -828,11 +849,14 @@ def plan_agents_md_merge(course_root: Path, clone: Path) -> str:
         if target.is_file() and TOOLKIT_ONLY_START in split_merged(
                 target.read_text(encoding="utf-8"))[0]:
             return "repair-needed"
-        backup = (course_root / "AGENTS.merge.md").read_text(encoding="utf-8")
+        try:
+            backup = (course_root / "AGENTS.merge.md").read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            return "merge-pending"
         text = target.read_text(encoding="utf-8") if target.is_file() else ""
         if (text and COURSE_MARKER not in text and (split_merged(backup)[1] or "").strip()
                 and not (course_root / "canvas-toolbox").is_dir()
-                and not _course_edits(text, constitution, clone)):
+                and _as_shipped(text, clone)):
             return "restore"
         return "merge-pending"
     if not target.is_file():
@@ -863,10 +887,10 @@ def apply_agents_md_step(course_root: Path, clone: Path, apply: bool) -> str:
         backup = course_root / "AGENTS.merge.md"
         old = (target if status == "refresh" else backup).read_text(encoding="utf-8")
         toolkit_half, course_half = _split(old)
-        edited = bool(_course_edits(toolkit_half, source_text, clone))
+        edited = not _as_shipped(toolkit_half, clone)
         if edited and status == "refresh":  # saved first: a crash must never lose it
-            _free_name(course_root, REFRESH_BACKUP_NAME).write_text(old, encoding="utf-8")
-        target.write_text(_join(source_text, course_half), encoding="utf-8")
+            _replace_whole(_free_name(course_root, REFRESH_BACKUP_NAME), old)
+        _replace_whole(target, _join(source_text, course_half))
         if status == "restore" and not edited:
             backup.unlink()  # everything of the course's in it is in AGENTS.md again
         return ("refreshed" if status == "refresh" else "restored") + ("-edits-saved" if edited else "")
@@ -936,8 +960,8 @@ def verify_agents_md(course_root: Path, clone: Path) -> tuple[bool, str]:
 def verify_course_learning(course_root: Path, clone: Path) -> tuple[bool, str]:
     """Reports the PRESENCE of a pending merge, never its correctness.
 
-    That distinction matters: `apply_agents_md_step()` performs only the
-    backup-and-replace half of a merge (deterministic) — the LLM-driven curation
+    That distinction matters: with no course section marked, `apply_agents_md_step()`
+    performs only the backup-and-replace half of a merge (deterministic) — the LLM-driven curation
     and the strict "did it actually preserve course content" gate are
     `merge_cleanup.py`'s job, run separately once the merge skill finishes. A
     backup that still exists right after `apply_agents_md_step()` ran is the
@@ -1066,16 +1090,17 @@ _SECTION_KEPT = {  # #1184
     "would-refresh": "the toolkit's rules would be updated, and the course's own section kept "
                      "word for word.",
     "refreshed": _KEPT,
-    "refreshed-edits-saved": f"{_KEPT} Lines the course had added to the toolkit's part are in "
-                             "the newest AGENTS.before-update file. AGENT: read it, and move what "
-                             "still holds into the course's own section.",
+    "refreshed-edits-saved": f"{_KEPT} The toolkit's part had been changed in this folder, so "
+                             "the old file is saved as the newest AGENTS.before-update file. "
+                             "AGENT: compare them, and put what still holds in the course's own "
+                             "section.",
     "would-restore": "an earlier update left the course's own section in AGENTS.merge.md; it "
                      "would be put back.",
     "restored": "an earlier update had left the course's own section out. It's back, word for word.",
     "restored-edits-saved": "an earlier update had left the course's own section out. It's back, "
-                            "word for word. AGENT: AGENTS.merge.md also has lines the course had "
-                            "added to the toolkit's part. Move what still holds into the course's "
-                            "own section, then run `uv run python lib/tools/merge_cleanup.py`.",
+                            "word for word. AGENT: the toolkit's part had also been changed in "
+                            "this folder; AGENTS.merge.md has the old file. Put what still holds "
+                            "in the course's own section, then run `uv run python lib/tools/merge_cleanup.py`.",
 }
 
 

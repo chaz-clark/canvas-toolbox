@@ -56,7 +56,9 @@ first), the skill links, the safety hook and the git push check. In a flat
 folder it hands off to `cb_flatten.py`, which copies the new files in;
 from 3.2.36 the course's own section is kept word for word there too, and
 put back if an earlier update had left it out. `AGENTS.merge.md` is left for
-the agent only when the course's own part isn't marked as its section.
+the agent when the course's own part isn't marked as its section, when a
+`canvas-toolbox/` folder is still there, or when a section was put back and
+the toolkit's part had been changed too.
 
 Tools check for a newer toolkit once a day and say so; the agent then asks
 the instructor whether to update, once their work is done.
