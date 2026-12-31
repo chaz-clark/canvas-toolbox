@@ -134,6 +134,8 @@ def test_an_unreadable_transcript_asks(tmp_path):
     "uv run python lib/tools/grader_push_comments.py --assignment x --update",
     "uv run python lib/tools/github_actions_setup.py --apply",
     "uv run python lib/tools/automatic_mode.py --on",
+    "uv run python lib/tools/grader_letter_comments.py --assignment-id 7 --csv c.csv --update",
+    "uv run python lib/tools/grader_letter_comments.py --assignment-id 7 --user-id 5 --comment Hi --update --yes",
 ])
 def test_ai_drafted_outside_canvas_and_the_switch_always_ask(tmp_path, cmd):
     root = _course(tmp_path)
@@ -142,7 +144,6 @@ def test_ai_drafted_outside_canvas_and_the_switch_always_ask(tmp_path, cmd):
 
 @pytest.mark.parametrize("cmd", [
     "uv run python lib/tools/grader_correct.py --assignment x --deid-code S-1 --update",
-    "uv run python lib/tools/grader_letter_comments.py --assignment x --update",
     "uv run python lib/tools/grader_post_policy.py --assignment x --release --apply",
     "uv run python lib/tools/grader_quiz_clear_pending.py --quiz 4 --apply",
     "uv run python lib/tools/grader_standing.py --update",

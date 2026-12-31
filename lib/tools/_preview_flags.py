@@ -25,7 +25,7 @@ _FLAGS = {
                             "--whole-group --grade-individually",
     "grader_correct.py": f"{_GRADES} --grade-column --comment-column --disclosure --allow-change --json "
                          "--whole-group --grade-individually --back-to-group-grade",
-    "grader_letter_comments.py": f"{_GRADES} --comment-column",
+    "grader_letter_comments.py": f"{_GRADES} --comment-column --user-id --comment",
     "grader_push.py": "--challenge-dir --assignment-id --roster-csv --comments-only --grade-only --disclosure --json",
     "grader_push_comments.py": "--task-dir --assignment-id --course-id --disclosure",
     "grader_quiz_scores.py": "--csv --assignment-id --quiz-id --course-id",

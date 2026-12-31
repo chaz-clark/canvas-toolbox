@@ -169,6 +169,20 @@ def _mentions_writer(cmd: str) -> bool:
     return any(w in cmd for w in _WRITERS)
 
 
+def _allowed_by_older_rules(cmd: str, event: dict, root: Path) -> bool:
+    """The instructor's own comments used to be covered by automatic mode (#1175). A Codex
+    session from before the course's rules changed would still run them without asking."""
+    if gg._single_tool_run(cmd) != "grader_letter_comments.py":
+        return False
+    try:
+        import allow_learning
+        changed = Path(root, allow_learning.CODEX_ASKS).stat().st_mtime
+        started = (_load(root).get("sessions") or {}).get(event.get("session_id") or "")
+    except (OSError, ValueError):
+        return True
+    return not started or started < changed
+
+
 def _covered(cmd: str) -> bool:
     """A run Codex lets through without a click while automatic mode is on: one plain
     run of a covered tool with its write flag. Anything else either asks anyway (its
@@ -322,6 +336,10 @@ def _pre_tool(event: dict, root: Path) -> str:
     if needs and not (on and _covered(cmd)):
         if refusal := _refuse_unless_the_instructor_is_asked(event, root):
             return refusal
+    if on and needs and _allowed_by_older_rules(cmd, event, root):
+        return _deny("The instructor's own comments always ask for their click now, and this Codex "
+                     "session started before that. Nothing was changed. Ask them to restart Codex, "
+                     "then send the comment again.")
     if leading_tool and leading_tool not in _WRITERS and _one_command(cmd):
         return ""
     if not _mentions_writer(cmd):
@@ -354,8 +372,8 @@ def _pre_tool(event: dict, root: Path) -> str:
     if gg.own_words(cmd):  # #1163: only the instructor's click says they wrote the words
         return _deny("Automatic mode doesn't cover comments sent without a disclosure tag, as the "
                      "instructor's own words. Nothing was changed. Change the grade without the "
-                     "comment, then send the comment with grader_push.py --roster-csv "
-                     "--disclosure instructor, which asks for their click.")
+                     "comment, then send the comment with grader_letter_comments.py --user-id "
+                     "--comment, which asks for their click.")
     turn = event.get("turn_id") or ""
     with _locked(root):
         data = _load(root)

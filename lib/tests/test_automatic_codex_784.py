@@ -96,7 +96,7 @@ def test_with_automatic_mode_on_the_covered_tools_stop_asking_and_the_rest_keep_
     # Allowed, not left out: an allow rule runs it outside Codex's sandbox, where the
     # toolkit can reach its package cache and Canvas (found live on a sandbox course).
     assert _allows(course, "canvas_sync.py") and _allows(course, "student_late_accommodation.py")
-    for kept in ("grader_push.py", "grader_push_comments.py", "github_actions_setup.py"):
+    for kept in ("grader_push.py", "grader_push_comments.py", "grader_letter_comments.py", "github_actions_setup.py"):
         assert _asks(course, kept) and not _allows(course, kept)
     # Its switch: turning it on asks, turning it off doesn't (#1165)
     assert _asks(course, "automatic_mode.py") and _allows(course, "automatic_mode.py")
@@ -502,3 +502,18 @@ def test_every_covered_tool_runs_the_startup_check_that_wants_the_pass():
     via = ("load_env", "_env_loader", "new_quiz_crud_probe")  # the probe loads it on import
     for tool in sorted(al.automatic_covered()):
         assert any(v in (tools / tool).read_text(encoding="utf-8") for v in via), tool
+
+
+def test_a_session_from_before_own_comments_always_asked_has_to_restart(course):
+    """#1175: its rules would still let them through without the click."""
+    import os
+    import time
+    own = "uv run python lib/tools/grader_letter_comments.py --assignment-id 7 --user-id 5 --comment Hi"
+    _on(course)
+    al.ensure_codex_asks(course, apply=True)
+    rules = course / al.CODEX_ASKS
+    os.utime(rules, (time.time() + 60, time.time() + 60))  # rewritten after this session started
+    assert _denied(_bash(course, f"{own} --update --yes"))
+    assert not _denied(_bash(course, own))  # a preview changes nothing
+    os.utime(rules, (time.time() - 60, time.time() - 60))
+    assert not _denied(_bash(course, f"{own} --update --yes"))  # the rule asks the instructor

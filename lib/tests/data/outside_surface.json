@@ -4746,12 +4746,14 @@
    "flags": [
     "--allow-enrolled",
     "--assignment-id",
+    "--comment",
     "--comment-column",
     "--course-id",
     "--csv",
     "--key-column",
     "--push",
     "--update",
+    "--user-id",
     "--version",
     "--yes"
    ]

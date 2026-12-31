@@ -28,6 +28,12 @@ from dotenv import dotenv_values
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import _env_loader  # noqa: E402
 
+# Git tidies a repo in the background after a commit; its lock file came and went while a
+# test compared a folder before and after (#1180). Off for every git a test starts.
+if "GIT_CONFIG_COUNT" not in os.environ:
+    os.environ.update(GIT_CONFIG_COUNT="2", GIT_CONFIG_KEY_0="maintenance.auto", GIT_CONFIG_VALUE_0="false",
+                      GIT_CONFIG_KEY_1="gc.auto", GIT_CONFIG_VALUE_1="0")
+
 _global, _ = _env_loader._global_values()
 # EMPTY COUNTS AS ABSENT, matching load_env(): cb_init scaffolds a bare
 # `CANVAS_API_TOKEN=` into every new repo, and letting that empty string win

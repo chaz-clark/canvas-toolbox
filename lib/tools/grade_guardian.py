@@ -1917,7 +1917,8 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
                 f"{', then post grades' if post else ''}.",
                 "Students see them right away." if post else _HELD_WHEN)
     if name == "grader_letter_comments.py":
-        return (f"Send your own comments, with no grade change,{_on(a)} in {c}.", f"{_HELD_WHEN} No disclosure tag is added.")
+        whose = "comment to one student" if given("--comment") else "comments"
+        return (f"Send your own {whose}, with no grade change,{_on(a)} in {c}.", f"{_HELD_WHEN} No disclosure tag is added.")
     if name == "grader_push_comments.py":
         return (f"Send the reviewed comments{_on(a)} in {c}.", f"{_HELD_WHEN} {_tag_sentence(seg)}")
     if name == "grader_audit_workflow.py":
@@ -2209,9 +2210,10 @@ def _canvas_changes(cmd: str) -> int:
 _SHELL_ANYTHING = re.compile(r"[;&|<>()$`\n\r\\]")
 _LEAD_WORDS = {"uv", "run", "python", "python3", "py", "--no-sync", "--frozen",
                "--locked", "--offline", "-q", "--quiet", "--project"}
-# Never allowed without the click: AI-drafted grades and comments, a change outside
-# Canvas, and the switches the instructor decides.
-_NEVER_AUTOMATIC = {"grader_push.py", "grader_push_comments.py", "github_actions_setup.py",
+# Never allowed without the click: AI-drafted grades and comments, the instructor's own
+# comments (only they can say they wrote them, #1175), a change outside Canvas, and the
+# switches the instructor decides.
+_NEVER_AUTOMATIC = {"grader_push.py", "grader_push_comments.py", "grader_letter_comments.py", "github_actions_setup.py",
                     "automatic_mode.py", "allow_learning.py", "toolkit_settings.py"}
 
 
