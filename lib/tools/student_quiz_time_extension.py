@@ -66,6 +66,10 @@ USAGE — dry-run by default (use --apply to actually write)
   uv run python lib/tools/student_quiz_time_extension.py \\
     --user-id 900001 --multiplier 1.25 --all-timed --apply
 
+  # The number is the WHOLE time: "time and a half" is 1.5, double time is 2.0. Above 2,
+  # --apply sends nothing until the instructor has confirmed that number (#1162):
+    ... --multiplier 2.5 --all-timed --apply --confirm-multiplier 2.5
+
   # ONE extra attempt on ONE quiz (no multiplier needed; works on untimed
   # quizzes too). Canvas cannot delete a classic submission, so this is the
   # only route. The quiz's score-keeping policy (highest vs latest) decides
@@ -145,6 +149,20 @@ def _req(method: str, url: str, **kwargs):
 # ---------------------------------------------------------------------------
 # Pure helpers (no I/O — easy to unit-test)
 # ---------------------------------------------------------------------------
+
+MOST_WITHOUT_ASKING = 2.0  # double time: the most the accommodation letters usually ask for (#1162)
+
+
+def in_words(multiplier: float) -> str:
+    return f"{multiplier:g} times the usual time ({(multiplier - 1) * 100:.4g}% more)"
+
+
+def confirm_first(multiplier: float) -> str:
+    return (f"{in_words(multiplier)[0].upper()}{in_words(multiplier)[1:]} is more than double time. "
+            "Time and a half is 1.5; double time is 2. Ask the instructor whether "
+            f"{multiplier:g} times is right. Only when they say so, run it with "
+            f"--confirm-multiplier {multiplier:g}.")
+
 
 def compute_extra_minutes(time_limit_minutes: int | None,
                           multiplier: float) -> int | None:
@@ -535,8 +553,11 @@ def main() -> int:
     scope.add_argument("--all-timed", action="store_true",
                        help="ALL quizzes with a time limit: Classic Quizzes and New Quizzes")
     ap.add_argument("--multiplier", type=float,
-                    help="time multiplier — 1.5 for 50%% extra time, "
-                         "2.0 for double time, 1.25 for 25%% extra, etc.")
+                    help="the whole time, as a multiple of the usual: 1.5 for time and a half "
+                         "(50%% extra), 2.0 for double time, 1.25 for 25%% extra, etc.")
+    ap.add_argument("--confirm-multiplier", type=float, metavar="N",
+                    help="above 2 times, --apply needs the same number here, once the "
+                         "instructor has said that number is right (#1162)")
     ap.add_argument("--extra-attempts", type=int, metavar="N",
                     help="grant N extra attempts (requires --quiz-id or --new-quiz-id). "
                          "For a New Quiz, N is the TOTAL of extra attempts: it replaces "
@@ -586,6 +607,11 @@ def main() -> int:
         print(f"ERROR: --multiplier must be > 1.0 (got {args.multiplier}). "
               f"1.0 means no extension; use 1.5 or 2.0 for typical SAS asks.",
               file=sys.stderr)
+        return 2
+    unconfirmed = (args.multiplier is not None and args.multiplier > MOST_WITHOUT_ASKING
+                   and args.confirm_multiplier != args.multiplier)
+    if args.apply and unconfirmed:
+        print(f"Nothing was sent. {confirm_first(args.multiplier)}", file=sys.stderr)
         return 2
 
     base_url = os.environ.get("CANVAS_BASE_URL", "").rstrip("/")
@@ -653,9 +679,11 @@ def main() -> int:
         return check(base_url, course_id, uid, token, quizzes, listing_failed)
 
     apply_ = "APPLY" if args.apply else "DRY-RUN"
-    mult = f"multiplier {args.multiplier}x" if args.multiplier else "no time change"
+    mult = in_words(args.multiplier) if args.multiplier else "no time change"
     print(f"student user_id={uid} | {len(quizzes)} quiz(zes) "
           f"| {mult} | {apply_}")
+    if unconfirmed:
+        print(f"⚠️  {confirm_first(args.multiplier)}")
 
     if not quizzes and not listing_failed:
         print("No timed quizzes matched. Nothing to do.")
@@ -705,8 +733,8 @@ def main() -> int:
             if extra is not None and extra <= 0:
                 extra = None
         parts = []
-        if extra:
-            parts.append(f"+{extra} min")
+        if extra and tl:
+            parts.append(f"{tl:g} minutes becomes {tl + extra:g} (+{extra} min)")
         if args.extra_attempts is not None:
             parts.append(f"+{args.extra_attempts} attempt(s)")
         if args.manually_unlock:
@@ -716,7 +744,7 @@ def main() -> int:
         what = ", ".join(parts) or "nothing"
         label = label_of(q)
         if not args.apply:
-            print(f"  [DRY] {label}: would grant {what}; has now: {has_now(q)}")
+            print(f"  [DRY] {label}: would give: {what}; has now: {has_now(q)}")
             continue
         if streak >= _NO_ANSWER_LIMIT:
             # Canvas has stopped answering: don't wait out every quiz (#445).

@@ -44,7 +44,7 @@ def test_the_fallback_names_the_course_and_no_tool(course):
 
 ACCOMMODATIONS = {
     "student_quiz_time_extension.py --user-id 900001 --multiplier 1.5 --all-timed --apply":
-        "Give one student a time extension on timed quizzes in ABC 101.",
+        "Give one student 1.5 times the usual time on timed quizzes in ABC 101.",
     "student_quiz_time_extension.py --user-id 900001 --quiz-id 5 --extra-attempts 1 --apply":
         "Give one student 1 more attempt in ABC 101.",
     "student_late_accommodation.py --user-id 900001 --apply":

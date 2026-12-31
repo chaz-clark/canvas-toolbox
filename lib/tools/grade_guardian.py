@@ -1688,7 +1688,9 @@ def _accommodation_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
     if name == "student_quiz_time_extension.py":
         parts = []
         if given("--multiplier"):
-            parts.append("a time extension on timed quizzes")
+            times = value("--multiplier")
+            parts.append(f"{times} times the usual time on timed quizzes"
+                         if re.fullmatch(r"[\d.]+", times or "") else "a time extension on timed quizzes")
         if given("--extra-attempts"):
             n = value("--extra-attempts") or "1"
             parts.append(f"{n} more attempt{'' if n == '1' else 's'}")

@@ -110,7 +110,7 @@ def test_the_check_lists_every_quiz_and_what_it_cant_know(quizzes):
 
 def test_the_preview_shows_what_they_have_next_to_what_it_gives(quizzes):
     _code, out = quizzes("--multiplier", "2", "--all-timed")
-    assert "would grant +30 min; has now: 15 extra min, 1 extra attempt(s)" in out
+    assert "would give: 30 minutes becomes 60 (+30 min); has now: 15 extra min, 1 extra attempt(s)" in out
     assert "replaces what the student has" in out
 
 
