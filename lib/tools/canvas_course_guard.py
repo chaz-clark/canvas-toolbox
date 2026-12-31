@@ -306,7 +306,7 @@ def plan_question(base_url: str, headers: dict, course_id: str) -> tuple[str, st
                     "changes to unpublished work once it's published.")
     if verdict != ENROLLED:
         says.append(f"{'It also' if who else name} gets updates from the Blueprint, so a later update "
-                    "could replace these changes.")
+                    "could replace what you change.")
     return " ".join(says), "anyway?" if who else "here anyway?"
 
 

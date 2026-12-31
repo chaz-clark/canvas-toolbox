@@ -17,7 +17,8 @@ import _change_result as _result
 import canvas_sync as cs
 from _env_loader import force_utf8_console
 
-LATER = {"item": None, "state": None, "there": False, "problem": None}  # its writer checks it
+# Its writer checks it. No "publishes" here: the plan then takes it that it might (#1178).
+LATER = {"item": None, "state": None, "there": False, "problem": None}
 
 
 def _publishes(kind: str, meta: dict, data: dict | None, published, text: str) -> bool:
@@ -34,7 +35,7 @@ def _publishes(kind: str, meta: dict, data: dict | None, published, text: str) -
 
 
 def _found(item: str, text: str, there: bool, changed: bool) -> dict:
-    return {"item": item, "state": cs._text_hash(text), "there": there,
+    return {"item": item, "state": cs._text_hash(text), "there": there, "publishes": False,
             "problem": "changed_in_canvas" if changed and not there else None}
 
 

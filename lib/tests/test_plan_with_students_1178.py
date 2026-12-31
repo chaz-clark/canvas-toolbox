@@ -1,9 +1,16 @@
 """#1178: in a course with students, one yes covers a whole plan, except publishing. Real
 programs, a stand-in for Canvas, fake data."""
 import hashlib
+import json
+import sys
+from pathlib import Path
 
 import pytest
 from test_plan_results_1053 import C, _op, _plan, _run, canvas, course  # noqa: F401
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import _plan_look as pl  # noqa: E402
+import canvas_change_plan as cp  # noqa: E402
 
 
 @pytest.fixture
@@ -51,9 +58,9 @@ def test_publishing_isnt_part_of_the_yes(taught, canvas):  # noqa: F811
     preview = _run(root, canvas)[1]
     assert preview["question"] == ASK.format("this change")
     assert [(c["reason"] or {}).get("code") for c in preview["changes"]] == [
-        "asks_on_its_own", None, "asks_on_its_own"]
+        "asks_on_its_own", None, "waits_for_publishing"]
     assert _ended(_apply(root, canvas, "--allow-enrolled")) == {
-        "page-1": ("not_done", "asks_on_its_own"), "page-2": ("done", None), "quiz": ("not_done", "asks_on_its_own")}
+        "page-1": ("not_done", "asks_on_its_own"), "page-2": ("done", None), "quiz": ("not_done", "waits_for_publishing")}
     assert not canvas.pages["p1"]["published"] and [s for s in canvas.sent if "p2" not in s] == []
 
 
@@ -98,7 +105,7 @@ def test_a_course_section_that_gets_updates_is_said(taught, canvas):  # noqa: F8
     root, ops = taught
     canvas.on[f"GET {C}/blueprint_subscriptions"] = [{"id": 1}]
     _plan(root, [ops["page-1"]])
-    assert "gets updates from the Blueprint, so a later update could replace these changes. Make this change" in \
+    assert "gets updates from the Blueprint, so a later update could replace what you change. Make this change" in \
         _run(root, canvas)[1]["question"]
 
 
@@ -117,4 +124,44 @@ def test_the_preview_in_words(taught, canvas):  # noqa: F811
     said = _run(root, canvas, words=True)[1]
     assert said.index("has 2 students in it") < said.index("SHA-256")  # once at the top, and in the question
     assert said.count("has 2 students in it") == 2 and "AGENT: end the plan with this question" in said
-    assert "first time: page-1." in said
+    assert "Not part of a yes to this plan: page-1 (" in said
+
+
+def test_a_first_home_page_isnt_part_of_the_yes(taught, canvas):  # noqa: F811
+    root, ops = taught
+    (root / "canvas-copy" / "homepage.html").write_text("<p>hi</p>")
+    canvas.on[f"GET {C}/front_page"] = (404, {"errors": []})
+    _plan(root, [ops["page-1"], _op("home", "canvas_sync.py", ["--update", "canvas-copy/homepage.html"],
+                                    hashlib.sha256(b"<p>hi</p>").hexdigest())])
+    _run(root, canvas)
+    got = _ended(_apply(root, canvas, "--allow-enrolled"))
+    assert got == {"page-1": ("done", None), "home": ("not_done", "asks_on_its_own")}
+    assert not [s for s in canvas.sent if "p1" not in s]
+
+
+def test_a_quiz_nobody_is_assigned_isnt_given_its_first_students(taught, canvas):  # noqa: F811
+    root, ops = taught
+    canvas.quiz["only_visible_to_overrides"] = True
+    _plan(root, [ops["quiz"]])
+    preview = _run(root, canvas)[1]
+    assert "question" not in preview and "2 students" in preview["about_the_course"]
+    assert _ended(_apply(root, canvas, "--allow-enrolled")) == {"quiz": ("not_done", "asks_on_its_own")}
+    assert canvas.sent == []
+
+
+@pytest.mark.parametrize("kind", ["Assignment", "Discussion", "Quiz", "NewQuiz"])
+def test_a_file_that_publishes_is_known(kind):
+    now = {True: json.dumps({"published": True}), False: json.dumps({"published": False}), None: "{}"}
+    assert pl._publishes(kind, {}, {"published": True}, None, now[False])
+    assert pl._publishes(kind, {"publish": True}, {"published": False}, None, now[False])
+    assert pl._publishes(kind, {}, {"published": True}, None, now[None])  # Canvas didn't say
+    assert not pl._publishes(kind, {}, {"published": True}, None, now[True])
+    assert not pl._publishes(kind, {}, {"published": False}, None, now[False])
+
+
+def test_a_change_nobody_can_tell_asks_on_its_own():
+    change = {"id": "a", "tool": "canvas_sync.py", "args": ["--update", "canvas-copy/a.json"], "depends_on": []}
+    assert cp._asks_alone([change], {"a": dict(pl.LATER)}, []) == {"a": "asks_on_its_own"}
+    assert cp._asks_alone([change], {}, []) == {"a": "asks_on_its_own"}
+    bank = {**change, "args": ["--update", "canvas-copy/a.bank.xml"]}
+    assert cp._asks_alone([bank], {}, []) == {}

@@ -622,8 +622,9 @@ def _after(operation: dict[str, Any], one: dict[str, Any], root: Path,
 
 
 def _preview_json(data: dict[str, Any], digest: str, checks: dict[str, str | None],
-                  root: Path, question: str = "") -> dict[str, Any]:
+                  root: Path, students: tuple[str, str] | None = None, question: str = "") -> dict[str, Any]:
     return {"version": 1, "kind": "plan_preview", "plan_sha256": digest,
+            **({"about_the_course": students[0]} if students else {}),
             **({"question": question} if question else {}),
             **{k: data[k] for k in ("title", "course_id", "door", "blast_radius")},
             "changes": [{"id": op["id"], "action": _describe(op), "contents": _contents(op, root),
@@ -642,18 +643,32 @@ def _students_here(course_id: str) -> tuple[str, str] | None:
         "Authorization": f"Bearer {os.environ.get('CANVAS_API_TOKEN', '')}"}, course_id)
 
 
+def _may_publish(operation: dict[str, Any], now: dict[str, Any] | None) -> bool:
+    """Whether a change could let students see something for the first time. One nobody can
+    tell counts as one that could."""
+    if operation["tool"] in ("canvas_shell_create.py", "canvas_quiz_questions.py"):
+        return _value(operation["args"], "--publish") is not None  # the rest stays unpublished
+    if (_file_of(operation["tool"], operation["args"]) or "").endswith(".bank.xml"):
+        return False
+    return (now or {}).get("publishes") is not False
+
+
 def _asks_alone(operations: list[dict[str, Any]], seen: dict[str, dict[str, Any]],
-                there: list[str]) -> list[str]:
-    """The changes that publish something, and those that wait for one."""
-    alone: list[str] = []
+                there: list[str]) -> dict[str, str]:
+    """The changes a plan's yes doesn't cover, and why: those that may publish something,
+    and those that wait for one."""
+    alone: dict[str, str] = {}
     for op in operations:
-        publishes = _value(op["args"], "--publish") or (seen.get(op["id"]) or {}).get("publishes")
-        if op["id"] not in there and (publishes or set(op["depends_on"]) & set(alone)):
-            alone.append(op["id"])
+        if op["id"] in there:
+            continue
+        if _may_publish(op, seen.get(op["id"])):
+            alone[op["id"]] = "asks_on_its_own"
+        elif set(op["depends_on"]) & set(alone):
+            alone[op["id"]] = "waits_for_publishing"
     return alone
 
 
-def _question(students: tuple[str, str], operations: list[dict[str, Any]], alone: list[str],
+def _question(students: tuple[str, str], operations: list[dict[str, Any]], alone: dict[str, str],
               there: list[str]) -> str:
     count = len([op for op in operations if op["id"] not in alone and op["id"] not in there])
     if not count:
@@ -726,14 +741,14 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
     checks: dict[str, str | None] = {op["id"]: blocked.get(op["id"]) for op in operations}
     checks.update(dict.fromkeys(there, "already_in_canvas"))
     students = _students_here(str(data["course_id"]))
-    alone = _asks_alone(operations, seen, there) if students else []
-    checks.update({ident: "asks_on_its_own" for ident in alone if ident not in blocked})
+    alone = _asks_alone(operations, seen, there) if students else {}
+    checks.update({ident: code for ident, code in alone.items() if ident not in blocked})
     question = _question(students, operations, alone, there) if students else ""
     if not as_json:
         _show_plan(data, digest, checks, root, students)
     if not apply:
         if as_json:
-            print(json.dumps(_without_names(_preview_json(data, digest, checks, root, question), root), indent=2,
+            print(json.dumps(_without_names(_preview_json(data, digest, checks, root, students, question), root), indent=2,
                              ensure_ascii=False))
         elif blocked:
             print("\nPreview only. This plan can't be applied yet: sort out "
@@ -746,8 +761,8 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
                       "A plain yes to it is enough for this plan in this course: then add --allow-enrolled "
                       "when you apply it.")
             if alone:
-                print(f"Not part of that yes, because students would see it for the first time: "
-                      f"{', '.join(alone)}. Ask about each on its own, after the plan.")
+                print(f"Not part of a yes to this plan: {', '.join(alone)} (see \"In Canvas now\"). Ask about "
+                      "each on its own, in this order, after the plan.")
         return 0
     if blocked:
         listed = "".join(f"\n- {ident}: {_result.REASONS[code]}" for ident, code in blocked.items())
@@ -768,7 +783,7 @@ def run(path: Path, *, apply: bool, expected_hash: str | None = None,
         ident: {"status": "completed", "exit_code": 0, "error": None, "result": _result.DONE,
                 "reason": _reason("already_in_canvas")} for ident in there}
     ended.update({ident: {"status": "not_tried", "exit_code": None, "error": None, "result": _result.NOT_DONE,
-                          "reason": _reason("asks_on_its_own")} for ident in alone})
+                          "reason": _reason(code)} for ident, code in alone.items()})
     exit_code = 0
     try:
         with tempfile.TemporaryDirectory() as folder:

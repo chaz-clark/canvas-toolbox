@@ -165,10 +165,10 @@ A plan always has:
   updates of the Blueprint are never in the plan.
 
 **In a course with students** the plan's preview says how many there are, once, and gives the
-question to end with. Ask it as given: a plain yes covers every change in the plan, and then you
-add `--allow-enrolled` when you apply it. It never covers publishing: the preview lists the
-changes that would let students see something for the first time, and each is asked on its own
-after the plan.
+question to end with. Ask exactly that, instead of the question below; when the reply also has
+planning questions, get those answered first. A plain yes covers every change in the plan except
+publishing and what waits for it, and then you add `--allow-enrolled` when you apply it. The
+preview lists the changes that yes leaves out: each is asked on its own, in order, after the plan.
 
 End with one question a plain yes answers. When the reply also has questions, word it for
 both: "Yes to my recommendations and these 9 changes?" Then "yes" accepts both, and the
