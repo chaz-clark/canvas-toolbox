@@ -14,17 +14,13 @@ had just been built from scratch — nothing pre-existed to go stale.
 Consequence: the local mirror silently omitted every ExternalUrl/ExternalTool
 module item, so anything reading course/ saw an incomplete course.
 """
-import importlib.util
 import json
 import sys
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
-spec = importlib.util.spec_from_file_location("canvas_sync", TOOLS / "canvas_sync.py")
-canvas_sync = importlib.util.module_from_spec(spec)
-sys.modules["canvas_sync"] = canvas_sync
-spec.loader.exec_module(canvas_sync)
+import canvas_sync  # noqa: E402
 
 
 def test_sidecars_written_this_pull_are_preserved(tmp_path):

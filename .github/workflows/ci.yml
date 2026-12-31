@@ -10,13 +10,13 @@
 #   credentials — that runs separately via regression.yml (currently
 #   dormant; activated by a maintainer once the secrets policy is sorted).
 #
-# Runs on every push + PR to any branch. No Canvas credentials required.
+# Runs once for each update of a PR, and on main after a merge. No Canvas credentials required.
 
 name: CI (Tier 0 + Tier 1)
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
     branches: ["**"]
 

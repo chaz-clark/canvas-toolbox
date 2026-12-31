@@ -4,17 +4,13 @@
 JSON printed OK and left Canvas unchanged. Canvas also refuses to unpublish a
 quiz that has student submissions; that refusal is named distinctly.
 """
-import importlib.util
 import json
 import sys
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
-spec = importlib.util.spec_from_file_location("canvas_sync", TOOLS / "canvas_sync.py")
-canvas_sync = importlib.util.module_from_spec(spec)
-sys.modules["canvas_sync"] = canvas_sync
-spec.loader.exec_module(canvas_sync)
+import canvas_sync  # noqa: E402
 
 
 class _Resp:

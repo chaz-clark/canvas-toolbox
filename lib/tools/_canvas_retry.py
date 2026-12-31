@@ -236,6 +236,50 @@ def request(method: str, url: str, *, safe_to_repeat: bool | None = None,
     return resp  # pragma: no cover - the loop always returns or raises
 
 
+class NoAnswer:
+    """What `answer` returns when Canvas never answered: a stand-in for the response, with
+    a status no server sends, so a caller's "refused" path runs instead of a crash."""
+    status_code, ok = 599, False
+
+    def __init__(self, text: str):
+        self.text = text
+        self.headers: dict = {}
+        self.links: dict = {}
+
+    def json(self):
+        raise ValueError(self.text)
+
+    def raise_for_status(self):
+        raise requests.exceptions.HTTPError(self.text, response=self)
+
+
+_GIVE_UP_AFTER = 3  # changes in a row with no answer
+_unanswered = {"in_a_row": 0}
+
+
+def answer(method: str, url: str, **kwargs):
+    """`request`, but a connection that stays down gives a NoAnswer instead of raising, so
+    one lost reply never ends a run partway without saying what was sent. After
+    3 changes in a row with no answer the rest aren't tried, until a read gets through."""
+    writes = method.upper() not in ("GET", "HEAD", "OPTIONS")
+    if writes and _unanswered["in_a_row"] >= _GIVE_UP_AFTER:
+        WRITES["busy"] += 1
+        return NoAnswer("not tried, because Canvas stopped answering")
+    try:
+        resp = request(method, url, **kwargs)
+    except (UnsureWrite, *_DROPPED) as exc:
+        _unanswered["in_a_row"] += writes
+        return NoAnswer("Canvas couldn't be reached, so nothing was sent" if _never_sent(exc) else
+                        "Canvas didn't answer, so this may or may not have gone in; check it in Canvas")
+    _unanswered["in_a_row"] = 0
+    return resp
+
+
+def said(resp, limit: int = 120) -> str:
+    """A refused or unanswered change's reason, for a message."""
+    return resp.text if isinstance(resp, NoAnswer) else f"HTTP {resp.status_code} {resp.text[:limit]}"
+
+
 def send_file(start, local_path, filename: str, content_type: str, *,
               sleep=None, client=None, timeout=60):
     """Step 2 of a Canvas file upload (the file itself), retried like an update.

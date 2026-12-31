@@ -77,6 +77,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import requests
 
@@ -102,6 +103,9 @@ import canvas_course_guard as guard
 # Reuse the existing write-path guards rather than reimplementing them
 # (issues #61 / #62 / #63 / #65).
 from grader_push import (  # noqa: E402
+    RunOutcomes,
+    _copies,
+    send_once,
     DISCLOSURE_TAGS,
     append_disclosure_tag,
     assignment_posts_manually,
@@ -431,22 +435,33 @@ def main() -> int:
     failed: list[int] = []
     sent_uids: list[int] = []
     with log.open("a", encoding="utf-8") as lg:
-        for row in pushable:
+        no_answer = 0
+        for n, row in enumerate(pushable):
+            if no_answer >= RunOutcomes.NO_ANSWER_LIMIT:
+                left = [r["uid"] for r in pushable[n:]]
+                print(f"\nCanvas stopped answering. Not tried: user_id "
+                      f"{', '.join(str(u) for u in left)}. Run it again later; comments already "
+                      "there aren't sent twice.")
+                failed += left
+                break
             # The chosen tag replaces any tag already typed into the staged block,
             # so what's sent says what the plan said (#453).
             data = {"comment[text_comment]": append_disclosure_tag(
                 strip_disclosure_tag(row["comment"]), disclosure_kind)}
-            resp = requests.put(
-                f"{base}/api/v1/courses/{cid}/assignments/{args.assignment_id}"
-                f"/submissions/{row['uid']}",
-                headers=headers, data=data, timeout=_TIMEOUT,
-            )
-            if resp.status_code < 400:
-                try:
-                    sc_list = (resp.json() or {}).get("submission_comments") or []
-                    new_id = (sc_list[-1] if sc_list else {}).get("id")
-                except (ValueError, TypeError):
-                    new_id = None
+            # Sent once (L50); a lost answer is settled by reading the thread back.
+            before = len(_copies(thread.get(row["uid"]) or {}, data["comment[text_comment]"]))
+            resp: Any
+            outcome, resp, answered = send_once(base, cid, headers, args.assignment_id,
+                                                row["uid"], data, before=before)
+            no_answer = 0 if answered or outcome == "confirmed" else no_answer + 1
+            if outcome in ("sent", "confirmed"):
+                new_id = resp  # read back: its id
+                if outcome == "sent":
+                    try:
+                        sc_list = (resp.json() or {}).get("submission_comments") or []
+                        new_id = (sc_list[-1] if sc_list else {}).get("id")
+                    except (ValueError, TypeError):
+                        new_id = None
                 print(f"  user_id={row['uid']} → {len(row['comment'])} chars sent")
                 # Idempotency log entry — matches grader_push's format so
                 # --retract can find it.
@@ -455,6 +470,11 @@ def main() -> int:
                          f"{args.assignment_id}\n")
                 pushed += 1
                 sent_uids.append(row["uid"])
+            elif outcome in ("no answer", "unsure"):
+                print(f"  ERROR user_id={row['uid']}: "
+                      + ("not sent, because Canvas couldn't be reached" if outcome == "no answer" else
+                         "unsure. The comment may be there; look in SpeedGrader"))
+                failed.append(row["uid"])
             else:
                 print(f"  ERROR user_id={row['uid']}: {resp.status_code} {resp.text[:120]}")
                 failed.append(row["uid"])

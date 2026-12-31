@@ -5,7 +5,6 @@ A build rebuilt every page from its Markdown, which can't hold the stylesheet li
 the top of a Canvas page or the page's wrapper <div>. So every page looked changed,
 and saying yes to the update would have sent 74 pages without them. Fake data only.
 """
-import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -14,10 +13,7 @@ import pytest
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
-spec = importlib.util.spec_from_file_location("canvas_sync", TOOLS / "canvas_sync.py")
-canvas_sync = importlib.util.module_from_spec(spec)
-sys.modules["canvas_sync"] = canvas_sync
-spec.loader.exec_module(canvas_sync)
+import canvas_sync  # noqa: E402
 _sync_state = sys.modules["_sync_state"]
 
 LINK = ('<link rel="stylesheet" href="https://fake-uploads.example/account_1/'

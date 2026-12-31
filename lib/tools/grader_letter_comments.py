@@ -23,6 +23,8 @@ GUARDS
   - Test Student excluded (#61); unmatched/ambiguous key hard-fails (never comment on
     the wrong student); dry-run by default; --update to write; canvas_course_guard checks the
     course (a course with students is expected, #967).
+  - A student who already has the same comment isn't sent it again, so a run the
+    connection cut short can be run again (L50).
   - Prints each comment preview so the instructor reviews the actual TEXT before --yes.
 """
 from __future__ import annotations
@@ -47,7 +49,9 @@ try:
 except ImportError:
     __version__ = "0.0.0+unknown"
 
+import _canvas_retry as _cr
 from canvas_course_guard import enforce as guard_enforce
+from grader_push import RunOutcomes, _copies, read_submission, send_once
 
 # Reuse the sibling standing tool's env, roster resolution, column picker, and the
 # --yes/TTY decision — one source of truth for the parts that must not drift.
@@ -58,7 +62,6 @@ from grader_standing import (
     standing_push_decision,
 )
 
-_TIMEOUT = 30
 _KEY_COLS = ("user_id", "canvas_user_id", "id", "sis_user_id", "sis_id",
              "login_id", "login", "student_id", "email")
 _COMMENT_COLS = ("comment", "text", "note", "end_letter", "feedback", "message")
@@ -198,19 +201,45 @@ def main() -> int:
             print("Aborted.")
             return 1
 
-    posted, failed = 0, 0
-    for p in plan:
-        resp = requests.put(
-            f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{p['uid']}",
-            headers=headers, data={"comment[text_comment]": p["comment"]}, timeout=_TIMEOUT)
-        if resp.status_code < 400:
-            print(f"  commented user {p['uid']}")
-            posted += 1
-        else:
-            print(f"  ⛔ user {p['uid']}: HTTP {resp.status_code} {resp.text[:120]}",
-                  file=sys.stderr)
+    posted, failed, already, no_answer = 0, 0, 0, 0
+    for i, p in enumerate(plan):
+        uid, text = p["uid"], p["comment"]
+        if no_answer >= RunOutcomes.NO_ANSWER_LIMIT:
+            left = [str(q["uid"]) for q in plan[i:]]
+            print(f"\nCanvas stopped answering. Not tried: user {', '.join(left)}.", file=sys.stderr)
+            failed += len(left)
+            break
+        # A comment sent twice is added twice (L50): one that's already there, from a run the
+        # connection cut short, isn't sent again.
+        try:
+            before = len(_copies(read_submission(base, cid, headers, aid, uid), text))
+        except (requests.RequestException, ValueError) as exc:
+            print(f"  ⛔ user {uid}: not sent, because the comments already there couldn't be "
+                  f"read ({_cr.why_unread(exc)})", file=sys.stderr)
             failed += 1
-    print(f"\nSent {posted} comment(s), failed {failed}. Grades unchanged.")
+            no_answer += 1
+            continue
+        if before:
+            print(f"  user {uid} already has this comment; not sent again")
+            already += 1
+            continue
+        outcome, info, answered = send_once(base, cid, headers, aid, uid,
+                                            {"comment[text_comment]": text}, before=before)
+        no_answer = 0 if answered or outcome == "confirmed" else no_answer + 1
+        if outcome in ("sent", "confirmed"):
+            print(f"  commented user {uid}")
+            posted += 1
+            continue
+        failed += 1
+        if outcome in ("refused", "busy"):
+            print(f"  ⛔ user {uid}: {_cr.said(info)}", file=sys.stderr)
+        elif outcome == "no answer":
+            print(f"  ⛔ user {uid}: not sent, because Canvas couldn't be reached", file=sys.stderr)
+        else:
+            print(f"  ⛔ user {uid}: unsure. The comment may be there; look in SpeedGrader before "
+                  "sending again", file=sys.stderr)
+    print(f"\nSent {posted} comment(s), failed {failed}. Grades unchanged."
+          + (f" {already} already had theirs." if already else ""))
     return 1 if failed else 0
 
 

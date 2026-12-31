@@ -5,17 +5,13 @@ due date and doesn't send the setting again, even when the date is unchanged (L6
 Seen 2026-12-23: 15 hidden Classic Quiz reserves were assigned to everyone after an
 update that changed only their descriptions.
 """
-import importlib.util
 import json
 import sys
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
-spec = importlib.util.spec_from_file_location("canvas_sync", TOOLS / "canvas_sync.py")
-cs = importlib.util.module_from_spec(spec)
-sys.modules["canvas_sync"] = cs
-spec.loader.exec_module(cs)
+import canvas_sync as cs  # noqa: E402
 
 DATES = {"due_at": "2027-01-10T06:59:00Z", "lock_at": None, "unlock_at": "2027-01-04T07:00:00Z"}
 

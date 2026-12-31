@@ -71,6 +71,7 @@ except ImportError:
         pass
 
 import requests
+import _canvas_retry as _cr  # a dropped connection never ends a run partway (#445)
 
 try:
     from __toolbox_version__ import __version__
@@ -359,11 +360,11 @@ def clear_new_quiz(base, cid, headers, assignment, apply, allow_enrolled) -> int
     cleared, failed = 0, 0
     for s in ready:
         uid, value = s.get("user_id"), resend_value(s)
-        r = requests.put(f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
+        r = _cr.answer("PUT", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
                          headers=headers, json={"submission": {"posted_grade": value}},
                          timeout=_TIMEOUT)
         if r.status_code >= 400:
-            print(f"  ⛔ Canvas user ID {uid}: HTTP {r.status_code} {r.text[:120]}", file=sys.stderr)
+            print(f"  ⛔ Canvas user ID {uid}: {_cr.said(r)}", file=sys.stderr)
             failed += 1
             continue
         after = r.json() or {}
@@ -453,14 +454,15 @@ def clear_blank_answers(base, cid, headers, qid, user_ids, apply, allow_enrolled
     for uid, qs, blank, before, version in ready:
         body: dict[str, Any] = {"quiz_submissions": [{"attempt": version,
                                       "questions": {str(q): {"score": 0} for q in blank}}]}
-        r = requests.put(f"{base}/api/v1/courses/{cid}/quizzes/{qid}/submissions/{qs.get('id')}",
+        r = _cr.answer("PUT", f"{base}/api/v1/courses/{cid}/quizzes/{qid}/submissions/{qs.get('id')}",
                          headers=headers, json=body, timeout=_TIMEOUT)
         if r.status_code >= 400:
-            print(f"  ⛔ Canvas user ID {uid}: Canvas refused the change; not changed "
-                  f"(HTTP {r.status_code}).", file=sys.stderr)
+            print(f"  ⛔ Canvas user ID {uid}: "
+                  + (r.text if isinstance(r, _cr.NoAnswer) else
+                     f"Canvas refused the change; not changed (HTTP {r.status_code})."), file=sys.stderr)
             failed += 1
             continue
-        back = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
+        back = _cr.answer("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{uid}",
                             headers=headers, timeout=_TIMEOUT)
         after = (back.json() or {}) if back.ok else {}
         if not after:
@@ -564,7 +566,7 @@ def main() -> int:
     for s in pending:
         version = None
         if aid:
-            h = requests.get(f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/"
+            h = _cr.answer("GET", f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/"
                              f"{s.get('user_id')}", headers=headers,
                              params={"include[]": "submission_history"}, timeout=_TIMEOUT)
             if h.ok:
@@ -578,13 +580,13 @@ def main() -> int:
             continue
         body: dict[str, Any] = {"quiz_submissions": [{"attempt": version,
                                       "questions": {str(q): {"score": 0} for q in zero_qids}}]}
-        r = requests.put(f"{base}/api/v1/courses/{cid}/quizzes/{qid}/submissions/{s.get('id')}",
+        r = _cr.answer("PUT", f"{base}/api/v1/courses/{cid}/quizzes/{qid}/submissions/{s.get('id')}",
                          headers=headers, json=body, timeout=_TIMEOUT)
         if r.status_code < 400:
             print(f"  cleared user {s.get('user_id')}")
             cleared += 1
         else:
-            print(f"  ⛔ user {s.get('user_id')}: HTTP {r.status_code} {r.text[:120]}",
+            print(f"  ⛔ user {s.get('user_id')}: {_cr.said(r)}",
                   file=sys.stderr)
             failed += 1
     print(f"\nCleared {cleared}, failed {failed}, not changed {held}. Re-check your Canvas "

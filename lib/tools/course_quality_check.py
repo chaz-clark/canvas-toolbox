@@ -37,6 +37,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
+import _canvas_retry as _cr  # a dropped connection never ends a run partway (#445)
 
 from canvas_course_guard import enforce as _course_guard
 
@@ -1606,7 +1607,7 @@ def _apply_fixes(course_id: str, report: dict, dry_run: bool = False):
             if dry_run:
                 print(f"  [dry-run] DELETE {path}")
             else:
-                r = requests.delete(url, headers=_h(), timeout=20)
+                r = _cr.answer("DELETE", url, headers=_h(), timeout=20)
                 ok = r.status_code in (200, 204)
                 print(f"  {'OK' if ok else 'FAILED'} DELETE — {item['note']}")
                 if ok:

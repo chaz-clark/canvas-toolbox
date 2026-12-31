@@ -235,6 +235,8 @@ def test_denies_bypass_script_regardless_of_body_key():
 
 @pytest.mark.parametrize("call", [
     '_cr.request("PUT", url, client=requests, data={"submission[posted_grade]": "90"})',
+    '_cr.answer("PUT", url, data={"submission[posted_grade]": "90"})',
+    'send_once(base, cid, h, aid, uid, {"comment[text_comment]": "hi"}, before=0)',
     "_req('PUT', url, data={'comment[text_comment]': 'hi'})",
     'requests.request("POST", url, data={"submission[posted_grade]": "90"})',
 ])

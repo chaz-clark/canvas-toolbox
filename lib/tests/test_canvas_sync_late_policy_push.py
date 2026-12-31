@@ -10,16 +10,12 @@ push, with the hash never updating (#205).
 _push_late_policy GETs first: PATCH to update when a policy exists (200), POST to
 create when it doesn't (non-200).
 """
-import importlib.util
 import sys
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
-spec = importlib.util.spec_from_file_location("canvas_sync", TOOLS / "canvas_sync.py")
-canvas_sync = importlib.util.module_from_spec(spec)
-sys.modules["canvas_sync"] = canvas_sync
-spec.loader.exec_module(canvas_sync)
+import canvas_sync  # noqa: E402
 
 
 class _Resp:

@@ -64,6 +64,7 @@ except ImportError:
         pass
 
 import requests
+import _canvas_retry as _cr  # a dropped connection never ends a run partway (#445)
 
 from _update_flag import add_update_flag, note_old_flag  # --update / --push (#493)
 
@@ -363,14 +364,14 @@ def main() -> int:
 
     pushed, failed = 0, 0
     for p in writes:
-        resp = requests.put(
+        resp = _cr.answer("PUT",
             f"{base}/api/v1/courses/{cid}/assignments/{aid}/submissions/{p['uid']}",
             headers=headers, data={"submission[posted_grade]": p["grade"]}, timeout=_TIMEOUT)
         if resp.status_code < 400:
             print(f"  updated user {p['uid']}: {p['current'] or '—'} -> {p['grade']}")
             pushed += 1
         else:
-            print(f"  ⛔ user {p['uid']}: HTTP {resp.status_code} {resp.text[:120]}",
+            print(f"  ⛔ user {p['uid']}: {_cr.said(resp)}",
                   file=sys.stderr)
             failed += 1
     print(f"\nUpdated {pushed} in Canvas, failed {failed}.")
