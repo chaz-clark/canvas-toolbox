@@ -61,6 +61,9 @@ HOW CLAUDE CODE INVOKES IT
 """
 from __future__ import annotations
 
+import fnmatch
+import glob
+import itertools
 import json
 import os
 import re
@@ -72,7 +75,9 @@ from pathlib import Path
 _WRITE_VERB = re.compile(
     r"requests\.(put|post)\b"
     r"|httpx?\.(put|post)\b"
-    r"|\b(curl|wget)\b[^\n]*-X\s*(PUT|POST)"
+    r"|\b(curl|wget)\b[^\n]*(?:-X|--request|--method)[\s=]*[\"']?(PUT|POST)"
+    # curl sends data as a POST, unless -G asks for a read
+    r"|\bcurl\b(?![^\n]*\s(?:-G|--get)\b)[^\n]*\s(?:-d|-F|--data[\w-]*|--form[\w-]*|--json)\b"
     r"|\.(put|post)\("  # generic client.put(/.post(
     # The method passed as a word: requests.request("PUT", …), and the shared retry
     # wrapper the sanctioned writers use, _cr.request("PUT", …) / _req("PUT", …) (#605).
@@ -1205,7 +1210,17 @@ def _touches_switch(text: str, tool_name: str) -> bool:
 
 
 def evaluate(tool_name: str, tool_input: dict) -> str | None:
-    """Return a denial reason if the tool call must be blocked, else None.
+    """Return a denial reason if the tool call must be blocked, else None. A shell command
+    is checked as written, and as the shell reads it (plain_options)."""
+    reason = _evaluate(tool_name, tool_input)
+    cmd = (tool_input or {}).get("command") if tool_name == "Bash" else None
+    if reason or not isinstance(cmd, str) or (plain := plain_options(cmd)) == cmd:
+        return reason
+    return _evaluate("Bash", {**tool_input, "command": plain})
+
+
+def _evaluate(tool_name: str, tool_input: dict) -> str | None:
+    """evaluate(), for one way of reading the call.
 
     Pure function — the whole decision, unit-testable without Claude Code.
     """
@@ -2154,27 +2169,91 @@ def automatic_on_ask(cmd: str) -> str | None:
             "outside Canvas.\nAllow turns it on; Deny keeps every change asking.")
 
 
-_SHELL_WORD = re.compile(r"""(?<![^\s;&|()`])(?:\\.|"[^"\\]*"|'[^']*'|[^\s"'\\;&|()<>`$])+""")
+_SHELL_WORD = re.compile(
+    r"""(?<![^\s;&|()`])(?:\\.|\$'(?:\\.|[^'\\])*'|\$?"[^"\\]*"|'[^']*'|\$\w+|\$\{\w+\}|[^\s"'\\;&|()<>`$])+""")
+_SAFE_WORD = re.compile(r"[\w./~:,@%+=-]+")
+_SET_HERE = re.compile(r"""(?:^|[\s;&|(])([A-Za-z_]\w*)=("[^"$`\\]*"|'[^']*'|[\w./~:,@%+=-]+)(?=[\s;&|)]|$)""")
+_VARIABLE = re.compile(r"""('[^']*')|\$(?:(\w+)|\{(\w+)\})""")
+_BRACES = re.compile(r"""^((?:[^{"'\\]|"[^"]*"|'[^']*'|\\.)*)\{([^{}\s]*,[^{}\s]*)\}(.*)$""", re.S)
+# The built-in files no one may read whose names start with a dot, for a wildcard that is
+# read before the file is there: `.k*` is .keymap.json. Others are found on the disk.
+_HIDDEN_NAMES = (".env", ".deid_master.csv", ".known_names.txt", ".keymap.json", ".fetch_log.json", ".review.csv")
+
+
+def _expand_braces(word: str) -> list[str]:
+    words = [word]
+    for _ in range(8):
+        cut = [_BRACES.match(w) for w in words]
+        if not any(cut) or len(words) > 64:
+            break
+        more = [f"{m.group(1)}{part}{m.group(3)}" if m else w
+                for w, m in zip(words, cut) for part in (m.group(2).split(",") if m else [""])]
+        if len(more) > 512:
+            break
+        words = more
+    return words
+
+
+def _expand_wildcard(word: str) -> str:
+    """A wildcard that finds a file no one may read, or a tool, as that file."""
+    folder, slash, name = word.rpartition("/")
+    if name.startswith(".") and re.search(r"\w", name):
+        for hidden in _HIDDEN_NAMES:
+            if fnmatch.fnmatchcase(hidden, name):
+                return folder + slash + hidden
+    try:
+        found = sorted(itertools.islice(glob.iglob(os.path.expanduser(word)), 500))
+        return next((f for f in found if _FERPA_FILE.search(f) or _CRED_SHELL.search(f)
+                     or _TOOL_SCRIPT.fullmatch(f.replace("\\", "/"))), word)
+    except (OSError, re.error):
+        return word
 
 
 def plain_options(cmd: str) -> str:
-    """The command with each option's name, and each tool's path, as the shell reads it:
-    `--u"pdate"` is `--update`. Everything else, the values included, stays as written."""
+    """The command with its words as the shell reads them, so every check sees what runs:
+    `--u"pdate"`, `--up\\date` and `{--update,x}` hold --update, and `X=--update; tool $X`
+    too. A text with a space or a sign in it (a title, a message) keeps its words, in quotes."""
+    set_here = [(m.start(), m.group(1), m.group(2).strip("'\"")) for m in _SET_HERE.finditer(cmd)]
+
     def plain(m: re.Match) -> str:
         word = m.group(0)
-        if not re.search(r"[\"'\\]", word):
+        if len(word) > 2000 or not re.search(r"[\"'\\{$*?\[]", word):
             return word
-        try:
-            read = shlex.split(word)[0]
-            name, eq, value = read.partition("=")
-        except (ValueError, IndexError):
-            return word
-        if re.fullmatch(r"[\w./-]*lib/tools/[\w-]+\.py", read):
-            return read
-        if not re.fullmatch(r"--[\w-]+", name) or word.partition("=")[0] == name:
-            return word
-        return name + (eq + shlex.quote(value) if eq else "")
-    return _SHELL_WORD.sub(plain, cmd)
+        known = {name: value for at, name, value in set_here if at < m.start()}  # the last one before it
+        read = _VARIABLE.sub(lambda v: v.group(1) or known.get(v.group(2) or v.group(3), v.group(0)), word)
+        read = re.sub(r"\$'((?:\\.|[^'\\])*)'", lambda q: shlex.quote(_unescape(q.group(1))), read)
+        read = re.sub(r'\$(?=")', "", read)
+        out = []
+        for one in _expand_braces(read):
+            try:
+                parts = shlex.split(one)
+            except ValueError:
+                return word
+            text = " ".join(parts)
+            if len(parts) != 1 and not _SAFE_WORD.fullmatch(text.replace(" ", "")):
+                return word
+            name, eq, value = text.partition("=")
+            if one == word and _QUOTED.fullmatch(word) and not re.fullmatch(r"--[\w-]+|[\w./-]*lib/tools/[\w-]+\.py", name):
+                return word  # quotes around a whole word: a search for a text, not a path
+            if re.search(r"[*?\[]", _QUOTED.sub("", one)) and not re.search(
+                    r"[*?\[]", "".join(q.group(0) for q in _QUOTED.finditer(one))):
+                out.append(_expand_wildcard(text))
+            elif re.fullmatch(r"--[\w-]+", name):
+                out.append(name + (eq + shlex.quote(value) if eq else ""))
+            elif len(parts) > 1 or _SAFE_WORD.fullmatch(text):
+                out.append(text)
+            else:
+                return word
+        return " ".join(out)
+    return _SHELL_WORD.sub(plain, _CONTINUED.sub("", cmd) if re.search(r"\S\\\r?\n\S", cmd) else cmd)
+
+
+def _unescape(text: str) -> str:
+    """The inside of $'…'."""
+    try:
+        return text.encode("latin-1", "backslashreplace").decode("unicode_escape")
+    except UnicodeDecodeError:
+        return text
 
 
 def ask_reason(tool_name: str, tool_input: dict) -> str | None:
@@ -2227,6 +2306,12 @@ def _canvas_changes(cmd: str) -> int:
     that is only written down, #779)."""
     if _only_records_text(cmd):
         return 0
+    if (plain := plain_options(cmd)) != cmd:
+        return max(_canvas_changes(plain), _canvas_changes_in(cmd))
+    return _canvas_changes_in(cmd)
+
+
+def _canvas_changes_in(cmd: str) -> int:
     return max(sum(1 for p in pieces if _grader_push_checkpoint(p) or canvas_write_ask(p))
                for pieces in _splits(cmd))
 
@@ -2236,6 +2321,12 @@ def _canvas_changes(cmd: str) -> int:
 _SHELL_ANYTHING = re.compile(r"[;&|<>()$`\n\r\\]")
 # Outside quotes, bash turns these into other words: `{--comment,hi}` is `--comment hi`.
 _SHELL_WORDS = re.compile(r"[{}\[\]*?]")
+
+
+def has_shell_words(cmd: str) -> bool:
+    """Braces or a wildcard outside quotes: the shell turns one word into others, so
+    automatic mode never covers the run, however it's read elsewhere."""
+    return bool(_SHELL_WORDS.search(_QUOTED.sub("''", cmd)))
 _LEAD_WORDS = {"uv", "run", "python", "python3", "py", "--no-sync", "--frozen",
                "--locked", "--offline", "-q", "--quiet", "--project"}
 # Never allowed without the click: AI-drafted grades and comments, the instructor's own
@@ -2248,7 +2339,7 @@ _NEVER_AUTOMATIC = {"grader_push.py", "grader_push_comments.py", "grader_letter_
 def _single_tool_run(cmd: str) -> str | None:
     """The tool's file name when the command is exactly one plain run of one toolkit
     tool (`[uv run [options]] python <path>/lib/tools/<tool>.py args`), else None."""
-    if (_SHELL_ANYTHING.search(cmd) or _SHELL_WORDS.search(_QUOTED.sub("''", cmd))
+    if (_SHELL_ANYTHING.search(cmd) or has_shell_words(cmd)
             or cmd.count("lib/tools/") != 1):
         return None
     try:
@@ -2324,9 +2415,10 @@ def automatic_allow(tool_name: str, tool_input: dict, transcript_path: str | Non
     Fails closed: anything it can't be sure of keeps the prompt."""
     if tool_name != "Bash":
         return None
-    cmd = plain_options((tool_input or {}).get("command", "") or "")
+    written = (tool_input or {}).get("command", "") or ""
+    cmd = plain_options(written)
     tool = _single_tool_run(cmd)
-    if not tool or tool in _NEVER_AUTOMATIC or own_words(cmd) or _canvas_changes(cmd) != 1:
+    if has_shell_words(written) or not tool or tool in _NEVER_AUTOMATIC or own_words(cmd) or _canvas_changes(cmd) != 1:
         return None
     try:
         from automatic_mode import is_on
@@ -2457,12 +2549,14 @@ def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | No
     so a confirm and a send in one command are refused too."""
     if tool_name != "Bash":
         return None
-    cmd = (tool_input or {}).get("command", "") or ""
+    cmd = plain_options((tool_input or {}).get("command", "") or "")
     pieces = [p for p in re.split(r"\|\||&&|[;|\n]", cmd) if p.strip()]
     if _only_records_text(cmd) or not any(
             _grader_push_checkpoint(p) or _COMMENT_SEND.search(p) for p in pieces):
         return None
-    calls = list(_turn_calls(transcript_path) or [])
+    calls = [(name, {**given, "command": plain_options(str(given.get("command") or ""))})
+             if name == "Bash" and isinstance(given, dict) else (name, given)
+             for name, given in _turn_calls(transcript_path) or []]
     for piece in pieces:
         refusal = _refusal_for(piece, calls)
         if refusal:

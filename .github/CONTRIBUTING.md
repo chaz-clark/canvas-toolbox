@@ -130,6 +130,12 @@ If your change adds a new tool with pure-logic helpers, **please add a
 matching test file** under `lib/tests/test_<your_tool>.py` following the
 existing patterns (e.g. [`test_grader_filename_parsing.py`](../lib/tests/test_grader_filename_parsing.py)).
 
+**Prove a safeguard's test.** For every new or changed safeguard, turn it off once, see its test fail,
+turn it back on, and say so in the PR. A test that passes without the safeguard checks nothing.
+
+**Unusual commands are kept in one list,** `lib/tests/unusual_commands.py`, and every safeguard that
+reads commands is tried with all of them. When a review finds a new way to write one, add it there.
+
 ### Windows testing (required for cross-platform changes)
 
 If your change has **potential for Mac/Windows differences**, test on Windows 11 before opening the PR:
