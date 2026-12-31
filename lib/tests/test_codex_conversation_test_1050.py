@@ -44,7 +44,7 @@ def server():
         def log_message(self, *a):
             pass
     srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=srv.serve_forever, args=(0.01,), daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_port}/", seen
     srv.shutdown()
 

@@ -1,5 +1,4 @@
-"""scripts/check_all.py runs everything GitHub's `smoke-and-unit` runs, each test file once."""
-import re
+"""scripts/check_all.py runs each test file once; --changed runs those a branch needs."""
 import sys
 from pathlib import Path
 
@@ -15,18 +14,41 @@ def test_each_file_is_in_one_part_and_the_long_ones_are_apart():
     assert not any({"f0", "f1"} <= set(p) for p in parts)
 
 
-GITHUB_ONLY = {"Compile lib/tools/*.py + lib/agents/*.py", "--help smoke on every CLI tool",
-               "actionlint (.github/workflows)"}  # named in check_all.py's docstring
-SETUP = {"Set up uv (Python pinned via .python-version)", "Install dependencies (incl. dev group for pytest)"}
+def test_the_shares_of_a_long_file_run_every_test_once():
+    whole, shared = check_all.shares(["short", "long", "new"], {"short": 2, "long": 35})
+    assert whole == ["short", "new"] and shared == [("long", i, 4) for i in range(4)]
+    ran = []
+    for _, i, k in shared:
+        tests = list(range(10))
+        check_all.Share(i, k).pytest_collection_modifyitems(tests)
+        ran += tests
+    assert sorted(ran) == list(range(10))
 
 
-def test_a_check_github_runs_is_run_here_too():
-    """A new check in the workflow is added to check_all.py, or to GITHUB_ONLY and its docstring."""
+def test_github_runs_all_of_it_on_every_pr():
+    """--changed can miss a test, so the full run before a merge is never narrowed."""
     text = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     job = text.split("smoke-and-unit:", 1)[1].split("credentials-cross-platform:", 1)[0]
-    here = {" ".join(a).removeprefix("-m ") for a in check_all.CHECKS.values()}
-    there = {m.removeprefix("python ") for m in re.findall(r"run: uv run (.+)", job)}
-    assert {t for t in there if not t.startswith("pytest")} == here
-    steps = set(re.findall(r"- name: (.+)", job)) - GITHUB_ONLY - SETUP
-    assert len(steps) == len(here) + 1, steps  # +1: the tests
-    assert "pytest lib/tests/ -v --ignore-glob='*/test_sprint*.py'" in there
+    assert "        run: uv run python scripts/check_all.py\n" in job
+
+
+FILES = {"lib/tests/test_a.py": "import grader_push\n", "lib/tests/test_b.py": "run('grader_push_comments.py')",
+         "lib/tests/test_scan.py": "TOOLS.glob('*.py')", "lib/tests/test_slow_scan.py": "TOOLS.glob('*.py')",
+         "lib/tests/test_skill.py": "'skills/grading/SKILL.md'", "lib/tests/test_c.py": "nothing"}
+
+
+def _needed(*changes):
+    got = check_all.needed(FILES, list(changes), {"lib/tests/test_slow_scan.py": 40})
+    return {Path(f).stem.removeprefix("test_") for f in got} - {"scan"}  # a quick scan always runs
+
+
+def test_changed_picks_the_tests_that_name_a_changed_file():
+    assert "lib/tests/test_scan.py" in check_all.needed(FILES, [], {})
+    assert _needed("lib/tools/grader_push.py") == {"a"}  # not grader_push_comments
+    assert _needed("lib/tools/grader_push_comments.py") == {"b"}
+    assert _needed("lib/tests/test_c.py", "CHANGELOG.md", "pyproject.toml") == {"c"}
+    assert _needed("skills/grading/SKILL.md") == {"skill"}
+    assert _needed("skills/audit/SKILL.md") == set()
+    assert _needed("AGENTS.md") == set()
+    assert "own" in check_all.needed({"own": 'ROOT / "AGENTS.md"'}, ["AGENTS.md"], {})
+    assert _needed("lib/tests/conftest.py") == {"a", "b", "c", "skill", "slow_scan"}
