@@ -153,15 +153,19 @@ def _req(method: str, url: str, **kwargs):
 MOST_WITHOUT_ASKING = 2.0  # double time: the most the accommodation letters usually ask for (#1162)
 
 
+def _number(multiplier: float) -> str:
+    return str(multiplier).removesuffix(".0")  # exactly as given: 2.0000001 isn't 2
+
+
 def in_words(multiplier: float) -> str:
-    return f"{multiplier:g} times the usual time ({(multiplier - 1) * 100:.4g}% more)"
+    return f"{_number(multiplier)} times the usual time ({(multiplier - 1) * 100:.4g}% more)"
 
 
 def confirm_first(multiplier: float) -> str:
     return (f"{in_words(multiplier)[0].upper()}{in_words(multiplier)[1:]} is more than double time. "
             "Time and a half is 1.5; double time is 2. Ask the instructor whether "
-            f"{multiplier:g} times is right. Only when they say so, run it with "
-            f"--confirm-multiplier {multiplier:g}.")
+            f"{_number(multiplier)} times is right. Only when they say so, run it with "
+            f"--confirm-multiplier {_number(multiplier)}.")
 
 
 def compute_extra_minutes(time_limit_minutes: int | None,
@@ -184,7 +188,7 @@ def compute_extra_minutes(time_limit_minutes: int | None,
         return None
     if multiplier <= 1.0:
         return 0  # 1.0x or less = no extension; caller may skip
-    return math.ceil(time_limit_minutes * (multiplier - 1.0))
+    return math.ceil(round(time_limit_minutes * (multiplier - 1.0), 6))  # 1.1 on 30 is 3, not 4
 
 
 def filter_timed_quizzes(quizzes: list[dict]) -> list[dict]:
@@ -603,7 +607,7 @@ def main() -> int:
     if args.extra_attempts is not None and args.extra_attempts < 1:
         print("ERROR: --extra-attempts must be >= 1.", file=sys.stderr)
         return 2
-    if args.multiplier is not None and args.multiplier <= 1.0:
+    if args.multiplier is not None and not (1.0 < args.multiplier < math.inf):
         print(f"ERROR: --multiplier must be > 1.0 (got {args.multiplier}). "
               f"1.0 means no extension; use 1.5 or 2.0 for typical SAS asks.",
               file=sys.stderr)
@@ -778,6 +782,9 @@ def main() -> int:
             print(f"  [FAIL] {label}: {what}: {detail[:200]}")
             not_done.append(f"{label}: {detail[:120]}")
 
+    if args.apply and args.multiplier is not None and done:
+        print("\nThis is the student's whole time on each quiz now. Any time extension they already "
+              "had there was replaced, not added to.")
     if had_some:
         print("\nWhat you give replaces what the student has on that quiz now; it isn't added to it.")
 

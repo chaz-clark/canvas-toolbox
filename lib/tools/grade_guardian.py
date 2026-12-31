@@ -1690,7 +1690,8 @@ def _accommodation_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
         if given("--multiplier"):
             times = value("--multiplier")
             parts.append(f"{times} times the usual time on timed quizzes"
-                         if re.fullmatch(r"[\d.]+", times or "") else "a time extension on timed quizzes")
+                         if re.fullmatch(r"\d+(\.\d+)?", times or "") and seg.count("--mult") == 1
+                         else "a time extension on timed quizzes")
         if given("--extra-attempts"):
             n = value("--extra-attempts") or "1"
             parts.append(f"{n} more attempt{'' if n == '1' else 's'}")
