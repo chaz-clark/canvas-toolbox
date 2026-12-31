@@ -3,9 +3,13 @@
 In Codex's automatic mode the hook's pass is for the run the instructor said yes to. A tool
 it started looked for a pass of its own and stopped, with part of the change already made.
 """
+import http.server
 import json
+import os
 import re
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -26,7 +30,14 @@ mine, other = {mine!r}, {other!r}
 sys.argv = mine
 import _env_loader
 _env_loader.load_env()
+print("the approved run started")
 sys.exit(subprocess.run([sys.executable, *other]).returncode)
+"""
+
+SCHEDULE = """
+timezone: America/Denver
+window: {start_date: 2020-01-01, end_date: 2099-12-31, lock_at: "00:00"}
+assignment: {id: 123, group_set_id: 456}
 """
 
 
@@ -56,13 +67,54 @@ def test_what_an_approved_run_starts_goes_through(course, parent, child):  # noq
 def test_a_tool_that_run_doesnt_start_is_stopped(course):  # noqa: F811
     mine, start = _run_parent(course, "assign_to_dates.py", _argv(course, "module_remove.py"))
     _allow(course, mine)
-    assert STOPPED in start().stderr
+    out = start()
+    assert "the approved run started" in out.stdout and STOPPED in out.stderr
 
 
 def test_a_tool_that_starts_nothing_passes_nothing_on(course):  # noqa: F811
     mine, start = _run_parent(course, "module_remove.py", _argv(course, "canvas_sync.py"))
     _allow(course, mine)
-    assert STOPPED in start().stderr
+    out = start()
+    assert "the approved run started" in out.stdout and STOPPED in out.stderr
+
+
+@pytest.mark.parametrize("parent", sorted(ac.STARTS))
+def test_the_real_tool_takes_up_the_yes(course, parent):  # noqa: F811
+    """The stand-in above loads the settings; a tool that doesn't never passes the yes on."""
+    argv = _argv(course, parent)
+    _allow(course, argv)
+    notes = course / ".git" / ac.STATE_FILE
+    assert "pass" in json.loads(notes.read_text(encoding="utf-8"))
+    assert STOPPED not in _start(course, argv).stderr
+    after = json.loads(notes.read_text(encoding="utf-8"))
+    assert "pass" not in after and after["runs"] == {}  # used, and nothing left once it ended
+
+
+def test_the_peer_review_schedule_reaches_its_pairing(course):  # noqa: F811
+    """The whole real run, against a Canvas that refuses everything: the pairing tool asks it."""
+    asked = []
+
+    class Refuses(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(401)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    canvas = http.server.HTTPServer(("127.0.0.1", 0), Refuses)
+    threading.Thread(target=canvas.serve_forever, daemon=True).start()
+    (course / "s.yml").write_text(SCHEDULE)
+    argv = [_path(course, "peer_review_schedule.py"), "--config", "s.yml", "--apply"]
+    _allow(course, argv)
+    env = {**os.environ, "CODEX_THREAD_ID": "th1", "CANVAS_API_TOKEN": "fake", "CB_UPDATE_PINGS_OFF": "1",
+           "CANVAS_BASE_URL": f"http://127.0.0.1:{canvas.server_port}", "PYTHONUTF8": "1"}
+    env.pop("CANVAS_COURSE_ID", None)  # from the course's .env, which the tool now reads
+    out = subprocess.run([sys.executable, *argv], cwd=course, env=env, timeout=60, capture_output=True,
+                         text=True, encoding="utf-8")
+    canvas.shutdown()
+    assert "delegating to peer_review_assign.py" in out.stdout and STOPPED not in out.stderr
+    assert any("/courses/1" in path for path in asked)
 
 
 def test_the_notes_dont_hold_anything_that_opens_the_door(course, monkeypatch):  # noqa: F811
@@ -72,11 +124,21 @@ def test_the_notes_dont_hold_anything_that_opens_the_door(course, monkeypatch): 
     notes = (course / ".git" / ac.STATE_FILE).read_text(encoding="utf-8")
     assert secret not in notes
     (kept,) = json.loads(notes)["runs"]
-    assert ac.started_by_approved_run(course, "canvas_sync.py", secret)
+    me = os.getpid()
+    assert ac.started_by_approved_run(course, "canvas_sync.py", secret, me)
+    if os.name != "nt":  # the same secret in a process the run didn't start
+        assert not ac.started_by_approved_run(course, "canvas_sync.py", secret, me + 1)
     for wrong in (kept, "", "x"):
-        assert not ac.started_by_approved_run(course, "canvas_sync.py", wrong)
+        assert not ac.started_by_approved_run(course, "canvas_sync.py", wrong, me)
     monkeypatch.setattr(ac.time, "time", lambda now=ac.time.time(): now + ac._RUN_SECONDS + 1)
-    assert not ac.started_by_approved_run(course, "canvas_sync.py", secret)
+    assert not ac.started_by_approved_run(course, "canvas_sync.py", secret, me)
+
+
+def test_when_the_run_ends_the_secret_ends(course):  # noqa: F811
+    env: dict = {}
+    ac.note_approved_run(course, "assign_to_dates.py", env)
+    ac.end_approved_run(course, env[ac.RUN_SECRET])
+    assert not ac.started_by_approved_run(course, "canvas_sync.py", env[ac.RUN_SECRET], os.getpid())
 
 
 def test_inside_an_approved_plan_too(course, monkeypatch):  # noqa: F811
@@ -85,6 +147,7 @@ def test_inside_an_approved_plan_too(course, monkeypatch):  # noqa: F811
     monkeypatch.setattr(ac, "consume_approved_batch", lambda *a: True)
     env = {"CODEX_THREAD_ID": "th1", "CANVAS_APPROVED_BATCH_NONCE": "n"}
     am.refuse_without_codex_pass(course, ["lib/tools/assign_to_dates.py", "--apply"], env)
+    monkeypatch.setattr(ac.os, "getppid", os.getpid)  # as if this run had started it
     child = {"CODEX_THREAD_ID": "th1", ac.RUN_SECRET: env[ac.RUN_SECRET]}
     am.refuse_without_codex_pass(course, ["lib/tools/canvas_sync.py", "--update"], child)
 

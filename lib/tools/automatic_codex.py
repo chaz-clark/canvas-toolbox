@@ -27,6 +27,7 @@ only. Decision record: docs/architecture/adr-002-automatic-mode.md.
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
@@ -61,7 +62,7 @@ STARTS = {
     "peer_review_schedule.py": frozenset({"peer_review_assign.py"}),
 }
 RUN_SECRET = "CANVAS_APPROVED_RUN"  # in the approved run's environment only, never on disk
-_RUN_SECONDS = 2 * 60 * 60
+_RUN_SECONDS = 12 * 60 * 60  # a run cut off before it could tidy up; long letters files take hours
 
 
 def _path(root: Path) -> Path:
@@ -451,8 +452,8 @@ def _fingerprint(secret: str) -> str:
 
 def note_approved_run(root: Path, tool: str, env) -> None:
     """The run the instructor said yes to has started (#1159). When it starts other tools,
-    it gets a secret they inherit; the notes keep only its fingerprint, so nothing else can
-    show it, and it's gone when the run ends."""
+    it gets a secret they inherit. The notes keep only its fingerprint and this process's
+    number, and drop both when the run ends."""
     if tool not in STARTS:
         return
     secret = secrets.token_urlsafe(24)
@@ -460,17 +461,34 @@ def note_approved_run(root: Path, tool: str, env) -> None:
         data = _load(root)
         now = time.time()
         runs = {k: r for k, r in (data.get("runs") or {}).items() if now - float(r.get("at") or 0) <= _RUN_SECONDS}
-        runs[_fingerprint(secret)] = {"tool": tool, "at": now}
+        runs[_fingerprint(secret)] = {"tool": tool, "at": now, "pid": os.getpid()}
         data["runs"] = runs
         _save(root, data)
     env[RUN_SECRET] = secret
+    atexit.register(end_approved_run, root, secret)
 
 
-def started_by_approved_run(root: Path, tool: str, secret: str) -> bool:
-    """This tool was started by a run the instructor said yes to, and is one that run starts."""
-    run = (_load(root).get("runs") or {}).get(_fingerprint(secret)) or {}
+def started_by_approved_run(root: Path, tool: str, secret: str, parent: int | None = None) -> bool:
+    """This tool was started by a run the instructor said yes to, and is one that run starts.
+    The run itself has to be what started it; Windows can put a launcher in between, so
+    there the secret, which ends with the run, decides."""
+    with _locked(root):
+        run = (_load(root).get("runs") or {}).get(_fingerprint(secret)) or {}
+    parent = os.getppid() if parent is None else parent
     return (time.time() - float(run.get("at") or 0) <= _RUN_SECONDS
-            and tool in STARTS.get(str(run.get("tool")), frozenset()))
+            and tool in STARTS.get(str(run.get("tool")), frozenset())
+            and (os.name == "nt" or run.get("pid") == parent))
+
+
+def end_approved_run(root: Path, secret: str) -> None:
+    """The run is over: its secret opens nothing more."""
+    try:
+        with _locked(root):
+            data = _load(root)
+            if (data.get("runs") or {}).pop(_fingerprint(secret), None):
+                _save(root, data)
+    except (OSError, ValueError):
+        pass  # it also runs out by itself
 
 
 def end_approved_batch(root: Path, nonce: str) -> None:
