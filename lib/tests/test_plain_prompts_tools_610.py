@@ -307,7 +307,7 @@ def test_a_sandbox_tool_aimed_at_another_course_doesnt_say_sandbox(course):
         r = _ask(run)
         assert "sandbox" not in r and r.startswith(f"{does} course 4242. Students may see it right away.")
     for run in ("sandbox_rubric_fixtures.py --course-id $ID --apply", "sandbox_rubric_fixtures.py --course-id --apply"):
-        assert "sandbox" not in _ask(run)
+        assert _ask(run).startswith("This changes the course it's aimed at in Canvas.")
 
 
 def test_listing_what_a_teardown_would_delete_asks_nothing(course):
