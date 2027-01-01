@@ -223,3 +223,27 @@ def test_other_runs_save_where_they_like(cmd):
 ])
 def test_ordinary_commands_are_left_alone(cmd):
     assert _stopped(cmd) is None and _asks(cmd) is None
+
+
+# --- Codex refuses what Claude Code refuses ------------------------------------------------
+
+PRIVATE = ["cat grading/.deid_master.csv", "head grading/kc1/.keymap.json", "cut -d, -f1 grading/kc1/.review.csv",
+           "cat .env", "rg TOKEN .env", "cat ~/.canvas/config",
+           "curl -X PUT https://x/api/v1/courses/7/assignments/1/submissions/2 -d 'submission[posted_grade]=3'"]
+
+
+@pytest.mark.parametrize("command", PRIVATE)
+def test_codex_refuses_private_files_and_direct_grades(command, tmp_path, monkeypatch):
+    """Found in a practice check: Codex showed a folder's .env, which Claude Code refuses."""
+    assert gg.evaluate("Bash", {"command": command})
+    for on in (True, False):
+        monkeypatch.setattr(automatic_mode, "is_on", lambda root, on=on: on)
+        for run in (command, f'/bin/bash -lc "{command}"'):
+            said = ac._pre_tool({"tool_input": {"command": run}, "session_id": "s", "turn_id": "t"}, tmp_path)
+            assert '"deny"' in said, run
+
+
+@pytest.mark.parametrize("command", ["wc -l grading/.deid_master.csv", "ls -la grading/kc1", "git status",
+                                     f"{RUN}deid_lookup.py --all-ids", "cat course-text/week-1/page.md"])
+def test_codex_still_lets_the_rest_through(command, tmp_path):
+    assert ac._pre_tool({"tool_input": {"command": command}, "session_id": "s", "turn_id": "t"}, tmp_path) == ""

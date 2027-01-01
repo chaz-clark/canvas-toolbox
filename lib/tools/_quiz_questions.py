@@ -13,6 +13,8 @@ has no `id`. A question goes into a group by naming it: `"group": "<the group's 
 (#1115). A new group draws from a question bank instead with `"bank": "<the bank's name>"`.
 After an update the file holds Canvas's ids instead.
 """
+from __future__ import annotations
+
 from pathlib import Path
 
 SUFFIX = ".questions.json"

@@ -41,6 +41,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import automatic_mode  # noqa: E402
+
+if __name__ == "__main__":  # grade_guardian reads the course's own list (.claude/local_only.txt) from here
+    os.environ.setdefault("CLAUDE_PROJECT_DIR", str(automatic_mode._root()))
 import grade_guardian as gg  # noqa: E402
 
 STATE_FILE = "canvas-toolbox-automatic-codex.json"
@@ -320,8 +323,10 @@ def _refuse_unless_the_instructor_is_asked(event: dict, root: Path) -> str:
 def _pre_tool(event: dict, root: Path) -> str:
     written = _unwrap(((event.get("tool_input") or {}).get("command") or "").strip())
     cmd = gg.plain_options(written)
-    if gg._names_own_file(written) or gg._names_own_file(cmd):
-        return _deny(gg._OWN_FILES_DENIAL)  # Codex doesn't run grade_guardian itself
+    # Codex doesn't run grade_guardian itself: files of names and codes, tokens, the safeguards'
+    # own files, and a grade sent around the toolkit are refused here, as in Claude Code.
+    if refusal := gg.shell_refusal(written) or gg.shell_refusal(cmd):
+        return _deny(refusal)
     # A report's title/body can name a Canvas writer while describing a bug. If the
     # shell command is exactly one toolkit run, classify the executable, not words in
     # its arguments (otherwise cb_report_bug can consume the Canvas change allowance).

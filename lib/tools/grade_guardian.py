@@ -1261,6 +1261,75 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
     return _evaluate("Bash", {**tool_input, "command": plain})
 
 
+def shell_refusal(cmd: str) -> str | None:
+    """Why this shell command is refused, or None. Codex's hook uses it too (automatic_codex.py)."""
+    # The token file is checked first, part by part.
+    if token_file_read(cmd):
+        return _TOKEN_FILE_DENIAL
+    if _names_own_file(cmd):
+        return _OWN_FILES_DENIAL
+    if _WRITE_VERB.search(cmd) and _CANVAS_CTX.search(cmd):
+        return _redirect("a direct Canvas grade write in a shell command")
+    # FERPA Zone-2 (#270): block a RAW read/display of a name-bearing file in a
+    # shell (`cat .keymap.json`, `head .deid_master.csv`, python open()) — the
+    # AGENTS.md rule enforced for Bash, not just the Read tool. An agent blocked
+    # from Read otherwise reaches for `cat`; reading the code↔user_id map into
+    # context IS the re-identification the two-zone model prevents. Sanctioned tools
+    # that legitimately read these (grader_reidentify) run via lib/tools/ → exempt.
+    # Metadata (`wc`/`ls`/`stat`) still passes; a text filter on the file is a
+    # read (#872), since deid_lookup.py replaced the `grep | cut` check.
+    # Credentials (#288) — same raw-display test, different reason. A token
+    # printed into a transcript is exposed even if the transcript is private,
+    # and this fires on the python `open()`/`.read_text()` forms too, which is
+    # how it actually gets leaked in practice (a script that prints a file).
+    if _credential_leak(cmd, _CRED_SHELL):
+        return (
+            "⛔ Canvas credential file — never cat/head/print it. It holds an API "
+            "token; anything displayed here is in the transcript for good, and a "
+            "leaked token is usable by anyone who finds it. Tools read it in-process "
+            "via _env_loader.load_env() and never surface the value. To see WHICH "
+            "keys are set without values: grep -o '^[A-Z_]*=' <file>"
+        )
+    hit = zone2_read(cmd, _LOCAL_ONLY_READ, _FERPA_FILE)
+    if hit:
+        read_m, file_m = hit
+        return (
+            "⛔ FERPA local-only file — never cat/head/read it in a shell (AGENTS.md → FERPA "
+            "discipline). It maps de-id codes ↔ names/user_ids; reading it into context "
+            "IS the re-identification the two-zone model prevents. Verify with `wc -l` / "
+            "`ls` only; to check a de-id code or list Canvas user IDs, run "
+            "deid_lookup.py (it never prints a name); to find one student's de-identified "
+            "copies by user ID, deid_lookup.py --user-id <id> --challenge-dir "
+            "grading/<name>; for the instructor to see a name, "
+            "deid_master_view.py shows the master in a window on their screen. To re-identify, run grader_reidentify.py (it reads the keymap "
+            "internally, never surfacing it) — do NOT reconstruct the map by hand. "
+            f"[matched read `{read_m.group(0).strip()}` + local-only path "
+            f"`{file_m.group(0)}` in the same step (or via a variable / xargs from "
+            "another step) — split the command so the read and the path are apart]"
+        )
+    # Run-catch: executing an EXISTING script whose BODY writes to Canvas. The
+    # create (Write) / edit (Edit) hooks can't catch a script that already
+    # exists, and the command string alone hides the write inside the file —
+    # `python push.py` has no write verb. Read each *.py the command runs (skip
+    # the sanctioned lib/tools/, which legitimately contains Canvas writes) and
+    # block if its body carries the grade-write signature. This is the same
+    # regex-not-a-firewall limit noted above; it decisively stops a plain
+    # `python push.py` bypass, the actual field failure mode.
+    for script in _extract_script_paths(cmd):
+        if "/lib/tools/" in ("/" + script.replace("\\", "/")):
+            continue  # the reviewed tooling — running it is the safe path
+        # A bare `peer_review_assign.py` (a mention, or a shell sitting in
+        # lib/tools/) has no `/lib/tools/` in its TEXT but resolves INTO the
+        # reviewed tooling — same exemption, judged by where it resolved (#423).
+        resolved = _resolve_script(script)
+        if resolved and "/lib/tools/" in resolved.replace("\\", "/"):
+            continue
+        body = _code_only(_read_script(script))   # prose is not executable (#297)
+        if body and _WRITE_VERB.search(body) and _CANVAS_CTX.search(body):
+            return _redirect(f"running {script} — it writes grades to Canvas directly")
+    return None
+
+
 def _evaluate(tool_name: str, tool_input: dict) -> str | None:
     """evaluate(), for one way of reading the call.
 
@@ -1277,72 +1346,7 @@ def _evaluate(tool_name: str, tool_input: dict) -> str | None:
         return _AUTOMATIC_SWITCH_DENIAL
 
     if tool_name == "Bash":
-        cmd = tool_input.get("command", "") or ""
-        # The token file is checked first, part by part.
-        if token_file_read(cmd):
-            return _TOKEN_FILE_DENIAL
-        if _names_own_file(cmd):
-            return _OWN_FILES_DENIAL
-        if _WRITE_VERB.search(cmd) and _CANVAS_CTX.search(cmd):
-            return _redirect("a direct Canvas grade write in a shell command")
-        # FERPA Zone-2 (#270): block a RAW read/display of a name-bearing file in a
-        # shell (`cat .keymap.json`, `head .deid_master.csv`, python open()) — the
-        # AGENTS.md rule enforced for Bash, not just the Read tool. An agent blocked
-        # from Read otherwise reaches for `cat`; reading the code↔user_id map into
-        # context IS the re-identification the two-zone model prevents. Sanctioned tools
-        # that legitimately read these (grader_reidentify) run via lib/tools/ → exempt.
-        # Metadata (`wc`/`ls`/`stat`) still passes; a text filter on the file is a
-        # read (#872), since deid_lookup.py replaced the `grep | cut` check.
-        # Credentials (#288) — same raw-display test, different reason. A token
-        # printed into a transcript is exposed even if the transcript is private,
-        # and this fires on the python `open()`/`.read_text()` forms too, which is
-        # how it actually gets leaked in practice (a script that prints a file).
-        if _credential_leak(cmd, _CRED_SHELL):
-            return (
-                "⛔ Canvas credential file — never cat/head/print it. It holds an API "
-                "token; anything displayed here is in the transcript for good, and a "
-                "leaked token is usable by anyone who finds it. Tools read it in-process "
-                "via _env_loader.load_env() and never surface the value. To see WHICH "
-                "keys are set without values: grep -o '^[A-Z_]*=' <file>"
-            )
-        hit = zone2_read(cmd, _LOCAL_ONLY_READ, _FERPA_FILE)
-        if hit:
-            read_m, file_m = hit
-            return (
-                "⛔ FERPA local-only file — never cat/head/read it in a shell (AGENTS.md → FERPA "
-                "discipline). It maps de-id codes ↔ names/user_ids; reading it into context "
-                "IS the re-identification the two-zone model prevents. Verify with `wc -l` / "
-                "`ls` only; to check a de-id code or list Canvas user IDs, run "
-                "deid_lookup.py (it never prints a name); to find one student's de-identified "
-                "copies by user ID, deid_lookup.py --user-id <id> --challenge-dir "
-                "grading/<name>; for the instructor to see a name, "
-                "deid_master_view.py shows the master in a window on their screen. To re-identify, run grader_reidentify.py (it reads the keymap "
-                "internally, never surfacing it) — do NOT reconstruct the map by hand. "
-                f"[matched read `{read_m.group(0).strip()}` + local-only path "
-                f"`{file_m.group(0)}` in the same step (or via a variable / xargs from "
-                "another step) — split the command so the read and the path are apart]"
-            )
-        # Run-catch: executing an EXISTING script whose BODY writes to Canvas. The
-        # create (Write) / edit (Edit) hooks can't catch a script that already
-        # exists, and the command string alone hides the write inside the file —
-        # `python push.py` has no write verb. Read each *.py the command runs (skip
-        # the sanctioned lib/tools/, which legitimately contains Canvas writes) and
-        # block if its body carries the grade-write signature. This is the same
-        # regex-not-a-firewall limit noted above; it decisively stops a plain
-        # `python push.py` bypass, the actual field failure mode.
-        for script in _extract_script_paths(cmd):
-            if "/lib/tools/" in ("/" + script.replace("\\", "/")):
-                continue  # the reviewed tooling — running it is the safe path
-            # A bare `peer_review_assign.py` (a mention, or a shell sitting in
-            # lib/tools/) has no `/lib/tools/` in its TEXT but resolves INTO the
-            # reviewed tooling — same exemption, judged by where it resolved (#423).
-            resolved = _resolve_script(script)
-            if resolved and "/lib/tools/" in resolved.replace("\\", "/"):
-                continue
-            body = _code_only(_read_script(script))   # prose is not executable (#297)
-            if body and _WRITE_VERB.search(body) and _CANVAS_CTX.search(body):
-                return _redirect(f"running {script} — it writes grades to Canvas directly")
-        return None
+        return shell_refusal(tool_input.get("command", "") or "")
 
     if tool_name in ("Write", "Edit"):
         path = tool_input.get("file_path", "") or ""
