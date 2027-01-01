@@ -183,7 +183,8 @@ def test_the_way_to_read_the_course_ids_is_one_the_safeguard_allows():
     """3.2.40's retro: the rules said to check the IDs, not how, so Codex's first try was refused."""
     import grade_guardian as gg
     allowed = "grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' .env"
-    assert f"Read the IDs only with `{allowed}`" in COPY
+    assert f"Read the IDs with `{allowed}`" in COPY
     assert allowed in (ROOT / "skills/course-build/SKILL.md").read_text(encoding="utf-8")
     assert not gg.shell_refusal(allowed)
-    assert gg.shell_refusal(allowed.replace("grep -o", "rg -n"))
+    for shows_more in (allowed.replace("grep -o", "rg -n"), "cat .env"):
+        assert gg.shell_refusal(shows_more), shows_more
