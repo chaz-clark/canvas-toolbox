@@ -272,6 +272,7 @@ module_settings_sync.py --rename-match
 module_settings_sync.py --target
 module_settings_sync.py --version
 module_settings_sync.py --yes
+new_quiz_crud_probe.py --course-id
 new_quiz_crud_probe.py --version
 new_quiz_crud_probe.py --yes
 peer_review_assign.py --allow-enrolled
@@ -331,6 +332,7 @@ rubric_recommender.py --output
 rubric_recommender.py --report
 rubric_recommender.py --target
 rubric_recommender.py --version
+sandbox_new_quiz_fixtures.py --course-id
 sandbox_new_quiz_fixtures.py --publish
 sandbox_new_quiz_fixtures.py --quiz-id
 sandbox_new_quiz_fixtures.py --teardown
@@ -338,6 +340,7 @@ sandbox_new_quiz_fixtures.py --version
 sandbox_new_quiz_fixtures.py --yes
 sandbox_rubric_fixtures.py --allow-enrolled
 sandbox_rubric_fixtures.py --course-id
+sandbox_rubric_fixtures.py --plan
 sandbox_rubric_fixtures.py --version
 student_late_accommodation.py --all
 student_late_accommodation.py --assignment-id

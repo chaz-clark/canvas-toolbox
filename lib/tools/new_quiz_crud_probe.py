@@ -6,8 +6,9 @@ writer. It creates one unpublished, clearly marked New Quiz, creates one
 true/false QuestionItem, reads both back, updates both, then deletes the item
 and quiz. Cleanup runs after every successful create, including failure paths.
 
-The probe refuses any course other than CANVAS_SANDBOX_ID and requires --apply
---yes for writes. It uses canvas_course_guard before touching Canvas.
+It works in --course-id, or CANVAS_SANDBOX_ID without it, and requires --apply --yes for
+writes; anything less lists what a run would do. canvas_course_guard refuses a course
+students are using.
 """
 from __future__ import annotations
 
@@ -103,12 +104,32 @@ def _delete(path: str, operation: str) -> None:
         raise _fail(response, operation)
 
 
-def _confirm(title: str) -> bool:
-    print("\nPROPOSED SANDBOX CHANGE")
-    print(f"  Course: CANVAS_SANDBOX_ID ({SANDBOX_ID})")
-    print(f"  Create: unpublished quiz {title!r}")
-    print("  Create/update/delete: one fake true/false QuestionItem")
-    print("  Cleanup: delete the fixture item and quiz")
+def _get_list(url: str, operation: str) -> list:
+    """Every entry of a list, all pages."""
+    found: list = []
+    while url:
+        response = requests.get(url, headers=_headers(), timeout=TIMEOUT)
+        page = _json_response(response, operation)
+        if not isinstance(page, list):
+            raise RuntimeError(f"{operation} returned no list")
+        found += page
+        url = response.links.get("next", {}).get("url", "")
+    return found
+
+
+def _show_plan(course_id: str) -> None:
+    title = f"{PREFIX} <date and time>"
+    print(f"A run would do this in course {course_id}, and leave nothing behind:\n"
+          f"  CREATE quiz {title} (unpublished)\n"
+          "  CREATE question Probe question (true/false)\n"
+          f"  UPDATE quiz {title} (title)\n"
+          "  UPDATE question Probe question (title)\n"
+          "  DELETE question Probe question — updated\n"
+          f"  DELETE quiz {title} — updated")
+
+
+def _confirm(course_id: str) -> bool:
+    _show_plan(course_id)
     return typed_answer("Approve this sandbox CRUD probe? (yes/no): ").strip().lower() in {
         "yes", "y"
     }
@@ -225,27 +246,31 @@ def main() -> int:
     parser.add_argument("--version", action="version", version=f"canvas-toolbox {__version__}")
     add_write_flag(parser, "--apply", action="store_true", help="perform the sandbox writes")
     parser.add_argument("--yes", action="store_true", help="confirm the proposed probe")
+    parser.add_argument("--course-id", default=SANDBOX_ID,
+                        help="the course to work in (default: CANVAS_SANDBOX_ID)")
     args = parser.parse_args()
+    course_id = args.course_id.strip()
 
-    if not BASE_URL or not TOKEN or not SANDBOX_ID:
-        print("ERROR: CANVAS_BASE_URL, CANVAS_API_TOKEN, and CANVAS_SANDBOX_ID are required")
+    if not BASE_URL or not TOKEN or not course_id:
+        print("ERROR: CANVAS_BASE_URL, CANVAS_API_TOKEN, and --course-id or CANVAS_SANDBOX_ID are required")
         return 2
     if not args.apply:
-        print("DRY RUN: pass --apply --yes to run the sandbox CRUD probe")
+        _show_plan(course_id)
+        print("DRY RUN: nothing was changed; pass --apply --yes to run it")
         return 0
     if not args.yes:
         print("ERROR: --apply requires --yes for this automated fixture")
         return 2
 
     guard.enforce(
-        base_url=BASE_URL, headers=_headers(), course_id=SANDBOX_ID,
+        base_url=BASE_URL, headers=_headers(), course_id=course_id,
         mode="write", label="New Quiz CRUD probe target",
     )
     # --yes is the explicit confirmation supplied by the instructor for this run.
     # Keep the preview in output even for non-interactive execution.
     title = f"{PREFIX} <UTC timestamp>"
     print(f"Approved sandbox probe: create/update/delete unpublished {title}")
-    return run_probe(SANDBOX_ID)
+    return run_probe(course_id)
 
 
 if __name__ == "__main__":

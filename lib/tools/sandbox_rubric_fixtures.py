@@ -32,6 +32,7 @@ Endpoints used:
 
 Exit codes:
   0  success (plan shown, or apply/teardown completed)
+  1  a fixture couldn't be made or deleted, or the course's assignments couldn't be read
   2  configuration error / cannot run / guard refused
 
 Usage:
@@ -44,7 +45,8 @@ Requires in .env: CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_SANDBOX_ID
 (or pass --course-id). Writes ONLY to the sandbox course.
 
 All fixture assignments are titled with the FIXTURE_PREFIX so they are
-identifiable and teardown only ever deletes fixtures it owns.
+identifiable, and teardown only deletes the titles listed in FIXTURES, never another
+assignment that starts the same way. `--teardown --plan` lists them and deletes nothing.
 """
 
 from __future__ import annotations
@@ -101,7 +103,7 @@ def _levels(*pairs):
             for (d, ld, p) in pairs]
 
 
-FIXTURES = [
+FIXTURES: list[dict] = [
     {
         "key": "analytic_well_formed",
         "title": "analytic well-formed",
@@ -286,16 +288,28 @@ def full_title(fx: dict) -> str:
     return f"{FIXTURE_PREFIX} {fx['title']}"
 
 
-def list_fixture_assignments(course_id: str) -> dict[str, dict]:
-    """Return {title: assignment} for existing FIXTURE_PREFIX assignments."""
-    out: dict[str, dict] = {}
-    items = _get(f"/courses/{course_id}/assignments") or []
-    if isinstance(items, list):
-        for a in items:
-            name = a.get("name") or ""
-            if name.startswith(FIXTURE_PREFIX):
-                out[name] = a
+def list_fixture_assignments(course_id: str) -> dict[str, list[dict]]:
+    """{title: its assignments} for the fixtures already in the course. Stops when the list
+    can't be read: taken for none, every fixture would be made a second time (#1194)."""
+    items = _get(f"/courses/{course_id}/assignments")
+    if not isinstance(items, list):
+        print(f"ERROR: the assignments of course {course_id} couldn't be read, so nothing was changed.",
+              file=sys.stderr)
+        sys.exit(1)
+    out: dict[str, list[dict]] = {}
+    ours = {full_title(fx) for fx in FIXTURES}
+    for a in items:
+        if a.get("name") in ours:
+            out.setdefault(a["name"], []).append(a)
     return out
+
+
+def _without_rubric(fx: dict, found: list[dict]) -> bool:
+    """A run that was refused the rubric left the assignment without it."""
+    return bool(fx["rubric"]) and not all(a.get("rubric") for a in found)
+
+
+_REDO = "it has no rubric: run --teardown, then --apply"
 
 
 def create_assignment(course_id: str, fx: dict) -> dict | None:
@@ -384,6 +398,8 @@ def do_plan(course_id: str) -> None:
     for fx in FIXTURES:
         title = full_title(fx)
         status = "EXISTS (skip)" if title in existing else "CREATE"
+        if title in existing and _without_rubric(fx, existing[title]):
+            status = f"INCOMPLETE, {_REDO}"
         has_rub = "rubric" if fx["rubric"] else "no rubric"
         pts = fx["points"] if fx["points"] is not None else "None"
         print(f"  [{status:13}] {title}")
@@ -397,6 +413,10 @@ def do_apply(course_id: str) -> None:
     created, skipped, failed = 0, 0, 0
     for fx in FIXTURES:
         title = full_title(fx)
+        if title in existing and _without_rubric(fx, existing[title]):
+            print(f"  INCOMPLETE     {title}: {_REDO}")
+            failed += 1
+            continue
         if title in existing:
             print(f"  SKIP (exists)  {title}")
             skipped += 1
@@ -418,22 +438,29 @@ def do_apply(course_id: str) -> None:
     if failed:
         print("Some fixtures failed — see errors above. This is the sandbox-first "
               "loop working: fix the write path, re-run.", file=sys.stderr)
+        sys.exit(1)
 
 
-def do_teardown(course_id: str) -> None:
-    existing = list_fixture_assignments(course_id)
+def do_teardown(course_id: str, plan: bool) -> None:
+    existing = [(title, a) for title, found in list_fixture_assignments(course_id).items() for a in found]
     if not existing:
-        print(f"No FIXTURE: assignments found in course {course_id}. Nothing to tear down.")
+        print(f"No fixture assignments found in course {course_id}. Nothing to tear down.")
+        return
+    if plan:
+        print(f"PLAN — would delete {len(existing)} fixture assignments from course {course_id}:")
+        print("\n".join(f"  DELETE assignment {title}" for title, _ in existing))
         return
     print(f"TEARDOWN — deleting {len(existing)} fixture assignments from course {course_id}:")
     deleted = 0
-    for title, a in existing.items():
+    for title, a in existing:
         ok = delete_assignment(course_id, a.get("id"))
         print(f"  {'DELETED' if ok else 'FAILED ':8} {title}")
         deleted += 1 if ok else 0
     print(f"\nDeleted {deleted}/{len(existing)}. (Deleting an assignment also removes "
           "its rubric association; the rubric object may remain in the course "
           "rubric library — harmless for re-seeding.)")
+    if deleted < len(existing):
+        sys.exit(1)
 
 
 # ---------------------------------------------------------------------------
@@ -453,10 +480,14 @@ def main() -> None:
     mode = ap.add_mutually_exclusive_group()
     add_write_flag(mode, "--apply", action="store_true", help="Create the fixtures (write)")
     add_write_flag(mode, "--teardown", action="store_true",
-                      help="Delete all FIXTURE: assignments from the course")
+                      help="Delete the fixture assignments from the course")
+    ap.add_argument("--plan", action="store_true",
+                    help="List what the run would create, or with --teardown delete; changes nothing")
     ap.add_argument("--allow-enrolled", action="store_true",
                     help="Bypass the safety guard (NOT recommended; sandbox should be safe)")
     args = ap.parse_args()
+    if args.plan and args.apply:
+        ap.error("--plan or --apply, not both")
 
     missing = []
     if not CANVAS_BASE_URL or CANVAS_BASE_URL == "https://":
@@ -474,7 +505,7 @@ def main() -> None:
         print("ERROR: no course ID. Set CANVAS_SANDBOX_ID in .env or pass --course-id.")
         sys.exit(2)
 
-    writing = args.apply or args.teardown
+    writing = (args.apply or args.teardown) and not args.plan
     # Guard: writes must not hit an enrolled/blueprint course. A sandbox should
     # be neither. Read-mode (plan) is advisory only.
     guard.enforce(
@@ -486,7 +517,7 @@ def main() -> None:
     print(f"Target course: {course_id}  (CANVAS_BASE_URL={CANVAS_BASE_URL})\n")
 
     if args.teardown:
-        do_teardown(course_id)
+        do_teardown(course_id, args.plan)
     elif args.apply:
         do_apply(course_id)
     else:
