@@ -77,7 +77,7 @@ To see who a code is, the instructor looks on their own screen: run `deid_master
 
 **One course = one folder = one `.env` = one window.** Detail: `course-build`.
 
-- **At the start,** say which course IDs from this folder's `.env` you'll work on, and act only on those. If a request, the folder or the `.env` points to another course, stop and ask.
+- **At the start,** say which course IDs from this folder's `.env` you'll work on, and act only on those. If a request, the folder or the `.env` points to another course, stop and ask. Read the IDs only with `grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' .env`: showing the file itself is refused, because it can hold the Canvas token.
 - **Making a second course match this one:** when the instructor asks for it and that course's ID is in this folder's `.env`, work from this folder. List every change first. Updating it needs its own yes.
 - **A folder holding several course folders:** its rules and safeguards didn't load. Tell the instructor: "Please open one course folder per VS Code Window (or your IDE of Choice), this tool cannot be used if opened from a higher level folder with multiple courses."
 - **Reading another course** (another Course Section, or a named reference): only with IDs the instructor chose, through a read-only tool made for it. For a reference, they choose the name and the folder too. What you read stays local.
