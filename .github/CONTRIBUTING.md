@@ -334,6 +334,16 @@ It works on throwaway copies that know only the sandbox course and are deleted a
 and it can't change Canvas: every request that isn't a read is refused. Compare runs from the same Codex version; one run is a sample, so look for
 differences that repeat. Put counts in the issue or PR, never the conversations.
 
+**After a check in a practice course folder**, see whether Codex ran the tools the PR changes. It
+may do the same job with another tool, and then the new code wasn't tried:
+
+```
+uv run python scripts/codex_ran.py --folder <practice course folder>
+```
+
+A changed tool it lists as NEVER RAN counts as not tried in Codex: say so in the PR, or check again
+with a request that needs it.
+
 ## Adding a tool that sends grades or comments
 
 `uv run python scripts/check_grading_tool.py grader_example.py` names every place it must be listed
