@@ -116,7 +116,7 @@ def folder(tmp_path, monkeypatch):
             fp.write_text(link)
             index[key] = {"filepath": str(fp)}
         bs._save_json(bs.MASTER_INDEX, index)
-        bs._save_json(bs.BLUEPRINT_INDEX, {"mappings": maps, "homepage": {"page_url": "home"}})
+        bs._save_json(bs.BLUEPRINT_INDEX, {"blueprint_course_id": "31", "mappings": maps, "homepage": {"page_url": "home"}})
         bs.cmd_push()
         return {k: json.dumps(v) for k, v in sent.items()}
     return build, good, bad

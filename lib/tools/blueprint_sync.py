@@ -53,6 +53,7 @@ import argparse
 import _assign_to_limit
 import _master_links
 import _module_state
+import _saved_match
 import _folders  # #826: the course folder's folders, old names or new
 from _sync_state import pending_changes
 from _typed_answer import typed_answer
@@ -612,6 +613,7 @@ def cmd_push():
     if not blueprint_index.get("mappings"):
         print("ERROR: Blueprint mapping empty. Run 'blueprint_sync.py --pull' first.")
         sys.exit(1)
+    _saved_match.stop_unless_for(blueprint_index.get("blueprint_course_id"), BLUEPRINT_COURSE_ID, "blueprint_sync.py")
 
     waiting = _waiting_in_master(master_index, blueprint_index)
     if waiting:
@@ -1202,6 +1204,7 @@ def cmd_status():
     if not blueprint_index.get("mappings"):
         print("Blueprint mapping not found. Run 'blueprint_sync.py --pull' first.")
         return
+    _saved_match.stop_unless_for(blueprint_index.get("blueprint_course_id"), BLUEPRINT_COURSE_ID, "blueprint_sync.py")
 
     waiting = _waiting_in_master(master_index, blueprint_index)
     if waiting:
