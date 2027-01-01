@@ -299,6 +299,7 @@ assignment isn't visible to students until it's also a module item.
 | "Refresh a named reference Master into its own folder" | Set a named `*_REFERENCE` course ID in `.env`, then run `canvas_sync.py --pull-reference <NAME> --destination <folder>`. This reads Canvas into a separate local mirror and never changes the session's primary course ID or writes to Canvas. |
 | "Update Canvas with my changes" | `canvas_sync.py --update --summary "<one line: what changed>"` |
 | "Update the Blueprint from the Master" | `blueprint_sync.py` |
+| "Make my other course match this one" | `course_mirror.py --pull`, then `--preview`: it lists every change and what can't be sent. Show that before asking, then `--update` |
 | "Keep the reserve quizzes hidden", "unpublish these in the Blueprint" | `blueprint_publish.py` |
 | "Hide the reserve quizzes in my Course Sections" | `blueprint_section_hide.py` |
 | "Give these students the retake", "take the retake back from this student" | `blueprint_section_assign.py`, in a Course Section that gets updates from the Blueprint |
