@@ -41,3 +41,13 @@ def test_a_changed_tool_that_never_ran_is_named():
 def test_values_are_never_printed(tmp_path):
     log = _log(tmp_path, (f"{RUN}assign_to_dates.py --title-prefix 'Fake essay' --apply", DONE))
     assert "Fake" not in cr.report(["assign_to_dates.py"], cr.runs(log, tmp_path))[0]
+
+
+def test_a_safeguard_counts_by_what_it_refused(tmp_path):
+    blocked = [{"type": "input_text", "text": "Script failed\nOutput:\n"},
+               {"type": "input_text", "text": "Script error:\nCommand blocked by PreToolUse hook: Nothing was run."}]
+    log = _log(tmp_path, ("cat .env", blocked), ("rg 'Command blocked by PreToolUse hook' docs", DONE))
+    assert cr.refusals(log, tmp_path) == 1 and cr.refusals(log, tmp_path / "other") == 0
+    text, code = cr.report(["automatic_codex.py", "update_reminder.py"], [], refused=1)
+    assert code == 0 and "refused  automatic_codex.py: 1 command(s)" in text and "look for its effect" in text
+    assert cr.report(["automatic_codex.py"], [], refused=0)[1] == 1
