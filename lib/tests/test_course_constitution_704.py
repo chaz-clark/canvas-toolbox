@@ -186,5 +186,8 @@ def test_the_way_to_read_the_course_ids_is_one_the_safeguard_allows():
     assert f"Read the IDs with `{allowed}`" in COPY
     assert allowed in (ROOT / "skills/course-build/SKILL.md").read_text(encoding="utf-8")
     assert not gg.shell_refusal(allowed)
-    for shows_more in (allowed.replace("grep -o", "rg -n"), "cat .env"):
+    in_powershell = "Select-String -Path .env -Pattern '_COURSE_ID='"
+    assert f"(in PowerShell, `{in_powershell}`)" in COPY and not gg.shell_refusal(in_powershell)
+    assert in_powershell in (ROOT / "skills/course-build/SKILL.md").read_text(encoding="utf-8")
+    for shows_more in (in_powershell + " -Context 5", allowed.replace("grep -o", "rg -n"), "cat .env"):
         assert gg.shell_refusal(shows_more), shows_more
