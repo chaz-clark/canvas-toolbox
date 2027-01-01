@@ -12,6 +12,14 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.38
+
+- **Random groups.** Ask the AI to split your class into random groups: say the most a group can have, or how many groups you want. It can keep students apart who worked together before (you name the earlier group sets), and it puts students who join late in the smallest groups. Nobody who already has a group is moved.
+- **Codex protects the local-only files as Claude Code does.** It now refuses to show the files that link codes to students, the ones your course lists, and your Canvas token.
+- **The reminder about changes waiting for Canvas works on more Macs.** On some, it had stopped asking.
+- **Fewer clicks in Codex.** With "Checks without asking" on, building your pages and seeing what differs from Canvas no longer ask.
+- Plus 1 fix.
+
 ## 3.2.37
 
 - **One yes for several changes in a course with students.** When you ask for several changes at once, the AI shows one plan that says how many students are in the course and when they'll see the changes, and your yes covers all of it. It used to ask the same question for each change.
