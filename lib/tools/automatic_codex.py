@@ -18,8 +18,12 @@ change to Canvas per instructor message, leaving a one-use pass the tool itself 
   turned off, a session older than that is denied changes until Codex restarts and
   asks again.
 
+On or off, a shell command that Claude Code's hook refuses is refused here too
+(grade_guardian's `shell_refusal`): one that would show a local-only file or a token, save over
+the safeguards' own files, or send a grade around the toolkit.
+
 With automatic mode off (and not turned off during this session) the rules make every
-change ask, and the hook only makes sure the instructor is the one asked: Codex can send
+change ask, and the hook makes sure the instructor is the one asked: Codex can send
 approval requests to its own AI reviewer, or to nobody (#1049). The same goes, with it on,
 for the changes that still ask. Codex runs this from .codex/hooks.json,
 installed by the toolkit's update next to the allow-learning hook. Standard library
@@ -323,9 +327,12 @@ def _refuse_unless_the_instructor_is_asked(event: dict, root: Path) -> str:
 def _pre_tool(event: dict, root: Path) -> str:
     written = _unwrap(((event.get("tool_input") or {}).get("command") or "").strip())
     cmd = gg.plain_options(written)
-    # Codex doesn't run grade_guardian itself: files of names and codes, tokens, the safeguards'
-    # own files, and a grade sent around the toolkit are refused here, as in Claude Code.
-    if refusal := gg.shell_refusal(written) or gg.shell_refusal(cmd):
+    try:
+        refusal = gg.shell_refusal(written) or gg.shell_refusal(cmd)
+    except Exception:  # noqa: BLE001 — Codex's hook can't ask, so a command it can't check is refused
+        refusal = ("The check for private files couldn't read this command, so nothing was run. "
+                   "Write it more simply.")
+    if refusal:
         return _deny(refusal)
     # A report's title/body can name a Canvas writer while describing a bug. If the
     # shell command is exactly one toolkit run, classify the executable, not words in
@@ -541,7 +548,9 @@ def handle(event: dict, root: Path) -> str:
         # text, so a patch's file headers can be found (#817)
         text = (given.get("command") if tool == "Bash" or isinstance(given.get("command"), str)
                 else json.dumps(given))
-        if gg._touches_switch(str(text or ""), "Bash" if tool == "Bash" else "Write"):
+        text = str(text or "")
+        if (gg._touches_switch(text, "Bash" if tool == "Bash" else "Write")
+                or tool == "Bash" and gg._touches_switch(gg.plain_options(text), "Bash")):
             return _deny("The automatic-mode switch and its notes are changed only by "
                          "automatic_mode.py, on the instructor's request; nothing was run.")
         if tool != "Bash":

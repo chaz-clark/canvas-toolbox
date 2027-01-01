@@ -51,7 +51,7 @@ WHAT IT DOES NOT DO (honest limits)
   script), but true closure needs the capability layer (a read-scoped agent token
   + a write-proxy). See docs/grading_enforcement_A3.md.
 
-HOW CLAUDE CODE INVOKES IT
+HOW CLAUDE CODE INVOKES IT (Codex's own hook, automatic_codex.py, uses `shell_refusal`)
   Registered as a PreToolUse hook (matcher `Bash|Write|Edit|Read`). Claude Code
   pipes the tool call as JSON on stdin; exit 2 blocks the call and the stderr text
   is fed back to the agent (so the denial redirects it to grader_push.py). If its
@@ -324,7 +324,8 @@ class Zone2Matcher:
     def __init__(self, defaults: list[str], extras: list[str], exempt: list[str],
                  whole_string: bool):
         self._default = re.compile("|".join(defaults), re.IGNORECASE) if defaults else None
-        self._extra = re.compile("|".join(extras), re.IGNORECASE) if extras else None
+        # One by one: two lines that are fine alone can fail joined, such as a `(?i)` in the second.
+        self._extra = [re.compile(e, re.IGNORECASE) for e in extras]
         self._exempt = [re.compile(f"(?:{e})$", re.IGNORECASE) for e in exempt]
         self._whole = whole_string
         self.pattern = "|".join(defaults + extras)
@@ -342,8 +343,8 @@ class Zone2Matcher:
     def search(self, s: str):
         if self._default and (m := self._default.search(s)):
             return m
-        if self._extra:
-            for m in self._extra.finditer(s):
+        for extra in self._extra:
+            for m in extra.finditer(s):
                 tok = self._token(s, m)
                 if not any(e.search(tok) for e in self._exempt):
                     return m
@@ -1288,7 +1289,8 @@ def shell_refusal(cmd: str) -> str | None:
             "token; anything displayed here is in the transcript for good, and a "
             "leaked token is usable by anyone who finds it. Tools read it in-process "
             "via _env_loader.load_env() and never surface the value. To see WHICH "
-            "keys are set without values: grep -o '^[A-Z_]*=' <file>"
+            "keys are set without values: grep -o '^[A-Z_]*=' <file>. To read the "
+            "course IDs: grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' <file>"
         )
     hit = zone2_read(cmd, _LOCAL_ONLY_READ, _FERPA_FILE)
     if hit:

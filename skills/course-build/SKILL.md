@@ -123,7 +123,8 @@ write one. These hold whichever tool you use:
 ## One course per session
 
 **One course = one folder = one `.env` = one IDE window.** At session start, read
-`.env`, state which course ID(s) are in scope, and act on nothing else.
+the course IDs in `.env` (`grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' .env`, never the whole
+file: it can hold the token), state which course ID(s) are in scope, and act on nothing else.
 
 - A request that names or implies another course, or a working folder or `.env`
   that doesn't match: **stop and ask.** Do not switch, and do not "also" update the
