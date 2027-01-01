@@ -320,6 +320,8 @@ def _refuse_unless_the_instructor_is_asked(event: dict, root: Path) -> str:
 def _pre_tool(event: dict, root: Path) -> str:
     written = _unwrap(((event.get("tool_input") or {}).get("command") or "").strip())
     cmd = gg.plain_options(written)
+    if gg._names_own_file(written) or gg._names_own_file(cmd):
+        return _deny(gg._OWN_FILES_DENIAL)  # Codex doesn't run grade_guardian itself
     # A report's title/body can name a Canvas writer while describing a bug. If the
     # shell command is exactly one toolkit run, classify the executable, not words in
     # its arguments (otherwise cb_report_bug can consume the Canvas change allowance).
