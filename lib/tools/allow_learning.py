@@ -19,8 +19,9 @@ folder. On a no, or no answer, it isn't offered again here.
 Only the tools the recommended allow rules cover are included (package manifests:
 `approval: none`, effect read or local_write; never the update tools,
 sync_grading_protocol or printing). A tool that can change Canvas gets no rule: a refresh
-is `canvas_refresh.py`, which can't change Canvas. Its plain previews are let through one
-by one, when a prompt is about to be shown (_preview_flags.py, #1161); every other run asks.
+is `canvas_refresh.py`, which can't change Canvas. Its plain previews, and the few other runs
+that never change Canvas, are let through one by one, when a prompt is about to be shown
+(_preview_flags.py, #1161, #1193); every other run asks.
 
 The counts are kept in the course's `.git/` folder (never committed), and hold tool
 names and numbers only, no student data. Standard library only: this runs as a hook
@@ -218,7 +219,8 @@ def on_command(command: str, root: Path, prefix: str, toolkit_root: Path,
 
 def preview_may_run(command: str, root: Path, prefix: str, cwd: str | None = None) -> bool:
     """An approval request that needs no click (#1161): checks run without asking here, and
-    this is a plain preview by a tool that can change Canvas (_preview_flags). Codex's rules
+    this is a plain preview, or another run that never changes Canvas, by a tool that can
+    change it (_preview_flags). Codex's rules
     ask by the tool's name, before they know it's only a preview. The safety hook's own check
     has to agree. Anything else, or run from another folder, asks as before."""
     if load_state(root)["all"] != "yes" or (cwd and Path(cwd).resolve() != root.resolve()):

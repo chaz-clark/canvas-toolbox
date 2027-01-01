@@ -21,6 +21,10 @@ CHANGES = {  # a run that changes Canvas, up to the option that makes it do so
     f"{RUN}assign_to_dates.py --assignment-id 3 --due 2027-01-20": "--apply",
     f"{RUN}grader_push.py --challenge-dir grading/a1 --assignment-id 3": "--mark-reviewed",
     f"{RUN}automatic_mode.py": "--on",
+    # Without the option, these run without a click when checks may (#1193)
+    f"{RUN}canvas_sync.py --build": "--update",
+    f"{RUN}canvas_sync.py --status": "--update",
+    f"{RUN}course_quality_check.py": "--fix",
 }
 OWN_WORDS = {
     f"{RUN}submit_on_behalf.py --user-id 5 --assignment-id 3 --file a.pdf --apply": ("--comment", "hi"),

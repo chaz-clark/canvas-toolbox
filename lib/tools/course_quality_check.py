@@ -1717,6 +1717,8 @@ def main():
         sys.exit(1)
 
     targets = []
+    if args.course and not re.fullmatch(r"[\w:.-]+", args.course):  # it names the report's file
+        parser.error("--course needs a Canvas course ID, such as 12345")
     if args.course:
         targets.append((args.course, f"Course {args.course}"))
     elif args.all:
