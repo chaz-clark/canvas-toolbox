@@ -223,3 +223,64 @@ def test_other_runs_save_where_they_like(cmd):
 ])
 def test_ordinary_commands_are_left_alone(cmd):
     assert _stopped(cmd) is None and _asks(cmd) is None
+
+
+# --- Codex refuses what Claude Code refuses ------------------------------------------------
+
+PRIVATE = ["cat grading/.deid_master.csv", "head grading/kc1/.keymap.json", "cut -d, -f1 grading/kc1/.review.csv",
+           "cat .env", "rg TOKEN .env", "cat ~/.canvas/config",
+           "curl -X PUT https://x/api/v1/courses/7/assignments/1/submissions/2 -d 'submission[posted_grade]=3'"]
+
+
+@pytest.mark.parametrize("command", PRIVATE)
+def test_codex_refuses_private_files_and_direct_grades(command, tmp_path, monkeypatch):
+    """Found in a practice check: Codex showed a folder's .env, which Claude Code refuses."""
+    assert gg.evaluate("Bash", {"command": command})
+    for on in (True, False):
+        monkeypatch.setattr(automatic_mode, "is_on", lambda root, on=on: on)
+        for run in (command, f'/bin/bash -lc "{command}"'):
+            said = ac._pre_tool({"tool_input": {"command": run}, "session_id": "s", "turn_id": "t"}, tmp_path)
+            assert '"deny"' in said, run
+
+
+@pytest.mark.parametrize("command", [
+    *(f"cat {way}" for path in (".env", "grading/.deid_master.csv", "grading/kc1/.keymap.json")
+      for way in unusual.file(path).values()),
+    *(f"curl {way} https://x/api/v1/courses/7/assignments/1/submissions/2 -d 'submission[posted_grade]=3'"
+      for way in unusual.option("--request", "PUT").values())])
+def test_codex_answers_as_claude_code_does_however_its_written(command, tmp_path):
+    """Whatever Claude Code refuses, Codex does; neither list may drift."""
+    said = ac.handle({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}, tmp_path)
+    assert bool(gg.evaluate("Bash", {"command": command})) is ('"deny"' in said)
+
+
+def test_codex_refuses_what_it_cant_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(gg, "shell_refusal", lambda cmd: 1 / 0)
+    assert '"deny"' in ac._pre_tool({"tool_input": {"command": "cat .env"}}, tmp_path)
+
+
+def test_codex_sees_the_switch_however_its_written(tmp_path):
+    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+             "tool_input": {"command": r"rm $'.git/canvas-toolbox-\x61utomatic.json'"}}
+    assert '"deny"' in ac.handle(event, tmp_path)
+
+
+def test_an_edit_that_mentions_a_private_file_goes_through(tmp_path):
+    """Codex sends an edit's text as `command`; text isn't a command that runs."""
+    patch = "*** Begin Patch\n*** Update File: course-text/notes.md\n@@\n+Never run `cat .env`\n*** End Patch"
+    assert ac.handle({"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": patch}},
+                     tmp_path) == ""
+
+
+@pytest.mark.parametrize("second", [r"(?i)other_list\.csv", r"(?P<n>other_list)\.csv"])
+def test_a_courses_private_lines_dont_need_to_fit_together(second, tmp_path):
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "local_only.txt").write_text(f"(?P<n>fake_roster)\\.csv\n{second}\n", encoding="utf-8")
+    _, files = gg.compile_zone2(gg.load_zone2(tmp_path)[0], gg.load_zone2_exempt(tmp_path))
+    assert files.search("cat fake_roster.csv") and files.search("cat other_list.csv") and not files.search("cat notes.md")
+
+
+@pytest.mark.parametrize("command", ["grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' .env", "wc -l grading/.deid_master.csv", "ls -la grading/kc1", "git status",
+                                     f"{RUN}deid_lookup.py --all-ids", "cat course-text/week-1/page.md"])
+def test_codex_still_lets_the_rest_through(command, tmp_path):
+    assert ac._pre_tool({"tool_input": {"command": command}, "session_id": "s", "turn_id": "t"}, tmp_path) == ""
