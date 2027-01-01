@@ -262,6 +262,9 @@ def test_a_match_made_for_another_course_is_never_used(course, monkeypatch, caps
         assert stop.value.code == 1
     out = capsys.readouterr().out
     assert out.count(says) == out.count(f"now set to course {TARGET}") == 3 and fake.writes() == []
+    monkeypatch.setattr(cm, "TARGET_ID", "")
+    cm.cmd_status()  # no second course set: what was saved is still shown
+    assert "Mapped:" in capsys.readouterr().out
 
 
 def test_pull_missing_env_exits(course, monkeypatch):
