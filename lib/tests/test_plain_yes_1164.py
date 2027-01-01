@@ -164,7 +164,7 @@ def test_only_what_changes_canvas_asks(monkeypatch):
 # Write calls with no preview in the same call: the preview's own call is in the same file ...
 OWN_PREVIEW_CALL = {"clo_catalog_import.py", "course_homepage_build.py", "grader_audit_workflow.py"}
 # ... or that action has none, and the stop asks the question
-NO_PREVIEW = {"canvas_quiz_questions.py", "new_quiz_crud_probe.py"}
+NO_PREVIEW = {"canvas_quiz_questions.py"}
 CALL = re.compile(r"(?:guard_enforce|_course_guard|guard\.enforce)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)")
 
 

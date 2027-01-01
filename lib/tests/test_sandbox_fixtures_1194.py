@@ -85,7 +85,27 @@ def test_the_probe_lists_each_step_and_changes_nothing(run, capsys):
     assert run(probe, canvas) == 0
     out = capsys.readouterr().out
     assert [x.split()[0] for x in _lines(out)] == ["CREATE", "CREATE", "UPDATE", "UPDATE", "DELETE", "DELETE"]
-    assert "course 42" in out and canvas.sent == []
+    assert "course 42" in out and canvas.sent == [] and run.checked == [("42", "preview")]
+
+
+@pytest.mark.parametrize("refuse, code", [((), 0), (("/items/2",), 1), (("/quizzes/1",), 1)])
+def test_a_probe_that_leaves_something_behind_fails(monkeypatch, refuse, code):
+    """Every step works; only the cleanup is refused."""
+    class Working(Canvas):
+        def _change(self, method, url, **kw):
+            self.sent.append((method, url))
+            if method == "DELETE" and url.endswith(self.refuse):
+                return Answer(None, 500)
+            if "items" in url:
+                return Answer({"id": 2, "entry": {"title": "Probe question — updated"}})
+            self.title = (kw.get("data") or {}).get("quiz[title]")
+            self.gets["/quizzes/1"] = {"id": 1, "title": self.title}
+            return Answer({"id": 1, "title": self.title})
+
+        def patch(self, url, **kw):
+            return self._change("PATCH", url, **kw)
+    monkeypatch.setattr(probe, "requests", Working({"/items/2": {"id": 2}}, refuse=refuse))
+    assert probe.run_probe("42") == code
 
 
 def test_the_probe_runs_in_the_course_it_was_given(run, monkeypatch):

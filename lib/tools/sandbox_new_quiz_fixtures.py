@@ -393,7 +393,7 @@ def main() -> int:
     try:
         if not going:
             code = show_plan(course_id, args)
-            print("DRY RUN: nothing was changed; pass --apply --yes to do it")
+            print("Preview: nothing was changed; pass --apply --yes to do it")
             return code
         if args.teardown:
             return teardown(course_id, args.quiz_id)

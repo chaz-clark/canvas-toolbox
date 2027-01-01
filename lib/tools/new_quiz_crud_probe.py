@@ -7,14 +7,14 @@ true/false QuestionItem, reads both back, updates both, then deletes the item
 and quiz. Cleanup runs after every successful create, including failure paths.
 
 It works in --course-id, or CANVAS_SANDBOX_ID without it, and requires --apply --yes for
-writes; anything less lists what a run would do. canvas_course_guard refuses a course
-students are using.
+writes; without --apply it lists what a run would do. canvas_course_guard refuses a course
+students are using. Exit codes: 0 every step worked, or a plan shown; 1 a step or the cleanup
+failed; 2 a setting or option is missing.
 """
 from __future__ import annotations
 
 import argparse
 from _write_flag import add_write_flag  # #585: flags that change Canvas
-from _typed_answer import typed_answer
 import os
 import sys
 from datetime import datetime, timezone
@@ -128,18 +128,12 @@ def _show_plan(course_id: str) -> None:
           f"  DELETE quiz {title} — updated")
 
 
-def _confirm(course_id: str) -> bool:
-    _show_plan(course_id)
-    return typed_answer("Approve this sandbox CRUD probe? (yes/no): ").strip().lower() in {
-        "yes", "y"
-    }
-
-
 def run_probe(course_id: str) -> int:
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     title = f"{PREFIX} {timestamp}"
     quiz_id: int | None = None
     item_id: int | None = None
+    code = 1
 
     try:
         quiz_payload = {
@@ -221,10 +215,9 @@ def run_probe(course_id: str) -> int:
         if entry.get("title") != "Probe question — updated":
             raise RuntimeError("item update did not read back the new title")
         print("✓ item update/read-back matched")
-        return 0
+        code = 0
     except (requests.RequestException, RuntimeError) as exc:
         print(f"✗ probe failed: {exc}", file=sys.stderr)
-        return 1
     finally:
         if item_id is not None:
             try:
@@ -232,12 +225,15 @@ def run_probe(course_id: str) -> int:
                 print(f"✓ deleted item {item_id}")
             except (requests.RequestException, RuntimeError) as exc:
                 print(f"✗ cleanup item {item_id} failed: {exc}", file=sys.stderr)
+                code = 1
         if quiz_id is not None:
             try:
                 _delete(_url(course_id, f"/{quiz_id}"), "DELETE quiz")
                 print(f"✓ deleted quiz {quiz_id}")
             except (requests.RequestException, RuntimeError) as exc:
                 print(f"✗ cleanup quiz {quiz_id} failed: {exc}", file=sys.stderr)
+                code = 1
+    return code
 
 
 def main() -> int:
@@ -254,18 +250,17 @@ def main() -> int:
     if not BASE_URL or not TOKEN or not course_id:
         print("ERROR: CANVAS_BASE_URL, CANVAS_API_TOKEN, and --course-id or CANVAS_SANDBOX_ID are required")
         return 2
-    if not args.apply:
-        _show_plan(course_id)
-        print("DRY RUN: nothing was changed; pass --apply --yes to run it")
-        return 0
-    if not args.yes:
+    if args.apply and not args.yes:
         print("ERROR: --apply requires --yes for this automated fixture")
         return 2
-
     guard.enforce(
         base_url=BASE_URL, headers=_headers(), course_id=course_id,
-        mode="write", label="New Quiz CRUD probe target",
+        mode="write" if args.apply else "preview", label="New Quiz CRUD probe target",
     )
+    if not args.apply:
+        _show_plan(course_id)
+        print("Preview: nothing was changed; pass --apply --yes to run it")
+        return 0
     # --yes is the explicit confirmation supplied by the instructor for this run.
     # Keep the preview in output even for non-interactive execution.
     title = f"{PREFIX} <UTC timestamp>"

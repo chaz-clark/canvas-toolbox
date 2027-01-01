@@ -38,6 +38,7 @@ Exit codes:
 Usage:
   uv run python canvas_toolbox/lib/tools/sandbox_rubric_fixtures.py            # --plan (default)
   uv run python canvas_toolbox/lib/tools/sandbox_rubric_fixtures.py --apply
+  uv run python canvas_toolbox/lib/tools/sandbox_rubric_fixtures.py --teardown --plan
   uv run python canvas_toolbox/lib/tools/sandbox_rubric_fixtures.py --teardown
   uv run python canvas_toolbox/lib/tools/sandbox_rubric_fixtures.py --course-id 12345 --apply
 
