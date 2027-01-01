@@ -3634,6 +3634,7 @@
     2
    ],
    "flags": [
+    "--allow-enrolled",
     "--assignment-id",
     "--course-id",
     "--json",

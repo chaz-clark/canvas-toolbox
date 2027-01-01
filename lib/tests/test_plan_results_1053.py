@@ -126,14 +126,14 @@ def _plan(root, ops, **more):
     return path
 
 
-def _run(root, canvas, *args):
+def _run(root, canvas, *args, words=False):
     env = {k: v for k, v in os.environ.items()
            if "COURSE_ID" not in k and k not in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", res.ENV)}
     env |= {"HOME": str(root.parent), "USERPROFILE": str(root.parent), "CANVAS_BASE_URL": canvas.url,
             "CANVAS_API_TOKEN": "fake-token", "CANVAS_COURSE_ID": "1234", "PYTHONUTF8": "1"}
-    r = subprocess.run([sys.executable, str(TOOLS / "canvas_change_plan.py"), "plan.yaml", "--json", *args],
+    r = subprocess.run([sys.executable, str(TOOLS / "canvas_change_plan.py"), "plan.yaml", *([] if words else ["--json"]), *args],
                        cwd=root, env=env, capture_output=True, text=True, timeout=60, encoding="utf-8")
-    return r, json.loads(r.stdout)
+    return r, r.stdout if words else json.loads(r.stdout)
 
 
 def _apply(root, canvas, ops, look=True):

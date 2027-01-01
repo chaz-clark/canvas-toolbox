@@ -206,7 +206,7 @@ A change that may have landed and couldn't be confirmed by reading it back; chec
 _Avoid_: Unknown, UNSURE, maybe
 
 **Change plan**:
-A file listing several course changes the instructor reviews together and approves with one yes; each ends as done, not done (one that was not tried counts here, with the reason) or unsure.
+A file listing several course changes the instructor reviews together and approves with one yes; in a course with students, publishing is asked in its own message, once the rest is done. Each ends as done, not done (one that was not tried counts here, with the reason) or unsure.
 _Avoid_: Batch, script, job
 
 **JSON report**:
