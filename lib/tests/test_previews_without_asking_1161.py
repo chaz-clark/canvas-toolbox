@@ -55,6 +55,8 @@ def _may(course, cmd, prefix=NESTED, cwd=None):
     f"uv run python {RUN}canvas_sync.py --build",
     f"uv run python {RUN}canvas_sync.py --build --quiet",
     f"uv run python {RUN}canvas_sync.py --status --json",
+    # 3.2.39's Codex check: what would change in a second course
+    *[f"uv run python {RUN}course_mirror.py {flag}" for flag in ("--pull", "--status", "--preview")],
 ])
 def test_a_preview_runs_without_a_click(course, cmd):
     assert _may(course, cmd)
@@ -132,6 +134,12 @@ def test_everything_else_still_asks(course, cmd):
     f"uv run python {RUN}canvas_quiz_questions.py --clear q/questions.json",
     f"uv run python {RUN}canvas_shell_create.py --draft q/quiz-draft.json --allow-enrolled",
     f"uv run python {RUN}assign_to_dates.py --help --apply",
+    f"uv run python {RUN}course_mirror.py --pull --update",
+    f"uv run python {RUN}course_mirror.py --pull --push",
+    f"uv run python {RUN}course_mirror.py --status --allow-enrolled",
+    f"uv run python {RUN}course_mirror.py --pu",
+    f"uv run python {RUN}course_mirror.py",
+    f"uv run python {RUN}blueprint_sync.py --pull",  # replaces the Blueprint's files in the course folder
     # #1193: the same two tools, doing anything else
     f"uv run python {RUN}course_quality_check.py --master --fix",
     f"uv run python {RUN}course_quality_check.py --fi",
