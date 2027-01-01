@@ -31,6 +31,8 @@ WHAT IT DENIES
     which is the only reliable catch (a Bash hook can't see inside `python x.py`).
   - Read: FERPA Zone-2 files (.deid_master.csv et al.) — the AGENTS.md discipline,
     enforced deterministically instead of by instruction (#212).
+  - PowerShell (Claude Code on Windows): read as Bash, so all of this covers it (as_bash).
+  - Grep: a search that would show lines of a Zone-2 file or `.env`.
 
 WHAT IT ASKS (does not deny — forces a human prompt) (#264, #265)
   - Bash: every grader_push.py run that writes (--update; --push, its old spelling, is
@@ -53,7 +55,7 @@ WHAT IT DOES NOT DO (honest limits)
 
 HOW CLAUDE CODE INVOKES IT (Codex's own hook, automatic_codex.py, uses `shell_refusal`
 and `sequence_refusal`)
-  Registered as a PreToolUse hook (matcher `Bash|Write|Edit|Read`). Claude Code
+  Registered as a PreToolUse hook (HOOK_MATCHER). Claude Code
   pipes the tool call as JSON on stdin; exit 2 blocks the call and the stderr text
   is fed back to the agent (so the denial redirects it to grader_push.py). If its
   check of a step (`evaluate` or `ask_reason`) hits an error it asks instead (#648):
@@ -438,7 +440,14 @@ def credential_path_re() -> re.Pattern:
 # `=`, which by construction emits key names and never a value. Anything else that
 # touches a credential file falls through to the raw-read test and is denied — a
 # bare `grep '' file` prints every line, so "it's grep" is not itself safe.
-_KEYNAME_GREP = re.compile(r"\bgrep\b[^|;&]*\s-o\b[^|;&]*\^\[?[A-Z_]", re.IGNORECASE)
+# The pattern may end in `=`, or in `=[0-9]*` for a course ID, and nothing else may
+# follow it but the file: `'^[A-Z_]*=.*'` prints the values.
+_KEYNAME_GREP = re.compile(
+    r"""\bgrep(?:\s+-[hnHsEi]+)*\s+-o\s+(['"])\^(?:(?:\[(?:A-Z|a-z|0-9|_)+\]|\w)[*+]?)+"""
+    r"""(?:=(?:\[0-9\][*+]?)?)?\1(?:\s+(?!-)(?:[^\s'"]+|"(?:[^"$`]|\$(?!\())*"|'[^']*'))*\s*['"]?\s*$""")
+# The same for the course IDs in PowerShell. Written exactly so: -Context would show the lines around them.
+_COURSE_IDS_PS = re.compile(
+    r"""\s*Select-String\s+-Path\s+(?:[\w./\\:$-]+|"[\w./\\:$ -]+"|'[^']+')\s+-Pattern\s+(['"])_COURSE_ID=\1\s*""", re.IGNORECASE)
 
 # Metadata verbs the constitution already permits on Zone-2 files. No contents.
 _METADATA_ONLY = re.compile(r"^\s*(wc|ls|stat|file|du)\b")
@@ -620,7 +629,7 @@ def token_file_read(cmd: str) -> bool:
         if named_var and re.search(rf"\$\{{?{named_var}\b", seg) and \
                 (_RAW_READ.search(seg) or _CONTENT_FILTER.search(seg) or _TOKEN_READ.search(seg)):
             return True
-        if upstream and re.search(r"\bxargs\b", seg):
+        if upstream and (re.search(r"\bxargs\b", seg) or _sep == "|" and _WINDOWS_READ.search(seg)):
             return True
         if not names:
             continue
@@ -693,10 +702,14 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
                 _RAW_READ.search(seg) or _CONTENT_FILTER.search(seg.split("xargs", 1)[1])
                 or _copies_out(seg.split("xargs", 1)[1], re.compile(r"\S"))):
             return True
+        if upstream and _sep == "|" and _WINDOWS_READ.search(seg):
+            return True                    # PowerShell pipes the file itself: `gci .env | gc`
         if not cred_re.search(seg):
             continue                       # this segment doesn't touch the file
         if _LOOP_INPUT.match(seg) and "<<" in seg:
             return True                    # #743: a reading loop is fed these names
+        if _COURSE_IDS_PS.fullmatch(seg):
+            continue
         upstream = True
         if _KEYNAME_GREP.search(seg) or _METADATA_ONLY.search(seg):
             continue                       # sanctioned: key names / metadata only
@@ -705,13 +718,22 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     return False
 
 
+# PowerShell's and cmd's ways to show a file. The short names count only where a command
+# starts: `find -type f` and "the type of .env" in a commit message aren't reads.
+_WINDOWS_READ = re.compile(
+    r"(?i:(?<![\w-])(?:Get-Content|Select-String|findstr|Import-Csv|Format-Hex|certutil)(?![\w-])"
+    r"|\b(?:ReadAll(?:Text|Lines|Bytes)|ReadLines|OpenText|OpenRead|StreamReader)\b"
+    r"""|(?:^|[({&=;|\n]|\s(?:-c|-Command|/c|/k)\s+['"]?|(?:powershell|pwsh)(?:\.exe)?\s+['"])\s*"""
+    r"""(?:(?:type|gc|sls|ipcsv|fhx)(?=\s|$)|find(?:\s+/[a-z])*\s+"[^"]*"\s+(?!-)\S))""")
+
+
 # Raw display / read of a file's contents. The constitution forbids these on Zone-2
 # files ("not with Read, cat, head, tail, or bare grep"). Deliberately EXCLUDES the
 # sanctioned filtered verification (`grep <code> .deid_master.csv | cut -d',' -f1,2`,
 # and `wc -l`/`ls`/`stat`) — those don't dump raw rows, so they still pass.
 _RAW_READ = re.compile(  # case-sensitive: match the `head` command, not git `HEAD`
     r"\b(cat|bat|head|tail|less|more|nl|xxd|od|strings|base64)\b"
-    r"|\bopen\s*\(|\.read(?:_text|lines)?\s*\(|\bjson\.load\b"
+    r"|\bopen\s*\(|\.read(?:_text|lines)?\s*\(|\bjson\.load\b|" + _WINDOWS_READ.pattern
 )
 # On a local-only file, a text filter shows its contents as surely as `cat` (#872).
 _LOCAL_ONLY_READ = re.compile(_RAW_READ.pattern + r"|\b(grep|egrep|fgrep|rg|ag|awk|sed|cut)\b")
@@ -1034,7 +1056,7 @@ def zone2_read(cmd: str, raw_re: re.Pattern, zone2_re: re.Pattern):
         is ignored (#334); one that names the path is a read;
       - INDIRECTION — a segment that binds the path (`f=<path>`, `for f in <path>`,
         `done < <path>`) with a read of a `$var` elsewhere in the command;
-      - a path piped into `xargs <read verb>`.
+      - a path piped into `xargs <read verb>`, or into PowerShell's own (`gci <path> | gc`).
     """
     # Only a part that runs a toolkit script is exempt (#738): it reads these files
     # in-process (grader_reidentify) and never shows them.
@@ -1052,7 +1074,8 @@ def zone2_read(cmd: str, raw_re: re.Pattern, zone2_re: re.Pattern):
             return read_m, path_m
         if read_m and bound and re.search(r"\$", text):
             return read_m, bound
-        if read_m and sep == "|" and path_upstream and re.search(r"\bxargs\b", text):
+        if read_m and sep == "|" and path_upstream and (
+                re.search(r"\bxargs\b", text) or _WINDOWS_READ.search(text)):
             return read_m, path_upstream
         if path_m:
             path_upstream = path_m
@@ -1119,6 +1142,49 @@ _TOKEN_FILE_DENIAL = (
     "uv run python lib/tools/cb_enter_token.py --check. To see which keys are set: "
     "grep -o '^[A-Z_]*=' ~/.canvas/config"
 )
+
+
+_RAW_FOLDER = re.compile(r"""\bsubmissions_raw(?=[\s'";|)]|$)""")
+_NEVER_SEARCHED = {".git", ".venv", "node_modules", "canvas-toolbox"}
+
+
+def _glob_re(glob: str) -> re.Pattern:
+    """A search's file pattern as ripgrep reads it: one without a slash matches a file's name anywhere."""
+    out = re.escape(glob.lstrip("/"))
+    for written, means in ((r"\*\*/", "(?:.*/)?"), (r"\*\*", ".*"), (r"\*", "[^/]*"), (r"\?", "[^/]")):
+        out = out.replace(written, means)
+    out = re.sub(r"\\\{(.*?)\\\}", lambda m: "(?:" + m.group(1).replace(",", "|") + ")", out)
+    return re.compile(("" if "/" in glob else "(?:.*/)?") + out, re.IGNORECASE)
+
+
+def _search_shows_local_only(given: dict) -> bool:
+    """Claude Code's search would read a file of names and codes, or `.env`: it's named, or the search
+    shows lines and such a file is in the folder. A search of the whole course without a file pattern
+    leaves those out, since git ignores them; a folder named, or a pattern, doesn't."""
+    path, glob = (str(given.get(k) or "").replace("\\", "/") for k in ("path", "glob"))
+    for name in (path, glob, f"{path}/{glob}"):
+        if any(_FERPA_PATH.search(n) for n in (name, name + "/")) or _CRED_SHELL.search(name):
+            return True
+    root = Path(path or ".")
+    if given.get("output_mode") != "content" or not root.is_dir() or (
+            not glob and root.resolve() in (Path.cwd(), *Path.cwd().parents)):
+        return False
+    wanted = _glob_re(glob) if glob else None
+    for folder, inside, files in os.walk(root):
+        inside[:] = [d for d in inside if d not in _NEVER_SEARCHED]
+        for file in files:
+            full = Path(folder, file)
+            if (_FERPA_PATH.search(full.resolve().as_posix()) or _CRED_SHELL.search(file)) and (
+                    not wanted or wanted.fullmatch(full.relative_to(root).as_posix())
+                    or wanted.fullmatch(full.as_posix())):
+                return True
+    return False
+
+
+_SEARCH_DENIAL = (
+    "⛔ Nothing was searched: this would show lines of a file that's local only (names and codes), or that can "
+    "hold the Canvas token. Search the de-identified folder, or name the files to search. To check a code: deid_lookup.py. To read a folder's course IDs, in a shell: "
+    "grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' .env")
 
 
 # The files the safeguards live in, the toolkit's own files, the token, and the records of what's
@@ -1263,8 +1329,32 @@ def evaluate(tool_name: str, tool_input: dict) -> str | None:
     return _evaluate("Bash", {**tool_input, "command": plain})
 
 
+def from_powershell(cmd: str) -> str:
+    """A PowerShell command written as the checks here read one: a backtick escapes or joins
+    lines, a backslash is only ever part of a path, and `$f = 'x'` gives a variable its value."""
+    cmd = re.sub(r"`\r?\n", " ", cmd).replace("`", "").replace("\\", "/")
+    cmd = re.sub(r"""\bJoin-Path\s+(['"]?)([^\s'"]+)\1\s+(['"]?)([^\s'")]+)\3""", r"\2/\4", cmd, flags=re.IGNORECASE)
+    return re.sub(r"(^|[;\n{(])(\s*)\$(\w+)\s*=\s*", r"\1\2\3=", cmd)
+
+
+def as_bash(tool_name, tool_input) -> tuple:
+    """Claude Code's PowerShell tool, which Windows uses by default, read as its Bash tool, so
+    every check here covers both. Any other call is given back as it is."""
+    if tool_name != "PowerShell" or not isinstance(tool_input, dict):
+        return tool_name, tool_input
+    return "Bash", {**tool_input, "command": from_powershell(str(tool_input.get("command") or ""))}
+
+
 def shell_refusal(cmd: str) -> str | None:
-    """Why this shell command is refused, or None. Codex's hook uses it too (automatic_codex.py)."""
+    """Why this shell command is refused, or None. Codex's hook uses it too (automatic_codex.py),
+    and on Windows gives it PowerShell commands."""
+    reason = _shell_refusal(cmd)
+    if not reason and (_WINDOWS_READ.search(cmd) or "`" in cmd):
+        reason = _shell_refusal(from_powershell(cmd))
+    return reason
+
+
+def _shell_refusal(cmd: str) -> str | None:
     # The token file is checked first, part by part.
     if token_file_read(cmd):
         return _TOKEN_FILE_DENIAL
@@ -1291,9 +1381,11 @@ def shell_refusal(cmd: str) -> str | None:
             "leaked token is usable by anyone who finds it. Tools read it in-process "
             "via _env_loader.load_env() and never surface the value. To see WHICH "
             "keys are set without values: grep -o '^[A-Z_]*=' <file>. To read the "
-            "course IDs: grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' <file>"
+            "course IDs: grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' <file> "
+            "(in PowerShell: Select-String -Path <file> -Pattern '_COURSE_ID=')"
         )
-    hit = zone2_read(cmd, _LOCAL_ONLY_READ, _FERPA_FILE)
+    # The folder of raw submissions counts with or without its last slash.
+    hit = zone2_read(_RAW_FOLDER.sub("submissions_raw/", cmd), _LOCAL_ONLY_READ, _FERPA_FILE)
     if hit:
         read_m, file_m = hit
         return (
@@ -1381,6 +1473,8 @@ def _evaluate(tool_name: str, tool_input: dict) -> str | None:
                 or _is_token_file(str(tool_input.get("path") or ""))
                 or (tool_name == "Grep" and _HOME_ROOT.search(" " + where.strip()))):
             return _TOKEN_FILE_DENIAL
+        if tool_name == "Grep" and _search_shows_local_only(tool_input):
+            return _SEARCH_DENIAL
         return None
 
     if tool_name == "Read":
@@ -2450,7 +2544,7 @@ def _human_turn(transcript_path: str | None) -> tuple[list, bool] | None:
                 elif entry.get("type") == "assistant":
                     for b in (entry.get("message") or {}).get("content") or []:
                         if isinstance(b, dict) and b.get("type") == "tool_use":
-                            calls.append((b.get("name"), b.get("input") or {}))
+                            calls.append(as_bash(b.get("name"), b.get("input") or {}))
     except OSError:
         return None
     return (calls, noticed) if marked else None
@@ -2557,7 +2651,7 @@ def _turn_calls(transcript_path: str | None) -> list | None:
                 elif entry.get("type") == "assistant":
                     for b in (entry.get("message") or {}).get("content") or []:
                         if isinstance(b, dict) and b.get("type") == "tool_use":
-                            calls.append((b.get("name"), b.get("input") or {}))
+                            calls.append(as_bash(b.get("name"), b.get("input") or {}))
     except OSError:
         return None
     return calls
@@ -2656,9 +2750,9 @@ def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | No
 # Single-sourced here so the matcher/command never drift from the hook itself.
 # ---------------------------------------------------------------------------
 
-HOOK_MATCHER = "Bash|Write|Edit|Read|Grep|Glob"
+HOOK_MATCHER = "Bash|PowerShell|Write|Edit|Read|Grep|Glob"
 # Earlier matchers, upgraded in place by ensure_hook so existing installs get the new tools.
-_OLD_MATCHERS = ("Bash|Write|Edit|Read",)
+_OLD_MATCHERS = ("Bash|Write|Edit|Read", "Bash|Write|Edit|Read|Grep|Glob")
 
 
 def hook_command(toolkit_subdir: str = "canvas-toolbox") -> str:
@@ -2785,6 +2879,9 @@ def main() -> int:
     if not isinstance(data, dict):
         return 0  # not a tool call: nothing to describe (#648 review)
     tool_name, tool_input = data.get("tool_name", ""), data.get("tool_input", {})
+    # Never let a PowerShell command through without the prompt: its quoting isn't the shell's.
+    may_allow = tool_name != "PowerShell"
+    tool_name, tool_input = as_bash(tool_name, tool_input)
     try:
         reason = evaluate(tool_name, tool_input)
     except Exception:  # noqa: BLE001 — a bug in the check asks, never passes (#648)
@@ -2806,7 +2903,7 @@ def main() -> int:
         ask = _CHECK_FAILED
     if ask:
         allow = None
-        if ask != _CHECK_FAILED:
+        if ask != _CHECK_FAILED and may_allow:
             try:
                 allow = automatic_allow(tool_name, tool_input, data.get("transcript_path"),
                                         _course_root())
@@ -2818,7 +2915,7 @@ def main() -> int:
             _emit_ask(ask)
         return 0
     try:
-        allow = settings_allow(tool_name, tool_input, _course_root())
+        allow = settings_allow(tool_name, tool_input, _course_root()) if may_allow else None
     except Exception:  # noqa: BLE001 — a bug here leaves the usual prompt (#986)
         allow = None
     if allow:
