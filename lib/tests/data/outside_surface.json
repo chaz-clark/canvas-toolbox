@@ -1541,6 +1541,26 @@
      "id": "grading-structure-audit",
      "skill": "audit"
     },
+    "group-set-random": {
+     "approval": "always",
+     "canvas_route": "direct",
+     "command": "lib/tools/group_set_random.py",
+     "data_class": "course_configuration",
+     "effect": "canvas_content_write",
+     "fields": [
+      "approval",
+      "canvas_route",
+      "canvas_route_why",
+      "command",
+      "data_class",
+      "effect",
+      "id",
+      "skill",
+      "summary"
+     ],
+     "id": "group-set-random",
+     "skill": "course-build"
+    },
     "imscc-adjust-dates": {
      "approval": "none",
      "command": "lib/tools/imscc_adjust_dates.py",
@@ -5246,6 +5266,25 @@
     "--target",
     "--temporal-stack",
     "--too-small",
+    "--version"
+   ]
+  },
+  "group_set_random.py": {
+   "exit_codes": [
+    0,
+    1
+   ],
+   "flags": [
+    "--add-unplaced",
+    "--allow-enrolled",
+    "--apart-from",
+    "--assignment-id",
+    "--course-id",
+    "--groups",
+    "--list",
+    "--name",
+    "--seed",
+    "--size",
     "--version"
    ]
   },

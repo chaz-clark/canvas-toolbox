@@ -11,7 +11,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - **Entry prompt:** `agent-packages/course-design/AGENT.md`
 - **Data classes:** course_configuration, course_content, course_metadata
 - **Credentials:** CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID, MASTER_COURSE_ID, BLUEPRINT_COURSE_ID, S1_COURSE_ID, S2_COURSE_ID, S3_COURSE_ID, CANVAS_SANDBOX_ID
-- **Tools (65):** 21 read, 8 local write, 35 Canvas content write, 1 change outside Canvas
+- **Tools (66):** 21 read, 8 local write, 36 Canvas content write, 1 change outside Canvas
 
 - `accessibility_audit.py` (audit): Checks the course's content for accessibility problems against WCAG 2.1 AA.
 - `blueprint_exception_report.py` (audit): Lists each Course Section's Blueprint exceptions.
@@ -56,6 +56,7 @@ Course construction, synchronization, quality audits, instructional-design analy
 - `export_imscc.py` (course-build): Exports the course from Canvas as a Common Cartridge file.
 - `grader_quiz_mirror.py` (course-build): Copies New Quizzes as unpublished Classic Quizzes so each student's answers can be read for grading.
 - `grading_scheme_setup.py` (course-build): Creates a grading scheme in Canvas and reads it back; makes it the course's scheme through the course folder.
+- `group_set_random.py` (course-build): Makes a group set with random groups, keeping past groupmates apart if asked, or adds students without a group to one.
 - `imscc_adjust_dates.py` (course-build): Moves every date in a Common Cartridge file by a number of days, for a new term.
 - `imscc_record.py` (course-build): Writes the course folder's edits back into its Common Cartridge file.
 - `module_item_move.py` (course-build): Moves a module item to another place in its module or to another module, or takes it out of its module while its content stays in the course.

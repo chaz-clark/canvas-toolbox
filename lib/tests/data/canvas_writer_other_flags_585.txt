@@ -254,6 +254,16 @@ grading_scheme_setup.py --target
 grading_scheme_setup.py --tiers
 grading_scheme_setup.py --title
 grading_scheme_setup.py --version
+group_set_random.py --add-unplaced
+group_set_random.py --allow-enrolled
+group_set_random.py --apart-from
+group_set_random.py --course-id
+group_set_random.py --groups
+group_set_random.py --list
+group_set_random.py --name
+group_set_random.py --seed
+group_set_random.py --size
+group_set_random.py --version
 module_settings_sync.py --allow-enrolled
 module_settings_sync.py --json
 module_settings_sync.py --module-prefix
