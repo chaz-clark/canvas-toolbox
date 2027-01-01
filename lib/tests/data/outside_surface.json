@@ -4095,12 +4095,14 @@
   },
   "course_mirror.py": {
    "exit_codes": [
+    0,
     1
    ],
    "flags": [
     "--allow-enrolled",
     "--assignment-id",
     "--course-id",
+    "--preview",
     "--pull",
     "--push",
     "--status",

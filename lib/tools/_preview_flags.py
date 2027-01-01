@@ -26,6 +26,7 @@ _FLAGS = {
     "canvas_quiz_questions.py": "--add --title --list --mode --json",
     "canvas_sync.py": "--build --status --json --quiet",
     "canvas_shell_create.py": "--draft --place --publish --title --module-id --position --course-id --json",
+    "course_mirror.py": "--preview",
     "course_quality_check.py": "--master --blueprint --all --dry-run --files --alignment --validate-dates "
                                "--link-metadata",  # not --course: any course, and it names a file
     "exempt_by_date.py": f"{_STUDENT} --before-date --before-week --assignment-ids --undo",
