@@ -23,7 +23,9 @@ WHAT IT DENIES
     denied Read reached for the shell to reconstruct the code↔user_id map (#270).
     Metadata (`wc`/`ls`/`stat`) is not a read and still passes; a text filter
     (`grep`, `cut`, `sed`, `awk`) on a local-only file is one (#872). Only the part of a
-    command that runs a lib/tools/ script is exempt from the shell checks (#738).
+    command that runs a lib/tools/ script is exempt from the shell checks (#738). That
+    part is stopped when it's given the safeguards' own files, where a report could
+    replace them (_OWN_FILES).
   - Write/Edit: creating/editing a file (outside lib/tools/) whose contents carry
     that same Canvas-write signature — this catches the bypass SCRIPT at creation,
     which is the only reliable catch (a Bash hook can't see inside `python x.py`).
@@ -1117,33 +1119,41 @@ _TOKEN_FILE_DENIAL = (
 )
 
 
-# The files the safeguards live in, the token, and the record of what's in step with Canvas.
-# A check that runs without a click saves its report where it's told (`--report`, `--out`), so
-# a toolkit run that names one of these is stopped. No tool needs to be given one, but for
-# `--env .env`, which reads the course's settings. The path
-# has to be the whole value: text that only mentions a file isn't a place to save.
+# The files the safeguards live in, the toolkit's own files, the token, and the records of what's
+# in step with Canvas. A check that runs without a click saves its report where it's told
+# (`--report`, `--out`), so a toolkit run given one of these is stopped, in Claude Code and in
+# Codex (automatic_codex.py). `settings.json` and `hooks.json` count only bare (a run from inside
+# .claude): a course item can have that name. Files of names and codes aren't here: the
+# de-identification tools are given them.
 _OWN_FILES = re.compile(
-    r"(?:^|/)(?:\.(?:claude|codex|agents|git)(?:/\S*)?|\.env|agents\.md|claude\.md|skill\.md|lib/tools(?:/\S*)?|"
-    r"\.canvas/(?:blueprint_)?index\.json|settings(?:\.local)?\.json|hooks\.json|local_only\.txt)$")
+    r"(?:^|/)(?:\.(?:claude|codex|agents|git|githooks|venv)(?:/\S*)?|\.env(?:rc|\.local)?|\.gitignore|pyproject\.toml|uv\.lock|"
+    r"agents\.md|claude\.md|skill\.md|(?:lib/(?:tools|agents)|agent-packages)(?:/\S*)?|\.canvas/(?:\w+_)?index\.json)$"
+    r"|^(?:settings(?:\.local)?\.json|hooks\.json|local_only\.txt)$")
+# Words, not places: a title or comment may end in a file's name.
+_TEXT_OPTIONS = {"--title", "--title-prefix", "--body", "--comment", "--summary", "--find", "--replace-with", "--name"}
 _OWN_FILES_DENIAL = (
-    "⛔ Nothing was run: this would hand a toolkit tool one of the course's own safety files (the AI "
-    "tools' settings, the toolkit's files, the Canvas token's file, or the record of what matches "
-    "Canvas). A report or result saved there would replace it. Save it under another name in the "
-    "course folder, such as course_report.md.")
+    "⛔ Nothing was run: this gives a toolkit tool one of the course's own safety files (the AI tools' "
+    "settings, the toolkit's files, the Canvas token's file, or the record of what matches Canvas). A "
+    "report or result saved there would replace it. Save it under another name in the course folder, "
+    "such as course_report.md.")
 
 
 def _names_own_file(cmd: str) -> bool:
-    """A toolkit tool is given one of _OWN_FILES, as an option's value or on its own."""
-    for _, seg in _segments(cmd):
-        if not _is_tool_run(seg):
+    """A toolkit tool is given one of _OWN_FILES, as an option's value or on its own. Unlike
+    _is_tool_run, this also sees a run behind another word (`time`, `timeout 60`, `(`, `then`)."""
+    for _, seg in _segments(cmd.replace(">|", ">")):
+        words = [w.strip("()") for w in _words(seg.replace("\\", "/").split("<<")[0]) or []]
+        script = next((i for i, w in enumerate(words) if _TOOL_SCRIPT.fullmatch(w)), None)
+        if script is None or not any(re.fullmatch(r"(?:.*/)?(?:uv|py|python[\d.]*)", w) for w in words[:script]):
             continue
-        words = _words(seg.replace("\\", "/").split("<<")[0]) or []  # as _is_tool_run reads it
-        script = next(i for i, w in enumerate(words) if _TOOL_SCRIPT.fullmatch(w))
         for before, word in zip(words[script:], words[script + 1:]):
-            if (before, word) == ("--env", ".env") or word == "--env=.env":
+            option, _, value = word.partition("=") if word.startswith("-") else (before, "", word.lstrip("0123456789&>|"))
+            if option in _TEXT_OPTIONS or not value:
                 continue
-            value = word.partition("=")[2] if word.startswith("-") else word.lstrip("0123456789&>|")
-            if value and _OWN_FILES.search(posixpath.normpath(value).lower()):
+            path = posixpath.normpath(value).lower()
+            if option == "--env" and posixpath.basename(path) == ".env":
+                continue  # read for the course's settings, never a place to save
+            if _OWN_FILES.search(path):
                 return True
     return False
 
