@@ -14,7 +14,7 @@ For migration help between versions, see [UPGRADING.md](docs/UPGRADING.md).
 ## [Unreleased]
 
 ### Added
-- **Random groups (#1173).** `group_set_random.py` makes a group set and splits the class into random groups: say the most a group can have, or how many groups. It can keep students who shared a group in sets you name apart, and says how many pairs still repeat. `--add-unplaced` puts students who joined late in the smallest groups. It never moves a student who has a group, and shows counts, never names.
+- **Random groups (#1173).** `group_set_random.py` makes a group set and splits the class into random groups: say the most a group can have, or how many groups. It can keep students who shared a group in sets you name apart, and says how many pairs still repeat. `--add-unplaced` puts students who joined late in the smallest groups with room, and says when a group grows. What's made is exactly what the preview counted, or nothing if the class changed since. It never moves a student who has a group, and shows counts, never names.
 - **One yes for a whole plan in a course with students (3.2.37, #1178).** A plan stopped there, and each change needed its own question. Now its preview says once how many students are in the course and asks one question for every change. Publishing isn't part of that yes: a line that would let students see something for the first time is left out and asked about in its own message, once the rest is done. If Canvas can't say whether the course has students, the plan still stops.
 
 ### Fixed

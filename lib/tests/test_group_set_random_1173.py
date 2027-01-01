@@ -1,8 +1,9 @@
 """Tests: random groups, past groupmates kept apart, and late students added (#1173). A
 stand-in for Canvas, fake ids and names."""
+import contextlib
+import io
 import re
 import sys
-from itertools import combinations
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ class Canvas:
 
     def __init__(self, n=11):
         self.students, self.sets, self.groups, self.sent = list(range(1, n + 1)), {}, {}, []
+        self.invited: list[int] = []
         self.broken = lambda method, path: None
 
     def add_set(self, name, *groups, limit=None):
@@ -49,10 +51,11 @@ class Canvas:
             return odd
         form = kwargs.get("data") or {}
         if path == f"{C}/enrollments":
-            assert kwargs["params"]["state[]"] == "active"
-            return _Resp([{"user_id": s, "type": "StudentEnrollment", "user": {"name": "Fake Name"}}
+            assert "active" in kwargs["params"]["state[]"]
+            return _Resp([{"user_id": s, "type": "StudentEnrollment", "enrollment_state": "active", "user": {"name": "Fake Name"}}
                           for s in [*self.students, self.students[0]]]  # one student in two sections
-                         + [{"user_id": 999, "type": "StudentViewEnrollment"}])
+                         + [{"user_id": s, "type": "StudentEnrollment", "enrollment_state": "invited"} for s in self.invited]
+                         + [{"user_id": 999, "type": "StudentViewEnrollment", "enrollment_state": "active"}])
         if path == f"{C}/group_categories":
             if method == "GET":
                 return _Resp(list(self.sets.values()))
@@ -86,6 +89,15 @@ def canvas(monkeypatch):
     monkeypatch.setenv("CANVAS_COURSE_ID", "7")
     monkeypatch.setattr(gr.guard, "enforce", lambda **k: fake.__setattr__("guard", k))
     return fake
+
+
+def apply(*args):
+    """Preview, then apply with the code it printed (a made-up one when the preview refused)."""
+    shown = io.StringIO()
+    with contextlib.redirect_stdout(shown):
+        gr.main([*args])
+    code = re.search(r"--preview-code (\S+)\.", shown.getvalue())
+    return gr.main([*args, "--apply", "--preview-code", code[1] if code else "1-0000"])
 
 
 # --- planning --------------------------------------------------------------------------
@@ -133,24 +145,51 @@ def test_a_preview_changes_nothing_and_shows_no_names(canvas, capsys):
     assert canvas.sent == [] and canvas.guard["mode"] == "preview"
 
 
-def test_the_seed_makes_the_groups_the_preview_counted(canvas, capsys):
+def test_apply_makes_the_very_groups_the_preview_counted(canvas, capsys, monkeypatch):
     canvas.add_set("Review 1", [1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11])
-    ask = ["--name", "Review 2", "--size", "4", "--apart-from", "Review 1"]
-    assert gr.main(ask) == 0
-    said = capsys.readouterr().out
-    seed = re.search(r"--seed (\d+)", said)[1]
-    assert gr.main([*ask, "--seed", seed, "--apply"]) == 0
-    made = canvas.groups_of("Review 2")
-    assert sorted(s for g in made for s in g) == canvas.students and sorted(map(len, made)) == [3, 4, 4]
-    told = int(re.search(r"(\d+) pair\(s\) of past groupmates", said)[1])
-    shared = {p for g in canvas.groups_of("Review 1") for p in combinations(g, 2)}
-    assert told == sum(1 for g in made for p in combinations(sorted(g), 2) if p in shared)
+    ask, planned, real = ["--name", "Review 2", "--size", "4", "--apart-from", "Review 1"], [], gr.split
+    monkeypatch.setattr(gr, "split", lambda *a: planned.append(real(*a)) or planned[-1])
+    assert apply(*ask) == 0
+    assert canvas.groups_of("Review 2") == planned[0] == planned[1]
+    assert sorted(s for g in planned[0] for s in g) == canvas.students
     assert canvas.guard["mode"] == "write" and "11 of 11 students" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("ask", [["--name", "New", "--size", "4"], ["--name", "Teams", "--add-unplaced"]])
+def test_a_class_that_changed_since_the_preview_stops_it(canvas, capsys, ask):
+    canvas.add_set("Teams", [1, 2, 3], [4, 5, 6])
+    assert gr.main(ask) == 0
+    code = re.search(r"--preview-code (\S+)\.", capsys.readouterr().out)[1]
+    canvas.students.append(12)
+    assert gr.main([*ask, "--apply", "--preview-code", code]) == 2
+    assert canvas.sent == [] and "Preview again" in capsys.readouterr().err
+
+
+def test_apply_needs_a_preview(canvas):
+    for more in ([], ["--preview-code", "12"]):
+        with pytest.raises(SystemExit):
+            gr.main(["--name", "New", "--size", "4", "--apply", *more])
+    assert canvas.sent == []
+
+
+def test_invited_students_are_counted_apart(canvas, capsys):
+    canvas.invited = [1, 60, 61]  # 1 is already active in another section
+    assert gr.main(["--name", "New", "--size", "4"]) == 0
+    out = capsys.readouterr().out
+    assert "11 active students" in out and "2 more invited" in out
+
+
+def test_a_large_class_in_large_groups_is_quick_and_repeatable():
+    past = gr.past_pairs([list(range(0, 100)), list(range(100, 200)), list(range(200, 300))])
+    a = gr.split(list(range(300)), [100] * 3, past, 1, budget=200_000)
+    assert a == gr.split(list(range(300)), [100] * 3, past, 1, budget=200_000)
+    assert sorted(s for g in a for s in g) == list(range(300))
+    assert gr._improve([list(range(100)), list(range(100, 200))], past, 1000) < 0  # it stops there
 
 
 def test_a_second_run_doesnt_make_a_second_set(canvas, capsys):
     canvas.add_set("Review 2", [1, 2])
-    assert gr.main(["--name", " review 2 ", "--size", "4", "--apply"]) == 2
+    assert apply("--name", " review 2 ", "--size", "4") == 2
     assert canvas.sent == [] and "--add-unplaced" in capsys.readouterr().err
 
 
@@ -163,7 +202,7 @@ def test_a_second_run_doesnt_make_a_second_set(canvas, capsys):
 ])
 def test_what_it_cant_do_it_says_and_sends_nothing(canvas, capsys, args, said):
     canvas.add_set("Twice"), canvas.add_set("Twice"), canvas.add_set("Empty")
-    assert gr.main([*args, "--apply"]) == 2
+    assert apply(*args) == 2
     assert said in capsys.readouterr().err and canvas.sent == []
 
 
@@ -171,19 +210,46 @@ def test_what_it_cant_do_it_says_and_sends_nothing(canvas, capsys, args, said):
 
 def test_late_students_go_to_the_smallest_groups_and_nobody_moves(canvas, capsys):
     canvas.add_set("Teams", [1, 2, 3, 4], [5, 6, 7], [8, 50])  # 50 left the course, and stays
-    assert gr.main(["--name", "Teams", "--add-unplaced", "--apply"]) == 0
+    assert apply("--name", "Teams", "--add-unplaced") == 0
     a, b, c = canvas.groups_of("Teams")
     assert a[:4] == [1, 2, 3, 4] and b[:3] == [5, 6, 7] and c[:2] == [8, 50]
     assert sorted(map(len, (a, b, c))) == [4, 4, 4] and {9, 10, 11} <= {*a, *b, *c}
     assert "3 without a group; 3 to add" in capsys.readouterr().out
-    assert gr.main(["--name", "Teams", "--add-unplaced", "--apply"]) == 0 and "Nothing to add" in capsys.readouterr().out
+    assert apply("--name", "Teams", "--add-unplaced") == 0 and "Nothing to add" in capsys.readouterr().out
 
 
 def test_a_full_group_stays_as_it_is(canvas, capsys):
     canvas.add_set("Sign-up", [1, 2, 3, 4, 5], [6, 7, 8, 9], limit=5)
-    assert gr.main(["--name", "Sign-up", "--add-unplaced", "--apply"]) == 0
+    assert apply("--name", "Sign-up", "--add-unplaced") == 1  # one student is still without a group
     assert sorted(map(len, canvas.groups_of("Sign-up"))) == [5, 5]
     assert "1 can't be added: every group is full" in capsys.readouterr().out
+
+
+def test_late_students_with_every_group_full_isnt_done(canvas, capsys):
+    canvas.add_set("Full", [1, 2, 3, 4], limit=4)
+    assert apply("--name", "Full", "--add-unplaced") == 1
+    assert canvas.sent == [] and "Nothing to add" not in capsys.readouterr().out
+
+
+def test_a_maximum_holds_for_late_students_and_growth_is_said(canvas, capsys):
+    canvas.add_set("Teams", [1, 2, 3, 4, 5], [6, 7, 8, 9, 10])
+    assert gr.main(["--name", "Teams", "--add-unplaced"]) == 0
+    assert "biggest group grows from 5 to 6" in capsys.readouterr().out
+    assert apply("--name", "Teams", "--add-unplaced", "--size", "5") == 1 and canvas.sent == []
+    assert "1 can't be added: every group is full" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("kind", ["enabled", "restricted"])
+def test_a_set_students_still_sign_up_for_is_left_alone(canvas, capsys, kind):
+    canvas.sets[canvas.add_set("Sign-up", [1, 2], [3])]["self_signup"] = kind
+    assert apply("--name", "Sign-up", "--add-unplaced") == 2
+    assert canvas.sent == [] and "self sign-up off" in capsys.readouterr().err
+
+
+def test_past_groupmates_in_an_empty_set_is_said(canvas, capsys):
+    canvas.add_set("Empty", [], [])
+    assert gr.main(["--name", "New", "--size", "4", "--apart-from", "Empty"]) == 2
+    assert "nobody to keep apart" in capsys.readouterr().err
 
 
 def test_a_late_student_avoids_past_groupmates_among_equal_groups():
@@ -196,40 +262,63 @@ def test_a_late_student_avoids_past_groupmates_among_equal_groups():
 DROPPED = requests.exceptions.ReadTimeout("slow")
 
 
-def test_an_unread_class_is_never_a_small_class(canvas, capsys):
-    canvas.broken = lambda m, p: _Resp({}, 500) if p.endswith("/enrollments") else None
-    assert gr.main(["--name", "New", "--size", "4", "--apply"]) == 1
-    assert canvas.sent == [] and "Nothing was changed" in capsys.readouterr().err
+@pytest.mark.parametrize("unread", ["/enrollments", "/group_categories", "/groups", "/users"])
+def test_what_couldnt_be_read_is_never_taken_as_empty(canvas, capsys, unread):
+    """Taken as empty, a group's members would look unplaced, and adding them would move them."""
+    canvas.add_set("Teams", [1, 2, 3], [4, 5, 6])
+    assert gr.main(["--name", "Teams", "--add-unplaced"]) == 0
+    code = re.search(r"--preview-code (\S+)\.", capsys.readouterr().out)[1]
+    canvas.broken = lambda m, p: _Resp({}, 500) if m == "GET" and p.endswith(unread) else None
+    for more in ([], ["--apply", "--preview-code", code]):
+        assert gr.main(["--name", "Teams", "--add-unplaced", *more]) == 1
+        assert canvas.sent == [] and "Nothing was changed" in capsys.readouterr().err
 
 
 def test_a_set_cut_off_while_being_made_places_nobody_and_says_so(canvas, capsys):
     canvas.broken = lambda m, p: DROPPED if m == "POST" and p.endswith("/groups") and len(canvas.groups) == 1 else None
-    assert gr.main(["--name", "New", "--size", "4", "--apply"]) == 1
+    assert apply("--name", "New", "--size", "4") == 1
     assert not [p for p in canvas.sent if "memberships" in p] and "delete it there" in capsys.readouterr().err
 
 
-def test_done_comes_from_reading_back(canvas, capsys):
-    refused = []
+class _NotJson(_Resp):
+    def json(self):
+        raise ValueError("a web page, not an answer")
+
+
+@pytest.mark.parametrize("odd, lands", [
+    (_Resp({}, 403), False), (_Resp({}), False), (_NotJson(None), False), (DROPPED, False), (DROPPED, True)])
+def test_done_comes_from_reading_back(canvas, capsys, odd, lands):
+    """One student's reply is odd: refused, a yes that didn't land, unreadable, or lost (landed or not)."""
+    canvas.add_set("Old", [1, 2, 3, 4])
+    seen = []
 
     def broken(method, path):
-        if path.endswith("/memberships") and len(refused) < 1:
-            refused.append(path)
-            return _Resp({}, 403)
-    canvas.broken = broken
-    assert gr.main(["--name", "New", "--size", "4", "--apply"]) == 1
+        if path.endswith("/memberships") and not seen:
+            seen.append(path)
+            if lands:
+                placed = {s for g in canvas.groups_of("New") for s in g}
+                group = int(path.split("/")[-2])
+                canvas.groups[group]["members"].append(next(s for s in planned[-1][0] if s not in placed))
+            return odd
+    planned, real = [], gr.split
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(gr, "split", lambda *a: planned.append(real(*a)) or planned[-1])
+        canvas.broken = broken
+        assert apply("--name", "New", "--size", "4", "--apart-from", "Old") == (0 if lands else 1)
     said = capsys.readouterr().out
-    assert "10 of 11 students" in said and "--add-unplaced" in said
-    assert gr.main(["--name", "New", "--add-unplaced", "--apply"]) == 0
+    assert f"{11 if lands else 10} of 11 students" in said
+    assert lands or '--add-unplaced --size 4 --apart-from "Old"' in said
+    assert apply("--name", "New", "--add-unplaced", "--size", "4") == 0
     assert sorted(s for g in canvas.groups_of("New") for s in g) == canvas.students
 
 
 def test_it_stops_when_canvas_keeps_refusing(canvas, capsys):
     canvas.broken = lambda m, p: _Resp({}, 403) if p.endswith("/memberships") else None
-    assert gr.main(["--name", "New", "--size", "4", "--apply"]) == 1
+    assert apply("--name", "New", "--size", "4") == 1
     assert len([p for p in canvas.sent if "memberships" in p]) == 3 and "0 of 11" in capsys.readouterr().out
 
 
 def test_when_it_cant_be_read_back_it_isnt_sure(canvas, capsys):
     canvas.broken = lambda m, p: _Resp({}, 500) if m == "GET" and p.endswith("/users") else None
-    assert gr.main(["--name", "New", "--size", "4", "--apply"]) == 1
+    assert apply("--name", "New", "--size", "4") == 1
     assert "isn't sure" in capsys.readouterr().err

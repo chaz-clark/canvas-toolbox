@@ -261,7 +261,7 @@ group_set_random.py --course-id
 group_set_random.py --groups
 group_set_random.py --list
 group_set_random.py --name
-group_set_random.py --seed
+group_set_random.py --preview-code
 group_set_random.py --size
 group_set_random.py --version
 module_settings_sync.py --allow-enrolled

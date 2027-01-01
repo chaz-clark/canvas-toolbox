@@ -34,6 +34,12 @@ counts what's in Canvas from a read-back. It stops after 3 pairings in a row get
 answer, and says so if it couldn't read the pairings back. Running it again is always
 safe: existing pairs are skipped, and Canvas gives back the same pairing (L45).
 
+`group_set_random` sends nothing twice. Cut off while making a new set, it puts nobody in a
+group and says to delete the unfinished set in Canvas before trying again. Cut off while
+placing students, it counts who is in a group from a read-back, stops after 3 in a row get no
+answer, and gives the `--add-unplaced` options for the rest: that run adds only students
+without a group.
+
 Since 2.21.3, `grading_scheme_setup` does the same. Canvas can't edit a scheme, so a
 create whose reply was cut is looked for by title, never sent again; on **Unsure**
 the same command is safe to run again. If it can't check for an existing scheme, or
