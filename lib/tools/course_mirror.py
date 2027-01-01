@@ -19,8 +19,9 @@ a change. One line each: `UPDATE <type> <title> (<what differs>)`, `CREATE <type
 `SAME <type> <title>`, `SKIP <type> <title>: <why>`. It exits 0 with a plan, and 1 when it
 couldn't read everything the plan needs. The update never deletes anything.
 
-It can't fill a course from scratch: it creates only pages, in modules the second course already has.
-With an empty second course, or none of this folder's titles in it, every step says so and exits 1.
+It can't fill a course from scratch: it creates only pages, in modules the second course already has,
+and only once at least one item in those modules has a title from this folder. Until then every step
+says there's nothing to match and exits 1.
 
 Env vars required:
     CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID (source), MASTER_COURSE_ID (target)
@@ -288,13 +289,13 @@ def _save(path, data):
 # ---------------------------------------------------------------------------
 
 def _nothing_matches(why: str):
-    """Canvas answered and there's nothing to match: not a failed read, and another --pull won't help."""
-    print(f"Nothing to match: {why}. This tool updates items that have the same title in both courses, and adds "
-          "new pages to modules that do. It can't fill a course from scratch.")
+    """Canvas answered and there's nothing to match: not a failed read."""
+    print(f"Nothing to match: {why}. This tool needs at least one item with the same title in a module of both "
+          "courses. It can't fill a course from scratch.")
     sys.exit(1)
 
 
-NO_TITLES = "no item in course {} has the same title as one in this course folder"
+NO_TITLES = "no item in the modules of course {} has the same title as one in this course folder"
 
 
 def cmd_pull():
@@ -407,7 +408,7 @@ def cmd_status():
         return
     if not mirror.get("mappings"):
         if mirror.get("target_course_id") == TARGET_ID:  # --pull looked there and found none
-            _nothing_matches(NO_TITLES.format(TARGET_ID))
+            _nothing_matches(NO_TITLES.format(TARGET_ID) + " (if either has changed since, run --pull again)")
         print("Mirror mapping not found. Run 'course_mirror.py --pull' first.")
         return
 
@@ -453,7 +454,7 @@ def cmd_push():
         sys.exit(1)
     if not mirror.get("mappings"):
         if mirror.get("target_course_id") == TARGET_ID:  # --pull looked there and found none
-            _nothing_matches(NO_TITLES.format(TARGET_ID))
+            _nothing_matches(NO_TITLES.format(TARGET_ID) + " (if either has changed since, run --pull again)")
         print("ERROR: Mirror mapping empty. Run --pull first.")
         sys.exit(1)
 
@@ -850,7 +851,7 @@ def cmd_preview() -> int:
     try:
         with contextlib.redirect_stdout(said):  # the update's own messages say what it did
             cmd_push()
-    except SystemExit:  # the course folder isn't ready; every other stop is an _Unread
+    except SystemExit:  # the folder isn't ready, or nothing matches; every other stop is an _Unread
         stopped = said.getvalue()
     except RequestException as exc:
         stopped = str(exc) if isinstance(exc, _Unread) else _cr.why_unread(exc)

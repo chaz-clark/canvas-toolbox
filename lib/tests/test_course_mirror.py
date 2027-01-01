@@ -213,7 +213,7 @@ def test_pull_empty_local_index_exits(course):
 @pytest.mark.parametrize("modules,says", [
     ([], f"course {TARGET} has no modules yet"),
     ([{"id": 5, "name": "Unit A", "items": [{"title": "Other", "content_id": 9}]}],
-     f"no item in course {TARGET} has the same title as one in this course folder"),
+     f"no item in the modules of course {TARGET} has the same title as one in this course folder"),
 ])
 def test_a_course_with_nothing_to_match_is_told_as_it_is(course, monkeypatch, capsys, modules, says):
     """3.2.39's Codex check: an empty course was "could not fetch", and "run --pull" went in a circle."""
@@ -232,7 +232,7 @@ def test_a_course_with_nothing_to_match_is_told_as_it_is(course, monkeypatch, ca
             step()
         assert stop.value.code == 1
     out = capsys.readouterr().out
-    assert out.count("Nothing to match: no item in course") == 3 and "--pull" not in out
+    assert out.count("Nothing to match: no item in the modules of") == out.count("changed since, run --pull again") == 3
     assert fake.writes() == []
 
 
