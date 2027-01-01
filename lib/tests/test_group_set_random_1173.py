@@ -184,7 +184,7 @@ def test_a_large_class_in_large_groups_is_quick_and_repeatable():
     a = gr.split(list(range(300)), [100] * 3, past, 1, budget=200_000)
     assert a == gr.split(list(range(300)), [100] * 3, past, 1, budget=200_000)
     assert sorted(s for g in a for s in g) == list(range(300))
-    assert gr._improve([list(range(100)), list(range(100, 200))], past, 1000) < 0  # it stops there
+    assert -200 <= gr._improve([list(range(100)), list(range(100, 200))], past, 1000) < 0  # it stops there
 
 
 def test_a_second_run_doesnt_make_a_second_set(canvas, capsys):
