@@ -3,7 +3,9 @@
 A tool that can change Canvas asks every time, by its name, in Codex. With "Checks without
 asking" on, a preview by one of the tools below doesn't: a run written plainly, with
 nothing but the flags listed here. They only choose what the preview shows (the accommodation
-letters preview also adds "planned" lines to its own local log). Every other flag
+letters preview also adds "planned" lines to its own local log). Two tools have runs that
+aren't previews but never change Canvas either (#1193): the course check, which writes its own
+reports, and canvas_sync, to build the edited pages or list what's waiting. Every other flag
 asks, --help aside: one that writes, writes a file somewhere, skips a check or gets past one, and any flag
 a tool gains later, until someone lists it here. A tool that isn't listed always asks.
 Standard library only: a hook reads this.
@@ -22,11 +24,10 @@ _FLAGS = {
     "assign_to_student_cards.py": "--assignment-id --title-prefix --include-groups --include-sections --course-id",
     "canvas_change_plan.py": "--json",
     "canvas_quiz_questions.py": "--add --title --list --mode --json",
-    # Not previews, but they never contact Canvas: build the edited pages, list what's waiting (#1193)
     "canvas_sync.py": "--build --status --json --quiet",
     "canvas_shell_create.py": "--draft --place --publish --title --module-id --position --course-id --json",
-    "course_quality_check.py": "--master --blueprint --all --course --dry-run --files --alignment --validate-dates "
-                               "--link-metadata",
+    "course_quality_check.py": "--master --blueprint --all --dry-run --files --alignment --validate-dates "
+                               "--link-metadata",  # not --course: any course, and it names a file
     "exempt_by_date.py": f"{_STUDENT} --before-date --before-week --assignment-ids --undo",
     "grader_completion.py": "--assignment-id --course-id --leave-out --replace-grades --zero-if-not-submitted "
                             "--whole-group --grade-individually",
@@ -49,7 +50,7 @@ PREVIEW_FLAGS_ALLOWED = {tool: frozenset(flags.split()) for tool, flags in _FLAG
 
 # Tools whose preview names its file without a flag: `canvas_change_plan.py plan.yaml`.
 _BY_FILE = {"canvas_change_plan.py"}
-# Only reads Canvas when it's run with no flags at all (#1193).
+# Run with no flags at all, it only reads Canvas too (#1193).
 _BARE = {"course_quality_check.py"}
 
 # A command the shell and this check surely read alike: plain words, and values quoted
@@ -63,7 +64,7 @@ _PYTHON = ("python", "python3", "py")
 
 
 def plain_preview(command: str, toolkit_subdir: str) -> str | None:
-    """The tool's file name when the command is one plain preview, run from this course's
+    """The tool's file name when the command is one plain preview, or another run listed above, run from this course's
     toolkit folder ("" in a flat course folder), else None."""
     if not _PLAIN.fullmatch(command):
         return None

@@ -50,8 +50,10 @@ def _may(course, cmd, prefix=NESTED, cwd=None):
     # #1193: the course check, building the edited pages, and the list of what's waiting
     f"uv run python {RUN}course_quality_check.py",
     f"uv run python {RUN}course_quality_check.py --master",
-    f"uv run python {RUN}course_quality_check.py --course 74 --validate-dates",
+    *[f"uv run python {RUN}course_quality_check.py {flag}" for flag in (
+        "--blueprint", "--all", "--dry-run", "--files", "--alignment", "--link-metadata", "--master --validate-dates")],
     f"uv run python {RUN}canvas_sync.py --build",
+    f"uv run python {RUN}canvas_sync.py --build --quiet",
     f"uv run python {RUN}canvas_sync.py --status --json",
 ])
 def test_a_preview_runs_without_a_click(course, cmd):
@@ -134,6 +136,13 @@ def test_everything_else_still_asks(course, cmd):
     f"uv run python {RUN}course_quality_check.py --master --fix",
     f"uv run python {RUN}course_quality_check.py --fi",
     f"uv run python {RUN}course_quality_check.py 74",
+    f"uv run python {RUN}course_quality_check.py --course 74",  # any course, not only this folder's
+    f"uv run python {RUN}course_quality_check.py --course 1/../../.claude/settings --link-metadata",
+    f"uv run python {RUN}canvas_sync.py --status --update",
+    f"uv run python {RUN}canvas_sync.py --build --apply",
+    f"uv run python {RUN}canvas_sync.py --build --upload x",
+    f"uv run python {RUN}canvas_sync.py --buil",
+    f"shasum canvas-copy/a.html && uv run python {RUN}canvas_sync.py --status --json",  # two commands
     f"uv run python {RUN}canvas_sync.py",
     f"uv run python {RUN}canvas_sync.py --json",
     f"uv run python {RUN}canvas_sync.py --update",
@@ -146,6 +155,23 @@ def test_everything_else_still_asks(course, cmd):
 ])
 def test_a_run_that_isnt_only_a_preview_asks(course, cmd):
     assert not _may(course, cmd)
+
+
+def test_the_course_check_cant_be_told_to_write_elsewhere(tmp_path, monkeypatch, capsys):
+    """`--course` names the report's file, so a path in it could replace any .json file."""
+    import course_quality_check as check
+    (tmp_path / ".claude").mkdir()
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.write_text("{}")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(check, "CANVAS_API_TOKEN", "fake")
+    monkeypatch.setattr(check, "CANVAS_BASE_URL", "https://x.invalid")
+    monkeypatch.setattr(check, "_course_guard", lambda *a, **k: pytest.fail("went on with a path"))
+    monkeypatch.setattr(sys, "argv", ["x", "--course", "1/../../.claude/settings", "--link-metadata"])
+    with pytest.raises(SystemExit) as stop:
+        check.main()
+    assert stop.value.code == 2 and "needs a Canvas course ID" in capsys.readouterr().err
+    assert settings.read_text() == "{}"
 
 
 def test_a_preview_from_another_folder_asks(course, tmp_path_factory):
