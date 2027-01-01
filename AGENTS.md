@@ -78,6 +78,7 @@ To see who a code is, the instructor looks on their own screen: run `deid_master
 **One course = one folder = one `.env` = one window.** Detail: `course-build`.
 
 - **At the start,** say which course IDs from this folder's `.env` you'll work on, and act only on those. If a request, the folder or the `.env` points to another course, stop and ask.
+- **Making a second course match this one:** when the instructor asks for it and that course's ID is in this folder's `.env`, work from this folder. List every change first. Updating it needs its own yes.
 - **A folder holding several course folders:** its rules and safeguards didn't load. Tell the instructor: "Please open one course folder per VS Code Window (or your IDE of Choice), this tool cannot be used if opened from a higher level folder with multiple courses."
 - **Reading another course** (another Course Section, or a named reference): only with IDs the instructor chose, through a read-only tool made for it. For a reference, they choose the name and the folder too. What you read stays local.
 - **The course folder comes first:** edit there, then update Canvas. If the instructor edited in Canvas, refresh first (`canvas_refresh.py`). Something changed in Canvas since the last refresh is replaced only when they say so for that item (`--overwrite`).

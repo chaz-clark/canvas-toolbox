@@ -129,6 +129,9 @@ file: it can hold the token), state which course ID(s) are in scope, and act on 
 - A request that names or implies another course, or a working folder or `.env`
   that doesn't match: **stop and ask.** Do not switch, and do not "also" update the
   other course.
+- **Making a second course match this one:** when the instructor asks for it and that course's ID is in
+  this folder's `.env`, work from this folder. List every change first (`course_mirror.py --pull`, then
+  `--preview`). Updating it needs its own yes.
 - The instructor may explicitly name a read-only course reference in a `*_REFERENCE`
   setting. Refresh it only with `canvas_sync.py --pull-reference <NAME> --destination
   <folder>` into a separate child mirror. This never changes the primary course ID;
