@@ -12,6 +12,12 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.39
+
+- **See every change before your second course is updated.** Ask the AI to make another course match this one, and it can first list what would change in each item, what would be created, and what can't be sent and why. Nothing is sent until you say yes. The other course needs modules and titles in common with this one: it can't fill an empty course.
+- **In Codex too, AI-drafted comments wait until you've read them.** The AI can't show you comments and then mark them reviewed or send them in the same turn; it waits for your next message, as in Claude Code.
+- Plus 1 fix.
+
 ## 3.2.38
 
 - **Random groups.** Ask the AI to split your class into random groups: say the most a group can have, or how many groups you want. It can keep students apart who worked together before (you name the earlier group sets), and it puts students who join late in the smallest groups. Nobody who already has a group is moved.
