@@ -284,3 +284,29 @@ def test_a_courses_private_lines_dont_need_to_fit_together(second, tmp_path):
                                      f"{RUN}deid_lookup.py --all-ids", "cat course-text/week-1/page.md"])
 def test_codex_still_lets_the_rest_through(command, tmp_path):
     assert ac._pre_tool({"tool_input": {"command": command}, "session_id": "s", "turn_id": "t"}, tmp_path) == ""
+
+
+@pytest.fixture
+def course(tmp_path, monkeypatch):
+    for file in unusual.COURSE_FILES:
+        (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / file).write_text("made up")
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+@pytest.mark.parametrize("cmd", unusual.WHOLE_FOLDER)
+def test_a_whole_folder_with_a_hidden_file_isnt_shown(cmd, course):
+    assert _stopped(cmd)
+    assert '"deny"' in ac._pre_tool({"tool_input": {"command": cmd}, "session_id": "s", "turn_id": "t"}, course)
+
+
+@pytest.mark.parametrize("cmd", unusual.WHOLE_FOLDER_FINE)
+def test_a_folder_without_one_or_a_list_of_names_passes(cmd, course):
+    assert not _stopped(cmd)
+
+
+def test_a_folder_too_big_to_look_through_isnt_shown(course, monkeypatch):
+    assert not _stopped("grep -r x course-text")
+    monkeypatch.setattr(gg, "_MOST_FILES", 1)
+    assert _stopped("grep -r x course-text")

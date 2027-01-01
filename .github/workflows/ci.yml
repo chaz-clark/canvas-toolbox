@@ -85,6 +85,17 @@ jobs:
       - name: Every test and check
         run: uv run python scripts/check_all.py
 
+      # On a PR that changes the version: a Claude Code tool the safeguards don't know stops the release.
+      - name: Claude Code's tools are known to the safeguards
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --quiet --depth 1 origin "$BASE"
+          if git diff FETCH_HEAD HEAD -- pyproject.toml | grep -q '^+version = '; then
+            uv run python scripts/claude_code_tools.py
+          fi
+
       # ── Tier 2b: actionlint — catch workflow drift early. The hook also
       # runs in pre-commit, but a CI mirror catches PRs from contributors
       # who didn't install the hook locally.

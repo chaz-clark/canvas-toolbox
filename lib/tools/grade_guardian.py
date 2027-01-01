@@ -31,7 +31,10 @@ WHAT IT DENIES
     which is the only reliable catch (a Bash hook can't see inside `python x.py`).
   - Read: FERPA Zone-2 files (.deid_master.csv et al.) — the AGENTS.md discipline,
     enforced deterministically instead of by instruction (#212).
-  - PowerShell (Claude Code on Windows): read as Bash, so all of this covers it (as_bash).
+  - A command that reads a whole folder holding a Zone-2 file or `.env` (whole_folder_read).
+  - PowerShell and Monitor are read as Bash, and NotebookEdit as Write, so all of this covers
+    them (as_bash).
+  - SendUserFile and Artifact: sending or publishing a Zone-2 file or `.env`.
   - Grep: a search that would show lines of a Zone-2 file or `.env`.
 
 WHAT IT ASKS (does not deny — forces a human prompt) (#264, #265)
@@ -736,7 +739,8 @@ _RAW_READ = re.compile(  # case-sensitive: match the `head` command, not git `HE
     r"|\bopen\s*\(|\.read(?:_text|lines)?\s*\(|\bjson\.load\b|" + _WINDOWS_READ.pattern
 )
 # On a local-only file, a text filter shows its contents as surely as `cat` (#872).
-_LOCAL_ONLY_READ = re.compile(_RAW_READ.pattern + r"|\b(grep|egrep|fgrep|rg|ag|awk|sed|cut)\b")
+_LOCAL_ONLY_READ = re.compile(_RAW_READ.pattern + r"|\b(grep|egrep|fgrep|rg|ag|awk|sed|cut)\b"
+                              r"|(?:^|[\s(])(?<!git )(sort|uniq|diff|comm|paste|column|tac|jq)\s")
 
 
 # Stdin-only display filters. After a pipe these read the PREVIOUS command's output,
@@ -1169,18 +1173,196 @@ def _search_shows_local_only(given: dict) -> bool:
     if given.get("output_mode") != "content" or not root.is_dir() or (
             not glob and root.resolve() in (Path.cwd(), *Path.cwd().parents)):
         return False
-    wanted = _glob_re(glob) if glob else None
+    return _holds_local_only(root, [_glob_re(glob)] if glob else [])
+
+
+_MOST_FILES = 20_000
+
+
+def _holds_local_only(root: Path, wanted: list, hidden: bool = True, left_out: list | tuple = ()) -> bool:
+    """A file of names and codes, or `.env`, is in this folder or one inside it, and is one of the files
+    wanted (all, when none is given) and not left out. `hidden`: files whose name starts with a dot are
+    read too. A folder with too many files to look through counts as holding one."""
+    def named(what: list | tuple, full: Path) -> bool:
+        return any(w.fullmatch(name) for w in what for name in (full.relative_to(root).as_posix(), full.as_posix()))
+
+    seen = 0
     for folder, inside, files in os.walk(root):
-        inside[:] = [d for d in inside if d not in _NEVER_SEARCHED]
+        inside[:] = [d for d in inside if d not in _NEVER_SEARCHED and (hidden or not d.startswith("."))
+                     and not named(left_out, Path(folder, d))]
+        seen += len(files) + 1
+        if seen > _MOST_FILES:
+            return True
         for file in files:
             full = Path(folder, file)
-            if (_FERPA_PATH.search(full.resolve().as_posix()) or _CRED_SHELL.search(file)) and (
-                    not wanted or wanted.fullmatch(full.relative_to(root).as_posix())
-                    or wanted.fullmatch(full.as_posix())):
+            if (hidden or not file.startswith(".")) and (
+                    _FERPA_PATH.search(full.resolve().as_posix()) or _CRED_SHELL.search(file)) and (
+                    not wanted or named(wanted, full)) and not named(left_out, full):
                 return True
     return False
 
 
+# A command that reads a whole folder: nothing in it names the files of names and codes it would show.
+_GO_TO = re.compile(r"^[\s(]*(?:cd|pushd|chdir|Set-Location|sl)\s+(?:-(?:Path|LiteralPath)\s+)?(.+?)[\s)]*$", re.IGNORECASE)
+_WORD = re.compile(r"""(?:"[^"]*"|'[^']*'|[^\s()`{}"'])+""")
+_JUST_TEXT = re.compile(r"""'[^']*'|"[^"$`]*"|"(?:[^"$`]|\$(?!\())*\"""")  # quoted, with no command run in it
+_SHELL_IN_QUOTES = re.compile(r"""\b(?:(?:ba|z)?sh|powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*(['"])(.*)\1""", re.DOTALL | re.IGNORECASE)
+_SEARCHER = re.compile(r"(?:^|[\s(`/])(?<!git )(e?grep|fgrep|rg|ag|diff)\s")
+_LISTER = re.compile(r"(?:^|[\s(`=])(find|fd|ls|dir|tree|gci|Get-ChildItem)\s", re.IGNORECASE)
+_KEPT = re.compile(r"\w=\s*(?:\$?\(|`|\w)|\bin\s")  # the list is put in a variable, or looped over
+_CODE_LISTS = re.compile(r"\b(?:rglob|i?glob|walk|listdir|scandir|iterdir)\s*\(")
+_RUNS_EACH = re.compile(r"\s-(?:exec|ok)(?:dir)?\b")
+# Options whose next word is a value, not a place to read.
+_VALUE_NEXT = {"-A", "-B", "-C", "-m", "-t", "-T", "-g", "-e", "-f", "-d", "--include", "--exclude", "--exclude-dir",
+               "--glob", "--type", "--regexp", "-name", "-iname", "-path", "-ipath", "-type", "-maxdepth", "-mindepth",
+               "-mtime", "-newer", "-size", "-filter", "-include", "-exclude", "-depth", "-pattern", "-context"}
+_FILES_WANTED = {"-g", "--include", "--glob", "-name", "-iname", "-path", "-ipath", "-filter", "-include"}
+_FILES_LEFT_OUT = {"--exclude", "--exclude-dir", "-exclude"}
+
+
+def _operands(words: list[str]) -> tuple[list[str], list, list, list[str]]:
+    """(the command's options, the files it's limited to, the files it leaves out, every other word)"""
+    options: list[str] = []
+    rest: list[str] = []
+    wanted: list[re.Pattern] = []
+    left_out: list[re.Pattern] = []
+    i = 0
+    while i < len(words):
+        name, eq, value = words[i].partition("=")
+        if words[i].startswith("-") and len(words[i]) > 1:
+            options.append(name)
+            known = name if name in _VALUE_NEXT else name.lower()
+            negated = i > 0 and words[i - 1] in ("!", "-not", r"\!")
+            if not eq and known in _VALUE_NEXT and i + 1 < len(words):
+                i += 1
+                value = words[i]
+            out = known in _FILES_LEFT_OUT or negated or "-prune" in words[i + 1:i + 2]
+            for one in value.strip("'\"").split(",") if out or known in _FILES_WANTED else ():
+                one = one.strip("'\"")
+                if known in ("-path", "-ipath"):      # its * crosses folders, and it starts where find does
+                    one = one.replace("*", "**").removeprefix("./")
+                if one:
+                    (left_out if out or one.startswith("!") else wanted).append(
+                        _glob_re(re.sub(r"(?<=.)/\*\*$", "", one.removeprefix("!")) if out or one.startswith("!") else one))
+        elif words[i] not in ("!", r"\!"):
+            rest.append(words[i])
+        i += 1
+    return options, wanted, left_out, rest
+
+
+def _places(word: str, here: Path) -> list[tuple[Path, list]]:
+    """Where a word of a command points: [(folder, the files in it)]. One with a wildcard is the folder
+    before it with that pattern, and every folder it finds."""
+    bare = word.strip("'\"").replace("\\", "/")
+    fixed = re.split(r"[^/]*[*?]", bare)[0]
+    start = here / os.path.expanduser(fixed or ".")
+    if fixed == bare:
+        return [(start, [])]
+    try:
+        found = [Path(f) for f in itertools.islice(glob.iglob(str(here / os.path.expanduser(bare))), 500)]
+    except (OSError, re.error):
+        found = []
+    return [(start, [_glob_re("/" + bare[len(fixed):])])] + [(f, []) for f in found if f.is_dir()]
+
+
+def _sweep(text: str, here: Path) -> tuple[list[tuple[Path, list, bool, list]], bool]:
+    """([(folder, files wanted, dot files too, files left out)] this part of a command goes through,
+    whether it only lists their names)."""
+    if _INTERPRETER.search(text) and _CODE_LISTS.search(text):
+        dots = "rglob" in text or "glob.glob" not in text
+        pieces = [p for p in re.split(r"['\"]", text) if p.strip("/") and len(p) < 300 and not re.search(r"\s", p)]
+        places = [place for p in pieces if "*" in p or (here / p).is_dir() for place in _places(p, here)]
+        shared = [_glob_re(p) for p in pieces if "*" in p]
+        if re.search(r"endswith|suffix", text) and not re.search(r"\bnot\b|!=", text):
+            shared += [_glob_re("*" + p) for p in pieces if re.fullmatch(r"\.\w{1,6}", p)]
+        # `Path('grading').rglob('*.md')`: the pattern is for that folder, not for this one.
+        folders = [folder for folder, wanted in places if not wanted]
+        if folders and shared:
+            return [(folder, shared, dots, []) for folder in folders], False
+        return [(folder, wanted, dots, []) for folder, wanted in places], False
+    shown = _JUST_TEXT.sub(lambda q: "_" * len(q.group(0)), text)   # words in a message aren't a command
+    if m := _SEARCHER.search(shown):
+        tool = m.group(1)
+        ripgrep = tool in ("rg", "ag")
+        options, wanted, left_out, rest = _operands(_WORD.findall(text[m.end():]))
+        given = {*options}
+        short = "".join(o[1:] for o in options if re.fullmatch(r"-[A-Za-z.]+", o))
+        if ripgrep or {"r", "R"} & {*short} or {"--recursive", "--dereference-recursive"} & given or (
+                re.search(r"\s(?:-d\s*|--directories=)recurse\b", text)):
+            if tool != "diff" and "--files" not in given and not {"-e", "-f", "--regexp"} & given:
+                rest = rest[1:]                       # what is searched for
+            names_only = bool(set("lLcq") & {*short}) or bool(given & {
+                "--files", "--files-with-matches", "--files-without-match", "--count", "--quiet", "--brief"})
+            if ripgrep and here == Path(".") and not [w for w in rest if w.strip("'\"") not in (".", "./")] and (
+                    not wanted and not {"--no-ignore", "--hidden"} & given and "u" not in short):
+                return [], names_only                 # the whole course: what git ignores is left out
+            dots = not ripgrep or bool(wanted) or "--hidden" in given or "." in short or short.count("u") > 1
+            return [(folder, limits or wanted, dots, left_out)
+                    for w in rest or ["."] for folder, limits in _places(w, here)], names_only
+    if m := _LISTER.search(shown):
+        given_to = _RUNS_EACH.split(text[m.end():])[0]
+        _, wanted, left_out, rest = _operands(_WORD.findall(given_to))
+        return [(folder, limits or wanted, True, left_out)
+                for w in rest or ["."] for folder, limits in _places(w, here)], True
+    return [], False
+
+
+_LEFT_OUT = re.compile(
+    r"""(\bgrep\b[^|;&\n]*?)\s--exclude(?:-dir)?(?:=|\s+)(?:'[^']*'|"[^"]*"|[^\s'"]+)(?=\s|$)""")
+
+
+def whole_folder_read(cmd: str) -> bool:
+    """The command shows lines from a folder, or a wildcard, that holds a file of names and codes or
+    `.env`. Commands that only list or count files pass."""
+    cmd = re.sub(r"\$\(pwd\)|`pwd`|\$PWD\b|\$\{PWD\}", lambda _: Path.cwd().as_posix(), cmd)
+    cmd = re.sub(r"\$HOME\b|\$\{HOME\}", lambda _: Path.home().as_posix(), cmd)
+    here, kept, reads_each = Path("."), False, False
+    listed: list[tuple[Path, list, bool, list]] = []
+    for sep, text in _segments(cmd):
+        if m := _GO_TO.match(text):
+            here = here / os.path.expanduser(m.group(1).strip("'\"").replace("\\", "/"))
+            here = Path(".") if here.resolve() == Path.cwd() else here
+            continue
+        if _is_tool_run(text):
+            continue
+        if (m := _SHELL_IN_QUOTES.search(text)) and whole_folder_read(m.group(2)):
+            return True
+        read = _LOCAL_ONLY_READ.search(text)
+        windows = bool(_WINDOWS_READ.search(text))
+        a_variable = re.search(r"\$[\w{]", text)
+        folders, names_only = _sweep(text, here)
+        folders = [f for f in folders if f[0].is_dir()]
+        kept = kept or bool(listed and re.search(r"\bread\b", text))
+        if names_only:
+            listed += folders
+            kept = kept or bool(_KEPT.search(text))
+        # What this part reads: its own folders, or a list of files handed on to it by xargs, a loop, or
+        # PowerShell's pipe. `done < <(find …)` comes after the loop that reads.
+        reads: list[tuple[Path, list, bool, list]] = []
+        if read and (not names_only or _RUNS_EACH.search(text) or re.match(r"\s*(?:cat|head|tail|less|more|bat)\b", text)):
+            reads += folders
+        if read and (re.search(r"\bxargs\b", text) or sep == "|" and windows or kept and a_variable) or (
+                reads_each and "<(" in text):
+            reads += listed
+        reads_each = reads_each or bool(read and a_variable)
+        for word in _WORD.findall(text) if read else ():
+            quoted = word[0] in "'\""
+            bare = word.strip("'\"").replace("\\", "/")
+            if "*" in bare and (not quoted or windows and not re.search(r"(?i)\b(?:sls|Select-String|findstr)\b", text)):
+                folder, wanted = _places(word, here)[0]
+                reads.append((folder, wanted, windows or bare.rpartition("/")[2].startswith("."), []))
+            elif here != Path(".") and (here / bare).is_file() and (
+                    _FERPA_PATH.search((here / bare).resolve().as_posix()) or _CRED_SHELL.search(bare)):
+                return True
+        if any(_holds_local_only(*f) for f in reads if f[0].is_dir()):
+            return True
+    return False
+
+
+_FOLDER_DENIAL = (
+    "⛔ Nothing was shown: this reads a whole folder, and a file in it is local only (names and codes), or can "
+    "hold the Canvas token, or there are too many files to check. Name the files you need, or a folder without those, such as submissions_deid or "
+    "course-text. With grep -r, --include='*.md' limits it to those files. Listing names (ls, find, grep -rl) is fine.")
 _SEARCH_DENIAL = (
     "⛔ Nothing was searched: this would show lines of a file that's local only (names and codes), or that can "
     "hold the Canvas token. Search the de-identified folder, or name the files to search. To check a code: deid_lookup.py. To read a folder's course IDs, in a shell: "
@@ -1338,9 +1520,16 @@ def from_powershell(cmd: str) -> str:
 
 
 def as_bash(tool_name, tool_input) -> tuple:
-    """Claude Code's PowerShell tool, which Windows uses by default, read as its Bash tool, so
-    every check here covers both. Any other call is given back as it is."""
-    if tool_name != "PowerShell" or not isinstance(tool_input, dict):
+    """Claude Code's other tools that run a command, read as its Bash tool, so every check here covers
+    them: PowerShell, which Windows uses by default, and Monitor, which runs one in the background.
+    A notebook cell is read as the file it's written to. Any other call is given back as it is."""
+    if not isinstance(tool_input, dict):
+        return tool_name, tool_input
+    if tool_name == "Monitor":
+        return "Bash", tool_input
+    if tool_name == "NotebookEdit":
+        return "Write", {"file_path": tool_input.get("notebook_path"), "content": tool_input.get("new_source")}
+    if tool_name != "PowerShell":
         return tool_name, tool_input
     return "Bash", {**tool_input, "command": from_powershell(str(tool_input.get("command") or ""))}
 
@@ -1374,7 +1563,11 @@ def _shell_refusal(cmd: str) -> str | None:
     # printed into a transcript is exposed even if the transcript is private,
     # and this fires on the python `open()`/`.read_text()` forms too, which is
     # how it actually gets leaked in practice (a script that prints a file).
-    if _credential_leak(cmd, _CRED_SHELL):
+    # A file that grep is told to leave out isn't read.
+    named = cmd
+    while named != (fewer := _LEFT_OUT.sub(r"\1", named)):
+        named = fewer
+    if _credential_leak(named, _CRED_SHELL):
         return (
             "⛔ Canvas credential file — never cat/head/print it. It holds an API "
             "token; anything displayed here is in the transcript for good, and a "
@@ -1385,7 +1578,7 @@ def _shell_refusal(cmd: str) -> str | None:
             "(in PowerShell: Select-String -Path <file> -Pattern '_COURSE_ID=')"
         )
     # The folder of raw submissions counts with or without its last slash.
-    hit = zone2_read(_RAW_FOLDER.sub("submissions_raw/", cmd), _LOCAL_ONLY_READ, _FERPA_FILE)
+    hit = zone2_read(_RAW_FOLDER.sub("submissions_raw/", named), _LOCAL_ONLY_READ, _FERPA_FILE)
     if hit:
         read_m, file_m = hit
         return (
@@ -1402,6 +1595,8 @@ def _shell_refusal(cmd: str) -> str | None:
             f"`{file_m.group(0)}` in the same step (or via a variable / xargs from "
             "another step) — split the command so the read and the path are apart]"
         )
+    if whole_folder_read(cmd):
+        return _FOLDER_DENIAL
     # Run-catch: executing an EXISTING script whose BODY writes to Canvas. The
     # create (Write) / edit (Edit) hooks can't catch a script that already
     # exists, and the command string alone hides the write inside the file —
@@ -1475,6 +1670,13 @@ def _evaluate(tool_name: str, tool_input: dict) -> str | None:
             return _TOKEN_FILE_DENIAL
         if tool_name == "Grep" and _search_shows_local_only(tool_input):
             return _SEARCH_DENIAL
+        return None
+
+    if tool_name in ("SendUserFile", "Artifact"):  # a file leaves this computer
+        sent = re.sub(r"\\+", "/", json.dumps(tool_input))
+        if _FERPA_FILE.search(sent) or _CRED_SHELL.search(sent):
+            return ("⛔ Nothing was sent: this file is local only (names and codes) or can hold the Canvas token, "
+                    "and it stays on this computer. Tell the instructor where it is instead.")
         return None
 
     if tool_name == "Read":
@@ -2750,9 +2952,11 @@ def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | No
 # Single-sourced here so the matcher/command never drift from the hook itself.
 # ---------------------------------------------------------------------------
 
-HOOK_MATCHER = "Bash|PowerShell|Write|Edit|Read|Grep|Glob"
+# scripts/claude_code_tools.py compares this with the tools Claude Code's docs list.
+HOOK_MATCHER = "Bash|PowerShell|Monitor|Write|Edit|NotebookEdit|Read|Grep|Glob|SendUserFile|Artifact"
 # Earlier matchers, upgraded in place by ensure_hook so existing installs get the new tools.
-_OLD_MATCHERS = ("Bash|Write|Edit|Read", "Bash|Write|Edit|Read|Grep|Glob")
+_OLD_MATCHERS = ("Bash|Write|Edit|Read", "Bash|Write|Edit|Read|Grep|Glob",
+                 "Bash|PowerShell|Write|Edit|Read|Grep|Glob")
 
 
 def hook_command(toolkit_subdir: str = "canvas-toolbox") -> str:
@@ -2879,8 +3083,8 @@ def main() -> int:
     if not isinstance(data, dict):
         return 0  # not a tool call: nothing to describe (#648 review)
     tool_name, tool_input = data.get("tool_name", ""), data.get("tool_input", {})
-    # Never let a PowerShell command through without the prompt: its quoting isn't the shell's.
-    may_allow = tool_name != "PowerShell"
+    # Only a Bash command may run without the prompt: PowerShell's quoting isn't the shell's.
+    may_allow = tool_name == "Bash"
     tool_name, tool_input = as_bash(tool_name, tool_input)
     try:
         reason = evaluate(tool_name, tool_input)

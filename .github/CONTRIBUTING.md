@@ -345,6 +345,10 @@ A changed tool it lists as NEVER RAN counts as not tried in Codex: say so in the
 with a request that needs it. A safeguard counts by what it refused (`refused`); the log can't show the other
 hooks (`hook`), so look for their effect.
 
+**When Claude Code adds a tool.** The safeguards are told only about the tools in `HOOK_MATCHER`. On a PR that
+changes the version, CI runs `scripts/claude_code_tools.py`, which compares that with the tools in Claude Code's
+docs and fails on one nobody has looked at. The top of the script says what to do then.
+
 ## Adding a tool that sends grades or comments
 
 `uv run python scripts/check_grading_tool.py grader_example.py` names every place it must be listed
