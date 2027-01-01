@@ -173,6 +173,7 @@ def test_a_safety_file_found_on_the_disk_isnt_replaced(tmp_path, monkeypatch):
                                            ("if true; then ", "; fi")])
 def test_behind_another_word_too(before, after):
     assert _stopped(f"{before}{RUN}syllabus_audit.py --report .claude/settings.json{after}")
+    assert _stopped(f"{before}{RUN}syllabus_audit.py --report .env{after}")
 
 
 @pytest.mark.parametrize("path", OWN_FILES)
@@ -181,7 +182,7 @@ def test_codex_stops_it_too(path, tmp_path, monkeypatch):
     for on in (True, False):
         monkeypatch.setattr(automatic_mode, "is_on", lambda root, on=on: on)
         for run in (f"{RUN}syllabus_audit.py --report {path}", f"/bin/bash -lc '{RUN}syllabus_audit.py --report {path}'",
-                    f'{RUN}syllabus_audit.py --report "{path[:3]}"{path[3:]}'):
+                    f'{RUN}syllabus_audit.py --report "{path[:3]}"{path[3:]}', f"F={path}; {RUN}syllabus_audit.py --report $F"):
             said = ac._pre_tool({"tool_input": {"command": run}, "session_id": "s", "turn_id": "t"}, tmp_path)
             assert "Nothing was run" in said, run
     assert ac._pre_tool({"tool_input": {"command": f"{RUN}syllabus_audit.py --report r.md"}}, tmp_path) == ""
