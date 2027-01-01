@@ -3,9 +3,10 @@
 A tool that can change Canvas asks every time, by its name, in Codex. With "Checks without
 asking" on, a preview by one of the tools below doesn't: a run written plainly, with
 nothing but the flags listed here. They only choose what the preview shows (the accommodation
-letters preview also adds "planned" lines to its own local log). Two tools have runs that
+letters preview also adds "planned" lines to its own local log). Three tools have runs that
 aren't previews but never change Canvas either (#1193): the course check, which writes its own
-reports, and canvas_sync, to build the edited pages or list what's waiting. Every other flag
+reports, canvas_sync, to build the edited pages or list what's waiting, and course_mirror, to
+save or list which items match in a second course. Every other flag
 asks, --help aside: one that writes, writes a file somewhere, skips a check or gets past one, and any flag
 a tool gains later, until someone lists it here. A tool that isn't listed always asks.
 Standard library only: a hook reads this.
@@ -26,7 +27,7 @@ _FLAGS = {
     "canvas_quiz_questions.py": "--add --title --list --mode --json",
     "canvas_sync.py": "--build --status --json --quiet",
     "canvas_shell_create.py": "--draft --place --publish --title --module-id --position --course-id --json",
-    "course_mirror.py": "--preview",
+    "course_mirror.py": "--preview --pull --status",  # --pull saves only which items match
     "course_quality_check.py": "--master --blueprint --all --dry-run --files --alignment --validate-dates "
                                "--link-metadata",  # not --course: any course, and it names a file
     "exempt_by_date.py": f"{_STUDENT} --before-date --before-week --assignment-ids --undo",
