@@ -342,7 +342,8 @@ uv run python scripts/codex_ran.py --folder <practice course folder>
 ```
 
 A changed tool it lists as NEVER RAN counts as not tried in Codex: say so in the PR, or check again
-with a request that needs it.
+with a request that needs it. A safeguard counts by what it refused (`refused`); the log can't show the other
+hooks (`hook`), so look for their effect.
 
 ## Adding a tool that sends grades or comments
 

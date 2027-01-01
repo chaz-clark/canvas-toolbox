@@ -51,7 +51,8 @@ WHAT IT DOES NOT DO (honest limits)
   script), but true closure needs the capability layer (a read-scoped agent token
   + a write-proxy). See docs/grading_enforcement_A3.md.
 
-HOW CLAUDE CODE INVOKES IT (Codex's own hook, automatic_codex.py, uses `shell_refusal`)
+HOW CLAUDE CODE INVOKES IT (Codex's own hook, automatic_codex.py, uses `shell_refusal`
+and `sequence_refusal`)
   Registered as a PreToolUse hook (matcher `Bash|Write|Edit|Read`). Claude Code
   pipes the tool call as JSON on stdin; exit 2 blocks the call and the stderr text
   is fed back to the agent (so the denial redirects it to grader_push.py). If its
@@ -2600,10 +2601,33 @@ def _refusal_for(cmd: str, calls: list) -> str | None:
     return None
 
 
-def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | None) -> str | None:
+_STEPS = {"shown": "cat _all_comments.md", "review": "uv run python lib/tools/grader_push.py --mark-reviewed",
+          "changes": "uv run python lib/tools/grader_correct.py"}
+
+
+def grading_steps(cmd: str) -> list[str]:
+    """Which grading steps a command is: the comments shown ("shown"), marked reviewed ("review"),
+    a correction previewed ("changes"). Codex's hook notes these names, never the command."""
+    cmd = plain_options(cmd)
+    if _only_records_text(cmd):
+        return []
+    found = []
+    for piece in re.split(r"\|\||&&|[;|\n]", cmd):
+        if _shows_review("Bash", {"command": piece}):
+            found.append("shown")
+        if _grader_push_checkpoint(piece) == "review":
+            found.append("review")
+        if "grader_correct" in piece and not _WRITE_FLAG.search(piece):
+            found.append("changes")
+    return found
+
+
+def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | None,
+                     steps: list[str] | tuple = ()) -> str | None:
     """A plain refusal when a grading step comes in the same turn as the step before it
     (#610), else None. Each piece of a chained command (&&, ;, |) counts as its own call,
-    so a confirm and a send in one command are refused too."""
+    so a confirm and a send in one command are refused too. `steps` are the turn's earlier
+    grading_steps, from Codex's hook, which has no transcript to read."""
     if tool_name != "Bash":
         return None
     cmd = plain_options((tool_input or {}).get("command", "") or "")
@@ -2614,6 +2638,7 @@ def sequence_refusal(tool_name: str, tool_input: dict, transcript_path: str | No
     calls = [(name, {**given, "command": plain_options(str(given.get("command") or ""))})
              if name == "Bash" and isinstance(given, dict) else (name, given)
              for name, given in _turn_calls(transcript_path) or []]
+    calls += [("Bash", {"command": _STEPS[step]}) for step in steps]
     for piece in pieces:
         refusal = _refusal_for(piece, calls)
         if refusal:
