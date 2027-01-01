@@ -14,10 +14,10 @@ Usage:
     uv run python tools/course_mirror.py --preview # list every change --update would make; sends nothing
     uv run python tools/course_mirror.py --update  # update MASTER_COURSE_ID from course/
 
-The preview runs the update's own steps with the sending left out (`_send`), so it can't miss
-one. One line a change: `UPDATE <type> <title> (<what differs>)`, `CREATE <type> <title>`,
+The preview runs the update's own steps with the sending left out (`_send`), and follows each new page into its module, so it can't miss
+a change. One line each: `UPDATE <type> <title> (<what differs>)`, `CREATE <type> <title>`,
 `SAME <type> <title>`, `SKIP <type> <title>: <why>`. It exits 0 with a plan, and 1 when it
-couldn't read everything the plan needs. Neither ever deletes anything.
+couldn't read everything the plan needs. The update never deletes anything.
 
 Env vars required:
     CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID (source), MASTER_COURSE_ID (target)
@@ -70,6 +70,7 @@ MASTER_INDEX = Path(".canvas/index.json")
 MIRROR_INDEX = Path(".canvas/master_mirror_index.json")
 
 NO_PUSH_TYPES = {"NewQuiz", "ExternalTool", "ExternalUrl", "ContextModuleSubHeader", "SubHeader"}
+MODULE_ONLY = {"ExternalTool", "ExternalUrl", "SubHeader", "ContextModuleSubHeader", "File"}  # in the module, never in the index
 
 
 def _check_env():
@@ -120,12 +121,22 @@ _WORDS = {"body": "text", "description": "text", "message": "text", "syllabus_bo
           "only_visible_to_overrides": "Assign to"}
 
 
+# What the preview has "created" so far: {address: what reading it would now give}. A later step
+# sees a new page as the update would: a second page with its title replaces it, and it moves the
+# other items of its module down.
+_made: dict[str, list[dict]] = {}
+
+
 class _Unsent:
     """What a preview's step gets instead of Canvas's answer, so the next step goes on."""
     status_code, text = 200, ""
+    headers: dict = {}
+
+    def __init__(self, data: dict | list):
+        self.data = data
 
     def json(self):
-        return {"url": "new-page"}
+        return self.data
 
 
 def _fields(kwargs: dict) -> dict:
@@ -140,38 +151,66 @@ def _fields(kwargs: dict) -> dict:
 
 def _same(a, b) -> bool:
     def plain(v):
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
+        if isinstance(v, bool):
+            return str(v).lower()
+        if isinstance(v, (int, float)):
             return float(v)
-        return [str(x) for x in v] if isinstance(v, list) else str("" if v is None else v).strip().lower() \
-            if isinstance(v, bool) or v in ("true", "false") else ("" if v is None else str(v).strip())
+        return [str(x) for x in v] if isinstance(v, list) else "" if v is None else str(v).strip()
     return plain(a) == plain(b)
 
 
 def _send(kind: str, title: str, method: str, url: str, now: dict | None = None, **kwargs):
     """Every change goes through here. In a preview nothing is sent: it's compared with what
     Canvas has (`now`, or read from the same address) and written down as a line."""
+    path = url.split("/api/v1", 1)[-1]
     if _plan is None or method == "GET":
-        return _cr.answer(method, url, client=requests, **kwargs)
+        r = _cr.answer(method, url, client=requests, **kwargs)
+        return _Unsent(r.json() + _made[path]) if path in _made and r.status_code < 400 else r
+    sent = _fields(kwargs)
     if method == "POST":
         _plan.append(f"CREATE {kind} {title}")
-        return _Unsent()
-    path = url.split("/api/v1", 1)[1]
+        new = {"title": title, "url": f"new-page-{len(_plan)}", **sent}
+        _made.setdefault(path, []).append(new)
+        if kind == "Page":
+            _made[f"{path}/{new['url']}"] = [new]
+        return _Unsent(new)
     if now is None and path == f"/courses/{TARGET_ID}":
         course, settings = _get(path, {"include[]": "syllabus_body"}), _get(f"{path}/settings")
         now = {**course, **settings} if course and settings else None
     elif now is None:
-        now = _get(path)
+        now = _made[path][0] if path in _made else _get(path)
     if not now:
-        raise RequestException(f"{kind} {title} couldn't be read")
-    sent = _fields(kwargs)
+        raise _Unread(f"{kind} {title} couldn't be read. If it was deleted there, run --pull again")
     changed = list(dict.fromkeys(_WORDS.get(k, k) for k, v in sent.items() if not _same(v, now.get(k))))
     _plan.append(f"UPDATE {kind} {title} ({', '.join(changed)})" if changed else f"SAME {kind} {title}")
-    return _Unsent()
+    if path in _made:
+        _made[path][0].update(sent)
+    return _Unsent(now)
+
+
+class _Unread(RequestException):
+    """Something a preview needs couldn't be read, so there's no preview."""
+
+
+def _needs(what: str) -> None:
+    """A preview stops at what it couldn't read; the update goes on and counts it as failed."""
+    if _plan is not None:
+        raise _Unread(f"{what} couldn't be read")
+
+
+def _with_new_items(modules: list[dict]) -> list[dict]:
+    """The target's modules as they'd be with the preview's new pages in them, each first."""
+    for module in modules:
+        for new in _made.get(f"/courses/{TARGET_ID}/modules/{module['id']}/items", []):
+            moved = [{**i, "position": (i.get("position") or 0) + 1} for i in module.get("items", [])]
+            page = (_made.get(f"/courses/{TARGET_ID}/pages/{new['page_url']}") or [{"published": True}])[0]
+            module["items"] = [{**new, "id": "new", "published": page.get("published")}, *moved]
+    return modules
 
 
 def _skip(kind: str, title: str, why: str) -> None:
     if _plan is not None:
-        _plan.append(f"SKIP {kind} {title}: {why}")
+        _plan.append(f"SKIP {'New Quiz' if kind == 'NewQuiz' else kind} {title}: {why}")
     elif kind == "module":
         _skipped_modules.append(f"{title}: {why}")
 
@@ -386,6 +425,7 @@ def cmd_status():
 
 def cmd_push():
     _check_env()
+    _skipped_modules.clear()
     master_index = _load(MASTER_INDEX)
     mirror = _load(MIRROR_INDEX)
     if not master_index.get("files"):
@@ -433,8 +473,12 @@ def cmd_push():
     # -----------------------------------------------------------------------
     master_hp = master_index.get("homepage")
     target_hp = mirror.get("homepage")
+    if master_hp and not target_hp:
+        _skip("home page", "Home page", "the target has none")
     if master_hp and target_hp:
         hp_path = Path(master_hp["filepath"])
+        if not hp_path.exists():
+            _skip("home page", "Home page", "its file isn't in the course folder")
         if hp_path.exists():
             print(f"  [Homepage] {hp_path.name}")
             body = hp_path.read_text(encoding="utf-8")
@@ -456,6 +500,8 @@ def cmd_push():
     master_syl = master_index.get("syllabus")
     if master_syl:
         syl_path = Path(master_syl["filepath"])
+        if not syl_path.exists():
+            _skip("syllabus", "Syllabus", "its file isn't in the course folder")
         if syl_path.exists():
             print(f"  [Syllabus] syllabus.html")
             body = syl_path.read_text(encoding="utf-8")
@@ -475,6 +521,7 @@ def cmd_push():
     # Fetch target modules for new-page creation
     target_mods = _get(f"/courses/{target}/modules", params={"per_page": 50})
     if target_mods is None:
+        _needs("the target's modules")
         print("    Not done: the target's modules couldn't be read, so no new page was added")
         failed += 1
     target_mods = target_mods or []
@@ -570,6 +617,7 @@ def cmd_push():
             data = json.loads(local_path.read_text())
             limit = _assign_to_limit.keep(_get, target, "assignments", tgt_canvas_id)
             if limit is None:
+                _needs(f"{item_type} {item_name} (if it was deleted there, run --pull again)")
                 print(f"    {_assign_to_limit.CANT_READ}")
                 failed += 1
                 continue
@@ -605,6 +653,7 @@ def cmd_push():
             data = json.loads(local_path.read_text())
             limit = _assign_to_limit.keep(_get, target, "quizzes", tgt_canvas_id)
             if limit is None:
+                _needs(f"{item_type} {item_name} (if it was deleted there, run --pull again)")
                 print(f"    {_assign_to_limit.CANT_READ}")
                 failed += 1
                 unread_quizzes.add(_slug(local_meta.get("title", "")))
@@ -651,9 +700,12 @@ def cmd_push():
     # Map target modules by slug — used by `_confirm_module_match` below.
     target_mods_full = _get(f"/courses/{target}/modules", params={"per_page": 50, "include[]": "items"})
     if target_mods_full is None:
+        _needs("the target's modules")
         print("    Not done: the target's modules couldn't be read, so none were changed")
         failed += 1
         master_modules = []
+    elif _plan is not None:
+        target_mods_full = _with_new_items(target_mods_full)
 
     sprint_target_mods = []
     for master_mod in master_modules:
@@ -714,7 +766,10 @@ def cmd_push():
             item_title = master_item.get("title", "")
             tgt_item = tgt_items_by_title.get(_slug(item_title))
             if not tgt_item:
+                _skip("module item", item_title, "it isn't in the target's module, and only new pages are added")
                 continue
+            if master_item.get("type") in MODULE_ONLY:
+                _skip(master_item["type"], item_title, "only its order and whether it's published are sent")
             tgt_item_id = tgt_item.get("id")
             payload = {}
             # Publishing a quiz's item saves the quiz, which can un-hide it (L67).
@@ -769,21 +824,22 @@ def cmd_preview() -> int:
         print(f"No preview: the source course {SOURCE_ID} couldn't be read.")
         return 1
     _plan, said, stopped = [], io.StringIO(), ""
+    lines = _plan
     try:
-        with contextlib.redirect_stdout(said):
+        with contextlib.redirect_stdout(said):  # the update's own messages say what it did
             cmd_push()
-    except SystemExit:
+    except SystemExit:  # the course folder isn't ready; every other stop is an _Unread
         stopped = said.getvalue()
     except RequestException as exc:
-        stopped = f"{said.getvalue()}\n{exc}"
-    lines, _plan = _plan, None
+        stopped = str(exc) if isinstance(exc, _Unread) else _cr.why_unread(exc)
+    finally:
+        _plan = None
+        _made.clear()
     if stopped:
-        print(f"{stopped.strip()}\n\nNo preview: not everything it needs could be read. Nothing was changed.")
+        print(f"No preview, and nothing was changed: {stopped.strip()}")
         return 1
     print("\n".join(lines))
-    if any(line.startswith("CREATE Page") for line in lines):
-        print("\nA new page goes first in its module; then the items take the course folder's order, so others may move.")
-    print(f"\nPreview of course {TARGET_ID}: nothing was changed. Nothing is ever deleted.")
+    print(f"\nPreview of course {TARGET_ID}: nothing was changed. The update never deletes anything.")
     return 0
 
 
@@ -805,8 +861,8 @@ def main():
                         help="bypass the startup safety guard (#27)")
     args = parser.parse_args()
     note_old_flag()
-    if args.preview and args.update:
-        parser.error("--preview or --update, not both")
+    if args.preview and (args.update or args.pull or args.status):
+        parser.error("--preview goes on its own, not with --update, --pull or --status")
     _folders.check()  # #826: stop before anything if old and new folder names mix
 
     # Startup safety guard (#27): source (CANVAS_COURSE_ID) is read on every

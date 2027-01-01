@@ -508,6 +508,25 @@ def test_two_modules_with_nearly_one_title_change_nothing(course, monkeypatch, c
 
 # --- the preview (#1195) ----------------------------------------------------------------
 
+class Canvas(FakeRequests):
+    """Keeps a new page, and puts it first in its module, as Canvas does."""
+
+    def post(self, url, **kw):
+        self.calls.append(("POST", url, kw))
+        end = url.split("/api/v1")[1]
+        new = {**next(iter(kw["json"].values()))}
+        if end.endswith("/pages"):
+            new["url"] = f"made-{len(self.calls)}"
+            self.gets = {f"{end}/{new['url']}": new, **self.gets, end: [*self.gets[end], new]}
+            return Resp(200, new)
+        module = next(m for m in self.gets[f"/courses/{TARGET}/modules"] if f"/modules/{m['id']}/" in end)
+        page = self.gets[f"/courses/{TARGET}/pages/{new['page_url']}"]
+        for i in module["items"]:
+            i["position"] += 1
+        module["items"].insert(0, {"id": 90 + module["id"], "title": page["title"], "published": page["published"], **new})
+        return Resp(200, new)
+
+
 def _whole_course(course):
     """A course folder with every kind of change, and the target it's compared with."""
     def item(name, data):
@@ -521,6 +540,7 @@ def _whole_course(course):
     files = {
         item("old.html", "<p>new text</p>"): {"type": "Page", "title": "Old page"},
         item("fresh.html", "<p>fresh</p>"): {"type": "Page", "title": "Fresh page", "module_slug": "week-1"},
+        item("fresh2.html", "<p>other</p>"): {"type": "Page", "title": "Fresh page", "module_slug": "sprint-1"},
         item("lost.html", "<p>lost</p>"): {"type": "Page", "title": "Lost page", "module_slug": "no-such"},
         item("essay.json", {"description": "Write", "points_possible": 10, "due_at": "2027-02-01T06:59:00Z"}):
             {"type": "Assignment", "title": "Essay"},
@@ -534,24 +554,28 @@ def _whole_course(course):
            "quiz": {"target_canvas_id": 3}, "nq": {"target_canvas_id": 4}}
     _write_mirror({f: ids[Path(f).stem] for f in files if Path(f).stem in ids}, homepage={"page_url": "home", "title": "Home"})
     for folder, title, more in (("week-1", "Week 1", {"items": [{"title": "Essay", "published": True, "position": 1},
-                                                             {"title": "Talk", "published": True, "position": 2}]}),
+                                                             {"title": "Talk", "published": True, "position": 2},
+                                                             {"title": "Fresh page", "published": True, "position": 3},
+                                                             {"title": "Publisher", "type": "ExternalTool", "position": 5},
+                                                             {"title": "Link", "type": "ExternalUrl", "position": 4}]}),
                                 ("sprint-1", "Sprint 1", {}), ("sprint-2", "Sprint 2", {}), ("twins", "Twins", {}),
                                 ("alone", "Alone", {})):
         (course / "course" / folder).mkdir(exist_ok=True)
         (course / "course" / folder / "_module.json").write_text(json.dumps({"title": title, "published": True, **more}))
     c = f"/courses/{TARGET}"
-    return FakeRequests({
+    return Canvas({
         "/courses/111": {"id": 111}, f"{c}/settings": {"show_announcements_on_home_page": True},
         f"{c}/modules": [
             {"id": 11, "name": "Week 1", "published": False, "items": [
                 {"id": 71, "title": "Essay", "published": False, "position": 1},
-                {"id": 72, "title": "Talk", "published": True, "position": 2}]},
+                {"id": 72, "title": "Talk", "published": True, "position": 2},
+                {"id": 73, "title": "Link", "published": None, "position": 3}]},
             {"id": 12, "name": "Sprint 1", "published": True, "items": []},
             {"id": 13, "name": "Sprint 2", "published": True, "items": [], "prerequisite_module_ids": []},
             {"id": 14, "name": "Twins", "items": []}, {"id": 15, "name": "twins!", "items": []}],
         c: {"id": 999, "grading_standard_id": 5, "syllabus_body": "<p>Same</p>"},
         f"{c}/pages/home": {"body": "<p>Old home</p>"}, f"{c}/pages/old": {"body": "<p>old</p>", "published": True},
-        f"{c}/pages": [], f"{c}/modules/11/items": [],
+        f"{c}/pages": [], f"{c}/modules/11/items": [], f"{c}/modules/12/items": [],
         f"{c}/assignments/1": {"description": "Write", "points_possible": 8.0, "published": True,
                                "due_at": "2027-01-25T06:59:00Z"},
         f"{c}/discussion_topics/2": {"title": "Talk", "message": "Hi", "published": True},
@@ -566,17 +590,23 @@ SAME syllabus Syllabus
 UPDATE Page Old page (text)
 CREATE Page Fresh page
 CREATE module item Fresh page
+UPDATE Page Fresh page (text)
+CREATE module item Fresh page
 SKIP Page Lost page: no single module in the target matches its module
 UPDATE Assignment Essay (points, due date)
 SAME Discussion Talk
 SAME Quiz Quiz 1
-SKIP NewQuiz New quiz: Canvas's API can't send it
+SKIP New Quiz New quiz: Canvas's API can't send it
 SKIP Assignment Only here: it isn't in the target, and this tool only creates pages there
 SKIP Page Gone page: its file isn't in the course folder
 SKIP module Alone: no module in the target has this title
 SKIP module Twins: 2 modules in the target share this title
 UPDATE module Week 1 (published)
-UPDATE module item Essay (published)
+UPDATE module item Essay (published, order)
+UPDATE module item Talk (order)
+UPDATE module item Fresh page (order)
+SKIP module item Publisher: it isn't in the target's module, and only new pages are added
+SKIP ExternalUrl Link: only its order and whether it's published are sent
 UPDATE module Sprint 2 (prerequisite)"""
 
 
@@ -615,7 +645,35 @@ def test_a_preview_that_couldnt_read_everything_isnt_one(course, monkeypatch, ca
     monkeypatch.setattr(cm, "requests", fake)
     assert cm.cmd_preview() == 1
     out = capsys.readouterr().out
-    assert "No preview" in out and "UPDATE" not in out and fake.writes() == [] and cm._plan is None
+    assert out.startswith("No preview") and "couldn't be read" in out and len(out.splitlines()) < 3
+    assert fake.writes() == [] and cm._plan is None
+
+
+def test_a_preview_that_breaks_doesnt_leave_the_tool_in_preview(course, monkeypatch):
+    monkeypatch.setattr(cm, "requests", _whole_course(course))
+    (course / "course" / "week-1" / "essay.json").write_text("{not json")
+    with pytest.raises(json.JSONDecodeError):
+        cm.cmd_preview()
+    assert cm._plan is None and cm._made == {}
+
+
+def test_a_folder_that_isnt_ready_gives_no_preview(course, monkeypatch, capsys):
+    monkeypatch.setattr(cm, "requests", fake := _whole_course(course))
+    _write_mirror({})
+    assert cm.cmd_preview() == 1
+    assert "Run --pull first" in capsys.readouterr().out and fake.writes() == []
+
+
+def test_a_missing_home_page_or_syllabus_is_listed(course, monkeypatch, capsys):
+    monkeypatch.setattr(cm, "requests", _whole_course(course))
+    (course / "course" / "home.html").unlink()
+    (course / "course" / "syllabus.html").unlink()
+    assert cm.cmd_preview() == 0
+    _write_mirror(json.loads(cm.MIRROR_INDEX.read_text())["mappings"])
+    assert cm.cmd_preview() == 0
+    out = capsys.readouterr().out
+    for line in ("SKIP home page Home page: its file", "SKIP syllabus Syllabus: its file", "SKIP home page Home page: the target has none"):
+        assert line in out
 
 
 def test_unread_modules_arent_taken_for_none(course, monkeypatch, capsys):
@@ -629,9 +687,16 @@ def test_unread_modules_arent_taken_for_none(course, monkeypatch, capsys):
     assert not [c for c in fake.writes() if "/modules/" in c[1]]
 
 
-def test_a_preview_isnt_an_update_too(course, monkeypatch, capsys):
+@pytest.mark.parametrize("other", ["--update", "--pull", "--status"])
+def test_a_preview_goes_on_its_own(course, monkeypatch, capsys, other):
     monkeypatch.setattr(cm, "requests", fake := _whole_course(course))
-    monkeypatch.setattr(sys, "argv", ["course_mirror.py", "--preview", "--update"])
+    monkeypatch.setattr(sys, "argv", ["course_mirror.py", "--preview", other])
     with pytest.raises(SystemExit) as stop:
         cm.main()
-    assert stop.value.code == 2 and "not both" in capsys.readouterr().err and fake.calls == []
+    assert stop.value.code == 2 and "on its own" in capsys.readouterr().err and fake.calls == []
+
+
+@pytest.mark.parametrize("a, b, same", [("true", True, True), ("true", False, False), (10, 10.0, True), (10, 8.0, False),
+                                        (None, "", True), ([13], ["13"], True), ([13], [], False), (" x", "x", True)])
+def test_what_counts_as_the_same(a, b, same):
+    assert cm._same(a, b) is same
