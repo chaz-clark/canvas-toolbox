@@ -268,6 +268,7 @@ def test_the_page_and_recalculation_helpers_dont_crash(canvas):
 def test_the_tools_that_send_for_themselves_dont_crash(canvas):
     import canvas_quiz_questions as qq
     import canvas_shell_create as sc
+    import group_set_random as gs
     import peer_review_assign as pr
     canvas.always = LOST
     assert "error" in qq._create_question("1", 2, {"question_type": "essay_question"})
@@ -275,7 +276,9 @@ def test_the_tools_that_send_for_themselves_dont_crash(canvas):
     assert sc._post("/courses/1/pages", {})[0] is None
     assert sc._put_form("/courses/1/modules/2", {})[0] == "no answer"
     assert pr._post("/courses/1/x", {})[0] is False
-    assert len(canvas.sent) == 5, json.dumps(canvas.sent)  # a create is never sent again
+    with pytest.raises(gs.Stop, match="stopped answering"):
+        gs._post("/groups/1/memberships", {})
+    assert len(canvas.sent) == 6, json.dumps(canvas.sent)  # a create is never sent again
 
 
 def test_a_page_repair_lists_each_step_with_no_answer(canvas, monkeypatch, capsys):

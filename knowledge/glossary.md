@@ -279,6 +279,14 @@ _Avoid_: Teacher in prose
 A set of student groups made for one purpose, such as project teams.
 _Avoid_: Group category, team set
 
+**Past groupmates**:
+Students who were in a group together in a group set the instructor names. New random groups keep them apart as far as possible, and the preview says how many pairs still repeat.
+_Avoid_: Previous teammates, collisions
+
+**Preview code**:
+What a preview of random groups prints, such as 4821-3fa9. Given back with the go-ahead, it makes exactly the groups the preview counted, or stops if the class changed since.
+_Avoid_: Seed
+
 **One grade per group**:
 How a group assignment is graded unless Canvas's "Assign grades to each student individually" is on: a grade sent for any member goes to the whole group, except a member who is excused. The setting covers every group on the assignment. Switching it either way leaves the grades already given as they are.
 _Avoid_: Mirrored grade

@@ -21,8 +21,7 @@ several of these as unexplored, which was stale as of that work and is now corre
 
 ### 🔶 Partially used (one or two tools each — real but narrow)
 Grading Standards (`grading_scheme_setup.py` only) · Late Policy (read + blueprint
-propagation, no standalone editor) · Group Categories/Groups (read-only — `peer_review_assign.py`,
-`grader_fetch.py`) · Outcomes/Outcome Groups (read + CLO import, no outcome-mastery
+propagation, no standalone editor) · Group Categories/Groups (read; new sets with random groups, `group_set_random.py`, #1173) · Outcomes/Outcome Groups (read + CLO import, no outcome-mastery
 tracking) · Content Migrations/Exports (`.imscc` + course clone) · Calendar Events
 (read-only, one tool) · Custom Gradebook Columns (read-only, one tool) · Sections
 (roster/enrollment tools) · Feature Flags (read-only — one gate check) · New Quizzes
@@ -182,9 +181,7 @@ tool.
 
 ### Tier 3 — real capability, low fit for this toolkit's operators
 
-Groups API (group creation/assignment — `peer_review_assign.py`/`grader_fetch.py`
-already read group membership for the workflows that need it; bulk group *creation*
-is a one-time per-semester task most instructors do fine in the UI). Calendar Events
+Calendar Events
 (infrequent, low pain). Planner API, Appointment Groups, Collaborations, Media
 Objects, Moderated Grading, Content Shares, Bookmarks, Polls — each real, none matches
 a recurring ask from this toolkit's actual operators (instructors/instructional

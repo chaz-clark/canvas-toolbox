@@ -1728,6 +1728,7 @@ CANVAS_WRITERS = {
     "grader_quiz_mirror.py": ("--create", "--rebuild"), "grader_standing.py": _U,
     "grading_scheme_setup.py": ("--apply",), "module_settings_sync.py": ("--apply",),
     "new_quiz_crud_probe.py": ("--apply",), "peer_review_assign.py": ("--apply",),
+    "group_set_random.py": ("--apply",),
     "peer_review_schedule.py": ("--apply",), "peer_review_setup.py": ("--apply",),
     "rubric_clone_without_criterion.py": ("--apply",), "rubric_recommender.py": ("--apply",),
     "rubric_grading_off.py": ("--apply",),
@@ -2014,6 +2015,12 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
     if name == "rubric_clone_without_criterion.py":
         return (f"Give some assignments in {c} a copy of their shared rubric without one "
                 "criterion.", "Students see the new rubric on those assignments right away.")
+    if name == "group_set_random.py":
+        if given("--add-unplaced"):
+            return (f"Put students who have no group yet in the smallest groups of a group set in {c}.",
+                    "Nobody already in a group moves. Students see their group right away.")
+        return (f"Make a new group set in {c} and put every active student in a random group.",
+                "Students see their group right away.")
     if name == "peer_review_assign.py":
         return (f"Make each group's members peer reviewers of their groupmates{_on(a)} in {c}.",
                 "Students see their peer reviews to do once the assignment is published, right "

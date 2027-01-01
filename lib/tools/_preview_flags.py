@@ -38,6 +38,7 @@ _FLAGS = {
     "grader_push_comments.py": "--task-dir --assignment-id --course-id --disclosure",
     "grader_quiz_scores.py": "--csv --assignment-id --quiz-id --course-id",
     "grader_standing.py": f"{_GRADES} --grade-column --swing-threshold",
+    "group_set_random.py": "--name --list --size --groups --add-unplaced --apart-from --preview-code --course-id",
     "module_item_move.py": "--title --from-module --to-module --remove --position --course-id",
     "module_remove.py": "--module --course-id",
     "question_bank_update.py": "--bank-id --find --replace-with --course-id",

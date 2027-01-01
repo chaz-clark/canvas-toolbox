@@ -279,6 +279,15 @@ tools:
   approval: always
   summary: "Copies the course's Canvas connection settings into its GitHub repository, so scheduled peer-review pairing can run there."
   skill: scheduled-peer-review
+- id: group-set-random
+  command: lib/tools/group_set_random.py
+  effect: canvas_content_write
+  data_class: course_configuration
+  approval: always
+  summary: "Makes a group set with random groups, keeping past groupmates apart if asked, or adds students without a group to one."
+  skill: course-build
+  canvas_route: direct
+  canvas_route_why: "Who is in which group isn't in the course folder."
 - id: peer-review-assign
   command: lib/tools/peer_review_assign.py
   effect: canvas_content_write

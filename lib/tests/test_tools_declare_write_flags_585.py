@@ -88,6 +88,7 @@ NOT_A_WRITE_ON_ITS_OWN = {
     ("grader_correct.py", "--post"): "posts only after --update sent grades",
     ("grader_standing.py", "--post"): "posts only after --update sent the standing",
     ("grader_post_policy.py", "--release"): "posts grades only with --apply",
+    ("group_set_random.py", "--preview-code"): "which preview --apply must match; changes nothing alone",
     ("peer_review_assign.py", "--only-user-ids"): "which pairs to create with --apply",
     ("student_late_accommodation.py", "--remove"): "deletes overrides only with --apply",
     ("student_quiz_time_extension.py", "--extra-attempts"): "granted only with --apply",
