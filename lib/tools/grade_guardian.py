@@ -66,6 +66,7 @@ import glob
 import itertools
 import json
 import os
+import posixpath
 import re
 import shlex
 import sys
@@ -1116,6 +1117,37 @@ _TOKEN_FILE_DENIAL = (
 )
 
 
+# The files the safeguards live in, the token, and the record of what's in step with Canvas.
+# A check that runs without a click saves its report where it's told (`--report`, `--out`), so
+# a toolkit run that names one of these is stopped. No tool needs to be given one, but for
+# `--env .env`, which reads the course's settings. The path
+# has to be the whole value: text that only mentions a file isn't a place to save.
+_OWN_FILES = re.compile(
+    r"(?:^|/)(?:\.(?:claude|codex|agents|git)(?:/\S*)?|\.env|agents\.md|claude\.md|skill\.md|lib/tools(?:/\S*)?|"
+    r"\.canvas/(?:blueprint_)?index\.json|settings(?:\.local)?\.json|hooks\.json|local_only\.txt)$")
+_OWN_FILES_DENIAL = (
+    "⛔ Nothing was run: this would hand a toolkit tool one of the course's own safety files (the AI "
+    "tools' settings, the toolkit's files, the Canvas token's file, or the record of what matches "
+    "Canvas). A report or result saved there would replace it. Save it under another name in the "
+    "course folder, such as course_report.md.")
+
+
+def _names_own_file(cmd: str) -> bool:
+    """A toolkit tool is given one of _OWN_FILES, as an option's value or on its own."""
+    for _, seg in _segments(cmd):
+        if not _is_tool_run(seg):
+            continue
+        words = _words(seg.replace("\\", "/").split("<<")[0]) or []  # as _is_tool_run reads it
+        script = next(i for i, w in enumerate(words) if _TOOL_SCRIPT.fullmatch(w))
+        for before, word in zip(words[script:], words[script + 1:]):
+            if (before, word) == ("--env", ".env") or word == "--env=.env":
+                continue
+            value = word.partition("=")[2] if word.startswith("-") else word.lstrip("0123456789&>|")
+            if value and _OWN_FILES.search(posixpath.normpath(value).lower()):
+                return True
+    return False
+
+
 _AUTOMATIC_SWITCH = "canvas-toolbox-automatic"
 _AUTOMATIC_SWITCH_DENIAL = (
     "Blocked: automatic mode is turned on or off only through its own tool, and turning "
@@ -1239,6 +1271,8 @@ def _evaluate(tool_name: str, tool_input: dict) -> str | None:
         # The token file is checked first, part by part.
         if token_file_read(cmd):
             return _TOKEN_FILE_DENIAL
+        if _names_own_file(cmd):
+            return _OWN_FILES_DENIAL
         if _WRITE_VERB.search(cmd) and _CANVAS_CTX.search(cmd):
             return _redirect("a direct Canvas grade write in a shell command")
         # FERPA Zone-2 (#270): block a RAW read/display of a name-bearing file in a
