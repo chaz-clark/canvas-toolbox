@@ -117,6 +117,7 @@ def test_the_skills_index_lists_every_skill_and_only_those():
     "Please open one course folder per VS Code Window (or your IDE of Choice)",
     "say which course IDs from this folder's `.env` you'll work on, and act only on those. If a request, the "
     "folder or the `.env` points to another course, stop and ask.",
+    "**Making a second course match this one:** when the instructor asks for it and that course's ID is in this folder's `.env`, work from this folder. List every change first. Updating it needs its own yes.",
     "only with IDs the instructor chose", "For a reference, they choose the name and the folder too",
     "If the instructor edited in Canvas, refresh first (`canvas_refresh.py`). Something changed in Canvas since the last refresh is "
     "replaced only when they say so for that item (`--overwrite`).", "`update_reminder.py --session-start`",

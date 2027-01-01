@@ -52,6 +52,7 @@ def test_the_grading_gates_stay_in_the_main_file(words):
     "never the Everyone card", "every quiz question with its answers", "A changed plan or file needs a new yes",
     "New quizzes are created **unpublished**", "Never send an unsure change again", "never go in a plan", "get a yes before you run the same plan again",
     "anyone assigned before still is",
+    "work from this folder. List every change first", "Updating it needs its own yes", "Never use it for a Blueprint or a Course Section", "never change `.env` to point it at another course",
     "stop and ask", "use it only when the instructor explicitly names that course", "never ask for a token in chat",
     "Never blindly re-run a write", "Never replay a whole batch", "Confirm scope before every write",
     "Name every item before you ask", "Publish only after the instructor has checked it", "check that none has that title first",
