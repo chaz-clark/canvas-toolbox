@@ -177,3 +177,14 @@ def test_every_rule_that_stays_is_in_the_course_copy(rule):
 def test_detail_moved_out_of_agents_md_is_where_the_list_says(path, detail):
     text = " ".join((ROOT / path).read_text(encoding="utf-8").replace("\n>", "\n").split())
     assert " ".join(detail.split()) in text, (path, detail)
+
+
+def test_the_way_to_read_the_course_ids_is_one_the_safeguard_allows():
+    """3.2.40's retro: the rules said to check the IDs, not how, so Codex's first try was refused."""
+    import grade_guardian as gg
+    allowed = "grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' .env"
+    assert f"Read the IDs with `{allowed}`" in COPY
+    assert allowed in (ROOT / "skills/course-build/SKILL.md").read_text(encoding="utf-8")
+    assert not gg.shell_refusal(allowed)
+    for shows_more in (allowed.replace("grep -o", "rg -n"), "cat .env"):
+        assert gg.shell_refusal(shows_more), shows_more
