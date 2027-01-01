@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.40
+
+- **An update stops if it was prepared for a different course.** If you set a course folder to a new Blueprint or a different second course, the AI now has to match the two courses again before it can update. Nothing is sent until then.
+- **See what would change in your second course without a click.** With "Checks without asking" on, comparing the two courses no longer asks. Updating still asks every time.
+
 ## 3.2.39
 
 - **See every change before your second course is updated.** Ask the AI to make another course match this one, and it can first list what would change in each item, what would be created, and what can't be sent and why. Nothing is sent until you say yes. The other course needs modules and titles in common with this one: it can't fill an empty course.
