@@ -624,7 +624,8 @@ def test_unread_modules_arent_taken_for_none(course, monkeypatch, capsys):
     monkeypatch.setattr(cm, "requests", fake)
     with pytest.raises(SystemExit):
         cm.cmd_push()
-    assert "modules couldn't be read" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "no new page was added" in out and "none were changed" in out
     assert not [c for c in fake.writes() if "/modules/" in c[1]]
 
 
@@ -633,4 +634,4 @@ def test_a_preview_isnt_an_update_too(course, monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["course_mirror.py", "--preview", "--update"])
     with pytest.raises(SystemExit) as stop:
         cm.main()
-    assert stop.value.code == 2 and fake.calls == []
+    assert stop.value.code == 2 and "not both" in capsys.readouterr().err and fake.calls == []
