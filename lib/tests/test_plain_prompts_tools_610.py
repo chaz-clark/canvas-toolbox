@@ -265,7 +265,7 @@ GRADING_TOOLS = {
     "sandbox_new_quiz_fixtures.py --apply --teardown --quiz-id 5":
         ("Delete the test quiz from the sandbox course.", "Only the sandbox course changes."),
     "sandbox_new_quiz_fixtures.py --apply --publish":
-        ("Add a test quiz to the sandbox course and publish it.", "Only the sandbox course changes."),
+        ("Publish the test quiz in the sandbox course.", "Only the sandbox course changes."),
     "sandbox_rubric_fixtures.py --apply":
         ("Add test items to the sandbox course.", "Only the sandbox course changes."),
     "sandbox_rubric_fixtures.py --teardown":
@@ -299,8 +299,22 @@ def test_sending_staged_comments_isnt_taken_for_a_grade_update(course):
 
 
 def test_a_sandbox_tool_aimed_at_another_course_doesnt_say_sandbox(course):
-    r = _ask("sandbox_rubric_fixtures.py --course-id 4242 --apply")
-    assert "sandbox" not in r and r.startswith("This changes the course it's aimed at in Canvas.")
+    """It names the course it was given, also by a shortened flag (#1194)."""
+    for run, does in (("sandbox_rubric_fixtures.py --course-id 4242 --apply", "Add test items to"),
+                      ("sandbox_rubric_fixtures.py --cou=4242 --teardown", "Delete the test items from"),
+                      ("sandbox_new_quiz_fixtures.py --apply --teardown --quiz-id 5 --course-id 4242", "Delete the test quiz from"),
+                      ("new_quiz_crud_probe.py --cou 4242 --apply --yes", "Create, change and delete a test quiz in")):
+        r = _ask(run)
+        assert "sandbox" not in r and r.startswith(f"{does} course 4242. Students may see it right away.")
+    for run in ("sandbox_rubric_fixtures.py --course-id $ID --apply", "sandbox_rubric_fixtures.py --course-id --apply"):
+        assert _ask(run).startswith("This changes the course it's aimed at in Canvas.")
+
+
+def test_listing_what_a_teardown_would_delete_asks_nothing(course):
+    run = T + "sandbox_rubric_fixtures.py --teardown"
+    assert gg.canvas_write_ask(f"{run} --plan") is None
+    for other in (run, f"{run} # --plan", f"{run} --plan; {run}"):
+        assert gg.canvas_write_ask(other)
 
 
 def test_staged_comments_in_the_turn_of_the_confirm_are_refused(tmp_path):

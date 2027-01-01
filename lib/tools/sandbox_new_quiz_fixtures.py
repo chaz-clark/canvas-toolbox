@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Seed or remove a populated New Quiz fixture in CANVAS_SANDBOX_ID.
+"""Seed or remove a populated New Quiz fixture in --course-id (default: CANVAS_SANDBOX_ID).
 
 The fixture is unpublished, contains no student data, and is intentionally
 marked so it can be identified in Canvas. It exercises common QuestionItem
 payloads for sync development. Use --teardown with the printed quiz id when
 the fixture is no longer needed.
+
+Without --apply --yes it lists what the run would do. Seeding looks for a fixture quiz by its
+title first and never makes a second one. --teardown and --publish only take a quiz with the
+fixture's title. Exit codes: 0 done, already there, or a plan shown; 1 Canvas refused, or the
+fixture quiz there is incomplete; 2 a setting or option is missing.
 """
 from __future__ import annotations
 
@@ -24,6 +29,8 @@ from new_quiz_crud_probe import (
     SANDBOX_ID,
     TIMEOUT,
     _delete,
+    _get_list,
+    _get_quiz,
     _headers,
     _json_response,
     _url,
@@ -244,11 +251,61 @@ def _fixtures() -> list[dict]:
     ]
 
 
-def seed() -> int:
+def _items(course_id: str, quiz_id: int) -> list:
+    return _get_list(_url(course_id, f"/{quiz_id}/items?per_page=100"), "LIST fixture items")
+
+
+def _fixture_quiz(course_id: str, quiz_id: int) -> dict:
+    """The quiz, if it's one of these fixtures: a wrong number mustn't delete a real quiz."""
+    quiz = _get_quiz(course_id, quiz_id)
+    if not str(quiz.get("title") or "").startswith(PREFIX):
+        raise RuntimeError(f"quiz {quiz_id} ({quiz.get('title')!r}) isn't a fixture: its title doesn't "
+                           f"start with {PREFIX!r}. Nothing was changed")
+    return quiz
+
+
+def _already_there(course_id: str) -> int | None:
+    """The exit code when the course already has the fixture quiz; None when it doesn't."""
+    found = [q for q in _get_list(_url(course_id, "?per_page=100"), "LIST quizzes")
+             if str(q.get("title") or "").startswith(f"{PREFIX} matrix")]
+    code = 0 if found else None
+    for quiz in found:
+        have, want = len(_items(course_id, quiz["id"])), len(_fixtures())
+        print(f"SKIP quiz {quiz['title']}: it's already in course {course_id} (quiz {quiz['id']}, "
+              f"{have} of {want} questions)")
+        if have < want:
+            print(f"  A run was cut off. Remove it with --teardown --quiz-id {quiz['id']}, then seed again.")
+            code = 1
+    return code
+
+
+def show_plan(course_id: str, args) -> int:
+    print(f"A run would do this in course {course_id}:")
+    if args.teardown or args.publish:
+        title = _fixture_quiz(course_id, args.quiz_id)["title"]
+        if args.publish and not args.teardown:
+            print(f"  UPDATE quiz {title} (published)")
+            return 0
+        for item in _items(course_id, args.quiz_id):
+            print(f"  DELETE question {item.get('entry', {}).get('title', '<untitled>')}")
+        print(f"  DELETE quiz {title}")
+        return 0
+    there = _already_there(course_id)
+    if there is None:
+        print(f"  CREATE quiz {PREFIX} matrix <date and time> (unpublished)")
+        for fixture in _fixtures():
+            print(f"  CREATE question {fixture['item']['entry']['title']}")
+    return there or 0
+
+
+def seed(course_id: str) -> int:
+    there = _already_there(course_id)
+    if there is not None:
+        return there
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     title = f"{PREFIX} matrix {timestamp}"
     quiz_response = requests.post(
-        _url(SANDBOX_ID),
+        _url(course_id),
         headers={"Authorization": _headers()["Authorization"],
                  "Content-Type": "application/x-www-form-urlencoded"},
         data={
@@ -268,7 +325,7 @@ def seed() -> int:
     try:
         for fixture in _fixtures():
             response = requests.post(
-                _url(SANDBOX_ID, f"/{quiz_id}/items"),
+                _url(course_id, f"/{quiz_id}/items"),
                 headers=_headers(), json=fixture, timeout=TIMEOUT,
             )
             item = _json_response(response, "CREATE fixture item")
@@ -276,29 +333,27 @@ def seed() -> int:
             print(f"  ✓ item {item['id']}: {item.get('entry', {}).get('title', '<untitled>')}")
     except Exception:
         for item_id in created:
-            _delete(_url(SANDBOX_ID, f"/{quiz_id}/items/{item_id}"), "cleanup fixture item")
-        _delete(_url(SANDBOX_ID, f"/{quiz_id}"), "cleanup fixture quiz")
+            _delete(_url(course_id, f"/{quiz_id}/items/{item_id}"), "cleanup fixture item")
+        _delete(_url(course_id, f"/{quiz_id}"), "cleanup fixture quiz")
         raise
     print(f"Fixture ready. Preserve quiz id {quiz_id} for sync testing; teardown with --teardown --quiz-id {quiz_id}.")
     return 0
 
 
-def teardown(quiz_id: int) -> int:
-    items_response = requests.get(
-        _url(SANDBOX_ID, f"/{quiz_id}/items"), headers=_headers(), timeout=TIMEOUT
-    )
-    items = _json_response(items_response, "LIST fixture items")
-    for item in items if isinstance(items, list) else []:
-        _delete(_url(SANDBOX_ID, f"/{quiz_id}/items/{item['id']}"), "DELETE fixture item")
-    _delete(_url(SANDBOX_ID, f"/{quiz_id}"), "DELETE fixture quiz")
+def teardown(course_id: str, quiz_id: int) -> int:
+    _fixture_quiz(course_id, quiz_id)
+    for item in _items(course_id, quiz_id):
+        _delete(_url(course_id, f"/{quiz_id}/items/{item['id']}"), "DELETE fixture item")
+    _delete(_url(course_id, f"/{quiz_id}"), "DELETE fixture quiz")
     print(f"✓ removed fixture quiz {quiz_id}")
     return 0
 
 
-def publish(quiz_id: int) -> int:
+def publish(course_id: str, quiz_id: int) -> int:
     """Publish the fixture's Canvas assignment shell for Test Student use."""
+    _fixture_quiz(course_id, quiz_id)
     response = requests.put(
-        f"{BASE_URL}/api/v1/courses/{SANDBOX_ID}/assignments/{quiz_id}",
+        f"{BASE_URL}/api/v1/courses/{course_id}/assignments/{quiz_id}",
         headers={"Authorization": _headers()["Authorization"],
                  "Content-Type": "application/x-www-form-urlencoded"},
         data={"assignment[published]": "true"},
@@ -319,9 +374,12 @@ def main() -> int:
     parser.add_argument("--teardown", action="store_true")
     parser.add_argument("--publish", action="store_true")
     parser.add_argument("--quiz-id", type=int)
+    parser.add_argument("--course-id", default=SANDBOX_ID,
+                        help="the course to work in (default: CANVAS_SANDBOX_ID)")
     args = parser.parse_args()
-    if not BASE_URL or not SANDBOX_ID:
-        print("ERROR: CANVAS_BASE_URL and CANVAS_SANDBOX_ID are required")
+    course_id = args.course_id.strip()
+    if not BASE_URL or not course_id:
+        print("ERROR: CANVAS_BASE_URL and --course-id or CANVAS_SANDBOX_ID are required")
         return 2
     if args.teardown and not args.quiz_id:
         print("ERROR: --teardown requires --quiz-id")
@@ -329,16 +387,19 @@ def main() -> int:
     if args.publish and not args.quiz_id:
         print("ERROR: --publish requires --quiz-id")
         return 2
-    if not args.apply or not args.yes:
-        print("DRY RUN: pass --apply --yes to seed or remove the sandbox fixture")
-        return 0
-    guard.enforce(BASE_URL, _headers(), SANDBOX_ID, mode="write", label="New Quiz fixture target")
+    going = args.apply and args.yes
+    guard.enforce(BASE_URL, _headers(), course_id, mode="write" if going else "preview",
+                  label="New Quiz fixture target")
     try:
+        if not going:
+            code = show_plan(course_id, args)
+            print("Preview: nothing was changed; pass --apply --yes to do it")
+            return code
         if args.teardown:
-            return teardown(args.quiz_id)
+            return teardown(course_id, args.quiz_id)
         if args.publish:
-            return publish(args.quiz_id)
-        return seed()
+            return publish(course_id, args.quiz_id)
+        return seed(course_id)
     except (requests.RequestException, RuntimeError, KeyError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

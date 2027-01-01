@@ -5758,12 +5758,14 @@
   },
   "sandbox_rubric_fixtures.py": {
    "exit_codes": [
+    1,
     2
    ],
    "flags": [
     "--allow-enrolled",
     "--assignment-id",
     "--course-id",
+    "--plan",
     "--version"
    ]
   },

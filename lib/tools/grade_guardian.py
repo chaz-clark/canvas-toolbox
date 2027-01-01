@@ -1744,9 +1744,8 @@ CANVAS_WRITERS = {
     "student_late_accommodation.py": ("--apply",), "student_quiz_time_extension.py": ("--apply",),
     "submit_on_behalf.py": ("--apply",), "sync_to_new.py": ("--apply",),
 }
-# A tool that writes on every run except with one of these flags: that run only
-# previews, so it doesn't ask.
-PREVIEW_FLAGS = {"fix_group_override_recalc.py": ("--dry-run",)}
+# With one of these flags a run only previews, whatever else is on it, so it doesn't ask.
+PREVIEW_FLAGS = {"fix_group_override_recalc.py": ("--dry-run",), "sandbox_rubric_fixtures.py": ("--plan",)}
 
 # A preview flag turns the prompt OFF, so it counts only where the shell surely
 # passes it to the tool: not after a comment (#), a background & or a substitution.
@@ -2040,20 +2039,25 @@ def _grading_tools_sentence(name: str, seg: str, a: str | None, c: str) -> tuple
                 "the scheduled window.", "Students see their peer reviews to do right away.")
     sandbox_tool = name in ("sandbox_rubric_fixtures.py", "sandbox_new_quiz_fixtures.py",
                             "new_quiz_crud_probe.py")
-    if sandbox_tool and _aimed_elsewhere(name, seg):
-        return None  # aimed at a course it names: not certainly the sandbox
+    where, when = "the sandbox course", _SANDBOX
+    if sandbox_tool and (course := _flag(seg, "--course-id")[1] or ""):  # not certainly the sandbox
+        if not re.fullmatch(r"\d+", course):
+            return None
+        where, when = f"course {course}", "Students may see it right away."
+    elif sandbox_tool and _aimed_elsewhere(name, seg):
+        return None
     if name == "sandbox_rubric_fixtures.py":
         if given("--teardown"):
-            return ("Delete the test items from the sandbox course.", _SANDBOX)
-        return ("Add test items to the sandbox course.", _SANDBOX)
+            return (f"Delete the test items from {where}.", when)
+        return (f"Add test items to {where}.", when)
     if name == "sandbox_new_quiz_fixtures.py":
         if given("--teardown"):
-            return ("Delete the test quiz from the sandbox course.", _SANDBOX)
+            return (f"Delete the test quiz from {where}.", when)
         if given("--publish"):
-            return ("Add a test quiz to the sandbox course and publish it.", _SANDBOX)
-        return ("Add a test quiz to the sandbox course.", _SANDBOX)
+            return (f"Publish the test quiz in {where}.", when)
+        return (f"Add a test quiz to {where}.", when)
     if name == "new_quiz_crud_probe.py":
-        return ("Create, change and delete a test quiz in the sandbox course.", _SANDBOX)
+        return (f"Create, change and delete a test quiz in {where}.", when)
     return None
 
 
