@@ -20,7 +20,9 @@ change to Canvas per instructor message, leaving a one-use pass the tool itself 
 
 On or off, a shell command that Claude Code's hook refuses is refused here too
 (grade_guardian's `shell_refusal`): one that would show a local-only file or a token, save over
-the safeguards' own files, or send a grade around the toolkit.
+the safeguards' own files, or send a grade around the toolkit. So is a grading step in the same
+turn as the step before it (`sequence_refusal`): the comments are shown, marked reviewed and sent
+in reply to three separate messages.
 
 With automatic mode off (and not turned off during this session) the rules make every
 change ask, and the hook makes sure the instructor is the one asked: Codex can send
@@ -324,13 +326,32 @@ def _refuse_unless_the_instructor_is_asked(event: dict, root: Path) -> str:
                  "approvals_reviewer = \"user\" as its first line.")
 
 
+def _step_too_soon(cmd: str, event: dict, root: Path) -> str | None:
+    """Why a grading step has to wait for the instructor's next message, as in Claude Code: the
+    comments are shown, then marked reviewed, then sent, each in its own turn (#610). The
+    turn's earlier steps are kept by name in the hook's notes."""
+    steps, turn = gg.grading_steps(cmd), event.get("turn_id") or ""
+    try:
+        before = _load(root).get("steps") or {}
+    except (OSError, ValueError):
+        before = {}
+    earlier = (before.get("names") or []) if turn and before.get("turn") == turn else []
+    refusal = gg.sequence_refusal("Bash", {"command": cmd}, None, earlier)
+    if steps and turn and not refusal:
+        with _locked(root):
+            data = _load(root)
+            data["steps"] = {"turn": turn, "names": [*earlier, *steps]}
+            _save(root, data)
+    return refusal
+
+
 def _pre_tool(event: dict, root: Path) -> str:
     written = _unwrap(((event.get("tool_input") or {}).get("command") or "").strip())
     cmd = gg.plain_options(written)
     try:
-        refusal = gg.shell_refusal(written) or gg.shell_refusal(cmd)
+        refusal = gg.shell_refusal(written) or gg.shell_refusal(cmd) or _step_too_soon(cmd, event, root)
     except Exception:  # noqa: BLE001 — Codex's hook can't ask, so a command it can't check is refused
-        refusal = ("The check for private files couldn't read this command, so nothing was run. "
+        refusal = ("The safety check couldn't read this command, so nothing was run. "
                    "Write it more simply.")
     if refusal:
         return _deny(refusal)
