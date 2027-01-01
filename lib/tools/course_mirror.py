@@ -34,6 +34,7 @@ import io
 import _assign_to_limit
 import _folders  # #826: the course folder's folders, old names or new
 import _module_state
+import _saved_match
 from _typed_answer import typed_answer
 import json
 import os
@@ -411,6 +412,7 @@ def cmd_status():
             _nothing_matches(NO_TITLES.format(TARGET_ID) + " (if either has changed since, run --pull again)")
         print("Mirror mapping not found. Run 'course_mirror.py --pull' first.")
         return
+    _saved_match.stop_unless_for(mirror.get("target_course_id"), TARGET_ID, "course_mirror.py")
 
     mappings = mirror["mappings"]
     total = len(master_index["files"])
@@ -457,6 +459,7 @@ def cmd_push():
             _nothing_matches(NO_TITLES.format(TARGET_ID) + " (if either has changed since, run --pull again)")
         print("ERROR: Mirror mapping empty. Run --pull first.")
         sys.exit(1)
+    _saved_match.stop_unless_for(mirror.get("target_course_id"), TARGET_ID, "course_mirror.py")
 
     target = TARGET_ID
     mappings = mirror["mappings"]

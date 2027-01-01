@@ -83,7 +83,7 @@ def _write_index(files, **extra):
 
 def _write_mirror(mappings, **extra):
     cm.MIRROR_INDEX.parent.mkdir(parents=True, exist_ok=True)
-    cm.MIRROR_INDEX.write_text(json.dumps({"mappings": mappings, **extra}))
+    cm.MIRROR_INDEX.write_text(json.dumps({"mappings": mappings, "target_course_id": TARGET, **extra}))
 
 
 def _write_item(rel, data):
@@ -245,6 +245,23 @@ def test_modules_that_couldnt_be_read_arent_an_empty_course(course, monkeypatch,
     out = capsys.readouterr().out
     assert "Could not fetch target modules" in out and "Nothing to match" not in out
     assert json.loads(cm.MIRROR_INDEX.read_text())["mappings"], "a failed read leaves the earlier match alone"
+
+
+@pytest.mark.parametrize("made_for,says", [("555", "is for course 555"), (None, "a course it doesn't name")])
+def test_a_match_made_for_another_course_is_never_used(course, monkeypatch, capsys, made_for, says):
+    """3.2.39's retro: point the folder at another second course, and the old item IDs went with it."""
+    fp = "course/w1/intro.html"
+    _write_item(fp, "x")
+    _write_index({fp: {"title": "Intro", "type": "Page"}})
+    _write_mirror({fp: {"target_page_url": "intro"}}, target_course_id=made_for)
+    monkeypatch.setattr(cm, "requests", fake := FakeRequests(gets={"/courses/111": {"id": 111}}))
+    assert cm.cmd_preview() == 1
+    for step in (cm.cmd_status, cm.cmd_push):
+        with pytest.raises(SystemExit) as stop:
+            step()
+        assert stop.value.code == 1
+    out = capsys.readouterr().out
+    assert out.count(says) == out.count(f"now set to course {TARGET}") == 3 and fake.writes() == []
 
 
 def test_pull_missing_env_exits(course, monkeypatch):
@@ -696,7 +713,7 @@ def test_a_preview_that_breaks_doesnt_leave_the_tool_in_preview(course, monkeypa
 
 def test_a_folder_that_isnt_ready_gives_no_preview(course, monkeypatch, capsys):
     monkeypatch.setattr(cm, "requests", fake := _whole_course(course))
-    _write_mirror({})
+    _write_mirror({}, target_course_id=None)
     assert cm.cmd_preview() == 1
     assert "Run --pull first" in capsys.readouterr().out and fake.writes() == []
 

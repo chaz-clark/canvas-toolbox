@@ -89,7 +89,8 @@ def _course(monkeypatch, tmp_path, mapped=1, new_page=False, new_pages=0):
         files[fp] = {"type": "Page", "title": f"Extra {n}", "module_slug": "mod-1"}
     (tmp_path / ".canvas").mkdir()
     (tmp_path / ".canvas" / "index.json").write_text(json.dumps({"files": files}))
-    (tmp_path / ".canvas" / "blueprint_index.json").write_text(json.dumps({"mappings": mappings}))
+    (tmp_path / ".canvas" / "blueprint_index.json").write_text(json.dumps(
+        {"mappings": mappings, "blueprint_course_id": "2"}))
 
 
 def test_an_update_is_retried_through_a_dropped_connection(monkeypatch):
@@ -310,6 +311,21 @@ def test_the_update_stops_when_canvas_answers_every_change_with_busy(monkeypatch
     assert "Not done: 6" in out
 
 
+def test_a_match_made_for_another_blueprint_is_never_used(monkeypatch, tmp_path, capsys):
+    """3.2.39's retro: with a new Blueprint in the settings, the old one's item IDs went with it."""
+    _course(monkeypatch, tmp_path, mapped=1)
+    index = tmp_path / ".canvas" / "blueprint_index.json"
+    index.write_text(json.dumps({**json.loads(index.read_text()), "blueprint_course_id": "9"}))
+    calls = _canvas(monkeypatch, lambda m, u, k: _Resp(200, []))
+    for step in (bs.cmd_status, bs.cmd_push):
+        with pytest.raises(SystemExit) as stop:
+            step()
+        assert stop.value.code == 1
+        out = capsys.readouterr().out
+        assert "is for course 9" in out and "now set to course 2" in out and "blueprint_sync.py --pull" in out
+    assert calls == []
+
+
 def test_a_pull_that_loses_canvas_stops_with_a_plain_message(monkeypatch, tmp_path, capsys):
     _course(monkeypatch, tmp_path, mapped=1)
     (tmp_path / ".canvas" / "blueprint_index.json").unlink()
@@ -354,7 +370,7 @@ def test_hidden_work_stays_hidden_in_the_blueprint(monkeypatch, tmp_path, capsys
     (tmp_path / fp).write_text(json.dumps({"description": "d", "due_at": "2027-01-10T06:59:00Z"}))
     (tmp_path / ".canvas" / "index.json").write_text(json.dumps({"files": {fp: {"type": kind, "title": "X"}}}))
     (tmp_path / ".canvas" / "blueprint_index.json").write_text(json.dumps(
-        {"mappings": {fp: {"type": kind, "blueprint_canvas_id": 3}}}))
+        {"mappings": {fp: {"type": kind, "blueprint_canvas_id": 3}}, "blueprint_course_id": "2"}))
     for folder, item in (("course", {"published": True}), ("blueprint_course", {"published": False, "module_item_id": 5, "content_id": 3})):
         f = tmp_path / folder / "mod-1" / "_module.json"
         f.write_text(json.dumps({**json.loads(f.read_text()), "items": [{"title": "X", "type": kind, **item}]}))
