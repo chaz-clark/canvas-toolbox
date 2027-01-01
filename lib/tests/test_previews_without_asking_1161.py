@@ -47,6 +47,12 @@ def _may(course, cmd, prefix=NESTED, cwd=None):
     f"uv run python {RUN}canvas_change_plan.py q/plan.yaml",
     f"uv run python {RUN}canvas_change_plan.py q/plan.yaml --json",
     f"uv run python {RUN}canvas_change_plan.py --help",
+    # #1193: the course check, building the edited pages, and the list of what's waiting
+    f"uv run python {RUN}course_quality_check.py",
+    f"uv run python {RUN}course_quality_check.py --master",
+    f"uv run python {RUN}course_quality_check.py --course 74 --validate-dates",
+    f"uv run python {RUN}canvas_sync.py --build",
+    f"uv run python {RUN}canvas_sync.py --status --json",
 ])
 def test_a_preview_runs_without_a_click(course, cmd):
     assert _may(course, cmd)
@@ -124,6 +130,17 @@ def test_everything_else_still_asks(course, cmd):
     f"uv run python {RUN}canvas_quiz_questions.py --clear q/questions.json",
     f"uv run python {RUN}canvas_shell_create.py --draft q/quiz-draft.json --allow-enrolled",
     f"uv run python {RUN}assign_to_dates.py --help --apply",
+    # #1193: the same two tools, doing anything else
+    f"uv run python {RUN}course_quality_check.py --master --fix",
+    f"uv run python {RUN}course_quality_check.py --fi",
+    f"uv run python {RUN}course_quality_check.py 74",
+    f"uv run python {RUN}canvas_sync.py",
+    f"uv run python {RUN}canvas_sync.py --json",
+    f"uv run python {RUN}canvas_sync.py --update",
+    f"uv run python {RUN}canvas_sync.py --build --update",
+    f"uv run python {RUN}canvas_sync.py --status course-text/week-1.md",
+    f"uv run python {RUN}canvas_sync.py --build=--update",
+    f"uv run python {RUN}canvas_sync.py --pull",
     # Not on the list: some of these change something on every run, --help or not
     f"uv run python {RUN}fix_group_override_recalc.py --help",
 ])
@@ -153,8 +170,8 @@ def test_the_list_holds_only_flags_the_tools_have_and_none_that_write():
 # look at what its preview writes, and choose (#1186).
 STILL_ASK = set("""
     blueprint_copy blueprint_orphan_pages blueprint_publish blueprint_section_assign blueprint_section_hide
-    blueprint_sync canvas_sync cb_snapshot clo_catalog_import course_homepage_build course_mirror
-    course_quality_check export_imscc fix_group_override_recalc grader_audit_workflow grader_post_policy
+    blueprint_sync cb_snapshot clo_catalog_import course_homepage_build course_mirror
+    export_imscc fix_group_override_recalc grader_audit_workflow grader_post_policy
     grader_quiz_clear_pending grader_quiz_mirror grading_scheme_setup module_settings_sync new_quiz_crud_probe
     peer_review_assign peer_review_schedule peer_review_setup rubric_clone_without_criterion rubric_grading_off
     rubric_recommender sandbox_new_quiz_fixtures sandbox_rubric_fixtures submit_on_behalf sync_to_new
