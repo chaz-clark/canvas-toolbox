@@ -210,6 +210,43 @@ def test_pull_empty_local_index_exits(course):
         cm.cmd_pull()
 
 
+@pytest.mark.parametrize("modules,says", [
+    ([], f"course {TARGET} has no modules yet"),
+    ([{"id": 5, "name": "Unit A", "items": [{"title": "Other", "content_id": 9}]}],
+     f"no item in the modules of course {TARGET} has the same title as one in this course folder"),
+])
+def test_a_course_with_nothing_to_match_is_told_as_it_is(course, monkeypatch, capsys, modules, says):
+    """3.2.39's Codex check: an empty course was "could not fetch", and "run --pull" went in a circle."""
+    _write_index({"course/w1/intro.html": {"title": "Intro", "type": "Page"}})
+    _write_mirror({"course/w1/intro.html": {"target_page_url": "gone"}})  # an earlier match no longer holds
+    fake = FakeRequests(gets={"/modules": modules, "/courses/111": {"id": 111}})
+    monkeypatch.setattr(cm, "requests", fake)
+    with pytest.raises(SystemExit) as stop:
+        cm.cmd_pull()
+    out = capsys.readouterr().out
+    assert stop.value.code == 1 and says in out and "can't fill a course from scratch" in out
+    assert "Could not fetch" not in out
+    assert cm.cmd_preview() == 1
+    for step in (cm.cmd_status, cm.cmd_push):
+        with pytest.raises(SystemExit) as stop:
+            step()
+        assert stop.value.code == 1
+    out = capsys.readouterr().out
+    assert out.count("Nothing to match: no item in the modules of") == out.count("changed since, run --pull again") == 3
+    assert fake.writes() == []
+
+
+def test_modules_that_couldnt_be_read_arent_an_empty_course(course, monkeypatch, capsys):
+    _write_index({"a": {"title": "A"}})
+    _write_mirror({"a": {"target_canvas_id": 1}})
+    monkeypatch.setattr(cm, "requests", FakeRequests(gets={"/modules": Resp(500, None)}))
+    with pytest.raises(SystemExit):
+        cm.cmd_pull()
+    out = capsys.readouterr().out
+    assert "Could not fetch target modules" in out and "Nothing to match" not in out
+    assert json.loads(cm.MIRROR_INDEX.read_text())["mappings"], "a failed read leaves the earlier match alone"
+
+
 def test_pull_missing_env_exits(course, monkeypatch):
     monkeypatch.delenv("MASTER_COURSE_ID")
     _write_index({"a": {"title": "A"}})

@@ -132,7 +132,8 @@ file: it can hold the token), state which course ID(s) are in scope, and act on 
 - **Making a second course match this one:** when the instructor asks for it and that course's ID is in
   this folder's `.env`, work from this folder. List every change first: refresh this course
   (`canvas_refresh.py`), then `course_mirror.py --pull` and `--preview`. Updating it needs its own yes.
-  The tool reaches only the course in `MASTER_COURSE_ID`. Never use it for a Blueprint or a Course
+  The tool reaches only the course in `MASTER_COURSE_ID`, and can't fill a course from scratch: if it
+  says nothing matches, tell the instructor that. Never use it for a Blueprint or a Course
   Section (they get their updates through `blueprint_sync.py`), and never change `.env` to point it at
   another course: stop and ask.
 - The instructor may explicitly name a read-only course reference in a `*_REFERENCE`

@@ -19,6 +19,10 @@ a change. One line each: `UPDATE <type> <title> (<what differs>)`, `CREATE <type
 `SAME <type> <title>`, `SKIP <type> <title>: <why>`. It exits 0 with a plan, and 1 when it
 couldn't read everything the plan needs. The update never deletes anything.
 
+It can't fill a course from scratch: it creates only pages, in modules the second course already has,
+and only once at least one item in those modules has a title from this folder. Until then every step
+says there's nothing to match and exits 1.
+
 Env vars required:
     CANVAS_API_TOKEN, CANVAS_BASE_URL, CANVAS_COURSE_ID (source), MASTER_COURSE_ID (target)
 """
@@ -284,6 +288,16 @@ def _save(path, data):
 # Pull: map MASTER_COURSE_ID item IDs by title-matching against course/
 # ---------------------------------------------------------------------------
 
+def _nothing_matches(why: str):
+    """Canvas answered and there's nothing to match: not a failed read."""
+    print(f"Nothing to match: {why}. This tool needs at least one item with the same title in a module of both "
+          "courses. It can't fill a course from scratch.")
+    sys.exit(1)
+
+
+NO_TITLES = "no item in the modules of course {} has the same title as one in this course folder"
+
+
 def cmd_pull():
     _check_env()
     master_index = _load(MASTER_INDEX)
@@ -318,9 +332,12 @@ def cmd_pull():
 
     # Modules + items
     modules = _get(f"/courses/{TARGET_ID}/modules", params={"per_page": 50, "include[]": "items"})
-    if not modules:
+    if modules is None:
         print("ERROR: Could not fetch target modules. Check MASTER_COURSE_ID.")
         sys.exit(1)
+    if not modules:
+        _save(MIRROR_INDEX, mirror)  # an earlier match no longer holds
+        _nothing_matches(f"course {TARGET_ID} has no modules yet")
     print(f"  {len(modules)} modules, {sum(len(m.get('items',[])) for m in modules)} items")
 
     # Warn if target has duplicate module names — this will break matching
@@ -360,6 +377,8 @@ def cmd_pull():
             mirror["unmapped_local"].append(fp)
 
     _save(MIRROR_INDEX, mirror)
+    if not matched:
+        _nothing_matches(NO_TITLES.format(TARGET_ID))
 
     print(f"\nPull complete.")
     print(f"  {matched} local items mapped to target canvas IDs")
@@ -388,6 +407,8 @@ def cmd_status():
         print("Master index not found. Run 'canvas_sync.py --pull' first.")
         return
     if not mirror.get("mappings"):
+        if mirror.get("target_course_id") == TARGET_ID:  # --pull looked there and found none
+            _nothing_matches(NO_TITLES.format(TARGET_ID) + " (if either has changed since, run --pull again)")
         print("Mirror mapping not found. Run 'course_mirror.py --pull' first.")
         return
 
@@ -432,6 +453,8 @@ def cmd_push():
         print("ERROR: Master index empty.")
         sys.exit(1)
     if not mirror.get("mappings"):
+        if mirror.get("target_course_id") == TARGET_ID:  # --pull looked there and found none
+            _nothing_matches(NO_TITLES.format(TARGET_ID) + " (if either has changed since, run --pull again)")
         print("ERROR: Mirror mapping empty. Run --pull first.")
         sys.exit(1)
 
@@ -828,7 +851,7 @@ def cmd_preview() -> int:
     try:
         with contextlib.redirect_stdout(said):  # the update's own messages say what it did
             cmd_push()
-    except SystemExit:  # the course folder isn't ready; every other stop is an _Unread
+    except SystemExit:  # the folder isn't ready, or nothing matches; every other stop is an _Unread
         stopped = said.getvalue()
     except RequestException as exc:
         stopped = str(exc) if isinstance(exc, _Unread) else _cr.why_unread(exc)
