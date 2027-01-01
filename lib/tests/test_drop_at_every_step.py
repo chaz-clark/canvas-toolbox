@@ -348,7 +348,7 @@ def _mirror(canvas, tmp, mp):
              f"{w}/new.html": {"title": "New page", "type": "Page", "module_slug": "week-1"}}
     maps = {f"{w}/hw.json": {"target_canvas_id": 11}, f"{w}/quiz.json": {"target_canvas_id": 12},
             f"{w}/read.html": {"target_page_url": "read"}}
-    for path, data in ((m.MASTER_INDEX, {"files": files}), (m.MIRROR_INDEX, {"mappings": maps})):
+    for path, data in ((m.MASTER_INDEX, {"files": files}), (m.MIRROR_INDEX, {"target_course_id": "2", "mappings": maps})):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(json.dumps(data))
     canvas.modules[:] = [{"id": 20, "name": "Week 1", "published": False, "items": [
