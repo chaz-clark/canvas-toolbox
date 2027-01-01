@@ -124,6 +124,7 @@ course_homepage_build.py --schedule
 course_homepage_build.py --title
 course_homepage_build.py --version
 course_mirror.py --allow-enrolled
+course_mirror.py --preview
 course_mirror.py --pull
 course_mirror.py --status
 course_mirror.py --version

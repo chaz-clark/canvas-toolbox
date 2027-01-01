@@ -260,7 +260,7 @@ def test_the_page_and_recalculation_helpers_dont_crash(canvas):
     import course_mirror as cm
     canvas.always = LOST
     assert at._canvas_request("PUT", "/courses/1/pages/a", {})["status_code"] == 599
-    assert "Canvas didn't answer" in cm._put("/courses/1", {})["error"]
+    assert "Canvas didn't answer" in cm._put("Page", "P", "/courses/1", {})["error"]
     with pytest.raises(requests.HTTPError):  # the kind its callers catch and report
         rh._request_with_backoff("PUT", "https://canvas.invalid/a")
 
