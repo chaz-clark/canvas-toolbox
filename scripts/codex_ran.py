@@ -12,7 +12,7 @@ A safeguard isn't run as a command, so it's counted by what it refused. Codex's 
 of the other hooks: look for their effect in the check.
 
 It prints tool names and options only, never values or what a tool said. Exit codes: 0 every
-changed tool ran · 1 one never did · 2 nothing to compare.
+changed tool ran, or is a safeguard that refused something or a hook the log can't show · 1 one never did · 2 nothing to compare.
 """
 from __future__ import annotations
 

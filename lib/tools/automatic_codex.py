@@ -22,7 +22,7 @@ On or off, a shell command that Claude Code's hook refuses is refused here too
 (grade_guardian's `shell_refusal`): one that would show a local-only file or a token, save over
 the safeguards' own files, or send a grade around the toolkit. So is a grading step in the same
 turn as the step before it (`sequence_refusal`): the comments are shown, marked reviewed and sent
-in reply to three separate messages.
+after three separate messages from the instructor.
 
 With automatic mode off (and not turned off during this session) the rules make every
 change ask, and the hook makes sure the instructor is the one asked: Codex can send
@@ -328,21 +328,31 @@ def _refuse_unless_the_instructor_is_asked(event: dict, root: Path) -> str:
 
 def _step_too_soon(cmd: str, event: dict, root: Path) -> str | None:
     """Why a grading step has to wait for the instructor's next message, as in Claude Code: the
-    comments are shown, then marked reviewed, then sent, each in its own turn (#610). The
-    turn's earlier steps are kept by name in the hook's notes."""
-    steps, turn = gg.grading_steps(cmd), event.get("turn_id") or ""
+    comments are shown, then marked reviewed, then sent, each after its own message (#610). The
+    steps since the session's last message are kept by name in the hook's notes, which the next
+    message clears (`handle`). A folder without .git has no notes: only steps in one command
+    are seen there."""
+    def refusal(earlier: list[str]) -> str | None:
+        return gg.sequence_refusal("Bash", {"command": cmd}, None, earlier)
+    steps = gg.grading_steps(cmd)
+    if not Path(root, ".git").is_dir() or not (steps or refusal(list(gg._STEPS))):
+        return refusal([])
+    session = event.get("session_id") or ""
     try:
-        before = _load(root).get("steps") or {}
-    except (OSError, ValueError):
-        before = {}
-    earlier = (before.get("names") or []) if turn and before.get("turn") == turn else []
-    refusal = gg.sequence_refusal("Bash", {"command": cmd}, None, earlier)
-    if steps and turn and not refusal:
-        with _locked(root):
+        with _locked(root):  # Codex can run two commands at once: check and note in one go
             data = _load(root)
-            data["steps"] = {"turn": turn, "names": [*earlier, *steps]}
-            _save(root, data)
-    return refusal
+            noted = dict(data.get("steps") or {})
+            earlier = list(noted.get(session) or [])
+            if why := refusal(earlier):
+                return why
+            if set(steps) - set(earlier):
+                noted[session] = [*earlier, *steps]
+                data["steps"] = dict(list(noted.items())[-_KEEP_SESSIONS:])
+                _save(root, data)
+    except (OSError, ValueError):  # TimeoutError is an OSError
+        return ("The notes on which grading steps were done couldn't be read, so nothing was run. Tell the "
+                "instructor, and try again after their next message.")
+    return None
 
 
 def _pre_tool(event: dict, root: Path) -> str:
@@ -602,6 +612,7 @@ def handle(event: dict, root: Path) -> str:
             data["hook_seen"] = time.time()
             if name == "UserPromptSubmit":
                 data["human_turn"] = event.get("turn_id") or ""
+                (data.get("steps") or {}).pop(event.get("session_id") or "", None)
             else:
                 sessions = dict(data.get("sessions") or {})
                 sessions[event.get("session_id") or ""] = time.time()
