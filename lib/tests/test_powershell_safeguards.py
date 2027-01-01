@@ -21,13 +21,15 @@ SHOWS = [
     "Get-Content `\n .env", 'powershell -Command "Get-Content .env"',
     f"Import-Csv {MASTER}", f"Get-Content {MASTER}", "gc grading\\.deid_master.csv", "type grading\\kc1\\.keymap.json",
     f"findstr x {MASTER}", f"gci {MASTER} | gc", f"$f = '{MASTER}'; gc $f", f"Select-String x {MASTER}",
-    "Get-Content $HOME\\.canvas\\config",
+    "Get-Content $HOME\\.canvas\\config", "gci $HOME\\.canvas | gc", '$p = Join-Path $pwd ".env"; gc $p', 'find "=" .env',
+    f'find /v "" {MASTER}', 'powershell "gc .env"', "Get-ChildItem grading\\hw1\\submissions_raw | Get-Content",
 ]
 FINE = [
     "Select-String -Path .env -Pattern '_COURSE_ID='", "Get-Content README.md", "type README.md", "dir .env",
     "Get-ChildItem grading", "Test-Path .env", "Get-Content a.txt | Select-String x", "git gc",
     "Get-Content $HOME\\.canvas\\FEEDBACK_VOICE.md", "find . -type f -name .env", "rg --type py foo lib",
-    "git commit -m 'the type of .env file'",
+    "git commit -m 'the type of .env file'", 'find "$PWD" -name .env', "ls grading/hw1/submissions_raw",
+    'Select-String -Path "$PWD\\.env" -Pattern \'_COURSE_ID=\'', """grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' "$PWD/.env\"""",
 ]
 
 
@@ -93,7 +95,7 @@ def test_an_update_gives_an_existing_course_the_new_matcher(matcher):
 
 @pytest.mark.parametrize("given", [
     {"path": MASTER}, {"path": "grading", "glob": ".deid_master.csv"}, {"path": "grading\\kc1\\.keymap.json"},
-    {"path": ".env"}, {"glob": ".env"}])
+    {"path": ".env"}, {"glob": ".env"}, {"path": "grading/kc1/submissions_raw"}])
 def test_searching_a_local_only_file_is_refused(given):
     assert gg.evaluate("Grep", {"pattern": "x", **given})
     assert not gg.evaluate("Grep", {"pattern": "x", "path": "course-text"})
@@ -103,5 +105,21 @@ def test_searching_a_local_only_file_is_refused(given):
 def test_the_settings_names_are_listed_and_never_their_values():
     for fine in ("'^[A-Z_]*=' .env", "'^[A-Z0-9_]*_COURSE_ID=[0-9]*' .env", '"^CANVAS_[A-Z]+=" canvas-toolbox/.env'):
         assert not gg.shell_refusal(f"grep -o {fine}"), fine
-    for shows in ("'^[A-Z_]*=.*' .env", "'^[A-Z_]*=' .env -e '.*'", "'^[0-z]*' .env", "'^[A-Z_]*=[^x]*' .env"):
+    for shows in ("'^[A-Z_]*=.*' .env", "'^[A-Z_]*=' .env -e '.*'", "'^[0-z]*' .env", "'^[A-Z_]*=[^x]*' .env",
+                  "'^[A-Z_]*=' \"$(cat .env)\""):
         assert gg.shell_refusal(f"grep -o {shows}"), shows
+
+
+@pytest.mark.parametrize("given,shows", [
+    ({"path": "grading"}, True), ({"path": "grading/kc1"}, True), ({"path": "grading", "glob": "*.json"}, True),
+    ({"glob": "grading/**/*.{csv,json}"}, True), ({"glob": "*.json"}, True), ({"glob": ".e*"}, True),
+    ({}, False), ({"path": "."}, False), ({"path": "grading/kc1/submissions_deid"}, False), ({"path": "grading", "glob": "*.md"}, False),
+    ({"glob": "course-text/**/*.json"}, False), ({"path": "course-text"}, False),
+])
+def test_a_folder_search_that_would_show_a_local_only_file_is_refused(monkeypatch, tmp_path, given, shows):
+    for file in ("grading/kc1/.keymap.json", "grading/kc1/submissions_deid/a.md", "course-text/week-1.json", ".env"):
+        (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / file).write_text("made up")
+    monkeypatch.chdir(tmp_path)
+    assert bool(gg.evaluate("Grep", {"pattern": "x", "output_mode": "content", **given})) is shows
+    assert not gg.evaluate("Grep", {"pattern": "x", **given}), "a list of file names shows no lines"

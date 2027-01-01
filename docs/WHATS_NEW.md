@@ -12,6 +12,12 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.41
+
+- **On Windows, the same protection as on a Mac.** The AI's Windows commands now go through the same checks: the files that link codes to students and your Canvas token stay off the screen, AI-drafted comments wait until you've read them, and the toolkit asks before a change to Canvas. You may be asked more often than before. Update if you use Windows.
+- **Searches are covered too.** In Claude Code, a search can no longer show lines from the files that link codes to students.
+- Plus 1 fix.
+
 ## 3.2.40
 
 - **An update stops if it was prepared for a different course.** If you set a course folder to a new Blueprint or a different second course, the AI now has to match the two courses again before it can update. Nothing is sent until then.

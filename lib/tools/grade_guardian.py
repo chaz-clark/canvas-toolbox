@@ -31,6 +31,8 @@ WHAT IT DENIES
     which is the only reliable catch (a Bash hook can't see inside `python x.py`).
   - Read: FERPA Zone-2 files (.deid_master.csv et al.) — the AGENTS.md discipline,
     enforced deterministically instead of by instruction (#212).
+  - PowerShell (Claude Code on Windows): read as Bash, so all of this covers it (as_bash).
+  - Grep: a search that would show lines of a Zone-2 file or `.env`.
 
 WHAT IT ASKS (does not deny — forces a human prompt) (#264, #265)
   - Bash: every grader_push.py run that writes (--update; --push, its old spelling, is
@@ -442,10 +444,10 @@ def credential_path_re() -> re.Pattern:
 # follow it but the file: `'^[A-Z_]*=.*'` prints the values.
 _KEYNAME_GREP = re.compile(
     r"""\bgrep(?:\s+-[hnHsEi]+)*\s+-o\s+(['"])\^(?:(?:\[(?:A-Z|a-z|0-9|_)+\]|\w)[*+]?)+"""
-    r"""(?:=(?:\[0-9\][*+]?)?)?\1(?:\s+(?!-)[^\s'"]+)*\s*['"]?\s*$""")
+    r"""(?:=(?:\[0-9\][*+]?)?)?\1(?:\s+(?!-)(?:[^\s'"]+|"(?:[^"$`]|\$(?!\())*"|'[^']*'))*\s*['"]?\s*$""")
 # The same for the course IDs in PowerShell. Written exactly so: -Context would show the lines around them.
 _COURSE_IDS_PS = re.compile(
-    r"""\s*Select-String\s+-Path\s+[\w./\\:-]+\s+-Pattern\s+(['"])_COURSE_ID=\1\s*""", re.IGNORECASE)
+    r"""\s*Select-String\s+-Path\s+(?:[\w./\\:$-]+|"[\w./\\:$ -]+"|'[^']+')\s+-Pattern\s+(['"])_COURSE_ID=\1\s*""", re.IGNORECASE)
 
 # Metadata verbs the constitution already permits on Zone-2 files. No contents.
 _METADATA_ONLY = re.compile(r"^\s*(wc|ls|stat|file|du)\b")
@@ -627,7 +629,7 @@ def token_file_read(cmd: str) -> bool:
         if named_var and re.search(rf"\$\{{?{named_var}\b", seg) and \
                 (_RAW_READ.search(seg) or _CONTENT_FILTER.search(seg) or _TOKEN_READ.search(seg)):
             return True
-        if upstream and re.search(r"\bxargs\b", seg):
+        if upstream and (re.search(r"\bxargs\b", seg) or _sep == "|" and _WINDOWS_READ.search(seg)):
             return True
         if not names:
             continue
@@ -716,16 +718,19 @@ def _credential_leak(cmd: str, cred_re: re.Pattern) -> bool:
     return False
 
 
-# Raw display / read of a file's contents. The constitution forbids these on Zone-2
-# files ("not with Read, cat, head, tail, or bare grep"). Deliberately EXCLUDES the
-# sanctioned filtered verification (`grep <code> .deid_master.csv | cut -d',' -f1,2`,
-# and `wc -l`/`ls`/`stat`) — those don't dump raw rows, so they still pass.
 # PowerShell's and cmd's ways to show a file. The short names count only where a command
 # starts: `find -type f` and "the type of .env" in a commit message aren't reads.
 _WINDOWS_READ = re.compile(
     r"(?i:(?<![\w-])(?:Get-Content|Select-String|findstr|Import-Csv|Format-Hex|certutil)(?![\w-])"
     r"|\b(?:ReadAll(?:Text|Lines|Bytes)|ReadLines|OpenText|OpenRead|StreamReader)\b"
-    r"""|(?:^|[({&=;|\n]|\s(?:-c|-Command|/c|/k)\s+['"]?)\s*(?:type|gc|sls|ipcsv|fhx)(?=\s|$))""")
+    r"""|(?:^|[({&=;|\n]|\s(?:-c|-Command|/c|/k)\s+['"]?|(?:powershell|pwsh)(?:\.exe)?\s+['"])\s*"""
+    r"""(?:(?:type|gc|sls|ipcsv|fhx)(?=\s|$)|find(?:\s+/[a-z])*\s+"[^"]*"\s+(?!-)\S))""")
+
+
+# Raw display / read of a file's contents. The constitution forbids these on Zone-2
+# files ("not with Read, cat, head, tail, or bare grep"). Deliberately EXCLUDES the
+# sanctioned filtered verification (`grep <code> .deid_master.csv | cut -d',' -f1,2`,
+# and `wc -l`/`ls`/`stat`) — those don't dump raw rows, so they still pass.
 _RAW_READ = re.compile(  # case-sensitive: match the `head` command, not git `HEAD`
     r"\b(cat|bat|head|tail|less|more|nl|xxd|od|strings|base64)\b"
     r"|\bopen\s*\(|\.read(?:_text|lines)?\s*\(|\bjson\.load\b|" + _WINDOWS_READ.pattern
@@ -1139,9 +1144,46 @@ _TOKEN_FILE_DENIAL = (
 )
 
 
+_RAW_FOLDER = re.compile(r"""\bsubmissions_raw(?=[\s'";|)]|$)""")
+_NEVER_SEARCHED = {".git", ".venv", "node_modules", "canvas-toolbox"}
+
+
+def _glob_re(glob: str) -> re.Pattern:
+    """A search's file pattern as ripgrep reads it: one without a slash matches a file's name anywhere."""
+    out = re.escape(glob.lstrip("/"))
+    for written, means in ((r"\*\*/", "(?:.*/)?"), (r"\*\*", ".*"), (r"\*", "[^/]*"), (r"\?", "[^/]")):
+        out = out.replace(written, means)
+    out = re.sub(r"\\\{(.*?)\\\}", lambda m: "(?:" + m.group(1).replace(",", "|") + ")", out)
+    return re.compile(("" if "/" in glob else "(?:.*/)?") + out, re.IGNORECASE)
+
+
+def _search_shows_local_only(given: dict) -> bool:
+    """Claude Code's search would read a file of names and codes, or `.env`: it's named, or the search
+    shows lines and such a file is in the folder. A search of the whole course without a file pattern
+    leaves those out, since git ignores them; a folder named, or a pattern, doesn't."""
+    path, glob = (str(given.get(k) or "").replace("\\", "/") for k in ("path", "glob"))
+    for name in (path, glob, f"{path}/{glob}"):
+        if any(_FERPA_PATH.search(n) for n in (name, name + "/")) or _CRED_SHELL.search(name):
+            return True
+    root = Path(path or ".")
+    if given.get("output_mode") != "content" or not root.is_dir() or (
+            not glob and root.resolve() in (Path.cwd(), *Path.cwd().parents)):
+        return False
+    wanted = _glob_re(glob) if glob else None
+    for folder, inside, files in os.walk(root):
+        inside[:] = [d for d in inside if d not in _NEVER_SEARCHED]
+        for file in files:
+            full = Path(folder, file)
+            if (_FERPA_PATH.search(full.resolve().as_posix()) or _CRED_SHELL.search(file)) and (
+                    not wanted or wanted.fullmatch(full.relative_to(root).as_posix())
+                    or wanted.fullmatch(full.as_posix())):
+                return True
+    return False
+
+
 _SEARCH_DENIAL = (
-    "⛔ Nothing was searched: this file is local only (names and codes), or can hold the Canvas token, and a "
-    "search shows its lines. To check a code: deid_lookup.py. To read a folder's course IDs, in a shell: "
+    "⛔ Nothing was searched: this would show lines of a file that's local only (names and codes), or that can "
+    "hold the Canvas token. Search the de-identified folder, or name the files to search. To check a code: deid_lookup.py. To read a folder's course IDs, in a shell: "
     "grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' .env")
 
 
@@ -1291,6 +1333,7 @@ def from_powershell(cmd: str) -> str:
     """A PowerShell command written as the checks here read one: a backtick escapes or joins
     lines, a backslash is only ever part of a path, and `$f = 'x'` gives a variable its value."""
     cmd = re.sub(r"`\r?\n", " ", cmd).replace("`", "").replace("\\", "/")
+    cmd = re.sub(r"""\bJoin-Path\s+(['"]?)([^\s'"]+)\1\s+(['"]?)([^\s'")]+)\3""", r"\2/\4", cmd, flags=re.IGNORECASE)
     return re.sub(r"(^|[;\n{(])(\s*)\$(\w+)\s*=\s*", r"\1\2\3=", cmd)
 
 
@@ -1341,7 +1384,8 @@ def _shell_refusal(cmd: str) -> str | None:
             "course IDs: grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' <file> "
             "(in PowerShell: Select-String -Path <file> -Pattern '_COURSE_ID=')"
         )
-    hit = zone2_read(cmd, _LOCAL_ONLY_READ, _FERPA_FILE)
+    # The folder of raw submissions counts with or without its last slash.
+    hit = zone2_read(_RAW_FOLDER.sub("submissions_raw/", cmd), _LOCAL_ONLY_READ, _FERPA_FILE)
     if hit:
         read_m, file_m = hit
         return (
@@ -1429,9 +1473,7 @@ def _evaluate(tool_name: str, tool_input: dict) -> str | None:
                 or _is_token_file(str(tool_input.get("path") or ""))
                 or (tool_name == "Grep" and _HOME_ROOT.search(" " + where.strip()))):
             return _TOKEN_FILE_DENIAL
-        names = [str(tool_input.get(k) or "").replace("\\", "/") for k in ("path", "glob")]
-        names.append("/".join(n for n in names if n))
-        if tool_name == "Grep" and any(_FERPA_PATH.search(n) or _CRED_SHELL.search(n) for n in names):
+        if tool_name == "Grep" and _search_shows_local_only(tool_input):
             return _SEARCH_DENIAL
         return None
 
