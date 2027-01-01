@@ -12,9 +12,14 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.42
+
+- **Student names stay off the screen when the AI reads a whole folder.** It was already stopped from opening a private file by name. Now it's also stopped when it searches or reads a whole folder that has one in it, and it's told to use the files without names instead. This works in Claude Code and Codex. Update before you grade this term.
+- **Private files aren't sent from Claude Code.** It can't send you, or publish, a file that links codes to students.
+
 ## 3.2.41
 
-- **On Windows, the same protection as on a Mac.** The AI's Windows commands now go through the same checks: the files that link codes to students and your Canvas token stay off the screen, AI-drafted comments wait until you've read them, and the toolkit asks before a change to Canvas. You may be asked more often than before. Update if you use Windows.
+- **On Windows, the same protection as on a Mac.** The AI's Windows commands now go through the same checks: the files that link codes to students and your Canvas token stay off the screen, AI-drafted comments wait until you've read them, and the toolkit asks before a change to Canvas. You may be asked more often than before. Update if you use Windows. This hasn't been tried on a real Windows computer yet: if something looks wrong there, tell the AI, and it can report it.
 - **Searches are covered too.** In Claude Code, a search can no longer show lines from the files that link codes to students.
 - Plus 1 fix.
 
