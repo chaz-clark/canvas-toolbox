@@ -12,6 +12,12 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.37
+
+- **One yes for several changes in a course with students.** When you ask for several changes at once, the AI shows one plan that says how many students are in the course and when they'll see the changes, and your yes covers all of it. It used to ask the same question for each change.
+- **Publishing keeps its own question.** Anything students would see for the first time isn't part of that yes. The AI asks about it in a separate message, after the other changes are done.
+- **The safety checks are harder to slip past.** They now read each command the way the computer will run it, however it's written.
+
 ## 3.2.36
 
 - **Your course's own section of the AI's instructions stays put.** In older course folders, where the toolkit's files sit directly in the course folder, an update could leave that section out until the AI put it back. It's now kept word for word, and this update puts back one that was left out.
