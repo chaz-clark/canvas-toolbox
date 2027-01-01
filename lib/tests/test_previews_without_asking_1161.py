@@ -196,7 +196,7 @@ def test_the_list_holds_only_flags_the_tools_have_and_none_that_write():
 # look at what its preview writes, and choose (#1186).
 STILL_ASK = set("""
     blueprint_copy blueprint_orphan_pages blueprint_publish blueprint_section_assign blueprint_section_hide
-    blueprint_sync cb_snapshot clo_catalog_import course_homepage_build course_mirror
+    blueprint_sync cb_snapshot clo_catalog_import course_homepage_build
     export_imscc fix_group_override_recalc grader_audit_workflow grader_post_policy
     grader_quiz_clear_pending grader_quiz_mirror grading_scheme_setup module_settings_sync new_quiz_crud_probe
     peer_review_assign peer_review_schedule peer_review_setup rubric_clone_without_criterion rubric_grading_off

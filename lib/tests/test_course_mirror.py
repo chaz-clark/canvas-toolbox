@@ -48,7 +48,7 @@ class FakeRequests:
         for suffix, data in self.gets.items():
             if url.endswith(suffix):
                 return data if isinstance(data, Resp) else Resp(200, data)
-        return Resp(404, None)
+        return Resp(200, []) if url.endswith("/modules") else Resp(404, None)
 
     def put(self, url, **kw):
         self.calls.append(("PUT", url, kw))
@@ -100,16 +100,16 @@ def test_put_error_returns_truncated_error_text(monkeypatch):
     fake = FakeRequests()
     fake.put = lambda url, **kw: Resp(422, None, text="x" * 500)
     monkeypatch.setattr(cm, "requests", fake)
-    assert cm._put("/courses/1", {}) == {"error": "x" * 300}
+    assert cm._put("Page", "P", "/courses/1", {}) == {"error": "x" * 300}
 
 
 def test_put_empty_or_non_json_body_counts_as_ok(monkeypatch):
     fake = FakeRequests()
     fake.put = lambda url, **kw: Resp(200, {})
     monkeypatch.setattr(cm, "requests", fake)
-    assert cm._put("/courses/1", {}) == {"ok": True}
+    assert cm._put("Page", "P", "/courses/1", {}) == {"ok": True}
     fake.put = lambda url, **kw: Resp(200, ValueError("not json"))
-    assert cm._put("/courses/1", {}) == {"ok": True}
+    assert cm._put("Page", "P", "/courses/1", {}) == {"ok": True}
 
 
 def test_get_follows_link_pagination_and_drops_params(monkeypatch):
@@ -504,3 +504,133 @@ def test_two_modules_with_nearly_one_title_change_nothing(course, monkeypatch, c
     _push(monkeypatch, fake)
     out = capsys.readouterr().out
     assert out.count("another module whose title differs only") == 2 and "2 failed" in out and "→ Done" not in out
+
+
+# --- the preview (#1195) ----------------------------------------------------------------
+
+def _whole_course(course):
+    """A course folder with every kind of change, and the target it's compared with."""
+    def item(name, data):
+        path = course / "course" / "week-1" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(data if isinstance(data, str) else json.dumps(data))
+        return f"course/week-1/{name}"
+    (course / "course" / "_course.json").write_text(json.dumps({"grading_standard_id": 5}))
+    (course / "course" / "home.html").write_text("<p>New home</p>")
+    (course / "course" / "syllabus.html").write_text("<p>Same</p>")
+    files = {
+        item("old.html", "<p>new text</p>"): {"type": "Page", "title": "Old page"},
+        item("fresh.html", "<p>fresh</p>"): {"type": "Page", "title": "Fresh page", "module_slug": "week-1"},
+        item("lost.html", "<p>lost</p>"): {"type": "Page", "title": "Lost page", "module_slug": "no-such"},
+        item("essay.json", {"description": "Write", "points_possible": 10, "due_at": "2027-02-01T06:59:00Z"}):
+            {"type": "Assignment", "title": "Essay"},
+        item("talk.json", {"title": "Talk", "message": "Hi"}): {"type": "Discussion", "title": "Talk"},
+        item("quiz.json", {"description": "Q"}): {"type": "Quiz", "title": "Quiz 1"},
+        item("nq.json", {}): {"type": "NewQuiz", "title": "New quiz"},
+        item("extra.json", {}): {"type": "Assignment", "title": "Only here"},
+        "course/week-1/gone.html": {"type": "Page", "title": "Gone page"}}
+    _write_index(files, homepage={"filepath": "course/home.html"}, syllabus={"filepath": "course/syllabus.html"})
+    ids = {"old": {"target_page_url": "old"}, "essay": {"target_canvas_id": 1}, "talk": {"target_canvas_id": 2},
+           "quiz": {"target_canvas_id": 3}, "nq": {"target_canvas_id": 4}}
+    _write_mirror({f: ids[Path(f).stem] for f in files if Path(f).stem in ids}, homepage={"page_url": "home", "title": "Home"})
+    for folder, title, more in (("week-1", "Week 1", {"items": [{"title": "Essay", "published": True, "position": 1},
+                                                             {"title": "Talk", "published": True, "position": 2}]}),
+                                ("sprint-1", "Sprint 1", {}), ("sprint-2", "Sprint 2", {}), ("twins", "Twins", {}),
+                                ("alone", "Alone", {})):
+        (course / "course" / folder).mkdir(exist_ok=True)
+        (course / "course" / folder / "_module.json").write_text(json.dumps({"title": title, "published": True, **more}))
+    c = f"/courses/{TARGET}"
+    return FakeRequests({
+        "/courses/111": {"id": 111}, f"{c}/settings": {"show_announcements_on_home_page": True},
+        f"{c}/modules": [
+            {"id": 11, "name": "Week 1", "published": False, "items": [
+                {"id": 71, "title": "Essay", "published": False, "position": 1},
+                {"id": 72, "title": "Talk", "published": True, "position": 2}]},
+            {"id": 12, "name": "Sprint 1", "published": True, "items": []},
+            {"id": 13, "name": "Sprint 2", "published": True, "items": [], "prerequisite_module_ids": []},
+            {"id": 14, "name": "Twins", "items": []}, {"id": 15, "name": "twins!", "items": []}],
+        c: {"id": 999, "grading_standard_id": 5, "syllabus_body": "<p>Same</p>"},
+        f"{c}/pages/home": {"body": "<p>Old home</p>"}, f"{c}/pages/old": {"body": "<p>old</p>", "published": True},
+        f"{c}/pages": [], f"{c}/modules/11/items": [],
+        f"{c}/assignments/1": {"description": "Write", "points_possible": 8.0, "published": True,
+                               "due_at": "2027-01-25T06:59:00Z"},
+        f"{c}/discussion_topics/2": {"title": "Talk", "message": "Hi", "published": True},
+        f"{c}/quizzes/3": {"description": "Q", "due_at": None}})
+
+
+PLAN = """\
+SAME setting Grading scheme
+UPDATE setting Home page (announcements on the home page: off)
+UPDATE home page Home (text)
+SAME syllabus Syllabus
+UPDATE Page Old page (text)
+CREATE Page Fresh page
+CREATE module item Fresh page
+SKIP Page Lost page: no single module in the target matches its module
+UPDATE Assignment Essay (points, due date)
+SAME Discussion Talk
+SAME Quiz Quiz 1
+SKIP NewQuiz New quiz: Canvas's API can't send it
+SKIP Assignment Only here: it isn't in the target, and this tool only creates pages there
+SKIP Page Gone page: its file isn't in the course folder
+SKIP module Alone: no module in the target has this title
+SKIP module Twins: 2 modules in the target share this title
+UPDATE module Week 1 (published)
+UPDATE module item Essay (published)
+UPDATE module Sprint 2 (prerequisite)"""
+
+
+def test_the_preview_lists_every_change_and_sends_nothing(course, monkeypatch, capsys):
+    fake = _whole_course(course)
+    monkeypatch.setattr(cm, "requests", fake)
+    monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("a preview never asks"))
+    assert cm.cmd_preview() == 0
+    out = capsys.readouterr().out
+    lines = [line for line in out.splitlines() if line.split(" ")[0] in ("UPDATE", "CREATE", "SAME", "SKIP")]
+    assert sorted(lines) == sorted(PLAN.splitlines())
+    assert fake.writes() == [] and "nothing was changed" in out and cm._plan is None
+
+
+def test_every_request_the_update_sends_is_in_the_preview(course, monkeypatch, capsys):
+    """The update's own requests, one line each: the preview can't leave one out."""
+    monkeypatch.setattr(cm, "requests", _whole_course(course))
+    cm.cmd_preview()
+    planned = [line for line in capsys.readouterr().out.splitlines() if line.startswith(("UPDATE", "CREATE", "SAME"))]
+    fake = _whole_course(course)
+    monkeypatch.setattr(cm, "requests", fake)
+    monkeypatch.setattr("builtins.input", lambda *a: "")
+    with pytest.raises(SystemExit):  # the stand-in's modules never change, so the read-back fails
+        cm.cmd_push()
+    assert len(fake.writes()) == len(planned)
+    out = capsys.readouterr().out
+    assert "Modules not sent:" in out and "Twins: 2 modules in the target share this title" in out
+
+
+@pytest.mark.parametrize("unread", ["/courses/111", f"/courses/{TARGET}/modules", f"/courses/{TARGET}/settings",
+                                    f"/courses/{TARGET}/assignments/1", f"/courses/{TARGET}/pages/old",
+                                    f"/courses/{TARGET}/quizzes/3", f"/courses/{TARGET}/discussion_topics/2"])
+def test_a_preview_that_couldnt_read_everything_isnt_one(course, monkeypatch, capsys, unread):
+    fake = _whole_course(course)
+    fake.gets[unread] = Resp(500, None)
+    monkeypatch.setattr(cm, "requests", fake)
+    assert cm.cmd_preview() == 1
+    out = capsys.readouterr().out
+    assert "No preview" in out and "UPDATE" not in out and fake.writes() == [] and cm._plan is None
+
+
+def test_unread_modules_arent_taken_for_none(course, monkeypatch, capsys):
+    fake = _whole_course(course)
+    fake.gets[f"/courses/{TARGET}/modules"] = Resp(500, None)
+    monkeypatch.setattr(cm, "requests", fake)
+    with pytest.raises(SystemExit):
+        cm.cmd_push()
+    assert "modules couldn't be read" in capsys.readouterr().out
+    assert not [c for c in fake.writes() if "/modules/" in c[1]]
+
+
+def test_a_preview_isnt_an_update_too(course, monkeypatch, capsys):
+    monkeypatch.setattr(cm, "requests", fake := _whole_course(course))
+    monkeypatch.setattr(sys, "argv", ["course_mirror.py", "--preview", "--update"])
+    with pytest.raises(SystemExit) as stop:
+        cm.main()
+    assert stop.value.code == 2 and fake.calls == []
