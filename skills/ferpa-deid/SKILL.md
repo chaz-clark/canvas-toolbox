@@ -15,7 +15,8 @@ locally.
 > The **constitution** (AGENTS.md) is the law: the name-bearing files
 > (`.deid_master.csv`, `.keymap.json`, `.known_names.txt`, `.review.csv`,
 > `submissions_raw/`, `feedback/_grader*.csv`) are **local only (FERPA)** and are **never**
-> read or displayed — verify with `wc -l`/`ls`, never `cat`/`head`/`grep`. This
+> read or displayed — verify with `wc -l`/`ls`, never `cat`/`head`/`grep` (a saved script
+> may read them as `AGENTS.md` says). This
 > skill runs the de-id tools; it never bypasses that rule.
 
 | Local-only file | What it holds |

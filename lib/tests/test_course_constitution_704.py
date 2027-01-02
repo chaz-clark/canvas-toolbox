@@ -82,6 +82,7 @@ def test_the_skills_index_lists_every_skill_and_only_those():
     "guard only what's listed", "it can never lift the list above",
     "deleting a file in a later commit doesn't unpublish it",
     "**Check them only with** `wc -l`, `ls` or `deid_lookup.py`",
+    "**A script saved as a file may read them too,** if all it shows is counts, codes, user IDs, scores or totals: never a row, a line, a name or a comment.",
     # names
     "**Students are codes in everything you write about them:**",
     "even when a file you may read shows the name",

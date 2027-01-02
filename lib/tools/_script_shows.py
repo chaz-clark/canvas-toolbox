@@ -18,6 +18,7 @@ import re
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 _READS = {"open", "read_text", "read_bytes", "read", "readline", "readlines", "load", "loads", "safe_load", "read_csv",
           "read_json", "read_excel", "read_table", "DictReader", "reader", "dotenv_values", "FileInput", "input"}
@@ -111,6 +112,10 @@ _TOO_MANY = 12
 
 class _TooLong(Exception):
     pass
+
+
+class NeedsNewerPython(Exception):
+    """The script may be written for a newer Python than the one the safety hook runs on."""
 
 
 def _either(a: _Value, b: _Value, deep: int = 0) -> _Value:
@@ -271,7 +276,7 @@ class _Script:
             self.steps += 1
             self._do(s, names)
 
-    def _do(self, s: ast.stmt, names: _Names) -> None:
+    def _do(self, s: Any, names: _Names) -> None:
         if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             thing = _Thing(s, names)
             if s.decorator_list:
@@ -316,10 +321,10 @@ class _Script:
                     self._put(w.optional_vars, value, names)
             self.go(s.body, names)
         elif isinstance(s, ast.Try) or type(s).__name__ == "TryStar":
-            self.go(s.body, names)                                                # type: ignore[attr-defined]
-            self._branch([h.body for h in s.handlers] + [s.orelse], names)       # type: ignore[attr-defined]
-            self.go(s.finalbody, names)                                           # type: ignore[attr-defined]
-        elif isinstance(s, ast.Match):
+            self.go(s.body, names)
+            self._branch([h.body for h in s.handlers] + [s.orelse], names)
+            self.go(s.finalbody, names)
+        elif type(s).__name__ == "Match":
             subject = self.see(s.subject, names)
             for c in s.cases:
                 self._match(c.pattern, subject, names)
@@ -346,12 +351,12 @@ class _Script:
         elif isinstance(s, ast.Expr):
             self.see(s.value, names)
 
-    def _match(self, pattern: ast.AST, subject: _Value, names: _Names) -> None:
+    def _match(self, pattern: Any, subject: _Value, names: _Names) -> None:
         """The names a `case` fills."""
-        if isinstance(pattern, ast.MatchSequence):
+        if type(pattern).__name__ == "MatchSequence":
             for p in pattern.patterns:
                 self._match(p, _each(subject), names)
-        elif isinstance(pattern, ast.MatchMapping):
+        elif type(pattern).__name__ == "MatchMapping":
             for k, p in zip(pattern.keys, pattern.patterns):
                 self._match(p, self._column(subject, [_text(k)], _PLAIN), names)
             if pattern.rest:
@@ -359,7 +364,7 @@ class _Script:
         else:
             for child in ast.iter_child_nodes(pattern):
                 self._match(child, subject, names)
-            if isinstance(pattern, (ast.MatchAs, ast.MatchStar)) and pattern.name:
+            if type(pattern).__name__ in ("MatchAs", "MatchStar") and pattern.name:
                 names.set(pattern.name, subject)
 
     def _own(self, of: _Value, method: str, names: _Names) -> _Value | None:
@@ -939,8 +944,10 @@ def line_that_shows(code: str, path: str, is_local_only: Callable[[str], bool],
     try:
         sys.setrecursionlimit(max(usual, 8000))      # a long sum of texts is that many steps deep
         return script.follow(ast.parse(code))
-    except (SyntaxError, ValueError):        # Python couldn't run it either
-        return None
+    except (SyntaxError, ValueError) as unread:
+        if isinstance(unread, SyntaxError) and sys.version_info < (3, 14):
+            raise NeedsNewerPython from unread
+        return None                          # Python couldn't run it either
     except (_TooLong, RecursionError):
         return script.line
     finally:
