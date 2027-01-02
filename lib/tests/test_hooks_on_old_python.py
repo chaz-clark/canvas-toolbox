@@ -1,11 +1,14 @@
 """The hooks run on the computer's own Python, which on a Mac is often Apple's 3.9. A hook that
 can't start there fails quietly: the reminder about waiting changes was lost that way, and a
 privacy safeguard could be. Each hook runs here on a real Python 3.9."""
+import ast
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -147,6 +150,44 @@ def test_a_script_nothing_here_can_read_isnt_run(old_python, tmp_path, folder, n
     r = subprocess.run([old_python, "-S", str(tools / "grade_guardian.py")], input=json.dumps(event), cwd=folder,
                        env={**os.environ, "CLAUDE_PROJECT_DIR": str(folder)}, capture_output=True, text=True, timeout=60)
     assert r.returncode == 2 and "couldn't be read here" in r.stderr, r.stdout + r.stderr
+
+
+_ANSWERS = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import automatic_codex, grade_guardian
+def answer(check, *given):
+    try:
+        return repr(check(*given))
+    except Exception as crash:
+        return f"CRASH {crash!r}"
+json.dump([[answer(grade_guardian.evaluate, "Bash", {"command": c}), answer(grade_guardian.evaluate, "PowerShell", {"command": c}),
+            answer(automatic_codex.run_hook, json.dumps({"session_id": "s", "turn_id": "t", "hook_event_name": "PreToolUse",
+                                                         "tool_name": "Bash", "tool_input": {"command": c}}))]
+           for c in json.load(sys.stdin)], sys.stdout)
+"""
+
+
+def test_every_example_gets_the_same_answer(old_python, folder):
+    """Every text with a space in the safeguards' tests, most of them commands, on the old Python and on
+    this one. Nothing is run: the safeguards only say yes or no to it."""
+    texts = set()
+    for file in Path(__file__).parent.glob("*.py"):
+        code = file.read_text(encoding="utf-8")
+        if re.search("grade_guardian|automatic_codex|unusual_commands", code):
+            texts |= {n.value for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Constant)
+                      and isinstance(n.value, str) and " " in n.value and len(n.value) < 2000}
+    commands = sorted(texts)
+    assert len(commands) > 2000
+    for script in {name for c in commands for name in re.findall(r"(?<![\w/.~$-])\w+\.py\b", c)}:
+        (folder / script).write_text("if True:\n    print(1)\n", encoding="utf-8")  # so that it's read too
+    runs = [subprocess.Popen([python, "-S", "-c", _ANSWERS, str(TOOLS)], cwd=folder, text=True, encoding="utf-8",
+                             env={**os.environ, "CLAUDE_PROJECT_DIR": str(folder), "PYTHONUTF8": "1"},
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE) for python in (old_python, sys.executable)]
+    with ThreadPoolExecutor() as both:
+        old, new = (json.loads(out) for out, _ in both.map(lambda run: run.communicate(json.dumps(commands), timeout=120), runs))
+    assert sum("⛔" in answers[0] for answers in new) > 200
+    assert [(c, a, b) for c, a, b in zip(commands, old, new) if a != b or "CRASH" in str(a)] == []
 
 
 def test_the_push_check_still_blocks(old_python, folder):
