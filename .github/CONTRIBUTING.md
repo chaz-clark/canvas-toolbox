@@ -130,6 +130,11 @@ If your change adds a new tool with pure-logic helpers, **please add a
 matching test file** under `lib/tests/test_<your_tool>.py` following the
 existing patterns (e.g. [`test_grader_filename_parsing.py`](../lib/tests/test_grader_filename_parsing.py)).
 
+**Examples before a safeguard.** Before building a new safeguard, write realistic examples of what it must
+stop and of the ordinary work next to it that must still run, about as many of each. They become its tests.
+Then run it over real files of the same kind, such as the repo's own scripts, and look at each refusal: a
+safeguard that stops ordinary grading gets worked around.
+
 **Prove a safeguard's test.** For every new or changed safeguard, turn it off once, see its test fail,
 turn it back on, and say so in the PR. A test that passes without the safeguard checks nothing.
 
