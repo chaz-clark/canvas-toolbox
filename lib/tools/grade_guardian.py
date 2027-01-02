@@ -32,6 +32,8 @@ WHAT IT DENIES
   - Read: FERPA Zone-2 files (.deid_master.csv et al.) — the AGENTS.md discipline,
     enforced deterministically instead of by instruction (#212).
   - A command that reads a whole folder holding a Zone-2 file or `.env` (whole_folder_read).
+  - Running a script that isn't the toolkit's and would show a local-only file or the token in `.env`: it's read
+    first (script_shows_local_only). Counts, codes and scores pass.
   - PowerShell and Monitor are read as Bash, and NotebookEdit as Write, so all of this covers
     them (as_bash).
   - SendUserFile and Artifact: sending or publishing a Zone-2 file or `.env`.
@@ -70,6 +72,7 @@ and `sequence_refusal`)
 from __future__ import annotations
 
 import fnmatch
+import functools
 import glob
 import itertools
 import json
@@ -1154,7 +1157,7 @@ _NEVER_SEARCHED = {".git", ".venv", "node_modules", "canvas-toolbox"}
 
 def _glob_re(glob: str) -> re.Pattern:
     """A search's file pattern as ripgrep reads it: one without a slash matches a file's name anywhere."""
-    out = re.escape(glob.lstrip("/"))
+    out = re.escape(re.sub(r"\[[^\]/]+\]", "?", glob.lstrip("/")))    # [0-9] counts as any one character
     for written, means in ((r"\*\*/", "(?:.*/)?"), (r"\*\*", ".*"), (r"\*", "[^/]*"), (r"\?", "[^/]")):
         out = out.replace(written, means)
     out = re.sub(r"\\\{(.*?)\\\}", lambda m: "(?:" + m.group(1).replace(",", "|") + ")", out)
@@ -1369,6 +1372,115 @@ _SEARCH_DENIAL = (
     "grep -o '^[A-Z0-9_]*_COURSE_ID=[0-9]*' .env")
 
 
+# Scripts the AI wrote: the command that runs one names no file, so the script itself is read.
+_SCRIPT_END = re.compile(r"\.(?:py|sh|bash|zsh|ps1)$", re.IGNORECASE)
+_RUNS_SCRIPTS = re.compile(r"(?:.*/)?(?:python[\d.]*|py|bash|sh|zsh|source|\.|powershell|pwsh)(?:\.exe)?", re.IGNORECASE)
+_BEFORE_A_RUN = {"(", "{", "then", "do", "else", "time", "nohup", "env", "command", "exec", "sudo", "nice", "caffeinate", "xargs", "&"}
+# `cat > x.py <<'EOF'`: a script made by the same command that runs it.
+_MADE_HERE = re.compile(
+    r"""^(?=[^\n]*?(?:>\s*|\btee\s+)['"]?(?P<file>[^\s'"<>|;&]+\.(?:py|sh|bash|zsh))\b)[^\n]*?<<-?\s*(['"]?)(?P<end>\w+)\2[^\n]*\n"""
+    r"""(?P<body>.*?)^\s*(?P=end)\s*$""", re.MULTILINE | re.DOTALL)
+
+
+def _scripts_run(cmd: str) -> list[tuple[str, Path, list[str]]]:
+    """[(script, the folder it's run from, what it's given)] for each script this command runs. One
+    that's only named (`cat x.py`, `git add x.py`) isn't run."""
+    here, out, before = Path("."), [], ""
+    cmd = re.sub(r"\$\(pwd\)|`pwd`|\$PWD\b|\$\{PWD\}", lambda _: Path.cwd().as_posix(), cmd)
+    for sep, text in _segments(cmd):
+        if m := _GO_TO.match(text):
+            here = here / os.path.expanduser(m.group(1).strip("'\"").replace("\\", "/"))
+            continue
+        for inner in [*_substitutions(text), *([m.group(2)] if (m := _SHELL_IN_QUOTES.search(text)) else [])]:
+            out += [(script, here / folder, given) for script, folder, given in _scripts_run(inner)]
+        words = [w.lstrip("(") if i == 0 else w for i, w in enumerate(_words(text.replace("\\", "/").split("<<")[0].rstrip("& ")) or [])]
+        i = 0
+        while i < len(words) and (words[i] in _BEFORE_A_RUN or re.fullmatch(r"[A-Za-z_]\w*=.*", words[i])):
+            own_options = words[i] in ("nice", "xargs", "caffeinate")
+            i += 1
+            while own_options and i < len(words) and re.match(r"-|\d+$|\{\}$", words[i]):
+                i += 1
+        if words[i:i + 1] == ["timeout"]:
+            i += 2
+        if words[i:i + 2] == ["uv", "run"]:
+            i += 2
+            while i < len(words) and words[i].startswith("-"):
+                i += 2 if words[i] in _UV_VALUE_OPTS else 1
+        if i < len(words) and _RUNS_SCRIPTS.fullmatch(words[i]):
+            i += 1
+            while i < len(words) and words[i].startswith("-") and words[i] not in ("-c", "-m"):
+                i += 2 if words[i].lower() in ("-x", "-w", "-executionpolicy") else 1
+            if i == len(words) and sep == "|" and (m := re.fullmatch(r"\s*cat\s+(\S+\.(?:py|sh))\s*", before)):
+                words.append(m.group(1))    # cat x.py | python
+            elif words[i:i + 1] == ["<"] or i < len(words) and words[i].startswith("<"):
+                words[i:] = [w for w in (words[i].lstrip("<"), *words[i + 1:]) if w]    # python < x.py
+            if words[i:i + 1] == ["-m"] and i + 1 < len(words):
+                i += 1
+                words[i] = words[i].replace(".", "/") + ".py"
+        script = words[i].rstrip(")") if i < len(words) else ""
+        if _SCRIPT_END.search(script):
+            out.append((script, here, [w.lstrip("<").rstrip(")") for w in words[i + 1:] if w != "<"]))
+        before = text
+    return out
+
+
+def _filled_in(code: str, given: list[str]) -> str:
+    """A shell script with $1 and "$@" replaced by what it's given."""
+    code = re.sub(r"\$\{?(\d)\}?", lambda m: given[int(m[1]) - 1] if 0 < int(m[1]) <= len(given) else m[0], code)
+    return re.sub(r"\$[@*]", lambda _: " ".join(given), code)
+
+
+def _lists_local_only(here: Path, root: str, pattern: str, every: bool) -> bool:
+    """A script that goes through this folder finds a local-only file or `.env`. `every`: in the folders
+    inside it too."""
+    for folder, limits in _places((here / root).as_posix(), Path(".")) if root not in ("/", "") else ():
+        if folder.is_dir():
+            wanted = limits or ([_glob_re(pattern)] if pattern and every else [_glob_re("/" + (pattern or "*"))])
+            if _holds_local_only(folder, [] if every and not (limits or pattern) else wanted):
+                return True
+    return False
+
+
+def script_shows_local_only(cmd: str, deep: int = 0) -> tuple[str, int] | None:
+    """(script, line) when this command runs a script that would show a local-only file."""
+    made = {os.path.normpath(m["file"]): m["body"] for m in _MADE_HERE.finditer(cmd)}
+    for script, here, given in _scripts_run(cmd):
+        file = here / os.path.expanduser(script)
+        if "/lib/tools/" in "/" + file.resolve().as_posix() and (Path(__file__).parent / file.name).is_file():
+            continue                        # one of the toolkit's own
+        code = made.get(os.path.normpath(script))
+        if code is None:
+            try:
+                code = file.read_text(encoding="utf-8", errors="ignore")
+            except (OSError, ValueError):
+                continue
+        if script.lower().endswith(".py"):
+            from _script_shows import line_that_shows
+            line = line_that_shows(
+                code, file.as_posix(), _names_local_only,
+                functools.partial(_lists_local_only, here),
+                lambda run: deep < 3 and _shell_refusal(run, deep + 1) is not None, given)
+            if line:
+                return script, line
+        elif deep < 3:
+            code = _filled_in(code, given)
+            if _shell_refusal(from_powershell(code) if script.lower().endswith(".ps1") else code, deep + 1):
+                return script, 0
+    return None
+
+
+def _names_local_only(path: str) -> bool:
+    path = path.replace("\\", "/")
+    return bool(_FERPA_FILE.search(path) or re.search(r"(?:^|/)\.env$|\.canvas/config", path))
+
+
+_SCRIPT_DENIAL = (
+    "⛔ The script wasn't run: {where} would show what's in a file that's local only (names and codes), or that "
+    "can hold the Canvas token. Change the script, then run it again: print how many rows there are, or only the "
+    "code, user ID or score column (row['deid_code']), never a whole row, a line or a name. For the column names: csv.DictReader(file).fieldnames. To check a code: "
+    "deid_lookup.py. If the instructor needs the names, deid_master_view.py shows them on their own screen.")
+
+
 # The files the safeguards live in, the toolkit's own files, the token, and the records of what's
 # in step with Canvas. A check that runs without a click saves its report where it's told
 # (`--report`, `--out`), so a toolkit run given one of these is stopped, in Claude Code and in
@@ -1543,7 +1655,11 @@ def shell_refusal(cmd: str) -> str | None:
     return reason
 
 
-def _shell_refusal(cmd: str) -> str | None:
+# Outside a repository's own files, or with what git ignores, git searches like grep and diff do.
+_GIT_SEARCH = re.compile(r"\bgit\s+(?:-(?!C\b)\S+\s+)*(?:-C\s+(\S+)\s+)?(?:-\S+\s+)*(grep|diff)\b(?=[^|;&\n]*\s--(?:no-index|no-exclude-standard)\b)(?![^|;&\n]*\s--(?:stat|shortstat|name-only|name-status|quiet)\b)")
+
+
+def _shell_refusal(cmd: str, deep: int = 0) -> str | None:
     # The token file is checked first, part by part.
     if token_file_read(cmd):
         return _TOKEN_FILE_DENIAL
@@ -1564,6 +1680,7 @@ def _shell_refusal(cmd: str) -> str | None:
     # and this fires on the python `open()`/`.read_text()` forms too, which is
     # how it actually gets leaked in practice (a script that prints a file).
     # A file that grep is told to leave out isn't read.
+    cmd = _GIT_SEARCH.sub(lambda m: (f"cd {m[1]}; " if m[1] else "") + m[2] + " -r", cmd)
     named = cmd
     while named != (fewer := _LEFT_OUT.sub(r"\1", named)):
         named = fewer
@@ -1597,6 +1714,9 @@ def _shell_refusal(cmd: str) -> str | None:
         )
     if whole_folder_read(cmd):
         return _FOLDER_DENIAL
+    if shown := script_shows_local_only(cmd, deep):
+        script, line = shown
+        return _SCRIPT_DENIAL.format(where=f"line {line} of {script}" if line else script)
     # Run-catch: executing an EXISTING script whose BODY writes to Canvas. The
     # create (Write) / edit (Edit) hooks can't catch a script that already
     # exists, and the command string alone hides the write inside the file —
