@@ -328,7 +328,7 @@ Does the assignment take a student submission (a file, text, a quiz)?
   student, keyed by user_id; dedups multi-section students).
 - Local-only files (`.deid_master.csv`, `.keymap.json`, `.known_names.txt`,
   `.review.csv`, `submissions_raw/`, `feedback/_grader*.csv`) are **never** read or
-  displayed. Verify with `wc -l` / `ls`, never `cat`/`head`/`grep`.
+  displayed. Verify with `wc -l` / `ls`, never `cat`/`head`/`grep`. A saved script may read them as `AGENTS.md` says.
 - The working files you *do* read here (`_computed_grades.csv`,
   `_gradebook_canvas.csv`, `_actual_grades.csv`) carry names. Reading them is fine;
   **echoing a name out of them is not** — report every student as `user_id` or

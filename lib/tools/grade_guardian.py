@@ -80,6 +80,7 @@ import os
 import posixpath
 import re
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -1441,6 +1442,32 @@ def _lists_local_only(here: Path, root: str, pattern: str, every: bool) -> bool:
     return False
 
 
+_UNREAD = -1                                # the "line" of a script no Python here can read
+_ASK_NEWER = ("import json, sys; sys.path.insert(0, sys.argv[1]); import grade_guardian as gg; "
+              "print(json.dumps(gg.script_shows_local_only(sys.stdin.read())))")
+
+
+def _newer_python_says(cmd: str, script: str) -> tuple[str, int] | None:
+    """The hook can run on a computer's own, older Python (3.9 on a Mac), which can't read a newer script.
+    The course folder's Python checks it then. When none gives an answer, the script isn't run."""
+    root = _course_root() or Path.cwd()
+    for folder in (root, root / "canvas-toolbox", Path(__file__).resolve().parents[2]):
+        for python in (folder / ".venv/bin/python", folder / ".venv/Scripts/python.exe"):
+            if not python.is_file() or "CB_NEWER_PYTHON" in os.environ:
+                continue
+            try:
+                done = subprocess.run(
+                    [str(python), "-c", _ASK_NEWER, str(Path(__file__).resolve().parent)], input=cmd,
+                    capture_output=True, text=True, encoding="utf-8", timeout=20,
+                    env={**os.environ, "CB_NEWER_PYTHON": "1", "PYTHONUTF8": "1", "CLAUDE_PROJECT_DIR": str(root)})
+                found = json.loads(done.stdout)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                continue                    # no answer isn't a yes
+            if done.returncode == 0 and (found is None or found[1] != _UNREAD):
+                return found and (found[0], found[1])
+    return script, _UNREAD
+
+
 def script_shows_local_only(cmd: str, deep: int = 0) -> tuple[str, int] | None:
     """(script, line) when this command runs a script that would show a local-only file."""
     made = {os.path.normpath(m["file"]): m["body"] for m in _MADE_HERE.finditer(cmd)}
@@ -1455,11 +1482,14 @@ def script_shows_local_only(cmd: str, deep: int = 0) -> tuple[str, int] | None:
             except (OSError, ValueError):
                 continue
         if script.lower().endswith(".py"):
-            from _script_shows import line_that_shows
-            line = line_that_shows(
-                code, file.as_posix(), _names_local_only,
-                functools.partial(_lists_local_only, here),
-                lambda run: deep < 3 and _shell_refusal(run, deep + 1) is not None, given)
+            from _script_shows import NeedsNewerPython, line_that_shows
+            try:
+                line = line_that_shows(
+                    code, file.as_posix(), _names_local_only,
+                    functools.partial(_lists_local_only, here),
+                    lambda run: deep < 3 and _shell_refusal(run, deep + 1) is not None, given)
+            except NeedsNewerPython:
+                return _newer_python_says(cmd, script)
             if line:
                 return script, line
         elif deep < 3:
@@ -1479,6 +1509,10 @@ _SCRIPT_DENIAL = (
     "can hold the Canvas token. Change the script, then run it again: print how many rows there are, or only the "
     "code, user ID or score column (row['deid_code']), never a whole row, a line or a name. For the column names: csv.DictReader(file).fieldnames. To check a code: "
     "deid_lookup.py. If the instructor needs the names, deid_master_view.py shows them on their own screen.")
+_UNREAD_DENIAL = (
+    "⛔ The script wasn't run: {script} couldn't be read here, so it wasn't checked for student names. Look for a "
+    "mistake in how it's written. If there is none, it uses something only a newer Python has, such as the same "
+    "quotes inside an f-string: write that the older way, then run it again.")
 
 
 # The files the safeguards live in, the toolkit's own files, the token, and the records of what's
@@ -1716,6 +1750,8 @@ def _shell_refusal(cmd: str, deep: int = 0) -> str | None:
         return _FOLDER_DENIAL
     if shown := script_shows_local_only(cmd, deep):
         script, line = shown
+        if line == _UNREAD:
+            return _UNREAD_DENIAL.format(script=script)
         return _SCRIPT_DENIAL.format(where=f"line {line} of {script}" if line else script)
     # Run-catch: executing an EXISTING script whose BODY writes to Canvas. The
     # create (Write) / edit (Edit) hooks can't catch a script that already

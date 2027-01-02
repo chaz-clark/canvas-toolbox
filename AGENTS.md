@@ -42,7 +42,9 @@ A toolkit for running Canvas courses from a course folder: refresh a course from
 
 The push check looks at every commit being sent: deleting a file in a later commit doesn't unpublish it.
 
-**Check them only with** `wc -l`, `ls` or `deid_lookup.py` (`--code`, `--all-ids`: codes and user IDs, never a name).
+**Check them only with** `wc -l`, `ls` or `deid_lookup.py` (`--code`, `--all-ids`: codes and user IDs, never a name), or a script as below.
+
+**A script saved as a file may read them too,** if all it shows is counts, codes, user IDs, scores or totals: never a row, a line, a name or a comment. Before you run it, check what it would print.
 
 **Students are codes in everything you write about them:** a `deid_code` or `user_id` in every reply, table, file and commit message, even when a file you may read shows the name (such as `_gradebook_canvas.csv` or `FINAL_REVIEW_COMMENTS_*.md`).
 ✅ "Reopened for user_id 900003" · ❌ "Reopened for Cid Cole (900003)"

@@ -5,9 +5,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent / "tools")]
+import test_script_shows as scripts  # noqa: E402
+import unusual_commands as unusual  # noqa: E402
 
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 BAD = "uv run python lib/tools/syllabus_audit.py --report .claude/settings.json"
@@ -84,6 +89,64 @@ def _codex(python, folder, **event):
 def test_codexs_other_events_still_start(old_python, installed):
     assert "outside the sandbox" in _codex(old_python, installed, hook_event_name="SessionStart")
     _codex(old_python, installed, hook_event_name="UserPromptSubmit")
+
+
+_READS_SCRIPTS = """
+import json, os, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import grade_guardian as gg
+given = json.load(sys.stdin)
+for file, text in given["files"].items():
+    pathlib.Path(file).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(file).write_text(text, encoding="utf-8")
+wrong = []
+for name, code, command, stopped in given["cases"]:
+    if code is not None:
+        pathlib.Path("z.py").write_text(code, encoding="utf-8")
+    if bool(gg.evaluate("Bash", {"command": command})) is not stopped:
+        wrong.append(name)
+print(json.dumps(wrong))
+"""
+
+
+def test_the_ais_scripts_are_read_the_same(old_python, folder):
+    """Every script in test_script_shows.py, and one only a newer Python can read."""
+    newer = 'import csv\nfor r in csv.DictReader(open("{}")): print(f"{{r["name"]}}")\n'
+    cases = [(k, code, "python z.py", stopped) for table, stopped in ((scripts.SHOWS, True), (scripts.FINE, False)) for k, code in table.items()]
+    cases += [(k, code, f"python z.py {given}", stopped) for table, stopped in ((scripts.SHOWS_GIVEN, True), (scripts.FINE_GIVEN, False))
+              for k, (code, given) in table.items()]
+    cases += [(c, None, c, stopped) for commands, stopped in ((scripts.RUNS, True), (scripts.RUNS_FINE, False)) for c in commands]
+    cases += [("newer", newer.format("grading/.deid_master.csv"), "python z.py", True), ("newer, fine", newer.format("scores.csv"), "python z.py", False)]
+    files = {**dict.fromkeys(unusual.COURSE_FILES, "made up"), **scripts.SCRIPTS}
+    r = subprocess.run([old_python, "-S", "-c", _READS_SCRIPTS, str(TOOLS)], input=json.dumps({"files": files, "cases": cases}), cwd=folder,
+                       env={**os.environ, "CLAUDE_PROJECT_DIR": str(folder)}, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-600:]
+    assert json.loads(r.stdout) == []
+
+
+NEWER = """d = "Bob's"
+import sys
+for r in open(sys.argv[1] if sys.argv[1:] else "grading/.deid_master.csv"):
+    print(f"{r.split(",")[0]} {d}")
+"""
+
+
+@pytest.mark.parametrize("newer", [None, "exit 1", "exit 127", "kill -9 $$", "echo sorry", "echo null; exit 1"])
+@pytest.mark.parametrize("command", ["python z.py", "python z.py grading/.deid_master.csv"])
+def test_a_script_nothing_here_can_read_isnt_run(old_python, tmp_path, folder, newer, command):
+    """The toolkit is copied out, so that its own newer Python isn't found."""
+    tools = tmp_path / "elsewhere" / "lib" / "tools"
+    shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__"))
+    (folder / "z.py").write_text(NEWER, encoding="utf-8")
+    if newer:
+        python = folder / ".venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text(f"#!/bin/sh\n{newer}\n", encoding="utf-8")
+        python.chmod(0o755)
+    event = {"session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
+    r = subprocess.run([old_python, "-S", str(tools / "grade_guardian.py")], input=json.dumps(event), cwd=folder,
+                       env={**os.environ, "CLAUDE_PROJECT_DIR": str(folder)}, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 2 and "couldn't be read here" in r.stderr, r.stdout + r.stderr
 
 
 def test_the_push_check_still_blocks(old_python, folder):

@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.44
+
+- **The AI runs your own grading scripts that only count or match codes.** Codex used to turn them down when they read a file with student names in it, even if they showed no names. Now it looks at what a script prints, and runs it if that's only counts, codes, user IDs or scores. Names still stay off the screen.
+- Plus 1 fix.
+
 ## 3.2.43
 
 - **The AI's own scripts are checked for student names.** The AI sometimes writes a small script to work with your grading files. Python and shell scripts are now read before they run, and stopped if they would show names, or your Canvas token, on the screen. Counting, matching codes and working out scores are fine. It catches accidents, not everything: if you ever see a student's name where it shouldn't be, say so. This works in Claude Code and Codex. Update before you grade this term.
