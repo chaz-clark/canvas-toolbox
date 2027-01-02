@@ -12,6 +12,11 @@ behavior, or something they need to do. A version with nothing to notice gets
 counted, not listed. The full record is CHANGELOG.md.
 -->
 
+## 3.2.43
+
+- **The AI's own scripts are checked for student names.** The AI sometimes writes a small script to work with your grading files. Python and shell scripts are now read before they run, and stopped if they would show names, or your Canvas token, on the screen. Counting, matching codes and working out scores are fine. It catches accidents, not everything: if you ever see a student's name where it shouldn't be, say so. This works in Claude Code and Codex. Update before you grade this term.
+- Plus 1 fix.
+
 ## 3.2.42
 
 - **Student names stay off the screen when the AI reads a whole folder.** It was already stopped from opening a private file by name. Now it's also stopped when it searches or reads a whole folder that has one in it, and it's told to use the files without names instead. This works in Claude Code and Codex. Update before you grade this term.
